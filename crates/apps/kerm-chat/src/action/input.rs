@@ -11,6 +11,7 @@ pub(super) use super::messages_input::maybe_prefetch_older_posts;
 use super::{
     Effect, SessionEffect,
     attach::attach_local_path,
+    category_crud::paste_category_input,
     composer_input::handle_composer_key,
     dm::{open_dm_picker, paste_dm_picker_input},
     drafts::{close_thread_with_draft_sync, flush_active_drafts, sync_channel_draft},
@@ -68,6 +69,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         Overlay::Search(_) => paste_search_input(state, text),
         Overlay::ScheduleModal(_) => paste_schedule_modal_input(state, text),
         Overlay::RemindPicker(_) => paste_remind_picker_input(state, text),
+        Overlay::CategoryInput(_) => paste_category_input(state, text),
         Overlay::None => return handle_pane_paste(state, text),
         Overlay::Help
         | Overlay::ThemePicker(_)
@@ -82,6 +84,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         | Overlay::NotifySettings(_)
         | Overlay::ChannelNotify(_)
         | Overlay::MoveChannel(_)
+        | Overlay::CategoryDeleteConfirm(_)
         | Overlay::RemindersModal(_)
         | Overlay::PinnedPosts(_)
         | Overlay::Update(_)

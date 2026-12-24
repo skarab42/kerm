@@ -5,6 +5,10 @@ use kerm_tui::DispatchOutcome;
 
 use super::{
     Effect,
+    category_crud::{
+        open_create_category_modal, open_delete_selected_category_modal,
+        open_rename_selected_category_modal,
+    },
     category_manage::{
         open_selected_sidebar_move_channel, reorder_selected_sidebar_category,
         toggle_selected_sidebar_favorite,
@@ -59,6 +63,9 @@ pub(super) fn handle_sidebar_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
         ChatSidebarAction::MoveChannel => open_selected_sidebar_move_channel(state),
         ChatSidebarAction::ReorderCategoryUp => reorder_selected_sidebar_category(state, -1),
         ChatSidebarAction::ReorderCategoryDown => reorder_selected_sidebar_category(state, 1),
+        ChatSidebarAction::CreateCategory => open_create_category_modal(state),
+        ChatSidebarAction::RenameCategory => open_rename_selected_category_modal(state),
+        ChatSidebarAction::DeleteCategory => open_delete_selected_category_modal(state),
         ChatSidebarAction::Confirm => handle_sidebar_enter(state),
         ChatSidebarAction::SearchLocal => open_search_modal(state, None),
         ChatSidebarAction::FocusComposer => focus_contextual_composer(state),

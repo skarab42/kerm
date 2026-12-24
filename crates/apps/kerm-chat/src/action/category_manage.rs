@@ -2,13 +2,10 @@
 //! `/category move`, and category reordering with optimistic updates and rollback.
 
 use kerm_chat_api::models::channel::ChannelCategory;
-use kerm_chat_core::{
-    command::CategoryCommand,
-    sidebar::{
-        MoveTarget, apply_confirmed_categories_update, apply_confirmed_category_order,
-        apply_optimistic_categories_update, category_matches_section_id, eligible_move_targets,
-        plan_favorite_toggle, plan_move_channel, plan_reorder_category, resolve_move_target,
-    },
+use kerm_chat_core::sidebar::{
+    MoveTarget, apply_confirmed_categories_update, apply_confirmed_category_order,
+    apply_optimistic_categories_update, category_matches_section_id, eligible_move_targets,
+    plan_favorite_toggle, plan_move_channel, plan_reorder_category, resolve_move_target,
 };
 use rust_i18n::t;
 use uuid::Uuid;
@@ -63,21 +60,21 @@ pub(super) fn cmd_fav(
     toggle_channel_favorite(state, channel_id)
 }
 
-/// Executes `/category <subcommand> ...` (Slice 2: `move <channel> <category>`).
-pub(super) fn cmd_category(state: &mut AppState, cmd: CategoryCommand) -> Vec<Effect> {
-    let CategoryCommand::Move { channel, category } = cmd else {
-        state.set_error(t!("cmd.category_usage").into_owned());
-        return Vec::new();
-    };
-    let Some(channel_id) = resolve_channel_or_dm(state, &channel) else {
-        return not_found_error(state, false, &channel);
+/// Executes `/category move <channel> <category>`.
+pub(super) fn cmd_category_move(
+    state: &mut AppState,
+    channel: &str,
+    category: &str,
+) -> Vec<Effect> {
+    let Some(channel_id) = resolve_channel_or_dm(state, channel) else {
+        return not_found_error(state, false, channel);
     };
     let Some(ch) = state.channels.iter().find(|c| c.id == channel_id).cloned() else {
         return Vec::new();
     };
     let targets = eligible_move_targets(&ch, &state.categories, &state.category_order);
-    let Some(target) = resolve_move_target(&targets, &category).cloned() else {
-        return not_found_error(state, true, &category);
+    let Some(target) = resolve_move_target(&targets, category).cloned() else {
+        return not_found_error(state, true, category);
     };
     if target.is_current {
         let ch_name = channel_display_label(state, channel_id);

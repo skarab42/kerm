@@ -27,6 +27,7 @@ pub use self::{
         build_show_unread_section_pref, category_quota_reached, eligible_move_targets,
         parse_show_unread_section_pref, plan_favorite_toggle, plan_move_channel,
         plan_reorder_category, resolve_move_target, unread_channel_ids_in_section,
+        validate_category_name,
     },
     mute::{
         MuteLookup, ResolvedMuteTarget, blocking_muted_category, resolve_mute_target,

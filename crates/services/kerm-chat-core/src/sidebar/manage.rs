@@ -1,6 +1,9 @@
 //! Pure, UI-agnostic sidebar category mutation planners, preference helpers, and state updaters.
 
-use kerm_app::fuzzy::{FuzzyMatcher, FuzzyQuery};
+use kerm_app::{
+    fuzzy::{FuzzyMatcher, FuzzyQuery},
+    sanitize_display_text,
+};
 use kerm_chat_api::models::{
     channel::{Channel, ChannelCategory, ChannelType, UpdateChannelCategoryRequest},
     user::UserPreference,
@@ -59,6 +62,15 @@ pub fn category_quota_reached(categories: &[ChannelCategory], limit: Option<u32>
     };
     let custom_count = categories.iter().filter(|c| c.kind == "custom").count();
     custom_count >= usize::try_from(limit).unwrap_or(usize::MAX)
+}
+
+/// Sanitizes and trims a user-supplied custom sidebar category name, rejecting blank or
+/// control-only input.
+#[must_use]
+pub fn validate_category_name(raw: &str) -> Option<String> {
+    let cleaned = sanitize_display_text(raw);
+    let trimmed = cleaned.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
 /// Plans the category updates needed to toggle `channel`'s favorite status.
@@ -359,6 +371,21 @@ mod tests {
             value: " TRUE ".to_owned(),
         };
         assert!(parse_show_unread_section_pref(&[case_insensitive]));
+    }
+
+    #[test]
+    fn validate_category_name_trims_sanitizes_and_rejects_blank_input() {
+        assert_eq!(validate_category_name(""), None);
+        assert_eq!(validate_category_name("   \t\n  "), None);
+        assert_eq!(validate_category_name("\x1b[31m\x1b[0m\u{0007}"), None);
+        assert_eq!(
+            validate_category_name("  Project Alpha  "),
+            Some("Project Alpha".to_owned())
+        );
+        assert_eq!(
+            validate_category_name("  \x1b[31mOps & Infra\x1b[0m "),
+            Some("Ops & Infra".to_owned())
+        );
     }
 
     #[test]

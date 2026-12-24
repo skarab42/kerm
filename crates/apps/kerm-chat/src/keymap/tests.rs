@@ -1720,3 +1720,42 @@ fn mark_all_read_bound_to_alt_esc_without_colliding_with_dismiss() {
         );
     }
 }
+
+#[test]
+fn sidebar_category_crud_bindings_match_all_presets() {
+    for (preset, rename_keys, delete_keys) in [
+        (
+            KeymapPreset::Default,
+            &[KeyCode::Char('r')][..],
+            &[KeyCode::Char('d'), KeyCode::Delete][..],
+        ),
+        (
+            KeymapPreset::Vim,
+            &[KeyCode::Char('r')][..],
+            &[KeyCode::Char('d'), KeyCode::Delete][..],
+        ),
+        (
+            KeymapPreset::Vscode,
+            &[KeyCode::F(2), KeyCode::Char('r')][..],
+            &[KeyCode::Delete, KeyCode::Char('d')][..],
+        ),
+    ] {
+        let mut km = ChatKeymap::from_preset(preset);
+        assert_eq!(
+            km.sidebar.dispatch(key(KeyCode::Char('c'))),
+            DispatchOutcome::Matched(ChatSidebarAction::CreateCategory)
+        );
+        for &code in rename_keys {
+            assert_eq!(
+                km.sidebar.dispatch(key(code)),
+                DispatchOutcome::Matched(ChatSidebarAction::RenameCategory)
+            );
+        }
+        for &code in delete_keys {
+            assert_eq!(
+                km.sidebar.dispatch(key(code)),
+                DispatchOutcome::Matched(ChatSidebarAction::DeleteCategory)
+            );
+        }
+    }
+}

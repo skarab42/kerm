@@ -27,7 +27,7 @@ use crate::{
     ui,
 };
 
-fn key(code: KeyCode) -> KeyEvent {
+pub(super) fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
 }
 
@@ -35,7 +35,7 @@ fn shift_key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::SHIFT)
 }
 
-fn sample_channel(id: u128, kind: &str, name: &str) -> Channel {
+pub(super) fn sample_channel(id: u128, kind: &str, name: &str) -> Channel {
     serde_json::from_value(json!({
         "id": Uuid::from_u128(id),
         "team_id": Uuid::from_u128(100),
@@ -48,7 +48,12 @@ fn sample_channel(id: u128, kind: &str, name: &str) -> Channel {
     .unwrap_or_else(|err| unreachable!("valid channel fixture: {err}"))
 }
 
-fn sample_category(id: &str, kind: &str, name: &str, channel_ids: Vec<Uuid>) -> ChannelCategory {
+pub(super) fn sample_category(
+    id: &str,
+    kind: &str,
+    name: &str,
+    channel_ids: Vec<Uuid>,
+) -> ChannelCategory {
     ChannelCategory {
         id: id.to_owned(),
         user_id: Some(Uuid::from_u128(1)),
@@ -62,7 +67,7 @@ fn sample_category(id: &str, kind: &str, name: &str, channel_ids: Vec<Uuid>) -> 
     }
 }
 
-fn state_with_categories() -> (AppState, Uuid, Uuid) {
+pub(super) fn state_with_categories() -> (AppState, Uuid, Uuid) {
     let mut state = AppState::new(ThemePreset::default());
     let me: CurrentUser = serde_json::from_value(json!({
         "id": Uuid::from_u128(1),
@@ -112,7 +117,7 @@ fn state_with_categories() -> (AppState, Uuid, Uuid) {
     (state, gen_id, rnd_id)
 }
 
-fn select_header(state: &mut AppState, section_id: &str) {
+pub(super) fn select_header(state: &mut AppState, section_id: &str) {
     let pos = state
         .sidebar_rows
         .iter()

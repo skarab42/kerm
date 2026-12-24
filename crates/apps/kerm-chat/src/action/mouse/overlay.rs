@@ -9,6 +9,7 @@ use crate::{
     action::{
         Effect,
         broadcast_confirm::confirm_broadcast_send,
+        category_crud::{confirm_category_input, confirm_delete_category},
         category_manage::{confirm_move_channel_picker, move_channel_picker},
         channel_notify::{click_channel_notify_row, move_channel_notify},
         dm::{confirm_dm_picker, move_dm_picker_selection},
@@ -51,6 +52,8 @@ pub(super) fn handle_overlay_mouse(
                     Overlay::DeleteConfirm(_) => confirm_delete_post(state),
                     Overlay::MarkAllReadConfirm(_) => confirm_mark_all_read(state),
                     Overlay::BroadcastConfirm(_) => confirm_broadcast_send(state),
+                    Overlay::CategoryInput(_) => confirm_category_input(state),
+                    Overlay::CategoryDeleteConfirm(_) => confirm_delete_category(state),
                     _ => Vec::new(),
                 };
             }
@@ -123,6 +126,8 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
         | Overlay::DeleteConfirm(_)
         | Overlay::MarkAllReadConfirm(_)
         | Overlay::BroadcastConfirm(_)
+        | Overlay::CategoryInput(_)
+        | Overlay::CategoryDeleteConfirm(_)
         | Overlay::None => {}
     }
 }
@@ -154,6 +159,8 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         | Overlay::DeleteConfirm(_)
         | Overlay::MarkAllReadConfirm(_)
         | Overlay::BroadcastConfirm(_)
+        | Overlay::CategoryInput(_)
+        | Overlay::CategoryDeleteConfirm(_)
         | Overlay::MediaPreview(_)
         | Overlay::Update(_)
         | Overlay::WhatsNew(_)

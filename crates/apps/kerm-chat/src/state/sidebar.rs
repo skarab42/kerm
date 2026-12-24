@@ -59,6 +59,13 @@ impl AppState {
         self.select_sidebar_row_where(|row| matches!(row, SidebarRow::ThreadsView));
     }
 
+    /// Moves sidebar highlight to the section header row with `section_id`, if present.
+    pub(crate) fn select_sidebar_section_header(&mut self, section_id: &str) {
+        self.select_sidebar_row_where(
+            |row| matches!(row, SidebarRow::Header(header) if header.id == section_id),
+        );
+    }
+
     /// Moves sidebar highlight to the first row matching `pred`, if any.
     pub(super) fn select_sidebar_row_where(&mut self, pred: impl Fn(&SidebarRow) -> bool) {
         if let Some(pos) = self.sidebar_rows.iter().position(pred) {

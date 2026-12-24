@@ -202,6 +202,12 @@ pub(crate) enum ChatSidebarAction {
     ReorderCategoryUp,
     /// Move the selected sidebar category header down in display order.
     ReorderCategoryDown,
+    /// Create a new custom sidebar category.
+    CreateCategory,
+    /// Rename the selected custom sidebar category.
+    RenameCategory,
+    /// Delete the selected custom sidebar category.
+    DeleteCategory,
     /// Open the workspace search modal from the sidebar.
     SearchLocal,
     /// Jump directly to the active message composer.
@@ -250,6 +256,21 @@ impl_chat_action_names!(
             ReorderCategoryDown,
             "reorder_category_down",
             "Move selected category down"
+        ),
+        (
+            CreateCategory,
+            "create_category",
+            "Create a new custom category"
+        ),
+        (
+            RenameCategory,
+            "rename_category",
+            "Rename selected custom category"
+        ),
+        (
+            DeleteCategory,
+            "delete_category",
+            "Delete selected custom category"
         ),
         (SearchLocal, "search_local", "Open workspace search"),
         (FocusComposer, "focus_composer", "Focus message composer"),

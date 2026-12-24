@@ -4,6 +4,9 @@ mod attach;
 mod broadcast_confirm;
 #[cfg(test)]
 mod broadcast_confirm_tests;
+pub(crate) mod category_crud;
+#[cfg(test)]
+mod category_crud_tests;
 pub(crate) mod category_manage;
 #[cfg(test)]
 mod category_manage_tests;
@@ -247,12 +250,13 @@ fn reduce_workspace_updates(state: &mut AppState, action: WorkspaceAction) -> Ve
             generation,
             category_id,
             rollback_collapsed,
+            rollback_display_name,
             message,
         } => mute::apply_category_update_failed(
             state,
             generation,
             &category_id,
-            rollback_collapsed,
+            (rollback_collapsed, rollback_display_name),
             message,
         ),
         other => reduce_category_manage_updates(state, other),
@@ -261,6 +265,12 @@ fn reduce_workspace_updates(state: &mut AppState, action: WorkspaceAction) -> Ve
 
 fn reduce_category_manage_updates(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect> {
     match action {
+        crud @ (WorkspaceAction::CategoryCreated { .. }
+        | WorkspaceAction::CategoryCreateFailed { .. }
+        | WorkspaceAction::CategoryDeleted { .. }
+        | WorkspaceAction::CategoryDeleteFailed { .. }) => {
+            category_crud::reduce_category_crud_action(state, crud)
+        }
         WorkspaceAction::CategoriesUpdated {
             generation,
             categories,

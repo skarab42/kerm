@@ -116,6 +116,10 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::NotifySettings(m) => super::notify_settings::render(frame, area, state, *m),
         Overlay::ChannelNotify(m) => super::channel_notify::render(frame, area, state, m),
         Overlay::MoveChannel(m) => super::move_channel::render(frame, area, state, m),
+        Overlay::CategoryInput(m) => super::category_crud::render_input(frame, area, state, m),
+        Overlay::CategoryDeleteConfirm(c) => {
+            super::category_crud::render_delete_confirm(frame, area, state, c);
+        }
         Overlay::DmPicker(p) => super::dm_picker::render(frame, area, state, p),
         Overlay::ScheduleModal(m) => super::schedule_modal::render(frame, area, state, m),
         Overlay::RemindPicker(m) => super::remind_picker::render(frame, area, state, m),

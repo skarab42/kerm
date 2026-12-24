@@ -295,6 +295,8 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         PostEffect::AddReaction(p) => spawn_add_reaction(ctx, p),
         PostEffect::RemoveReaction(p) => spawn_remove_reaction(ctx, p),
         PostEffect::UpdateChannelNotifyProps(p) => spawn_update_channel_notify_props(ctx, p),
+        PostEffect::CreateCategory(p) => spawn_category_task(ctx, CategoryTask::Create(p)),
+        PostEffect::DeleteCategory(p) => spawn_category_task(ctx, CategoryTask::Delete(p)),
         PostEffect::UpdateCategory(p) => spawn_category_task(ctx, CategoryTask::UpdateOne(p)),
         PostEffect::UpdateCategories(p) => spawn_category_task(ctx, CategoryTask::UpdateMany(p)),
         PostEffect::UpdateCategoryOrder(p) => spawn_category_task(ctx, CategoryTask::Reorder(p)),

@@ -15,7 +15,10 @@ mod reminder;
 mod scheduled;
 
 pub(crate) use self::{
-    category::{CategoriesUpdateOrigin, CategoriesUpdateParams, CategoryOrderUpdateParams},
+    category::{
+        CategoriesUpdateOrigin, CategoriesUpdateParams, CategoryOrderUpdateParams,
+        CreateCategoryParams, DeleteCategoryParams,
+    },
     command::ExecuteCommandParams,
     dm::{CreateDirectChannelParams, SearchMentionUsersParams, SearchUsersParams},
     post_actions::{
@@ -224,9 +227,11 @@ pub(crate) enum CategoryUpdateOrigin {
     Mute,
     /// User toggled, folded, or auto-expanded a collapsible category section.
     Collapse,
+    /// User renamed a custom category via `r`/`F2` or `/category rename`.
+    Rename,
 }
 
-/// Parameters for updating a sidebar category's `collapsed` or `muted` state.
+/// Parameters for updating a sidebar category's `collapsed`, `muted`, or `display_name` state.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct CategoryUpdateParams {
     /// Workspace generation fencing counter.
@@ -239,6 +244,8 @@ pub(crate) struct CategoryUpdateParams {
     pub(crate) category: UpdateChannelCategoryRequest,
     /// Previous `collapsed` value to restore on failure (`Some` only for optimistic collapse).
     pub(crate) rollback_collapsed: Option<bool>,
+    /// Previous `display_name` to restore on failure (`Some` only for optimistic rename).
+    pub(crate) rollback_display_name: Option<String>,
     /// Origin used to decide whether a confirmation banner is shown.
     pub(crate) origin: CategoryUpdateOrigin,
 }

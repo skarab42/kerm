@@ -238,31 +238,65 @@ fn complete_fav_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Vec<Sl
 }
 
 fn complete_category_arg(arg: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
+    if strip_keyword_prefix(arg, "create").is_some() {
+        return Vec::new();
+    }
+    if let Some(rest) = strip_keyword_prefix(arg, "rename") {
+        return complete_category_rename_arg(rest, ctx);
+    }
+    if let Some(rest) = strip_keyword_prefix(arg, "delete") {
+        return complete_from_list(ctx.categories.iter().map(String::as_str), rest, "", |v| {
+            format!("/category delete {v}")
+        });
+    }
     if let Some(rest) = strip_keyword_prefix(arg, "move") {
-        if let Some((ch_token, cat_query)) = rest.split_once(char::is_whitespace) {
-            return complete_from_list(
-                ["favorites", "channels", "direct_messages"]
-                    .into_iter()
-                    .chain(ctx.categories.iter().map(String::as_str)),
-                cat_query.trim_start(),
-                "",
-                |v| format!("/category move {ch_token} {v}"),
-            );
-        }
-        return complete_from_list(
-            ctx.channels
-                .iter()
-                .chain(ctx.dm_users.iter())
-                .map(String::as_str),
-            rest.trim_start_matches(['#', '@']),
-            "",
-            |v| format!("/category move {v}"),
-        );
+        return complete_category_move_arg(rest, ctx);
     }
     if arg.contains(char::is_whitespace) {
         return Vec::new();
     }
-    complete_from_list(["move"].into_iter(), arg, "", |v| format!("/category {v}"))
+    complete_from_list(
+        ["create", "rename", "delete", "move"].into_iter(),
+        arg,
+        "",
+        |v| format!("/category {v}"),
+    )
+}
+
+fn complete_category_rename_arg(rest: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
+    if rest.contains(char::is_whitespace) {
+        return Vec::new();
+    }
+    let needle = rest.trim_start_matches(['"', '\'']);
+    complete_from_list(ctx.categories.iter().map(String::as_str), needle, "", |v| {
+        if v.contains(char::is_whitespace) {
+            format!("/category rename \"{v}\" ")
+        } else {
+            format!("/category rename {v} ")
+        }
+    })
+}
+
+fn complete_category_move_arg(rest: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
+    if let Some((ch_token, cat_query)) = rest.split_once(char::is_whitespace) {
+        return complete_from_list(
+            ["favorites", "channels", "direct_messages"]
+                .into_iter()
+                .chain(ctx.categories.iter().map(String::as_str)),
+            cat_query.trim_start(),
+            "",
+            |v| format!("/category move {ch_token} {v}"),
+        );
+    }
+    complete_from_list(
+        ctx.channels
+            .iter()
+            .chain(ctx.dm_users.iter())
+            .map(String::as_str),
+        rest.trim_start_matches(['#', '@']),
+        "",
+        |v| format!("/category move {v}"),
+    )
 }
 
 fn strip_keyword_prefix<'a>(arg: &'a str, keyword: &str) -> Option<&'a str> {
@@ -538,6 +572,53 @@ mod tests {
         assert_eq!(
             cat_dest_custom.first().map(|c| c.insert.as_str()),
             Some("/category move general Ops")
+        );
+    }
+
+    #[test]
+    fn category_crud_completion_suggests_subcommands_and_custom_categories() {
+        let ctx = CompletionContext {
+            channels: &["general".to_owned()],
+            dm_users: &[],
+            categories: &["Ops".to_owned(), "Project Alpha".to_owned()],
+            workspaces: &[],
+            server_commands: &[],
+        };
+
+        let subs: Vec<String> = complete_slash("/category ", &ctx)
+            .into_iter()
+            .map(|c| c.insert)
+            .collect();
+        assert_eq!(
+            subs,
+            vec![
+                "/category create",
+                "/category rename",
+                "/category delete",
+                "/category move",
+            ]
+        );
+        assert_eq!(complete_slash("/category create New", &ctx), Vec::new());
+
+        let rename_single = complete_slash("/category rename op", &ctx);
+        assert_eq!(
+            rename_single.first().map(|c| c.insert.as_str()),
+            Some("/category rename Ops ")
+        );
+        let rename_multi = complete_slash("/category rename proj", &ctx);
+        assert_eq!(
+            rename_multi.first().map(|c| c.insert.as_str()),
+            Some("/category rename \"Project Alpha\" ")
+        );
+        assert_eq!(
+            complete_slash("/category rename Ops Platform", &ctx),
+            Vec::new()
+        );
+
+        let del = complete_slash("/category delete alph", &ctx);
+        assert_eq!(
+            del.first().map(|c| c.insert.as_str()),
+            Some("/category delete Project Alpha")
         );
     }
 }

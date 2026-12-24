@@ -163,7 +163,7 @@ fn help_switcher_key_parts(km: &ChatKeymap) -> [Option<String>; 3] {
     ]
 }
 
-fn help_sidebar_category_key_parts(km: &ChatKeymap) -> [Option<String>; 3] {
+fn help_sidebar_category_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
     [
         join_slash(&[
             km.sidebar.primary_key(ChatSidebarAction::Mute),
@@ -173,6 +173,11 @@ fn help_sidebar_category_key_parts(km: &ChatKeymap) -> [Option<String>; 3] {
         join_slash(&[
             km.sidebar.primary_key(ChatSidebarAction::Favorite),
             km.sidebar.primary_key(ChatSidebarAction::MoveChannel),
+        ]),
+        join_slash(&[
+            km.sidebar.primary_key(ChatSidebarAction::CreateCategory),
+            km.sidebar.primary_key(ChatSidebarAction::RenameCategory),
+            km.sidebar.primary_key(ChatSidebarAction::DeleteCategory),
         ]),
         pair_key(
             km.sidebar.primary_key(ChatSidebarAction::ReorderCategoryUp),

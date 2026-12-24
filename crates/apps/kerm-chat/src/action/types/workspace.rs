@@ -95,6 +95,15 @@ pub(crate) enum WorkspaceAction {
         channel_id: Uuid,
         message: String,
     },
+    CategoryCreated {
+        generation: u64,
+        category: ChannelCategory,
+    },
+    CategoryCreateFailed {
+        generation: u64,
+        from_modal: bool,
+        message: String,
+    },
     CategoryUpdated {
         generation: u64,
         category: ChannelCategory,
@@ -104,6 +113,18 @@ pub(crate) enum WorkspaceAction {
         generation: u64,
         category_id: String,
         rollback_collapsed: Option<bool>,
+        rollback_display_name: Option<String>,
+        message: String,
+    },
+    CategoryDeleted {
+        generation: u64,
+        category_id: String,
+        display_name: String,
+    },
+    CategoryDeleteFailed {
+        generation: u64,
+        rollback_categories: Vec<ChannelCategory>,
+        rollback_order: Vec<String>,
         message: String,
     },
     CategoriesUpdated {

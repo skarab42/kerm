@@ -6187,6 +6187,7 @@ fn server_collapsed_category_renders_collapsed_and_rolls_back_on_put_failure()
             generation,
             category_id: "cat_ch".to_owned(),
             rollback_collapsed: Some(true),
+            rollback_display_name: None,
             message: "network error".to_owned(),
         })
     };
@@ -6218,6 +6219,7 @@ fn category_update_failure_does_not_clobber_concurrent_field()
             generation,
             category_id: "custom_1".to_owned(),
             rollback_collapsed: None,
+            rollback_display_name: None,
             message: "mute failed".to_owned(),
         }),
     );
@@ -6230,6 +6232,7 @@ fn category_update_failure_does_not_clobber_concurrent_field()
             generation,
             category_id: "custom_1".to_owned(),
             rollback_collapsed: Some(false),
+            rollback_display_name: None,
             message: "collapse failed".to_owned(),
         }),
     );

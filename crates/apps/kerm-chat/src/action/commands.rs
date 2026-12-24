@@ -5,7 +5,8 @@ use rust_i18n::t;
 use super::{
     Effect, SessionEffect,
     attach::cmd_attach,
-    category_manage::{cmd_category, cmd_fav},
+    category_crud::{cmd_category_create, cmd_category_delete, cmd_category_rename},
+    category_manage::{cmd_category_move, cmd_fav},
     composer_submit::{ComposerTarget, send_chat_message},
     dm::cmd_msg,
     drafts::sync_thread_draft,
@@ -49,7 +50,7 @@ fn execute_domain_command(
         DomainSlashCommand::Mute(arg) => cmd_mute(state, target, arg, true),
         DomainSlashCommand::Unmute(arg) => cmd_mute(state, target, arg, false),
         DomainSlashCommand::Favorite(arg) => cmd_fav(state, target, arg),
-        DomainSlashCommand::Category(cmd) => cmd_category(state, cmd),
+        DomainSlashCommand::Category(cmd) => cmd_category(state, &cmd),
         DomainSlashCommand::Search(arg) => open_search_modal(state, arg),
         DomainSlashCommand::Saved => open_saved_modal(state),
         DomainSlashCommand::Pin => {
@@ -78,6 +79,25 @@ fn execute_domain_command(
         DomainSlashCommand::Quit => {
             state.should_quit = true;
             sync_thread_draft(state)
+        }
+    }
+}
+
+fn cmd_category(
+    state: &mut AppState,
+    cmd: &kerm_chat_core::command::CategoryCommand,
+) -> Vec<Effect> {
+    use kerm_chat_core::command::CategoryCommand;
+    match cmd {
+        CategoryCommand::Create { name } => cmd_category_create(state, name),
+        CategoryCommand::Rename { target, new_name } => {
+            cmd_category_rename(state, target, new_name)
+        }
+        CategoryCommand::Delete { target } => cmd_category_delete(state, target),
+        CategoryCommand::Move { channel, category } => cmd_category_move(state, channel, category),
+        CategoryCommand::Usage => {
+            state.set_error(t!("cmd.category_usage").into_owned());
+            Vec::new()
         }
     }
 }

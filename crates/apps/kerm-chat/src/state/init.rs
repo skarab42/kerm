@@ -103,6 +103,7 @@ impl AppState {
             active_conferences: Vec::new(),
             server_commands: Vec::new(),
             reminder_custom_date: true,
+            sidebar_categories_limit: None,
             max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
             users: HashMap::new(),
             statuses: HashMap::new(),

@@ -163,6 +163,7 @@ fn build_category_update_effect(
             team_id,
             category: request,
             rollback_collapsed,
+            rollback_display_name: None,
             origin,
         },
     )))
@@ -182,35 +183,49 @@ pub(super) fn apply_category_updated(
     let label = sanitize_terminal_text(&updated.display_name);
     apply_confirmed_category_update(&mut state.categories, updated);
     state.rebuild_sidebar();
-    if origin == CategoryUpdateOrigin::Mute {
-        let msg = if muted {
-            t!("cmd.category_muted", category = label.as_str()).into_owned()
-        } else {
-            t!("cmd.category_unmuted", category = label.as_str()).into_owned()
-        };
-        state.set_info(msg);
-        return super::notify::sync_window_title(state)
-            .into_iter()
-            .collect();
+    match origin {
+        CategoryUpdateOrigin::Mute => {
+            let msg = if muted {
+                t!("cmd.category_muted", category = label.as_str()).into_owned()
+            } else {
+                t!("cmd.category_unmuted", category = label.as_str()).into_owned()
+            };
+            state.set_info(msg);
+            super::notify::sync_window_title(state)
+                .into_iter()
+                .collect()
+        }
+        CategoryUpdateOrigin::Rename => {
+            state.set_info(t!("category_crud.renamed", name = label.as_str()).into_owned());
+            Vec::new()
+        }
+        CategoryUpdateOrigin::Collapse => Vec::new(),
     }
-    Vec::new()
 }
 
-/// Rolls back an optimistic sidebar category collapse when `PUT .../categories/:id` fails.
+/// Rolls back an optimistic sidebar category collapse or rename when `PUT .../categories/:id` fails.
 pub(super) fn apply_category_update_failed(
     state: &mut AppState,
     generation: u64,
     category_id: &str,
-    rollback_collapsed: Option<bool>,
+    (rollback_collapsed, rollback_display_name): (Option<bool>, Option<String>),
     message: String,
 ) -> Vec<Effect> {
     if generation != state.workspace_generation {
         return Vec::new();
     }
-    if let Some(prev_collapsed) = rollback_collapsed
-        && let Some(existing) = state.categories.iter_mut().find(|c| c.id == category_id)
-    {
-        existing.collapsed = prev_collapsed;
+    let mut changed = false;
+    if let Some(existing) = state.categories.iter_mut().find(|c| c.id == category_id) {
+        if let Some(prev_collapsed) = rollback_collapsed {
+            existing.collapsed = prev_collapsed;
+            changed = true;
+        }
+        if let Some(prev_name) = rollback_display_name {
+            existing.display_name = prev_name;
+            changed = true;
+        }
+    }
+    if changed {
         state.rebuild_sidebar();
     }
     state.set_error(message);

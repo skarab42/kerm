@@ -66,7 +66,7 @@ pub(super) fn build_global_defaults(preset: KeymapPreset) -> Keymap<ChatGlobalAc
 pub(super) fn build_sidebar_defaults(preset: KeymapPreset) -> Keymap<ChatSidebarAction> {
     let mut entries = inherit_defaults(common_nav_defaults(preset), nav_to_sidebar);
     let extra: &[(ChatSidebarAction, &[&str])] = match preset {
-        KeymapPreset::Default | KeymapPreset::Vscode => &[
+        KeymapPreset::Default => &[
             (ChatSidebarAction::ToggleSection, &["Space"]),
             (ChatSidebarAction::Mute, &["m"]),
             (ChatSidebarAction::ChannelNotifications, &["n"]),
@@ -74,6 +74,22 @@ pub(super) fn build_sidebar_defaults(preset: KeymapPreset) -> Keymap<ChatSidebar
             (ChatSidebarAction::MoveChannel, &["M"]),
             (ChatSidebarAction::ReorderCategoryUp, &["Shift+Up"]),
             (ChatSidebarAction::ReorderCategoryDown, &["Shift+Down"]),
+            (ChatSidebarAction::CreateCategory, &["c"]),
+            (ChatSidebarAction::RenameCategory, &["r"]),
+            (ChatSidebarAction::DeleteCategory, &["d", "Delete"]),
+            (ChatSidebarAction::SearchLocal, &[]),
+        ],
+        KeymapPreset::Vscode => &[
+            (ChatSidebarAction::ToggleSection, &["Space"]),
+            (ChatSidebarAction::Mute, &["m"]),
+            (ChatSidebarAction::ChannelNotifications, &["n"]),
+            (ChatSidebarAction::Favorite, &["f"]),
+            (ChatSidebarAction::MoveChannel, &["M"]),
+            (ChatSidebarAction::ReorderCategoryUp, &["Shift+Up"]),
+            (ChatSidebarAction::ReorderCategoryDown, &["Shift+Down"]),
+            (ChatSidebarAction::CreateCategory, &["c"]),
+            (ChatSidebarAction::RenameCategory, &["F2", "r"]),
+            (ChatSidebarAction::DeleteCategory, &["Delete", "d"]),
             (ChatSidebarAction::SearchLocal, &[]),
         ],
         KeymapPreset::Vim => &[
@@ -84,6 +100,9 @@ pub(super) fn build_sidebar_defaults(preset: KeymapPreset) -> Keymap<ChatSidebar
             (ChatSidebarAction::MoveChannel, &["M"]),
             (ChatSidebarAction::ReorderCategoryUp, &["K", "Shift+Up"]),
             (ChatSidebarAction::ReorderCategoryDown, &["J", "Shift+Down"]),
+            (ChatSidebarAction::CreateCategory, &["c"]),
+            (ChatSidebarAction::RenameCategory, &["r"]),
+            (ChatSidebarAction::DeleteCategory, &["d", "Delete"]),
             (ChatSidebarAction::SearchLocal, &["/"]),
         ],
     };

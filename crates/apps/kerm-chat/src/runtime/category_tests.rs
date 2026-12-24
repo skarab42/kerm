@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use kerm_chat_api::{
     Subdomain,
-    models::channel::{CategorySorting, UpdateChannelCategoryRequest},
+    models::channel::{
+        CategorySorting, CreateChannelCategoryRequest, UpdateChannelCategoryRequest,
+    },
 };
 use serde_json::json;
 use tokio::time::timeout;
@@ -20,7 +22,7 @@ use crate::action::{
     Action, WorkspaceAction,
     params::{
         CategoriesUpdateOrigin, CategoriesUpdateParams, CategoryOrderUpdateParams,
-        CategoryUpdateOrigin, CategoryUpdateParams,
+        CategoryUpdateOrigin, CategoryUpdateParams, CreateCategoryParams, DeleteCategoryParams,
     },
 };
 
@@ -115,6 +117,7 @@ fn sample_single_task(sub: Subdomain, team_id: Uuid) -> CategoryTask {
         team_id,
         category: sample_update_req("cat_ops", team_id),
         rollback_collapsed: Some(false),
+        rollback_display_name: None,
         origin: CategoryUpdateOrigin::Collapse,
     })
 }
@@ -168,6 +171,76 @@ async fn update_one_category_blocks_subsequent_batch_update_fifo() -> TestResult
     assert!(matches!(
         second_act,
         Action::Workspace(WorkspaceAction::CategoriesUpdated { .. })
+    ));
+    Ok(())
+}
+
+fn sample_create_task(sub: Subdomain, team_id: Uuid) -> CategoryTask {
+    let user_id = Uuid::from_u128(703);
+    CategoryTask::Create(CreateCategoryParams {
+        generation: 1,
+        subdomain: sub,
+        team_id,
+        request: CreateChannelCategoryRequest::custom(user_id, team_id, "Infra", Vec::new()),
+        from_modal: true,
+        quota_limit: Some(2),
+    })
+}
+
+fn sample_delete_task(sub: Subdomain, team_id: Uuid) -> CategoryTask {
+    CategoryTask::Delete(DeleteCategoryParams {
+        generation: 1,
+        subdomain: sub,
+        team_id,
+        category_id: "cat_1".to_owned(),
+        display_name: "Ops".to_owned(),
+        rollback_categories: Vec::new(),
+        rollback_order: Vec::new(),
+    })
+}
+
+#[tokio::test]
+async fn create_and_delete_category_share_fifo_queue_and_map_quota_errors() -> TestResult {
+    let mut h = Harness::new().await?;
+    let team_id = Uuid::from_u128(701);
+    let sub = Subdomain::parse("acme")?;
+    let create_path = format!("POST /api/v4/users/me/teams/{team_id}/channels/categories ");
+    let delete_path = format!("DELETE /api/v4/users/me/teams/{team_id}/channels/categories/cat_1 ");
+
+    spawn_category_task(&mut h.ctx, sample_create_task(sub.clone(), team_id));
+    let first_req = next_request(&h.listener).await?;
+    assert!(first_req.line.starts_with(&create_path));
+
+    spawn_category_task(&mut h.ctx, sample_delete_task(sub, team_id));
+    assert_no_next_request(&h.listener, "delete overtook in-flight create").await;
+
+    first_req
+        .respond("409 Conflict", json!({"message": "limit exceeded"}))
+        .await?;
+    let second_req = next_request(&h.listener).await?;
+    assert!(second_req.line.starts_with(&delete_path));
+    second_req
+        .respond("200 OK", json!({"status": "OK"}))
+        .await?;
+
+    let first_act = timeout(WAIT, h.rx.recv())
+        .await?
+        .ok_or("missing CategoryCreateFailed")?;
+    let second_act = timeout(WAIT, h.rx.recv())
+        .await?
+        .ok_or("missing CategoryDeleted")?;
+    assert!(matches!(
+        first_act,
+        Action::Workspace(WorkspaceAction::CategoryCreateFailed {
+            from_modal: true,
+            message,
+            ..
+        }) if message.contains('2')
+    ));
+    assert!(matches!(
+        second_act,
+        Action::Workspace(WorkspaceAction::CategoryDeleted { category_id, .. })
+            if category_id == "cat_1"
     ));
     Ok(())
 }

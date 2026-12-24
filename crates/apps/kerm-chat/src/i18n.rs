@@ -35,6 +35,7 @@ enum ApiLoadReason<'a> {
     TokenMissingScope(Option<&'a str>),
     TokenInvalid(Option<&'a str>),
     Forbidden(Option<&'a str>),
+    Conflict(Option<&'a str>),
     Unprocessable(Option<&'a str>),
     RateLimited,
     Network,
@@ -81,6 +82,7 @@ fn classify_load_error_reason(reason: &LoadErrorReason) -> LoadReasonGroup<'_> {
         LoadErrorReason::Forbidden(d) => {
             LoadReasonGroup::Api(ApiLoadReason::Forbidden(d.as_deref()))
         }
+        LoadErrorReason::Conflict(d) => LoadReasonGroup::Api(ApiLoadReason::Conflict(d.as_deref())),
         LoadErrorReason::Unprocessable(d) => {
             LoadReasonGroup::Api(ApiLoadReason::Unprocessable(d.as_deref()))
         }
@@ -122,6 +124,7 @@ fn format_api_reason(reason: ApiLoadReason<'_>) -> String {
         ApiLoadReason::TokenMissingScope(d) => ("error.token_missing_scope", d),
         ApiLoadReason::TokenInvalid(d) => ("error.token_invalid", d),
         ApiLoadReason::Forbidden(d) => ("error.forbidden", d),
+        ApiLoadReason::Conflict(d) => ("error.conflict", d),
         ApiLoadReason::Unprocessable(d) => ("error.unprocessable", d),
         ApiLoadReason::RateLimited => ("error.rate_limited", None),
         ApiLoadReason::Network => ("error.network", None),

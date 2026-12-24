@@ -213,6 +213,8 @@ pub(crate) enum Overlay {
     NotifySettings(NotifySettingsState),
     ChannelNotify(Box<super::ChannelNotifyState>),
     MoveChannel(Box<super::MoveChannelModalState>),
+    CategoryInput(Box<super::CategoryInputModalState>),
+    CategoryDeleteConfirm(super::CategoryDeleteConfirmState),
     DmPicker(Box<super::DmPickerState>),
     ScheduleModal(Box<super::ScheduleModalState>),
     RemindPicker(Box<super::RemindPickerState>),

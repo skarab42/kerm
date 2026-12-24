@@ -59,7 +59,7 @@ pub const COMMAND_SPECS: &[CommandDef] = &[
     CommandDef {
         name: "category",
         aliases: &[],
-        usage: "/category move <channel> <category>",
+        usage: "/category <create|rename|delete|move> ...",
         takes_arg: true,
         description_key: "",
     },

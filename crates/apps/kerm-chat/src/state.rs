@@ -2,6 +2,7 @@
 
 mod appearance;
 mod broadcast_confirm;
+mod category_crud;
 mod channel_notify;
 mod composer;
 mod dm_picker;
@@ -60,6 +61,7 @@ use uuid::Uuid;
 
 pub(crate) use self::{
     broadcast_confirm::{BroadcastConfirmState, BroadcastSendTarget, PendingBroadcastSend},
+    category_crud::{CategoryDeleteConfirmState, CategoryInputModalState, CategoryInputMode},
     channel_notify::ChannelNotifyState,
     dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey, DraftStore},
@@ -159,6 +161,7 @@ pub(crate) struct AppState {
     pub(crate) active_conferences: Vec<Conference>,
     pub(crate) server_commands: Vec<ServerCommand>,
     pub(crate) reminder_custom_date: bool,
+    pub(crate) sidebar_categories_limit: Option<u32>,
     pub(crate) max_post_size: usize,
     pub(crate) users: HashMap<Uuid, User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
