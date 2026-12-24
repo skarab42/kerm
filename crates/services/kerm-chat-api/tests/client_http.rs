@@ -2451,12 +2451,56 @@ async fn update_channel_categories_sends_batch_put_payload()
         .update_channel_categories(&sub, team_id, &[valid])
         .await?;
     assert_eq!(updated.len(), 1);
-    assert_eq!(updated[0].sorting, CategorySorting::Recent);
+    assert_eq!(updated[0].sorting, Some(CategorySorting::Recent));
     let req = rx.recv()?;
     assert!(req.request_line.contains(&format!(
         "PUT /api/v4/users/me/teams/{team_id}/channels/categories "
     )));
     assert!(req.body.contains(r#""sorting":"recent""#));
+    Ok(())
+}
+
+#[tokio::test]
+async fn update_channel_categories_decodes_real_kchat_partial_response()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::{CategorySorting, models::channel::UpdateChannelCategoryRequest};
+
+    let sub = Subdomain::parse("acme")?;
+    let (team_id, user_id) = (Uuid::from_u128(415), Uuid::from_u128(416));
+    let ch_a = Uuid::parse_str("01a26543-986b-708f-8043-9a6a29663c16")?;
+    let ch_b = Uuid::parse_str("01a26542-387d-72df-ab68-5d35d812ed4e")?;
+    let ch_c = Uuid::parse_str("01a0cca8-3a41-70c9-9c68-a1e6b3f5a939")?;
+    let reqs = vec![UpdateChannelCategoryRequest {
+        id: "01a24be2-e2c1-7269-b49b-3ae17d37aedf".to_owned(),
+        user_id,
+        team_id,
+        kind: "channels".to_owned(),
+        display_name: "Channels".to_owned(),
+        collapsed: false,
+        muted: false,
+        sorting: CategorySorting::Default,
+        channel_ids: vec![ch_a, ch_b],
+    }];
+    // Real kChat batch PUT response omits `type`, `display_name`, `collapsed`, `muted`, `user_id`, `team_id`.
+    let resp = r#"[
+      {"id":"01a24be2-e2c1-7269-b49b-3ae17d37aedf","sorting":null,"channel_ids":["01a26543-986b-708f-8043-9a6a29663c16","01a26542-387d-72df-ab68-5d35d812ed4e"]},
+      {"id":"01a26591-2d6c-708e-9e02-b4f850faa184","sorting":"alpha","channel_ids":["01a0cca8-3a41-70c9-9c68-a1e6b3f5a939"]}
+    ]"#;
+    let (url, rx) = spawn_single_response_server(json_ok_response(resp))?;
+    let updated = make_client(url)?
+        .update_channel_categories(&sub, team_id, &reqs)
+        .await?;
+    assert_eq!(updated.len(), 2);
+    assert_eq!(updated[0].id, "01a24be2-e2c1-7269-b49b-3ae17d37aedf");
+    assert_eq!(updated[0].channel_ids, vec![ch_a, ch_b]);
+    assert_eq!(updated[0].sorting, None);
+    assert_eq!(updated[1].id, "01a26591-2d6c-708e-9e02-b4f850faa184");
+    assert_eq!(updated[1].channel_ids, vec![ch_c]);
+    assert_eq!(updated[1].sorting, Some(CategorySorting::Alphabetical));
+    let req = rx.recv()?;
+    assert!(req.request_line.contains(&format!(
+        "PUT /api/v4/users/me/teams/{team_id}/channels/categories "
+    )));
     Ok(())
 }
 

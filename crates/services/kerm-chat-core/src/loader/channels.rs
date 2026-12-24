@@ -4,8 +4,8 @@
 use kerm_chat_api::{
     ChatClient, Subdomain,
     models::channel::{
-        ChannelCategory, ChannelStats, CreateChannelCategoryRequest, UpdateChannelCategoryRequest,
-        UpdateChannelNotifyPropsRequest, ViewChannelResponse,
+        BatchUpdatedCategory, ChannelCategory, ChannelStats, CreateChannelCategoryRequest,
+        UpdateChannelCategoryRequest, UpdateChannelNotifyPropsRequest, ViewChannelResponse,
     },
 };
 use tracing::info;
@@ -104,7 +104,7 @@ pub async fn update_channel_categories(
     sub: &Subdomain,
     team_id: Uuid,
     cats: &[UpdateChannelCategoryRequest],
-) -> Result<Vec<ChannelCategory>, LoadError> {
+) -> Result<Vec<BatchUpdatedCategory>, LoadError> {
     if cats.is_empty() {
         return Ok(Vec::new());
     }

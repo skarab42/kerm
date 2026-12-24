@@ -10,8 +10,9 @@ use crate::{
     ApiError, Subdomain,
     models::{
         channel::{
-            Channel, ChannelCategory, ChannelStats, CreateChannelCategoryRequest,
-            UpdateChannelCategoryRequest, UpdateChannelNotifyPropsRequest, ViewChannelResponse,
+            BatchUpdatedCategory, Channel, ChannelCategory, ChannelStats,
+            CreateChannelCategoryRequest, UpdateChannelCategoryRequest,
+            UpdateChannelNotifyPropsRequest, ViewChannelResponse,
         },
         post::PostList,
     },
@@ -124,7 +125,10 @@ impl ChatClient {
     /// Batch-updates multiple sidebar channel categories
     /// (`PUT /api/v4/users/me/teams/:teamId/channels/categories`).
     ///
-    /// Short-circuits with an empty vector without hitting the network when `categories` is empty.
+    /// Returns partial [`BatchUpdatedCategory`] records (`id`, `sorting`, `channel_ids`) matching
+    /// real kChat responses, which omit `type`, `display_name`, `collapsed`, `muted`, `user_id`,
+    /// and `team_id`. Short-circuits with an empty vector without hitting the network when
+    /// `categories` is empty.
     ///
     /// # Errors
     ///
@@ -135,7 +139,7 @@ impl ChatClient {
         subdomain: &Subdomain,
         team_id: Uuid,
         categories: &[UpdateChannelCategoryRequest],
-    ) -> Result<Vec<ChannelCategory>, ApiError> {
+    ) -> Result<Vec<BatchUpdatedCategory>, ApiError> {
         if categories.is_empty() {
             return Ok(Vec::new());
         }

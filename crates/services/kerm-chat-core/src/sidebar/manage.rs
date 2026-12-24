@@ -11,7 +11,8 @@ use uuid::Uuid;
 
 pub use self::mutations::{
     CategoryRollbackPatch, SingleCategoryMutation, apply_category_rollback,
-    apply_channels_marked_read, apply_confirmed_categories_update, apply_confirmed_category_create,
+    apply_channels_marked_read, apply_confirmed_batch_categories_update,
+    apply_confirmed_categories_update, apply_confirmed_category_create,
     apply_confirmed_category_delete, apply_confirmed_category_order,
     apply_optimistic_categories_update, apply_optimistic_category_rename,
     apply_optimistic_category_sort,

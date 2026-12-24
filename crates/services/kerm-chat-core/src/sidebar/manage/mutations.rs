@@ -3,7 +3,8 @@
 use std::{collections::HashMap, hash::BuildHasher};
 
 use kerm_chat_api::models::channel::{
-    CategorySorting, Channel, ChannelCategory, ChannelMember, UpdateChannelCategoryRequest,
+    BatchUpdatedCategory, CategorySorting, Channel, ChannelCategory, ChannelMember,
+    UpdateChannelCategoryRequest,
 };
 use uuid::Uuid;
 
@@ -135,6 +136,27 @@ pub fn apply_confirmed_categories_update(
     }
 }
 
+/// Applies partial [`BatchUpdatedCategory`] records returned by kChat's batch
+/// `PUT .../channels/categories` endpoint to `categories` in place.
+///
+/// For each matching category ID, replaces `channel_ids` authoritatively (including emptying it)
+/// and updates `sorting` only when present (`Some`), preserving `kind`, `display_name`,
+/// `collapsed`, `muted`, `user_id`, `team_id`, and existing `sorting` when kChat returns `null`.
+/// Unknown category IDs are ignored.
+pub fn apply_confirmed_batch_categories_update(
+    categories: &mut [ChannelCategory],
+    updated: Vec<BatchUpdatedCategory>,
+) {
+    for entry in updated {
+        if let Some(existing) = categories.iter_mut().find(|c| c.id == entry.id) {
+            existing.channel_ids = entry.channel_ids;
+            if let Some(sorting) = entry.sorting {
+                existing.sorting = sorting;
+            }
+        }
+    }
+}
+
 /// Inserts or replaces a server-confirmed created [`ChannelCategory`] in `categories` and appends
 /// its ID to `order` when not already present.
 pub fn apply_confirmed_category_create(
@@ -201,7 +223,7 @@ mod tests {
     use std::collections::HashMap;
 
     use kerm_chat_api::models::channel::{
-        CategorySorting, Channel, ChannelCategory, ChannelMember,
+        BatchUpdatedCategory, CategorySorting, Channel, ChannelCategory, ChannelMember,
     };
     use uuid::Uuid;
 
@@ -392,5 +414,54 @@ mod tests {
             &[ch1.id]
         ));
         Ok(())
+    }
+
+    #[test]
+    fn apply_confirmed_batch_categories_update_merges_fields_and_preserves_metadata() {
+        let (uid, tid) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let (ch_a, ch_b) = (Uuid::from_u128(10), Uuid::from_u128(11));
+        let mut ops = sample_cat("cat-ops", "custom", "Ops");
+        ops.user_id = Some(uid);
+        ops.team_id = Some(tid);
+        ops.channel_ids = vec![ch_a];
+        ops.muted = true;
+        ops.collapsed = true;
+        ops.sorting = CategorySorting::Alphabetical;
+        let mut ch = sample_cat("cat-ch", "channels", "Channels");
+        ch.channel_ids = vec![ch_b];
+        let mut cats = vec![ops, ch];
+
+        apply_confirmed_batch_categories_update(
+            &mut cats,
+            vec![
+                BatchUpdatedCategory {
+                    id: "cat-ops".to_owned(),
+                    channel_ids: Vec::new(),
+                    sorting: None,
+                },
+                BatchUpdatedCategory {
+                    id: "cat-ch".to_owned(),
+                    channel_ids: vec![ch_a, ch_b],
+                    sorting: Some(CategorySorting::Recent),
+                },
+                BatchUpdatedCategory {
+                    id: "unknown-cat".to_owned(),
+                    channel_ids: vec![ch_a],
+                    sorting: Some(CategorySorting::Manual),
+                },
+            ],
+        );
+
+        assert_eq!(cats.len(), 2);
+        assert_eq!(cats[0].channel_ids, Vec::<Uuid>::new());
+        assert_eq!(cats[0].sorting, CategorySorting::Alphabetical);
+        assert_eq!(
+            (cats[0].kind.as_str(), cats[0].display_name.as_str()),
+            ("custom", "Ops")
+        );
+        assert!(cats[0].collapsed && cats[0].muted);
+        assert_eq!((cats[0].user_id, cats[0].team_id), (Some(uid), Some(tid)));
+        assert_eq!(cats[1].channel_ids, vec![ch_a, ch_b]);
+        assert_eq!(cats[1].sorting, CategorySorting::Recent);
     }
 }

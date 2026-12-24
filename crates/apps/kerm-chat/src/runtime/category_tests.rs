@@ -155,10 +155,13 @@ async fn update_one_category_blocks_subsequent_batch_update_fifo() -> TestResult
 
     let cat_json =
         json!({"id": "cat_ops", "type": "custom", "display_name": "Ops", "collapsed": true});
-    first_req.respond("200 OK", cat_json.clone()).await?;
+    first_req.respond("200 OK", cat_json).await?;
     let second_req = next_request(&h.listener).await?;
     assert!(second_req.line.starts_with(&batch_path));
-    second_req.respond("200 OK", json!([cat_json])).await?;
+    // Real kChat batch PUT returns partial `{id, sorting, channel_ids}` records.
+    let ch_id = Uuid::from_u128(702);
+    let batch_resp = json!([{"id": "cat_ops", "sorting": null, "channel_ids": [ch_id]}]);
+    second_req.respond("200 OK", batch_resp).await?;
 
     let first_act = timeout(WAIT, h.rx.recv())
         .await?
@@ -172,7 +175,11 @@ async fn update_one_category_blocks_subsequent_batch_update_fifo() -> TestResult
     ));
     assert!(matches!(
         second_act,
-        Action::Workspace(WorkspaceAction::CategoriesUpdated { .. })
+        Action::Workspace(WorkspaceAction::CategoriesUpdated { ref categories, .. })
+            if categories.len() == 1
+                && categories[0].id == "cat_ops"
+                && categories[0].sorting.is_none()
+                && categories[0].channel_ids == vec![ch_id]
     ));
     Ok(())
 }
