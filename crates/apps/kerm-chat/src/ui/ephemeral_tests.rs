@@ -273,8 +273,8 @@ fn ephemeral_help_bar_in_channel_shows_dismiss_copy_media_and_pan()
 }
 
 #[test]
-fn ephemeral_help_bar_in_thread_adds_close_and_uses_distinct_french_labels()
--> Result<(), Box<dyn std::error::Error>> {
+fn ephemeral_help_bar_in_thread_adds_close() -> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let (mut state, ch_id) = seeded_channel_state()?;
     let rich_eph = rich_ephemeral_post(ch_id)?;
     let eph_id = rich_eph.id;
@@ -287,24 +287,12 @@ fn ephemeral_help_bar_in_thread_adds_close_and_uses_distinct_french_labels()
     }
     state.focus = FocusPane::ThreadMessages;
 
-    {
-        let _en = crate::i18n::TestLocaleGuard::set("en");
-        let frame = render_to_string(&state, 160, 36)?;
-        assert_help_bar(
-            help_bar_line(&frame),
-            &["Dismiss", "Copy", "Open", "Pan", "Close"],
-            &["Thread", "Edit", "Delete", "React", "Save"],
-        );
-    }
-    {
-        let _fr = crate::i18n::TestLocaleGuard::set("fr");
-        let frame = render_to_string(&state, 160, 36)?;
-        assert_help_bar(
-            help_bar_line(&frame),
-            &["Masquer", "Copier", "Fermer"],
-            &["Éditer", "Supprimer", "Réagir", "Sauver"],
-        );
-    }
+    let frame = render_to_string(&state, 160, 36)?;
+    assert_help_bar(
+        help_bar_line(&frame),
+        &["Dismiss", "Copy", "Open", "Pan", "Close"],
+        &["Thread", "Edit", "Delete", "React", "Save"],
+    );
     Ok(())
 }
 

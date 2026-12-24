@@ -292,8 +292,12 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::significant_drop_tightening,
+        reason = "RAII locale guard must stay held through the French render assertions"
+    )]
     fn renders_channel_notify_saving_error_and_french_states_at_80x24() {
-        let locale = crate::i18n::TestLocaleGuard::set("en");
+        let mut locale = crate::i18n::TestLocaleGuard::set("en");
         let mut state = sample_modal_state();
         if let Overlay::ChannelNotify(modal) = &mut state.overlay {
             modal.saving = true;
@@ -306,8 +310,7 @@ mod tests {
         }
         assert!(render_modal(80, 24, &state).contains("HTTP 500 failed"));
 
-        drop(locale);
-        let _fr = crate::i18n::TestLocaleGuard::set("fr");
+        locale.switch("fr");
         let rendered = render_modal(80, 24, &state);
         assert!(rendered.contains("Mettre en sourdine"));
         assert!(rendered.contains("Notifications bureau"));

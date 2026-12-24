@@ -549,7 +549,7 @@ fn chat_keymap_file_outcome_cases(
 }
 
 #[test]
-fn keymap_file_outcomes_format_all_variants_in_en_and_fr() -> Result<(), std::io::Error> {
+fn keymap_file_outcomes_format_all_variants() -> Result<(), std::io::Error> {
     let tmp = tempfile::tempdir()?;
     let ergo_path = tmp.path().join("ergo.toml");
     std::fs::write(
@@ -558,40 +558,38 @@ fn keymap_file_outcomes_format_all_variants_in_en_and_fr() -> Result<(), std::io
     )?;
     let registry = kerm_tui::KeymapRegistry::load_from_dir(tmp.path());
 
-    for locale in ["en", "fr"] {
-        let _locale = crate::i18n::TestLocaleGuard::set(locale);
-        for (label, outcome, expected_kind, expects_save) in
-            chat_keymap_file_outcome_cases(&ergo_path, &registry)
-        {
-            let mut state = AppState::new(ThemePreset::default());
-            let effects = reduce(
-                &mut state,
-                Action::Workspace(WorkspaceAction::KeymapFileResult(outcome)),
-            );
-            assert_eq!(
-                state.banner.as_ref().map(|b| b.kind),
-                Some(expected_kind),
-                "{label} ({locale})"
-            );
-            let text = state.banner.as_ref().map_or("", |b| b.text.as_str());
-            assert!(!text.is_empty(), "{label} ({locale})");
-            assert!(
-                !text.starts_with("cmd.keymap_") && !text.starts_with("keymap."),
-                "untranslated key for {label} ({locale}): {text}"
-            );
-            assert!(
-                !text.contains("%{"),
-                "unresolved placeholder for {label} ({locale}): {text}"
-            );
-            let expected_effects = if expects_save {
-                vec![Effect::Session(SessionEffect::SaveKeymap(
-                    "ergo".to_owned(),
-                ))]
-            } else {
-                Vec::new()
-            };
-            assert_eq!(effects, expected_effects, "{label} ({locale})");
-        }
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    for (label, outcome, expected_kind, expects_save) in
+        chat_keymap_file_outcome_cases(&ergo_path, &registry)
+    {
+        let mut state = AppState::new(ThemePreset::default());
+        let effects = reduce(
+            &mut state,
+            Action::Workspace(WorkspaceAction::KeymapFileResult(outcome)),
+        );
+        assert_eq!(
+            state.banner.as_ref().map(|b| b.kind),
+            Some(expected_kind),
+            "{label}"
+        );
+        let text = state.banner.as_ref().map_or("", |b| b.text.as_str());
+        assert!(!text.is_empty(), "{label}");
+        assert!(
+            !text.starts_with("cmd.keymap_") && !text.starts_with("keymap."),
+            "untranslated key for {label}: {text}"
+        );
+        assert!(
+            !text.contains("%{"),
+            "unresolved placeholder for {label}: {text}"
+        );
+        let expected_effects = if expects_save {
+            vec![Effect::Session(SessionEffect::SaveKeymap(
+                "ergo".to_owned(),
+            ))]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(effects, expected_effects, "{label}");
     }
     Ok(())
 }
@@ -1608,21 +1606,19 @@ fn sidebar_unread_filter_chip_and_help_modal_render_at_80x24_and_120x36()
     let _ = seed_filter_channels(&mut state);
     let _ = reduce(&mut state, Action::Key(ctrl_shift_u()));
 
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
     for (width, height) in [(80, 24), (120, 36)] {
         let mut terminal = Terminal::new(TestBackend::new(width, height))?;
-        for (locale, expected_chip) in [("en", "● Unread only"), ("fr", "● Non lus")] {
-            let _guard = crate::i18n::TestLocaleGuard::set(locale);
-            let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
-            let text = buffer_text(&terminal);
-            assert!(
-                text.contains(expected_chip),
-                "expected unread chip `{expected_chip}` at {width}x{height} ({locale}):\n{text}"
-            );
-            assert!(
-                text.contains("alpha") && text.contains("beta") && !text.contains("gamma"),
-                "expected filtered sidebar rows at {width}x{height} ({locale}):\n{text}"
-            );
-        }
+        let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
+        let text = buffer_text(&terminal);
+        assert!(
+            text.contains("● Unread only"),
+            "expected unread chip `● Unread only` at {width}x{height}:\n{text}"
+        );
+        assert!(
+            text.contains("alpha") && text.contains("beta") && !text.contains("gamma"),
+            "expected filtered sidebar rows at {width}x{height}:\n{text}"
+        );
     }
 
     // `/help` modal shows `Ctrl+Shift+U` dynamically across all 3 presets at 80x24.

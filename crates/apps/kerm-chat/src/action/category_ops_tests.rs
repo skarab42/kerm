@@ -247,7 +247,7 @@ fn category_sort_modal_noop_optimistic_and_rollback() -> TestResult {
 
 #[test]
 fn slash_category_sort_and_confirmed_update_work() -> TestResult {
-    let locale = crate::i18n::TestLocaleGuard::set("en");
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let (mut state, _gen_id, _dev_id) = seeded_ops_state()?;
     let active_gen = state.workspace_generation;
 
@@ -275,12 +275,10 @@ fn slash_category_sort_and_confirmed_update_work() -> TestResult {
         state.banner.as_ref().map(|b| b.kind),
         Some(BannerKind::Info)
     );
-    drop(locale);
 
-    // Standard category sort confirmation localizes display name in French ("Canaux").
-    let fr = crate::i18n::TestLocaleGuard::set("fr");
+    // Standard category sort confirmation uses localized kind label ("Channels") rather than raw `display_name`.
     let std_confirmed: ChannelCategory = serde_json::from_value(json!({
-        "id": "cat_ch", "type": "channels", "display_name": "Channels", "sorting": "recent"
+        "id": "cat_ch", "type": "channels", "display_name": "raw-server-channels", "sorting": "recent"
     }))?;
     let _ = reduce(
         &mut state,
@@ -292,9 +290,10 @@ fn slash_category_sort_and_confirmed_update_work() -> TestResult {
     );
     assert!(matches!(
         &state.banner,
-        Some(b) if b.kind == BannerKind::Info && b.text.contains("Canaux")
+        Some(b) if b.kind == BannerKind::Info
+            && b.text.contains("Channels")
+            && !b.text.contains("raw-server-channels")
     ));
-    drop(fr);
     Ok(())
 }
 

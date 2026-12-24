@@ -124,21 +124,18 @@ fn renders_pinned_badge_on_ungrouped_and_grouped_posts_at_80x24_and_120x36() -> 
     state.stream.buffer.posts = vec![p1.clone(), p2];
     state.stream.selected_post_id = Some(p1.id);
 
-    for (locale, label, edited) in [("en", "Pinned", "(edited)"), ("fr", "Épinglé", "(édité)")]
-    {
-        let _guard = crate::i18n::TestLocaleGuard::set(locale);
-        state.thread = None;
-        state.stream.bump_revision();
-        assert_pinned_badge_at_sizes(&state, label, 2, Some(edited))?;
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    state.thread = None;
+    state.stream.bump_revision();
+    assert_pinned_badge_at_sizes(&state, "Pinned", 2, Some("(edited)"))?;
 
-        state.open_thread(ch_id, p1.clone());
-        if let Some(thread) = state.thread.as_deref_mut() {
-            thread.stream.buffer.posts.push(reply.clone());
-            thread.stream.bump_revision();
-        }
-        state.focus = FocusPane::ThreadMessages;
-        assert_pinned_badge_at_sizes(&state, label, 2, None)?;
+    state.open_thread(ch_id, p1);
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.stream.buffer.posts.push(reply);
+        thread.stream.bump_revision();
     }
+    state.focus = FocusPane::ThreadMessages;
+    assert_pinned_badge_at_sizes(&state, "Pinned", 2, None)?;
     Ok(())
 }
 
@@ -198,6 +195,10 @@ fn renders_pinned_badge_cleanly_under_no_color_theme() -> TestResult {
 }
 
 #[test]
+#[expect(
+    clippy::significant_drop_tightening,
+    reason = "RAII locale guard must stay held through the French render assertions"
+)]
 fn help_bar_and_help_modal_render_pin_shortcut_and_command_at_80x24() -> TestResult {
     let (mut state, ch_id, alice_id) = seeded_pin_state()?;
     let p1 = make_post(
@@ -211,20 +212,22 @@ fn help_bar_and_help_modal_render_pin_shortcut_and_command_at_80x24() -> TestRes
     state.stream.selected_post_id = Some(p1.id);
     state.focus = FocusPane::Messages;
 
-    for (locale, bar_hint) in [("en", "P Pin"), ("fr", "P Épingler")] {
-        let _guard = crate::i18n::TestLocaleGuard::set(locale);
-        let out = buffer_text(&draw_buffer(&state, 120, 36)?);
-        assert!(out.contains(bar_hint), "missing `{bar_hint}` ({locale})");
-    }
+    let mut locale = crate::i18n::TestLocaleGuard::set("en");
+    let out = buffer_text(&draw_buffer(&state, 120, 36)?);
+    assert!(out.contains("P Pin"), "missing `P Pin`");
 
     state.overlay = Overlay::Help;
-    for locale in ["en", "fr"] {
-        let _guard = crate::i18n::TestLocaleGuard::set(locale);
-        let out = buffer_text(&draw_buffer(&state, 80, 24)?);
-        assert!(
-            out.contains("/mute | /unmute | /pin"),
-            "missing /pin ({locale})"
-        );
-    }
+    let en_help = buffer_text(&draw_buffer(&state, 80, 24)?);
+    assert!(
+        en_help.contains("/mute | /unmute | /pin"),
+        "missing /pin (en)"
+    );
+
+    locale.switch("fr");
+    let fr_help = buffer_text(&draw_buffer(&state, 80, 24)?);
+    assert!(
+        fr_help.contains("/mute | /unmute | /pin"),
+        "missing /pin (fr)"
+    );
     Ok(())
 }

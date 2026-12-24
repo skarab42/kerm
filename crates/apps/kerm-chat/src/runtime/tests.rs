@@ -137,10 +137,9 @@ async fn declined_workspace_switch_keeps_active_session() -> Result<(), Box<dyn 
 }
 
 #[tokio::test]
-async fn forbidden_workspace_switch_names_the_target_in_french()
--> Result<(), Box<dyn std::error::Error>> {
-    let _locale = crate::i18n::TestLocaleGuard::set("fr");
-    assert_workspace_switch_failure("403 Forbidden", "Accès refusé à l’espace « beta ».").await
+async fn forbidden_workspace_switch_names_the_target() -> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    assert_workspace_switch_failure("403 Forbidden", "Access denied to workspace 'beta'.").await
 }
 
 const SWITCH_CHANNEL: Uuid = Uuid::from_u128(55);

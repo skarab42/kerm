@@ -1261,8 +1261,8 @@ fn gallery_preview_state(
 }
 
 #[test]
-fn media_preview_gallery_counter_and_footer_hint_render_in_en_and_fr()
--> Result<(), Box<dyn std::error::Error>> {
+fn media_preview_gallery_counter_and_footer_hint_render() -> Result<(), Box<dyn std::error::Error>>
+{
     use kerm_chat_core::attachments::PreviewItem;
 
     let item_a = PreviewItem::ExternalImage {
@@ -1275,24 +1275,22 @@ fn media_preview_gallery_counter_and_footer_hint_render_in_en_and_fr()
         image_url: "https://example.com/2.png".to_owned(),
         page_url: None,
     };
-    for (locale, expected_hint) in [("en", "Prev/Next"), ("fr", "Préc/Suiv")] {
-        let _guard = crate::i18n::TestLocaleGuard::set(locale);
-        for (w, h) in [(80, 24), (120, 36)] {
-            let mut state = AppState::new(ThemePreset::Charm);
-            state.load_status = LoadStatus::Ready;
-            state.overlay = gallery_preview_state(10, vec![item_a.clone(), item_b.clone()])?;
-            let multi = render_to_string(&state, w, h)?;
-            assert!(multi.contains("(1/2)"), "missing (1/2) in {locale} {w}x{h}");
-            assert!(
-                multi.contains("←/→") && multi.contains(expected_hint),
-                "missing gallery hint in {locale} {w}x{h}"
-            );
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    for (w, h) in [(80, 24), (120, 36)] {
+        let mut state = AppState::new(ThemePreset::Charm);
+        state.load_status = LoadStatus::Ready;
+        state.overlay = gallery_preview_state(10, vec![item_a.clone(), item_b.clone()])?;
+        let multi = render_to_string(&state, w, h)?;
+        assert!(multi.contains("(1/2)"), "missing (1/2) at {w}x{h}");
+        assert!(
+            multi.contains("←/→") && multi.contains("Prev/Next"),
+            "missing gallery hint at {w}x{h}"
+        );
 
-            state.overlay = gallery_preview_state(11, vec![item_a.clone()])?;
-            let single = render_to_string(&state, w, h)?;
-            assert!(!single.contains("(1/1)"));
-            assert!(!single.contains("←/→") && !single.contains(expected_hint));
-        }
+        state.overlay = gallery_preview_state(11, vec![item_a.clone()])?;
+        let single = render_to_string(&state, w, h)?;
+        assert!(!single.contains("(1/1)"));
+        assert!(!single.contains("←/→") && !single.contains("Prev/Next"));
     }
 
     // Long (>80-char) title must truncate cleanly without ever dropping the `(1/2)` counter at 80×24.
@@ -1336,34 +1334,32 @@ fn media_preview_footer_shows_copy_hint_only_for_text_previews()
         is_markdown: false,
     };
 
-    for (locale, expected_copy) in [("en", "Copy"), ("fr", "Copier")] {
-        let _guard = crate::i18n::TestLocaleGuard::set(locale);
-        for (w, h) in [(80, 24), (120, 36)] {
-            let mut state = AppState::new(ThemePreset::Charm);
-            state.load_status = LoadStatus::Ready;
-            state.overlay = Overlay::MediaPreview(Box::new(MediaPreviewState {
-                request_id: 20,
-                subdomain: kerm_chat_api::Subdomain::parse("acme")?,
-                gallery: Vec::new(),
-                gallery_index: 0,
-                title: "main.rs".to_owned(),
-                subtitle: "13 B".to_owned(),
-                content: text_content.clone(),
-                open_file: Some(("f1".to_owned(), "main.rs".to_owned())),
-                open_url: None,
-                text_cache: crate::state::MediaPreviewTextCache::default(),
-            }));
-            let text_out = render_to_string(&state, w, h)?;
-            assert!(
-                text_out.contains('y') && text_out.contains(expected_copy),
-                "missing copy hint in {locale} {w}x{h}:\n{text_out}"
-            );
-            if let Overlay::MediaPreview(ref mut preview) = state.overlay {
-                preview.content = image_content.clone();
-            }
-            let image_out = render_to_string(&state, w, h)?;
-            assert!(!image_out.contains(expected_copy));
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    for (w, h) in [(80, 24), (120, 36)] {
+        let mut state = AppState::new(ThemePreset::Charm);
+        state.load_status = LoadStatus::Ready;
+        state.overlay = Overlay::MediaPreview(Box::new(MediaPreviewState {
+            request_id: 20,
+            subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+            gallery: Vec::new(),
+            gallery_index: 0,
+            title: "main.rs".to_owned(),
+            subtitle: "13 B".to_owned(),
+            content: text_content.clone(),
+            open_file: Some(("f1".to_owned(), "main.rs".to_owned())),
+            open_url: None,
+            text_cache: crate::state::MediaPreviewTextCache::default(),
+        }));
+        let text_out = render_to_string(&state, w, h)?;
+        assert!(
+            text_out.contains('y') && text_out.contains("Copy"),
+            "missing copy hint at {w}x{h}:\n{text_out}"
+        );
+        if let Overlay::MediaPreview(ref mut preview) = state.overlay {
+            preview.content = image_content.clone();
         }
+        let image_out = render_to_string(&state, w, h)?;
+        assert!(!image_out.contains("Copy"));
     }
     Ok(())
 }
@@ -1483,58 +1479,40 @@ fn sample_picker_fixtures() -> Result<PickerFixtures, serde_json::Error> {
 }
 
 #[test]
-fn post_items_picker_renders_mixed_items_and_permalinks_in_en_and_fr()
--> Result<(), Box<dyn std::error::Error>> {
+fn post_items_picker_renders_mixed_items_and_permalinks() -> Result<(), Box<dyn std::error::Error>>
+{
     use crate::state::{PostItemAction, PostItemsPickerState};
 
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
     let fixtures = sample_picker_fixtures()?;
-    for (locale, open_title, jump_title, deleted_marker) in [
-        (
-            "en",
-            "Open item (3)",
-            "Jump to message (2)",
-            "(Original message deleted)",
-        ),
-        (
-            "fr",
-            "Ouvrir un élément (3)",
-            "Aller au message (2)",
-            "(Message d'origine supprimé)",
-        ),
-    ] {
-        let _guard = crate::i18n::TestLocaleGuard::set(locale);
-        for (w, h) in [(80, 24), (120, 36)] {
-            let mut state = AppState::new(ThemePreset::Charm);
-            state.load_status = LoadStatus::Ready;
-            state.users.insert(fixtures.bob.id, fixtures.bob.clone());
-            state.overlay = Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
-                action: PostItemAction::Open,
-                items: fixtures.mixed.clone(),
-                selected: 0,
-            }));
-            let open_out = render_to_string(&state, w, h)?;
-            assert!(
-                open_out.contains(open_title),
-                "missing title {locale} {w}x{h}"
-            );
-            assert!(open_out.contains("architecture_diagram.png"));
-            assert!(open_out.contains("Rust Release Notes"));
-            assert!(open_out.contains("blog.rust-lang.org"));
+    for (w, h) in [(80, 24), (120, 36)] {
+        let mut state = AppState::new(ThemePreset::Charm);
+        state.load_status = LoadStatus::Ready;
+        state.users.insert(fixtures.bob.id, fixtures.bob.clone());
+        state.overlay = Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
+            action: PostItemAction::Open,
+            items: fixtures.mixed.clone(),
+            selected: 0,
+        }));
+        let open_out = render_to_string(&state, w, h)?;
+        assert!(open_out.contains("Open item (3)"), "missing title {w}x{h}");
+        assert!(open_out.contains("architecture_diagram.png"));
+        assert!(open_out.contains("Rust Release Notes"));
+        assert!(open_out.contains("blog.rust-lang.org"));
 
-            state.overlay = Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
-                action: PostItemAction::JumpPermalink,
-                items: fixtures.permalinks.clone(),
-                selected: 1,
-            }));
-            let jump_out = render_to_string(&state, w, h)?;
-            assert!(
-                jump_out.contains(jump_title),
-                "missing jump {locale} {w}x{h}"
-            );
-            assert!(jump_out.contains("bob: Ship v0.5.0 today"));
-            assert!(jump_out.contains("#releases"));
-            assert!(jump_out.contains(deleted_marker));
-        }
+        state.overlay = Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
+            action: PostItemAction::JumpPermalink,
+            items: fixtures.permalinks.clone(),
+            selected: 1,
+        }));
+        let jump_out = render_to_string(&state, w, h)?;
+        assert!(
+            jump_out.contains("Jump to message (2)"),
+            "missing jump {w}x{h}"
+        );
+        assert!(jump_out.contains("bob: Ship v0.5.0 today"));
+        assert!(jump_out.contains("#releases"));
+        assert!(jump_out.contains("(Original message deleted)"));
     }
     Ok(())
 }

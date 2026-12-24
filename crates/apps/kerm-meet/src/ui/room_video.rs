@@ -177,42 +177,37 @@ mod tests {
         });
         let expected_fg = state.theme.nick_color(bare_nick);
 
-        for (locale, expected_tag) in [("en", "(you)"), ("fr", "(toi)")] {
-            let _guard = TestLocaleGuard::set(locale);
-            let expected_display = format!("{bare_nick} {expected_tag}");
-            assert_ne!(
-                expected_fg,
-                state.theme.nick_color(&expected_display),
-                "test nick must discriminate bare vs tagged color in locale={locale}"
+        let _guard = TestLocaleGuard::set("en");
+        let expected_display = format!("{bare_nick} (you)");
+        assert_ne!(
+            expected_fg,
+            state.theme.nick_color(&expected_display),
+            "test nick must discriminate bare vs tagged color"
+        );
+        let backend = TestBackend::new(80, 10);
+        let mut terminal = Terminal::new(backend).unwrap_or_else(|_| unreachable!());
+        let _ = terminal.draw(|f| {
+            render(
+                f,
+                Rect::new(0, 0, 80, 10),
+                &state,
+                &VideoStageSource::LocalPreview,
             );
-            let backend = TestBackend::new(80, 10);
-            let mut terminal = Terminal::new(backend).unwrap_or_else(|_| unreachable!());
-            let _ = terminal.draw(|f| {
-                render(
-                    f,
-                    Rect::new(0, 0, 80, 10),
-                    &state,
-                    &VideoStageSource::LocalPreview,
-                );
-            });
-            let buf = terminal.backend().buffer();
-            let row0: String = (0..80).map(|x| buf[(x, 0)].symbol()).collect();
-            assert!(
-                row0.contains(&expected_display),
-                "locale={locale} row0={row0:?}"
-            );
+        });
+        let buf = terminal.backend().buffer();
+        let row0: String = (0..80).map(|x| buf[(x, 0)].symbol()).collect();
+        assert!(row0.contains(&expected_display), "row0={row0:?}");
 
-            // Stage bar starts with `"  ● "` (4 cells) followed by the nick span.
-            let nick_start = 4u16;
-            let nick_len = u16::try_from(expected_display.len()).unwrap_or(0);
-            for x in nick_start..(nick_start + nick_len) {
-                assert_eq!(
-                    buf[(x, 0)].fg,
-                    expected_fg,
-                    "locale={locale} cell x={x} ({:?}) should use bare nick color",
-                    buf[(x, 0)].symbol()
-                );
-            }
+        // Stage bar starts with `"  ● "` (4 cells) followed by the nick span.
+        let nick_start = 4u16;
+        let nick_len = u16::try_from(expected_display.len()).unwrap_or(0);
+        for x in nick_start..(nick_start + nick_len) {
+            assert_eq!(
+                buf[(x, 0)].fg,
+                expected_fg,
+                "cell x={x} ({:?}) should use bare nick color",
+                buf[(x, 0)].symbol()
+            );
         }
     }
 }

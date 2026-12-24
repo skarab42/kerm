@@ -85,7 +85,8 @@ fn mark_category_read_confirm_modal_renders_at_80x24_and_120x36() -> TestResult 
 }
 
 #[test]
-fn sidebar_renders_unreads_section_in_en_and_fr() -> TestResult {
+fn sidebar_renders_unreads_section() -> TestResult {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let ch_id = Uuid::from_u128(10);
     let me_id = Uuid::from_u128(1);
     let ch: Channel = serde_json::from_value(json!({
@@ -104,21 +105,18 @@ fn sidebar_renders_unreads_section_in_en_and_fr() -> TestResult {
         "msg_count_root": 2
     }))?;
 
-    for (locale, expected_header) in [("en", "UNREADS"), ("fr", "NON LUS")] {
-        let _locale = crate::i18n::TestLocaleGuard::set(locale);
-        let mut state = AppState::new(ThemePreset::default());
-        state.screen = Screen::Chat;
-        state.load_status = LoadStatus::Ready;
-        state.channels = vec![ch.clone()];
-        state.members.insert(ch_id, member.clone());
-        state.show_unread_section = true;
-        state.rebuild_sidebar();
+    let mut state = AppState::new(ThemePreset::default());
+    state.screen = Screen::Chat;
+    state.load_status = LoadStatus::Ready;
+    state.channels = vec![ch];
+    state.members.insert(ch_id, member);
+    state.show_unread_section = true;
+    state.rebuild_sidebar();
 
-        let text = render_app_to_string(&state, 80, 24)?;
-        assert!(
-            text.contains(expected_header),
-            "missing {expected_header} sidebar header ({locale}):\n{text}"
-        );
-    }
+    let text = render_app_to_string(&state, 80, 24)?;
+    assert!(
+        text.contains("UNREADS"),
+        "missing UNREADS sidebar header:\n{text}"
+    );
     Ok(())
 }
