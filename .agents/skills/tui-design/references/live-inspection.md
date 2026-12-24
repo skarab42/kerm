@@ -6,17 +6,33 @@
 
 ## 1. Build Once
 
-Build both the target binary and `tui-pilot` before starting a session so each command executes in `< 20 ms`:
+Build the target app, the offline mock server (recommended for repeatable UX/theme audits), and `tui-pilot` before starting a session so each command executes in `< 20 ms`:
 
 ```powershell
-cargo build -p kerm-chat -p xtask --features tui-pilot --bin tui-pilot
+cargo build -p kerm-chat -p kerm-chat-mock -p xtask --features tui-pilot --bin tui-pilot
 ```
 
-On Windows, the compiled binaries live at `.\target\debug\tui-pilot.exe` and `.\target\debug\kerm-chat.exe` (on Unix: `./target/debug/tui-pilot` and `./target/debug/kerm-chat`).
+On Windows, the compiled binaries live at `.\target\debug\tui-pilot.exe`, `.\target\debug\kerm-chat.exe`, and `.\target\debug\kerm-chat-mock.exe` (on Unix: `./target/debug/...`).
 
 ---
 
-## 2. Session Lifecycle & Commands
+## 2. Offline Mock Mode (Default) vs Live Account Mode
+
+- **Offline deterministic mode (recommended by default):** Run `kerm-chat-mock` (in-memory kChat v4 REST + Pusher v7 WebSocket server seeded with 6 users, 5 channels, 3 DMs, categories, threads, drafts, saved posts, and custom emojis) and pass `--config-dir` to `kerm-chat` so your real config/keyring is never touched:
+  ```powershell
+  $mockLog = ".\target\tui-pilot\mock.env"
+  New-Item -ItemType Directory -Force -Path ".\target\tui-pilot\cfg" | Out-Null
+  $mock = Start-Process .\target\debug\kerm-chat-mock.exe -RedirectStandardOutput $mockLog -PassThru -WindowStyle Hidden
+  # Wait briefly until mock.env has KERM_CHAT_API_URL / KERM_CHAT_WS_URL / KERM_API_TOKEN
+  Start-Sleep -Milliseconds 300
+  .\target\debug\tui-pilot.exe start --cols 120 --rows 36 --env-file $mockLog -- .\target\debug\kerm-chat.exe --config-dir .\target\tui-pilot\cfg
+  ```
+  Remember to stop `$mock` (`Stop-Process -Id $mock.Id`) right after `tui-pilot stop`.
+- **Live account mode (when verifying real Infomaniak API / Pusher behavior):** Pass `--env-file .env.agent` to `start` instead of `kerm-chat-mock`. Never read, print, or commit `.env.agent`, and avoid capturing private tokens on screen.
+
+---
+
+## 3. Session Lifecycle & Commands
 
 All commands accept `--session <name>` (default: `default`) so multiple TUIs can run concurrently.
 
@@ -33,17 +49,13 @@ All commands accept `--session <name>` (default: `default`) so multiple TUIs can
 | `screenshot --out <path.png> [--bg dark\|light]` | Render the current screen to a PNG image (with geometric box-drawing + monospace font) and print its path. |
 | `stop` | Terminate the child process and shut down the daemon cleanly. |
 
-> **Secret Hygiene:** Pass `--env-file .env.agent` to `start` when testing live kChat with the agent account. Never read, print, or commit `.env.agent`, and avoid capturing private tokens on screen.
-
----
-
-## 3. Standard Senior UX / Accessibility Audit Loop
+## 4. Standard Senior UX / Accessibility Audit Loop
 
 Follow the **Observe → Inspect → Act → Verify → Stop** loop:
 
 1. **Boot & Stabilize (`120×36`):**
+   Launch `kerm-chat` via `tui-pilot start` (using `kerm-chat-mock` + isolated `--config-dir` as shown in §2, or `--env-file .env.agent` for live checks), then wait for the initial frame:
    ```powershell
-   .\target\debug\tui-pilot.exe start --cols 120 --rows 36 --env-file .env.agent -- .\target\debug\kerm-chat.exe
    .\target\debug\tui-pilot.exe wait --stable-ms 400 --timeout-ms 15000
    ```
 2. **Capture Visual + Contrast Baseline (Dark & Light):**
@@ -74,7 +86,7 @@ Follow the **Observe → Inspect → Act → Verify → Stop** loop:
 
 ---
 
-## 4. Accessibility & UX Evaluation Rubric
+## 5. Accessibility & UX Evaluation Rubric
 
 When reviewing `screenshot` PNGs and `snapshot --json` contrast reports, flag:
 - **WCAG Contrast:** Any primary or secondary text pair below **4.5:1** (AA) on `dark` or `light` backgrounds (note: ambient dividers are excluded automatically; dim/tertiary hints should stay legible and never fall below ~3.0:1).

@@ -73,5 +73,5 @@ Load only the reference file(s) relevant to the current task — never load all 
 
 ### 4. Live Visual, Ergonomics & Accessibility Audit (`tui-pilot`)
 1. Read `references/live-inspection.md` plus `references/review-checklist.md`.
-2. Build `tui-pilot` and the target app once, start a live PTY session, capture **PNG screenshots** (inspected visually via `read_file`) and **JSON snapshots** (including WCAG 2.1 contrast ratios) across `120×36` and `80×24` in both `dark` and `light` backgrounds.
-3. Exercise real user journeys (keyboard navigation, modals, mouse click/scroll, live resize) and always `stop` the session before reporting findings.
+2. Prefer the deterministic offline mock server (`kerm-chat-mock` + isolated `--config-dir`) for repeatable UX/theme audits (or `.env.agent` for live-server checks). Capture **PNG screenshots** (inspected visually via `read_file`) and **JSON snapshots** (including WCAG 2.1 contrast ratios) across `120×36` and `80×24` in both `dark` and `light` backgrounds.
+3. Exercise real user journeys (keyboard navigation, modals, mouse click/scroll, live resize) and always `stop` the session (and mock server) before reporting findings.
