@@ -176,6 +176,11 @@ no_mic = "Aucun microphone disponible — micro maintenu coupé (écoute seule)"
 mic_lost = "Échec du microphone — passage en écoute seule (appuie sur a pour changer)"
 audio_lost = "Échec du périphérique audio — audio indisponible (appuie sur a pour changer)"
 no_camera = "Aucune webcam disponible — caméra maintenue coupée"
+invalid_endpoint_url = "URL %{flag} invalide : %{detail}"
+invalid_endpoint_scheme = "URL %{flag} invalide : le schéma doit être %{expected}://."
+invalid_endpoint_host = "URL %{flag} invalide : l'hôte doit être une adresse locale (localhost, 127.0.0.1 ou [::1])."
+invalid_endpoint_credentials = "URL %{flag} invalide : identifiants non autorisés dans l'URL."
+empty_config_dir = "Chemin --config-dir invalide : le chemin ne peut pas être vide."
 dismiss = "Esc"
 
 [notify]

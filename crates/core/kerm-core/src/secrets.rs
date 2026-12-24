@@ -127,6 +127,21 @@ impl SecretStore {
         }
     }
 
+    /// Creates an isolated [`SecretStore`] that never touches the OS keyring or CWD `./.env`.
+    ///
+    /// Token resolution checks only process environment variables and `<config_dir>/.env`;
+    /// persistence and clearing operate exclusively on `<config_dir>/.env`.
+    #[must_use]
+    pub const fn isolated(paths: KermPaths) -> Self {
+        Self {
+            paths,
+            backend: AuthBackend::Env,
+            keyring: KeyringProvider::Disabled,
+            env: EnvSource::Process,
+            local_dotenv: LocalDotenv::Disabled,
+        }
+    }
+
     /// Returns the path to `<config_dir>/kerm/.env`.
     #[must_use]
     pub fn env_path(&self) -> std::path::PathBuf {

@@ -171,10 +171,13 @@ pub fn build_xmpp_ws_url(
         ));
     }
     let token = jwt.map(str::trim).filter(|t| !t.is_empty());
-    if token.is_some() && url.scheme() != "wss" {
+    if token.is_some()
+        && url.scheme() != "wss"
+        && kerm_core::parse_loopback_url(base, "ws", false).is_err()
+    {
         return Err(MeetRtError::invalid_input(
             "ws_base",
-            "must use wss:// when a JWT token is provided",
+            "must use wss:// (or loopback ws://) when a JWT token is provided",
         ));
     }
     {
@@ -206,7 +209,36 @@ pub fn is_allowed_colibri_ws_url(raw: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_allowed_colibri_ws_url;
+    use super::{RoomName, build_xmpp_ws_url, is_allowed_colibri_ws_url};
+
+    #[test]
+    fn xmpp_ws_url_allows_jwt_on_wss_and_loopback_ws_only() -> Result<(), crate::MeetRtError> {
+        let room = RoomName::parse("acme-general")?;
+        for base in [
+            "wss://kmeet.infomaniak.com/xmpp-websocket",
+            "ws://127.0.0.1:8080/xmpp-websocket",
+            "ws://localhost:8080/xmpp-websocket",
+            "ws://[::1]:8080/xmpp-websocket",
+        ] {
+            let url = build_xmpp_ws_url(base, &room, Some("kerm-demo-meet-jwt"))?;
+            assert_eq!(
+                url.query(),
+                Some("room=acme-general&token=kerm-demo-meet-jwt")
+            );
+        }
+
+        for rejected in [
+            "ws://example.com/xmpp-websocket",
+            "ws://192.168.1.5:8080/xmpp-websocket",
+            "ws://user:pass@127.0.0.1:8080/xmpp-websocket",
+        ] {
+            assert!(
+                build_xmpp_ws_url(rejected, &room, Some("kerm-demo-meet-jwt")).is_err(),
+                "expected {rejected} with JWT to be rejected"
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn colibri_ws_url_accepts_wss_only() {

@@ -156,21 +156,40 @@ const fn is_false(value: &bool) -> bool {
 #[derive(Debug, Clone)]
 pub struct ConfigStore {
     paths: KermPaths,
+    isolated: bool,
 }
 
 impl ConfigStore {
     /// Resolves the OS-appropriate `kerm` configuration directory.
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            paths: KermPaths::resolve(),
-        }
+        Self::from_paths(KermPaths::resolve())
     }
 
     /// Creates a [`ConfigStore`] backed by explicit [`KermPaths`].
     #[must_use]
     pub const fn from_paths(paths: KermPaths) -> Self {
-        Self { paths }
+        Self::with_isolation(paths, false)
+    }
+
+    /// Creates an isolated [`ConfigStore`] backed by `paths` that never accesses the host OS
+    /// keyring or CWD `./.env` (reading/writing secrets exclusively via `<config_dir>/.env` and
+    /// process environment variables).
+    #[must_use]
+    pub const fn isolated(paths: KermPaths) -> Self {
+        Self::with_isolation(paths, true)
+    }
+
+    const fn with_isolation(paths: KermPaths, isolated: bool) -> Self {
+        Self { paths, isolated }
+    }
+
+    fn secret_store(&self, backend: AuthBackend) -> SecretStore {
+        if self.isolated {
+            SecretStore::isolated(self.paths.clone())
+        } else {
+            SecretStore::new(self.paths.clone(), backend)
+        }
     }
 
     /// Returns the path to `<config_dir>/kerm/.env`.
@@ -279,7 +298,7 @@ impl ConfigStore {
     #[must_use]
     pub fn resolve_token(&self) -> Option<String> {
         let auth = self.load_config().auth;
-        SecretStore::new(self.paths.clone(), auth.backend).resolve_token(SERVICE_ID)
+        self.secret_store(auth.backend).resolve_token(SERVICE_ID)
     }
 
     /// Persists `[auth] backend` into `<config_dir>/kerm/config.toml` while preserving
@@ -306,7 +325,8 @@ impl ConfigStore {
         backend: AuthBackend,
         token: &BearerToken,
     ) -> Result<(), CoreError> {
-        SecretStore::new(self.paths.clone(), backend).save_token_for_service(SERVICE_ID, token)?;
+        self.secret_store(backend)
+            .save_token_for_service(SERVICE_ID, token)?;
         Ok(())
     }
 
@@ -317,7 +337,8 @@ impl ConfigStore {
     /// Returns an error if clearing the OS keyring or `.env` file fails.
     pub fn clear_token(&self) -> Result<ClearTokenReport, CoreError> {
         let auth = self.load_config().auth;
-        let report = SecretStore::new(self.paths.clone(), auth.backend)
+        let report = self
+            .secret_store(auth.backend)
             .clear_token_for_service(SERVICE_ID)?;
         Ok(report)
     }
@@ -346,7 +367,7 @@ mod tests {
     fn test_store() -> Result<(TempDir, KermPaths, ConfigStore), std::io::Error> {
         let dir = tempfile::tempdir()?;
         let paths = KermPaths::from_dir(dir.path().to_path_buf(), false);
-        Ok((dir, paths.clone(), ConfigStore { paths }))
+        Ok((dir, paths.clone(), ConfigStore::from_paths(paths)))
     }
 
     #[test]
@@ -561,6 +582,31 @@ mod tests {
             chat_table.get("custom_flag").and_then(toml::Value::as_str),
             Some("keep")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn isolated_config_store_never_touches_keyring_even_with_keyring_or_auto_backend()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let paths = KermPaths::from_dir(dir.path().to_path_buf(), true);
+        let store = ConfigStore::isolated(paths.clone());
+
+        // Even when config.toml requests Keyring or Auto, isolated store writes/clears only .env.
+        store.save_auth_backend(AuthBackend::Keyring)?;
+        let token = kerm_core::BearerToken::parse("isolated-chat-token")?;
+        store.save_token_with_backend(AuthBackend::Keyring, &token)?;
+        assert!(
+            std::fs::read_to_string(paths.env_path())?
+                .contains("KERM_API_TOKEN=isolated-chat-token")
+        );
+
+        store.save_auth_backend(AuthBackend::Auto)?;
+        let report = store.clear_token()?;
+        assert!(!report.cleared_keyring);
+        assert!(report.cleared_env_file);
+        assert!(!paths.env_path().exists());
+
         Ok(())
     }
 }

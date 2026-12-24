@@ -14,6 +14,7 @@ mod draft_tasks;
 #[cfg(test)]
 mod draft_tests;
 mod effects;
+mod endpoints;
 mod error_map;
 mod hd_preview;
 mod mark_all_read_task;
@@ -54,6 +55,7 @@ use kerm_tui::{
 use tokio::sync::mpsc;
 use tracing::info;
 
+pub(crate) use self::endpoints::EndpointOverrides;
 #[cfg(test)]
 use self::render_fix::collect_chat_line_tails;
 use self::{
@@ -89,6 +91,7 @@ pub(crate) async fn run(
     (user_config, tui_prefs): (UserConfig, TuiPreferences),
     registries: (ThemeRegistry, KeymapRegistry),
     initial_token: Option<String>,
+    endpoints: EndpointOverrides,
 ) -> Result<()> {
     let mut session = TerminalSession::enter_with_mouse(tui_prefs.mouse_capture)?;
     let (state, ctx, rx) = init_runtime_session(
@@ -96,6 +99,7 @@ pub(crate) async fn run(
         (user_config, tui_prefs),
         registries,
         initial_token.as_deref(),
+        endpoints,
     );
     run_loop(&mut session, state, ctx, rx).await
 }

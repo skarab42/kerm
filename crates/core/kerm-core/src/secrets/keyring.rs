@@ -16,7 +16,7 @@ pub(super) const KEYRING_SERVICE: &str = SUITE_DIR_NAME;
 pub(super) enum KeyringProvider {
     /// Use the host OS native credential store.
     Native,
-    /// Host OS keyring disabled for isolated directory paths (`KermPaths::from_dir`).
+    /// Host OS keyring disabled for isolated directory paths (`KermPaths::from_dir` / `--config-dir`).
     Disabled,
     /// Use an injected store (used by tests with `keyring_core::mock::Store`).
     #[cfg(any(test, feature = "test-utils"))]
@@ -41,6 +41,9 @@ impl KeyringProvider {
     }
 
     pub(super) fn resolve_token(&self, svc_key: &str) -> Option<String> {
+        if matches!(self, Self::Disabled) {
+            return None;
+        }
         let store = match self.open() {
             Ok(store) => store,
             Err(err) => {
@@ -66,7 +69,9 @@ impl KeyringProvider {
         backend: AuthBackend,
         svc_key: &str,
     ) -> Result<bool, CoreError> {
-        if backend == AuthBackend::Env {
+        if backend == AuthBackend::Env
+            || (matches!(self, Self::Disabled) && backend != AuthBackend::Keyring)
+        {
             return Ok(false);
         }
         let store = match self.open() {

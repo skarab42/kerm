@@ -607,3 +607,45 @@ fn strip_credential_env_vars_removes_known_and_matches_dynamic_service_vars() {
     )));
     assert!(!super::is_dynamic_service_token_var(OsStr::new("PATH")));
 }
+
+#[test]
+fn isolated_secret_store_ignores_cwd_dotenv_and_keyring() -> Result<(), CoreError> {
+    let dir = tempfile::tempdir()?;
+    let cwd_dir = tempfile::tempdir()?;
+    let cwd_env = cwd_dir.path().join(".env");
+    std::fs::write(&cwd_env, "KERM_API_TOKEN=real-cwd-secret\n")?;
+
+    let paths = KermPaths::from_dir(dir.path().to_path_buf(), true);
+    let non_isolated = SecretStore::new(paths.clone(), AuthBackend::Env)
+        .with_env_lookup(|_| None)
+        .with_local_dotenv(Some(cwd_env.clone()));
+    assert_eq!(
+        non_isolated.resolve_token("isolated_test").as_deref(),
+        Some("real-cwd-secret")
+    );
+
+    let isolated = SecretStore::isolated(paths.clone()).with_env_lookup(|_| None);
+    // Ignores CWD ./.env and never touches OS keyring.
+    assert!(isolated.local_dotenv.path().is_none());
+    assert_eq!(isolated.resolve_token("isolated_test"), None);
+
+    // Persists and resolves exclusively inside <config_dir>/.env.
+    let demo_token = BearerToken::parse("demo-isolated-token")?;
+    isolated.save_token_for_service("isolated_test", &demo_token)?;
+    assert_eq!(
+        isolated.resolve_token("isolated_test").as_deref(),
+        Some("demo-isolated-token")
+    );
+    assert!(
+        std::fs::read_to_string(paths.env_path())?.contains("KERM_API_TOKEN=demo-isolated-token")
+    );
+
+    // Clearing removes only <config_dir>/.env and never touches OS keyring or CWD ./.env.
+    let report = isolated.clear_token_for_service("isolated_test")?;
+    assert!(!report.cleared_keyring);
+    assert!(report.cleared_env_file);
+    assert!(!paths.env_path().exists());
+    assert!(cwd_env.exists());
+
+    Ok(())
+}

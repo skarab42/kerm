@@ -499,6 +499,12 @@ unprocessable = "Invalid request (HTTP 422): check the input values and retry."
 rate_limited = "Rate limited by Infomaniak API — wait a moment and retry."
 network = "Network error: unable to reach kchat.infomaniak.com."
 draft_delete_failed = "Failed to delete draft on server — press [d] in DRAFTS to retry."
+invalid_endpoint_url = "Invalid %{flag} URL: %{detail}"
+invalid_endpoint_scheme = "Invalid %{flag} URL: scheme must be %{expected}://."
+invalid_endpoint_host = "Invalid %{flag} URL: host must be a loopback address (localhost, 127.0.0.1, or [::1])."
+invalid_endpoint_credentials = "Invalid %{flag} URL: username and password are not allowed."
+invalid_endpoint_query_fragment = "Invalid %{flag} URL: query string and fragment are not allowed."
+empty_config_dir = "Invalid --config-dir path: directory path cannot be empty."
 
 [notify]
 title = "Notifications"

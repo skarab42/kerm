@@ -1,0 +1,45 @@
+# Split-screen Right Pane (732x760): Alice starting on a real shell (`alice@workstation ~ $`), launching `kerm-meet`, and joining `acme-alice` live with Alex.
+# Recorded concurrently with `meet-alex.tape` against the same `KERM_MEET_WS_URL` (`--no-seed-peers`).
+
+Source studio/tapes/_remotion-split.tape
+
+Output studio/remotion/public/captures/meet-split-alice.mp4
+
+Hide
+Type@5ms "function prompt { 'alice@workstation ~ $ ' }; function kerm-meet { & $env:KERM_MEET_BIN --nick 'Alice' --lang en --theme charm --keymap default --log-file (Join-Path $env:KERM_MEET_CONFIG_DIR 'kerm-meet-alice.log') @args }; Clear-Host"
+Enter
+Sleep 3.5s
+Show
+
+# Real shell prompt hold before calmly launching `kerm-meet`
+Sleep 1.0s
+Type "kerm-meet"
+Sleep 900ms
+Enter
+
+# Standalone Lobby hold before typing matching room slug `acme-alice`
+Sleep 1.6s
+Type "acme-alice"
+Sleep 1.0s
+Enter
+
+# Joined 1-on-1 room (`PARTICIPANTS (2): Alex, Alice`) — Alex's animated portrait is live while Alice's camera is OFF
+Sleep 2.0s
+
+# Turn Alice's camera ON (`v`) -> Alex's left pane immediately lights up with Alice's animated portrait
+Type "v"
+Sleep 1.6s
+
+# Focus room chat composer and send a live message to Alex
+Tab
+Sleep 400ms
+Type "Hey Alex! Crystal clear from the CLI."
+Sleep 800ms
+Enter
+
+# Hold while receiving Alex's raised hand (`[!]`) + live reply
+Sleep 5.8s
+
+# Clean exit (trimmed out by Remotion's `trimAfter` during the final hold)
+Ctrl+C
+Sleep 200ms

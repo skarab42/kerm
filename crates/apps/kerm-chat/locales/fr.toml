@@ -499,6 +499,12 @@ unprocessable = "Requête invalide (HTTP 422) : vérifie les valeurs saisies et 
 rate_limited = "Limite de requêtes Infomaniak atteinte — réessaie dans un instant."
 network = "Erreur réseau : impossible de joindre kchat.infomaniak.com."
 draft_delete_failed = "Échec de la suppression du brouillon sur le serveur — appuie sur [d] dans BROUILLONS pour réessayer."
+invalid_endpoint_url = "URL %{flag} invalide : %{detail}"
+invalid_endpoint_scheme = "URL %{flag} invalide : le schéma doit être %{expected}://."
+invalid_endpoint_host = "URL %{flag} invalide : l'hôte doit être une adresse locale (localhost, 127.0.0.1 ou [::1])."
+invalid_endpoint_credentials = "URL %{flag} invalide : identifiants non autorisés dans l'URL."
+invalid_endpoint_query_fragment = "URL %{flag} invalide : paramètres de requête et fragments non autorisés."
+empty_config_dir = "Chemin --config-dir invalide : le chemin ne peut pas être vide."
 
 [notify]
 title = "Notifications"

@@ -5,6 +5,7 @@ pub mod config;
 pub mod error;
 pub mod fs_security;
 pub mod http;
+pub mod loopback;
 pub mod meet_handoff;
 pub mod secrets;
 pub mod tls;
@@ -22,6 +23,7 @@ pub use http::{
     ApiEnvelopeError, BoundedBodyError, build_http_client, http_client_builder, parse_retry_after,
     read_response_body_bounded,
 };
+pub use loopback::{LoopbackUrlError, parse_loopback_url};
 pub use meet_handoff::{
     ENV_MEET_JWT, MAX_MEET_DISPLAY_NAME_LEN, MEET_ARG_FROM_CHAT, MEET_ARG_NICK, MEET_ARG_SUBJECT,
     MEET_FLAG_FROM_CHAT, MEET_FLAG_NICK, MEET_FLAG_SUBJECT, MeetDisplayNameError,

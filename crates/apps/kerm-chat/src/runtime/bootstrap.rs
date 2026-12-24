@@ -11,7 +11,8 @@ use tokio::sync::mpsc;
 use tracing::warn;
 
 use super::{
-    ACTION_CHANNEL_CAPACITY, context::RuntimeContext, session_effects::spawn_workspace_load,
+    ACTION_CHANNEL_CAPACITY, EndpointOverrides, context::RuntimeContext,
+    session_effects::spawn_workspace_load,
 };
 use crate::{
     action::Action,
@@ -23,6 +24,7 @@ pub(super) fn init_runtime_session(
     (user_config, tui_prefs): (UserConfig, TuiPreferences),
     (theme_registry, keymap_registry): (ThemeRegistry, KeymapRegistry),
     initial_token: Option<&str>,
+    endpoints: EndpointOverrides,
 ) -> (AppState, RuntimeContext, mpsc::Receiver<Action>) {
     let env_display = store.env_path().display().to_string();
     let (tx, rx) = mpsc::channel::<Action>(ACTION_CHANNEL_CAPACITY);
@@ -30,6 +32,7 @@ pub(super) fn init_runtime_session(
         &env_display,
         initial_token,
         user_config.workspace.clone(),
+        &endpoints,
         &tx,
     );
     state.auth_backend = user_config.auth.backend;
@@ -48,7 +51,26 @@ pub(super) fn init_runtime_session(
     }
     state.seed_command_history(store.load_command_history(crate::command::is_persistable_command));
     state.update_check = user_config.ui.update_check;
-    let update_state_path = kerm_tui::UiConfigStore::kerm_paths(&store).update_state_path();
+    if !endpoints.is_overridden() {
+        init_update_checks(&store, &mut state, &user_config, &tx);
+    }
+    let ctx = RuntimeContext::new(
+        (api, endpoints),
+        store,
+        (user_config, tui_prefs),
+        tx,
+        state.notify_caps,
+    );
+    (state, ctx, rx)
+}
+
+fn init_update_checks(
+    store: &ConfigStore,
+    state: &mut AppState,
+    user_config: &UserConfig,
+    tx: &mpsc::Sender<Action>,
+) {
+    let update_state_path = kerm_tui::UiConfigStore::kerm_paths(store).update_state_path();
     if let Some(changelog) =
         kerm_core::update::take_startup_changelog(&update_state_path, env!("CARGO_PKG_VERSION"))
     {
@@ -63,8 +85,6 @@ pub(super) fn init_runtime_session(
         tx.clone(),
         |ev| Action::Workspace(crate::action::WorkspaceAction::Update(ev)),
     );
-    let ctx = RuntimeContext::new(api, store, (user_config, tui_prefs), tx, state.notify_caps);
-    (state, ctx, rx)
 }
 
 #[cfg(not(test))]
@@ -82,6 +102,7 @@ fn build_initial_state(
     env_display: &str,
     initial_token: Option<&str>,
     preferred_workspace: Option<String>,
+    endpoints: &EndpointOverrides,
     tx: &mpsc::Sender<Action>,
 ) -> (AppState, Option<ChatClient>) {
     let default_preset = ThemePreset::default();
@@ -94,7 +115,7 @@ fn build_initial_state(
 
     BearerToken::parse(raw)
         .map_err(kerm_chat_api::ApiError::from)
-        .and_then(|token| ChatClient::new(&token))
+        .and_then(|token| endpoints.build_chat_client(&token))
         .map_or_else(
             |err| {
                 warn!(error = ?err, "failed to initialize kChat client from stored token");

@@ -1,7 +1,7 @@
 //! Voice session and solo local webcam preview lifecycle helpers for `kerm-meet`.
 
 use kerm_meet_media::{CameraDeviceStatus, VoiceCommand, VoiceEvent, VoiceSessionConfig};
-use tracing::warn;
+use tracing::{info, warn};
 
 use super::{
     RuntimeContext,
@@ -10,6 +10,9 @@ use super::{
 use crate::action::Action;
 
 pub(super) async fn stop_active_voice(ctx: &mut RuntimeContext) {
+    if let Some(mock) = ctx.mock_media.take() {
+        mock.stop().await;
+    }
     stop_local_preview(ctx).await;
     if let Some(voice) = ctx.active_voice.take() {
         stop_voice_gracefully(voice).await;
@@ -24,6 +27,10 @@ pub(super) async fn stop_local_preview(ctx: &mut RuntimeContext) {
 
 async fn start_local_preview(ctx: &mut RuntimeContext, preferred_device: Option<String>) {
     stop_local_preview(ctx).await;
+    if ctx.endpoints.is_overridden() {
+        info!("host webcam preview disabled in loopback mode");
+        return;
+    }
     #[cfg(test)]
     if ctx.fake_io {
         ctx.local_preview = Some(LocalPreviewHandle::spawn_fake(
@@ -94,6 +101,10 @@ pub(super) async fn start_voice_session(
     }
     ctx.voice_generation = generation;
     ctx.video_muted = voice_cfg.initial_video_muted;
+    if ctx.endpoints.is_overridden() {
+        info!("host audio/webcam capture disabled in loopback mode");
+        return;
+    }
     #[cfg(test)]
     if ctx.fake_io {
         ctx.active_voice = Some(super::handles::spawn_fake_voice_handle(

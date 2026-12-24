@@ -3,13 +3,15 @@
 mod bootstrap;
 mod devices;
 mod effects;
+mod endpoints;
 mod handles;
 mod hd_video;
 mod media;
+mod mock_media;
 #[cfg(test)]
 mod tests;
 
-use std::io::stdout;
+use std::{io::stdout, path::PathBuf};
 
 use color_eyre::Result;
 use crossterm::event::{Event, EventStream};
@@ -25,14 +27,15 @@ use tokio::{
 };
 use tracing::info;
 
-pub(crate) use self::bootstrap::LaunchOptions;
 #[cfg(test)]
 use self::handles::spawn_session_handle;
+pub(crate) use self::{bootstrap::LaunchOptions, endpoints::EndpointOverrides};
 use self::{
     bootstrap::init_runtime_session,
     effects::{dispatch_effects, shutdown_sessions},
     handles::{LocalPreviewHandle, SessionHandle, VoiceHandle},
     hd_video::{EncodedVideoResult, HdVideoRenderer, flush_hd_video, is_hd_video_active},
+    mock_media::{MockMediaHandle, MockParticipant},
 };
 use crate::{
     action::{Action, reduce},
@@ -46,6 +49,8 @@ const ACTION_CHANNEL_CAPACITY: usize = 64;
 struct RuntimeContext {
     store: ConfigStore,
     config: MeetConfig,
+    endpoints: EndpointOverrides,
+    mock_video_dir: Option<PathBuf>,
     notify_caps: NotifyCapabilities,
     tx: mpsc::Sender<Action>,
     session_generation: u64,
@@ -54,6 +59,7 @@ struct RuntimeContext {
     active_session: Option<SessionHandle>,
     active_voice: Option<VoiceHandle>,
     local_preview: Option<LocalPreviewHandle>,
+    mock_media: Option<MockMediaHandle>,
     pending_initial_jwt: Option<BearerToken>,
     #[cfg(test)]
     fake_io: bool,
@@ -167,6 +173,9 @@ async fn apply_loop_event(
             ctx.voice_generation = state.voice_generation;
             ctx.video_muted = state.local_media.video_muted;
             dispatch_effects(ctx, effects).await;
+            if let Some(mock) = &ctx.mock_media {
+                mock.sync_participants(MockParticipant::from_state(state));
+            }
             *needs_redraw = true;
             pending
         }

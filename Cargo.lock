@@ -2539,6 +2539,7 @@ dependencies = [
  "tokio",
  "toml",
  "tracing",
+ "url",
  "uuid",
 ]
 
@@ -2583,6 +2584,26 @@ dependencies = [
  "uuid",
  "zune-jpeg",
  "zune-png",
+]
+
+[[package]]
+name = "kerm-chat-mock"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "color-eyre",
+ "futures-util",
+ "kerm-chat-api",
+ "kerm-chat-core",
+ "kerm-chat-rt",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
 ]
 
 [[package]]
@@ -2652,6 +2673,8 @@ dependencies = [
  "tokio-tungstenite",
  "toml",
  "tracing",
+ "url",
+ "zune-png",
 ]
 
 [[package]]
@@ -2680,6 +2703,22 @@ dependencies = [
  "vp8-encoder",
  "webpki-roots 1.0.12",
  "zune-jpeg",
+]
+
+[[package]]
+name = "kerm-meet-mock"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "color-eyre",
+ "futures-util",
+ "kerm-meet-rt",
+ "quick-xml",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+ "tracing-subscriber",
+ "url",
 ]
 
 [[package]]

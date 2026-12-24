@@ -69,9 +69,19 @@ version_group = "kerm"
 name = "kerm-meet-media"
 version_group = "kerm"
 
-# Internal workspace tooling — excluded from releases and given a dedicated tag
-# pattern so git_only mode does not match `v0.1.x` tags against `xtask`.
+# Internal workspace tooling & dev tools — excluded from releases and given dedicated
+# tag patterns so git_only mode does not match `v0.1.x` tags against them.
 [[package]]
 name = "xtask"
 release = false
 git_tag_name = "xtask-v{{ version }}"
+
+[[package]]
+name = "kerm-chat-mock"
+release = false
+git_tag_name = "{{ package }}-v{{ version }}"
+
+[[package]]
+name = "kerm-meet-mock"
+release = false
+git_tag_name = "{{ package }}-v{{ version }}"

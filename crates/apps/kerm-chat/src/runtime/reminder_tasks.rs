@@ -93,7 +93,7 @@ mod tests {
             params::{DeleteReminderParams, LoadRemindersParams},
         },
         runtime::{
-            RuntimeContext,
+            EndpointOverrides, RuntimeContext,
             draft_tests::request as next_request,
             tests::{isolated_config_store, make_api},
         },
@@ -128,7 +128,7 @@ mod tests {
         let (_dir, store) = isolated_config_store()?;
         let (tx, mut rx) = mpsc::channel(8);
         let mut ctx = RuntimeContext::new(
-            Some(make_api(base)?),
+            (Some(make_api(base)?), EndpointOverrides::default()),
             store,
             (UserConfig::default(), TuiPreferences::default()),
             tx,

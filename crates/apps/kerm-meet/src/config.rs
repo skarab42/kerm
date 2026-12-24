@@ -181,21 +181,36 @@ struct MeetSection {
 #[derive(Debug, Clone)]
 pub(crate) struct ConfigStore {
     paths: KermPaths,
+    isolated: bool,
 }
 
 impl ConfigStore {
     /// Resolves the OS-appropriate `kerm` configuration directory.
     #[must_use]
     pub(crate) fn new() -> Self {
-        Self {
-            paths: KermPaths::resolve(),
-        }
+        Self::with_isolation(KermPaths::resolve(), false)
+    }
+
+    /// Builds an isolated store backed by `paths` that never touches the OS keyring or CWD `./.env`.
+    #[must_use]
+    pub(crate) const fn isolated(paths: KermPaths) -> Self {
+        Self::with_isolation(paths, true)
+    }
+
+    /// Returns `true` when this store was created via [`Self::isolated`].
+    #[must_use]
+    pub(crate) const fn is_isolated(&self) -> bool {
+        self.isolated
     }
 
     #[cfg(test)]
     #[must_use]
     pub(crate) const fn from_paths(paths: KermPaths) -> Self {
-        Self { paths }
+        Self::with_isolation(paths, false)
+    }
+
+    const fn with_isolation(paths: KermPaths, isolated: bool) -> Self {
+        Self { paths, isolated }
     }
 
     /// Returns the path to the shared `keymaps/` directory.
@@ -302,6 +317,7 @@ mod tests {
         let paths = KermPaths::from_dir(dir.path().to_path_buf(), false);
         let store = ConfigStore {
             paths: paths.clone(),
+            isolated: false,
         };
         Ok((dir, paths, store))
     }
