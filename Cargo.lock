@@ -2498,7 +2498,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-app"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "arboard",
  "emojis",
@@ -2518,7 +2518,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-chat"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "clap",
  "color-eyre",
@@ -2544,7 +2544,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-chat-api"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "backon",
  "kerm-core",
@@ -2560,7 +2560,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-chat-core"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "directories",
  "emojis",
@@ -2587,7 +2587,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-chat-rt"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "futures-util",
  "kerm-chat-api",
@@ -2605,7 +2605,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-core"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "apple-native-keyring-store",
  "directories",
@@ -2633,7 +2633,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-meet"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "clap",
  "color-eyre",
@@ -2656,7 +2656,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-meet-media"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "cpal",
  "fast_image_resize",
@@ -2684,7 +2684,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-meet-rt"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "futures-util",
  "kerm-core",
@@ -2703,7 +2703,7 @@ dependencies = [
 
 [[package]]
 name = "kerm-tui"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "base64 0.23.1",
  "clap",
