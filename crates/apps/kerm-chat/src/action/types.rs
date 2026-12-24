@@ -4,7 +4,7 @@ mod workspace;
 
 use crossterm::event::{KeyEvent, MouseEvent};
 use kerm_chat_api::{
-    ReminderTarget, Subdomain,
+    PostSearchResults, ReminderTarget, Subdomain,
     models::{
         channel::Channel,
         post::{Post, PostList, Reaction},
@@ -234,7 +234,8 @@ pub(crate) enum SearchAction {
     SearchLoaded {
         generation: u64,
         request_id: u64,
-        posts: PostList,
+        page: u32,
+        results: Box<PostSearchResults>,
         users: Vec<User>,
     },
     SearchFailed {

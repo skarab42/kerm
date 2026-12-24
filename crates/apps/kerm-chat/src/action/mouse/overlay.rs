@@ -80,19 +80,13 @@ pub(super) fn handle_overlay_mouse(
             scroll_media_preview_x(state, HORIZONTAL_SCROLL_STEP);
             Vec::new()
         }
-        MouseEventKind::ScrollUp => {
-            scroll_overlay(state, -1);
-            Vec::new()
-        }
-        MouseEventKind::ScrollDown => {
-            scroll_overlay(state, 1);
-            Vec::new()
-        }
+        MouseEventKind::ScrollUp => scroll_overlay(state, -1),
+        MouseEventKind::ScrollDown => scroll_overlay(state, 1),
         _ => Vec::new(),
     }
 }
 
-fn scroll_overlay(state: &mut AppState, dir: isize) {
+fn scroll_overlay(state: &mut AppState, dir: isize) -> Vec<Effect> {
     match state.overlay {
         Overlay::QuickSwitcher(_) => move_switcher_selection(state, dir),
         Overlay::ThemePicker(_) => move_theme_picker(state, dir),
@@ -101,7 +95,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
         Overlay::WorkspacePicker(_) => move_workspace_picker(state, dir),
         Overlay::PostItemsPicker(_) => move_post_items_picker(state, dir),
         Overlay::ReactionPicker(_) => move_reaction_picker(state, dir),
-        Overlay::Search(_) => move_search_selection(state, dir),
+        Overlay::Search(_) => return move_search_selection(state, dir),
         Overlay::NotifySettings(_) => move_notify_settings(state, dir),
         Overlay::ChannelNotify(_) => move_channel_notify(state, dir),
         Overlay::MoveChannel(_) => move_channel_picker(state, dir),
@@ -138,6 +132,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
         | Overlay::CategoryMarkReadConfirm(_)
         | Overlay::None => {}
     }
+    Vec::new()
 }
 
 fn overlay_list_len(state: &AppState) -> Option<usize> {

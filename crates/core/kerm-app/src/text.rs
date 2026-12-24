@@ -14,6 +14,16 @@ pub fn init_local_offset() {
     let _ = TimeZone::system();
 }
 
+/// Returns the active local timezone's current UTC offset in seconds (respecting
+/// [`with_timezone_override`] in tests).
+#[must_use]
+pub fn local_utc_offset_seconds() -> i32 {
+    Timestamp::now()
+        .to_zoned(active_timezone())
+        .offset()
+        .seconds()
+}
+
 /// Runs `f` with the current thread's local formatting timezone temporarily overridden to the
 /// named IANA timezone (e.g. `"Europe/Zurich"`).
 ///
@@ -271,8 +281,9 @@ pub fn truncate_middle_chars(text: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        format_date, format_hhmm, sanitize_display_multiline_text, sanitize_display_text,
-        sanitize_pasted_text, shorten_path_display, strip_http_scheme, with_timezone_override,
+        format_date, format_hhmm, local_utc_offset_seconds, sanitize_display_multiline_text,
+        sanitize_display_text, sanitize_pasted_text, shorten_path_display, strip_http_scheme,
+        with_timezone_override,
     };
 
     #[test]
@@ -342,6 +353,16 @@ mod tests {
                 assert_eq!(format_date(ts_ms), expected_date, "ts_ms={ts_ms}");
                 assert_eq!(format_hhmm(ts_ms), expected_hhmm, "ts_ms={ts_ms}");
             }
+        })
+    }
+
+    #[test]
+    fn local_utc_offset_seconds_respects_timezone_override() -> Result<(), String> {
+        with_timezone_override("UTC", || {
+            assert_eq!(local_utc_offset_seconds(), 0);
+        })?;
+        with_timezone_override("Asia/Tokyo", || {
+            assert_eq!(local_utc_offset_seconds(), 9 * 3600);
         })
     }
 }

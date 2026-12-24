@@ -1,5 +1,7 @@
 //! Modal overlay, picker, confirmation, and media preview state types.
 
+use std::collections::BTreeMap;
+
 use kerm_chat_api::models::{post::Post, user::PresenceState};
 use kerm_tui::{ComposerStyle, Theme, configure_composer_textarea, new_composer_textarea};
 pub(crate) use kerm_tui::{
@@ -40,6 +42,23 @@ pub(crate) struct SearchLimitations {
     pub(crate) saved: bool,
 }
 
+/// Pagination state for the message Search tab inside [`SearchModalState`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct SearchPagination {
+    pub(crate) page: u32,
+    pub(crate) has_more: bool,
+    pub(crate) loading_more: bool,
+}
+
+impl SearchPagination {
+    /// Resets pagination back to an unloaded first page.
+    pub(crate) const fn reset(&mut self) {
+        self.page = 0;
+        self.has_more = false;
+        self.loading_more = false;
+    }
+}
+
 /// Interactive state for the `Ctrl+F` / `/search` / `/saved` modal overlay.
 #[derive(Debug, Clone)]
 pub(crate) struct SearchModalState {
@@ -47,6 +66,8 @@ pub(crate) struct SearchModalState {
     pub(crate) input: TextArea<'static>,
     pub(crate) submitted_query: String,
     pub(crate) results: Vec<Post>,
+    pub(crate) matches: BTreeMap<Uuid, Vec<String>>,
+    pub(crate) pagination: SearchPagination,
     pub(crate) saved_posts: Vec<Post>,
     pub(crate) saved_loaded: bool,
     pub(crate) loading: bool,
@@ -82,6 +103,8 @@ impl SearchModalState {
             input,
             submitted_query: String::new(),
             results: Vec::new(),
+            matches: BTreeMap::new(),
+            pagination: SearchPagination::default(),
             saved_posts: Vec::new(),
             saved_loaded: false,
             loading: false,
@@ -126,9 +149,12 @@ impl SearchModalState {
     pub(crate) fn reset_search_results(&mut self, next_request_id: u64) {
         self.request_id = next_request_id;
         self.results.clear();
+        self.matches.clear();
+        self.pagination.reset();
         self.limitations.search = false;
         self.submitted_query.clear();
         self.loading = false;
+        self.selected = 0;
         self.debounce_ticks = if self.query().trim().is_empty() {
             0
         } else {
@@ -149,6 +175,8 @@ impl PartialEq for SearchModalState {
         self.tab == other.tab
             && self.query() == other.query()
             && self.submitted_query == other.submitted_query
+            && self.matches == other.matches
+            && self.pagination == other.pagination
             && self.saved_loaded == other.saved_loaded
             && self.loading == other.loading
             && self.debounce_ticks == other.debounce_ticks

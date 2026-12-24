@@ -20,9 +20,19 @@ struct PostListQueryJob {
     request_id: u64,
     subdomain: Subdomain,
     team_id: Uuid,
-    terms: Option<String>,
-    background: bool,
+    query: PostListQueryKind,
     pending_bookmarks: WriteBarrier,
+}
+
+enum PostListQueryKind {
+    Search {
+        terms: String,
+        page: u32,
+        time_zone_offset: Option<i32>,
+    },
+    Flagged {
+        background: bool,
+    },
 }
 
 pub(super) fn spawn_search_effect(
@@ -36,8 +46,11 @@ pub(super) fn spawn_search_effect(
             request_id: p.request_id,
             subdomain: p.subdomain,
             team_id: p.team_id,
-            terms: Some(p.terms),
-            background: false,
+            query: PostListQueryKind::Search {
+                terms: p.terms,
+                page: p.page,
+                time_zone_offset: p.time_zone_offset,
+            },
             pending_bookmarks: WriteBarrier::default(),
         },
         QueryEffect::LoadFlaggedPosts(p) => {
@@ -49,8 +62,9 @@ pub(super) fn spawn_search_effect(
                 request_id: p.request_id,
                 subdomain: p.subdomain,
                 team_id: p.team_id,
-                terms: None,
-                background: p.background,
+                query: PostListQueryKind::Flagged {
+                    background: p.background,
+                },
                 pending_bookmarks,
             }
         }
@@ -62,54 +76,79 @@ pub(super) fn spawn_search_effect(
 fn spawn_post_list_query(ctx: &RuntimeContext, job: PostListQueryJob, known_users: &HashSet<Uuid>) {
     let known = known_users.clone();
     ctx.spawn_api_action(move |api, env_display| async move {
-        job.pending_bookmarks.wait().await;
-        let is_search = job.terms.is_some();
-        let result = match &job.terms {
-            Some(terms) => load_search_posts(
-                &api,
-                &job.subdomain,
-                job.team_id,
-                SearchQueryParams::new(terms),
-                &known,
-            )
-            .await
-            .map(|(results, users)| (results.into_post_list(), users)),
-            None => load_flagged_posts(&api, &job.subdomain, job.team_id, &known).await,
-        };
-        let (generation, request_id) = (job.generation, job.request_id);
-        let action = match result {
-            Ok((posts, users)) if is_search => Action::Search(SearchAction::SearchLoaded {
-                generation,
-                request_id,
-                posts,
-                users,
-            }),
-            Ok((posts, users)) => Action::Search(SearchAction::FlaggedLoaded {
-                generation,
-                request_id,
-                posts,
-                users,
-                background: job.background,
-            }),
-            Err(err) => load_error_to_action_with(&err, &env_display, generation, |message| {
-                if is_search {
-                    Action::Search(SearchAction::SearchFailed {
-                        generation,
-                        request_id,
-                        message,
-                    })
-                } else {
-                    Action::Search(SearchAction::FlaggedFailed {
-                        generation,
-                        request_id,
-                        message,
-                        background: job.background,
-                    })
-                }
-            }),
-        };
-        Some(action)
+        Some(run_post_list_query(&api, &env_display, job, &known).await)
     });
+}
+
+async fn run_post_list_query(
+    api: &kerm_chat_api::ChatClient,
+    env_display: &str,
+    job: PostListQueryJob,
+    known: &HashSet<Uuid>,
+) -> Action {
+    let (generation, request_id) = (job.generation, job.request_id);
+    let flagged_bg = match job.query {
+        PostListQueryKind::Search { .. } => None,
+        PostListQueryKind::Flagged { background } => Some(background),
+    };
+    match execute_post_list_query(api, job, known).await {
+        Ok(action) => action,
+        Err(err) => load_error_to_action_with(&err, env_display, generation, |message| {
+            Action::Search(match flagged_bg {
+                None => SearchAction::SearchFailed {
+                    generation,
+                    request_id,
+                    message,
+                },
+                Some(background) => SearchAction::FlaggedFailed {
+                    generation,
+                    request_id,
+                    message,
+                    background,
+                },
+            })
+        }),
+    }
+}
+
+async fn execute_post_list_query(
+    api: &kerm_chat_api::ChatClient,
+    job: PostListQueryJob,
+    known: &HashSet<Uuid>,
+) -> Result<Action, kerm_chat_core::loader::LoadError> {
+    job.pending_bookmarks.wait().await;
+    let (generation, request_id) = (job.generation, job.request_id);
+    match job.query {
+        PostListQueryKind::Search {
+            terms,
+            page,
+            time_zone_offset,
+        } => {
+            let mut params = SearchQueryParams::new(&terms);
+            params.page = page;
+            params.time_zone_offset = time_zone_offset;
+            let (results, users) =
+                load_search_posts(api, &job.subdomain, job.team_id, params, known).await?;
+            Ok(Action::Search(SearchAction::SearchLoaded {
+                generation,
+                request_id,
+                page,
+                results: Box::new(results),
+                users,
+            }))
+        }
+        PostListQueryKind::Flagged { background } => {
+            let (posts, users) =
+                load_flagged_posts(api, &job.subdomain, job.team_id, known).await?;
+            Ok(Action::Search(SearchAction::FlaggedLoaded {
+                generation,
+                request_id,
+                posts,
+                users,
+                background,
+            }))
+        }
+    }
 }
 
 /// Serializes bookmark toggles per `(subdomain, user_id, post_id)` so rapid save/unsave

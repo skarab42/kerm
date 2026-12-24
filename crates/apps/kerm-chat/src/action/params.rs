@@ -282,6 +282,10 @@ pub(crate) struct SearchPostsParams {
     pub(crate) team_id: Uuid,
     /// Search query string.
     pub(crate) terms: String,
+    /// Zero-based page index.
+    pub(crate) page: u32,
+    /// Optional client timezone offset in seconds from UTC (used by date operators).
+    pub(crate) time_zone_offset: Option<i32>,
 }
 
 /// Parameters for loading the authenticated user's flagged/saved posts in a team.

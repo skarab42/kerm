@@ -3,9 +3,9 @@
 
 use kerm_app::text::sanitize_text_with;
 pub use kerm_app::text::{
-    format_date, format_hhmm, init_local_offset, is_bidi_override, replace_home_prefix,
-    sanitize_display_multiline_text, sanitize_display_text, sanitize_pasted_text,
-    strip_http_scheme, with_timezone_override,
+    format_date, format_hhmm, init_local_offset, is_bidi_override, local_utc_offset_seconds,
+    replace_home_prefix, sanitize_display_multiline_text, sanitize_display_text,
+    sanitize_pasted_text, strip_http_scheme, with_timezone_override,
 };
 use ratatui::text::Span;
 use unicode_segmentation::UnicodeSegmentation;

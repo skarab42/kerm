@@ -1,7 +1,15 @@
 //! Search & Saved modal fuzzy filtering and async result application on [`AppState`].
 
-use kerm_chat_api::models::post::{Post, PostList};
-use kerm_chat_core::lookup::{self, SavedPostLookupContext, ordered_posts_from_list};
+use std::collections::HashSet;
+
+use kerm_chat_api::{
+    PostSearchResults,
+    models::post::{Post, PostList},
+};
+use kerm_chat_core::{
+    loader::SEARCH_PAGE_SIZE,
+    lookup::{self, SavedPostLookupContext, ordered_posts_from_list},
+};
 use uuid::Uuid;
 
 use super::{AppState, Overlay, SearchModalState, SearchTab};
@@ -25,7 +33,10 @@ impl AppState {
     pub(crate) fn is_search_loading(&self) -> bool {
         matches!(
             &self.overlay,
-            Overlay::Search(s) if s.loading || (s.tab == SearchTab::Search && s.debounce_ticks > 0)
+            Overlay::Search(s)
+                if s.loading
+                    || s.pagination.loading_more
+                    || (s.tab == SearchTab::Search && s.debounce_ticks > 0)
         )
     }
 
@@ -60,12 +71,12 @@ impl AppState {
         lookup::channel_display_target(&self.channel_entries, &self.channels, channel_id)
     }
 
-    /// Applies a fenced search-posts response to the active Search modal.
+    /// Applies a fenced paginated search-posts response to the active Search modal.
     pub(crate) fn apply_search_loaded(
         &mut self,
-        generation: u64,
-        request_id: u64,
-        posts: &PostList,
+        (generation, request_id): (u64, u64),
+        page: u32,
+        mut results: PostSearchResults,
         users: Vec<kerm_chat_api::models::user::User>,
     ) {
         if generation != self.workspace_generation {
@@ -76,10 +87,38 @@ impl AppState {
             && modal.tab == SearchTab::Search
             && modal.request_id == request_id
         {
-            modal.results = ordered_posts_from_list(posts);
-            modal.limitations.search = posts.has_limitation;
+            let raw_order_len = results.order.len();
+            let has_next_flag = results.has_next || results.next_post_id.is_some();
+            let mut page_matches = std::mem::take(&mut results.matches);
+            let post_list = results.into_post_list();
+            let incoming = ordered_posts_from_list(&post_list);
+
+            let mut existing: HashSet<Uuid> = if page == 0 {
+                modal.results.clear();
+                modal.matches.clear();
+                modal.selected = 0;
+                modal.limitations.search = post_list.has_limitation;
+                HashSet::with_capacity(incoming.len())
+            } else {
+                modal.limitations.search |= post_list.has_limitation;
+                modal.results.iter().map(|p| p.id).collect()
+            };
+            let mut appended = 0;
+            for post in incoming {
+                if existing.insert(post.id) {
+                    if let Some(terms) = page_matches.remove(&post.id) {
+                        modal.matches.insert(post.id, terms);
+                    }
+                    modal.results.push(post);
+                    appended += 1;
+                }
+            }
+
+            modal.pagination.page = page;
+            modal.pagination.has_more =
+                appended > 0 && (has_next_flag || raw_order_len >= usize::from(SEARCH_PAGE_SIZE));
             modal.loading = false;
-            modal.selected = 0;
+            modal.pagination.loading_more = false;
         }
     }
 
@@ -170,6 +209,10 @@ impl AppState {
             && modal.tab == tab
             && modal.request_id == request_id
         {
+            if modal.pagination.loading_more {
+                modal.pagination.loading_more = false;
+                modal.pagination.has_more = false;
+            }
             modal.loading = false;
             true
         } else {

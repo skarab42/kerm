@@ -363,18 +363,31 @@ fn background_flagged_loaded_survives_search_edits_and_completes_both()
     let found = crate::test_helpers::test_post(search_id, ch_id, me_id, "deploy ok");
     let _ = reduce(
         &mut state,
-        Action::Search(SearchAction::SearchLoaded {
-            generation: gen_id,
-            request_id: newer_search_req,
-            posts: single_post_list(found),
-            users: Vec::new(),
-        }),
+        single_search_loaded(gen_id, newer_search_req, found),
     );
     assert!(matches!(
         &state.overlay,
         Overlay::Search(m) if !m.loading && m.results.len() == 1 && m.results[0].id == search_id
     ));
     Ok(())
+}
+
+fn single_search_loaded(generation: u64, request_id: u64, post: Post) -> Action {
+    Action::Search(SearchAction::SearchLoaded {
+        generation,
+        request_id,
+        page: 0,
+        results: Box::new(kerm_chat_api::PostSearchResults {
+            order: vec![post.id],
+            posts: std::iter::once((post.id, post)).collect(),
+            next_post_id: None,
+            prev_post_id: None,
+            has_next: false,
+            has_limitation: false,
+            matches: std::collections::BTreeMap::new(),
+        }),
+        users: Vec::new(),
+    })
 }
 
 #[test]

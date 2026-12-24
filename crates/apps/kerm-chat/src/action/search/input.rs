@@ -71,12 +71,10 @@ fn dispatch_search_modal_action(state: &mut AppState, key: KeyEvent) -> Option<V
             return Some(Vec::new());
         }
         DispatchOutcome::Matched(CommonNavAction::MoveUp) => {
-            move_search_selection(state, -1);
-            return Some(Vec::new());
+            return Some(move_search_selection(state, -1));
         }
         DispatchOutcome::Matched(CommonNavAction::MoveDown) => {
-            move_search_selection(state, 1);
-            return Some(Vec::new());
+            return Some(move_search_selection(state, 1));
         }
         DispatchOutcome::Matched(CommonNavAction::Confirm) => {
             return Some(confirm_search_modal(state));

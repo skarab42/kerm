@@ -16,6 +16,7 @@ pub mod markdown;
 pub mod notify;
 pub mod terminal;
 pub mod text;
+pub mod text_highlight;
 pub mod text_scroll;
 pub mod text_wrap;
 pub mod theme;
@@ -151,11 +152,12 @@ pub use terminal::{
     map_terminal_event, normalize_altgr_key, poll_ready_terminal_event, wheel_scroll_direction,
 };
 pub use text::{
-    format_date, format_hhmm, init_local_offset, sanitize_display_multiline_text,
-    sanitize_display_text, sanitize_multiline_text, sanitize_pasted_text, sanitize_terminal_text,
-    shorten_path_display, shorten_url_display, strip_http_scheme, tail_to_width, truncate_middle,
-    truncate_to_width, with_timezone_override,
+    format_date, format_hhmm, init_local_offset, local_utc_offset_seconds,
+    sanitize_display_multiline_text, sanitize_display_text, sanitize_multiline_text,
+    sanitize_pasted_text, sanitize_terminal_text, shorten_path_display, shorten_url_display,
+    strip_http_scheme, tail_to_width, truncate_middle, truncate_to_width, with_timezone_override,
 };
+pub use text_highlight::highlight_spans;
 pub use text_scroll::{
     linked_spans_width, render_inline_hscrollbar, slice_linked_spans_horizontal,
     slice_styled_spans_horizontal,

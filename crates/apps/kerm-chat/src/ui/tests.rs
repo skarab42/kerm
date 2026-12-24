@@ -2726,6 +2726,83 @@ fn search_modal_trailing_blank_row_on_odd_height_does_not_jump_on_click()
     Ok(())
 }
 
+#[test]
+fn search_modal_renders_highlighted_snippets_count_badge_and_loading_more_footer()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ch_id, alice_id) = setup_channel_with_alice()?;
+
+    let p1: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(981),
+        "channel_id": ch_id,
+        "user_id": alice_id,
+        "message": "Deploy 🚀 release to Genève now",
+        "create_at": 1_700_000_000_000_u64
+    }))?;
+    let p2: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(982),
+        "channel_id": ch_id,
+        "user_id": alice_id,
+        "message": "Second deploy checklist item",
+        "create_at": 1_700_000_010_000_u64
+    }))?;
+
+    let mut modal = crate::state::SearchModalState::open_search("deploy", &state.theme);
+    modal.submitted_query = "deploy".to_owned();
+    modal.results = vec![p1.clone(), p2];
+    modal.matches.insert(p1.id, vec!["Deploy".to_owned()]);
+    modal.pagination.has_more = true;
+    modal.pagination.loading_more = true;
+    modal.selected = 0;
+    state.overlay = Overlay::Search(Box::new(modal));
+
+    for (w, h) in [(80, 24), (120, 36)] {
+        assert_search_highlight_and_footer(&state, w, h)?;
+    }
+    Ok(())
+}
+
+fn assert_search_highlight_and_footer(
+    state: &AppState,
+    w: u16,
+    h: u16,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use ratatui::style::Modifier;
+
+    let buf = render_to_buffer(state, w, h)?;
+    let out = render_to_string(state, w, h)?;
+
+    assert!(out.contains("2+"), "expected '2+' badge on {w}x{h}:\n{out}");
+    assert!(
+        out.contains("Loading more results..."),
+        "expected loading_more footer on {w}x{h}:\n{out}"
+    );
+
+    let mut found_selected_hi = false;
+    let mut found_unselected_hi = false;
+    for y in 0..h {
+        if let Some(cols) = find_ascii_columns(&buf, y, "Deploy")
+            && buf[(cols.start, y)]
+                .modifier
+                .contains(Modifier::BOLD | Modifier::UNDERLINED)
+        {
+            found_selected_hi = true;
+        }
+        if let Some(cols) = find_ascii_columns(&buf, y, "deploy") {
+            let cell = &buf[(cols.start, y)];
+            if cell.fg == state.theme.accent && cell.modifier.contains(Modifier::BOLD) {
+                found_unselected_hi = true;
+            }
+        }
+    }
+    assert!(found_selected_hi, "missing selected highlight at {w}x{h}");
+    assert!(
+        found_unselected_hi,
+        "missing unselected highlight at {w}x{h}"
+    );
+    Ok(())
+}
+
 fn render_to_buffer(
     state: &AppState,
     width: u16,

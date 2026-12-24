@@ -1,20 +1,19 @@
 //! Centered global workspace Search & Saved (flagged) posts modal (`Ctrl+F`, `/search`, `/saved`).
 
-use kerm_chat_api::models::post::Post;
-use kerm_tui::{Theme, format_date, format_inline_text, render_modal_frame, truncate_to_width};
+mod rows;
+
+use kerm_tui::{Theme, render_modal_frame};
 use ratatui::{
     Frame,
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Paragraph, Wrap},
 };
 use rust_i18n::t;
 
-use super::{
-    message_item::resolve_author, overlays::render_two_line_modal_rows, render_modal_footer,
-    spinner_glyph,
-};
+use self::rows::render_post_rows;
+use super::{render_modal_footer, spinner_glyph};
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, SearchModalState, SearchTab},
@@ -47,7 +46,7 @@ pub(super) fn render(
         ])
         .split(frame_areas.inner);
 
-    render_tab_strip(frame, chunks[0], modal, &state.theme);
+    render_tab_strip(frame, chunks[0], state, modal);
     render_input_row(frame, chunks[1], modal, &state.theme);
     kerm_tui::render_horizontal_divider(frame, chunks[2], &state.theme, false);
     render_results_body(frame, chunks[3], state, modal);
@@ -69,7 +68,8 @@ fn render_input_row(frame: &mut Frame<'_>, area: Rect, modal: &SearchModalState,
     frame.render_widget(&modal.input, chunks[1]);
 }
 
-fn render_tab_strip(frame: &mut Frame<'_>, area: Rect, modal: &SearchModalState, theme: &Theme) {
+fn render_tab_strip(frame: &mut Frame<'_>, area: Rect, state: &AppState, modal: &SearchModalState) {
+    let theme = &state.theme;
     let search_label = format!(" {} ", t!("search.tab_search"));
     let saved_label = format!(" {} ", t!("search.tab_saved"));
     let active_style = theme.badge_style(theme.accent);
@@ -79,12 +79,58 @@ fn render_tab_strip(frame: &mut Frame<'_>, area: Rect, modal: &SearchModalState,
         SearchTab::Search => (active_style, inactive_style),
         SearchTab::Saved => (inactive_style, active_style),
     };
-    let line = Line::from(vec![
+    let tabs = Line::from(vec![
         Span::styled(search_label, search_style),
         Span::raw(" "),
         Span::styled(saved_label, saved_style),
     ]);
-    frame.render_widget(Paragraph::new(line), area);
+
+    if let Some(count) = tab_count_label(state, modal)
+        && area.width > u16::try_from(tabs.width() + count.len() + 2).unwrap_or(u16::MAX)
+    {
+        let count_w = u16::try_from(count.len() + 1).unwrap_or(0);
+        let chunks = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Min(1), Constraint::Length(count_w)])
+            .split(area);
+        frame.render_widget(Paragraph::new(tabs), chunks[0]);
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                format!("{count} "),
+                Style::default().fg(theme.text_muted),
+            )))
+            .alignment(Alignment::Right),
+            chunks[1],
+        );
+        return;
+    }
+
+    frame.render_widget(Paragraph::new(tabs), area);
+}
+
+fn tab_count_label(state: &AppState, modal: &SearchModalState) -> Option<String> {
+    if modal.loading {
+        return None;
+    }
+    match modal.tab {
+        SearchTab::Search => {
+            let count = modal.results.len();
+            if count == 0 {
+                None
+            } else if modal.pagination.has_more {
+                Some(format!("{count}+"))
+            } else {
+                Some(count.to_string())
+            }
+        }
+        SearchTab::Saved => {
+            if !modal.saved_loaded {
+                return None;
+            }
+            let count = state.filtered_saved_posts(modal).len();
+            (count > 0).then(|| count.to_string())
+        }
+    }
 }
 
 fn render_results_body(
@@ -114,7 +160,16 @@ fn render_results_body(
         return;
     }
 
-    let (list_area, limit_area) = if modal.active_has_limitation() && area.height >= 3 {
+    let status_footer = if modal.tab == SearchTab::Search && modal.pagination.loading_more {
+        let spinner = spinner_glyph(state.spinner_frame);
+        Some(format!("  · {spinner} {}", t!("search.loading_more")))
+    } else if modal.active_has_limitation() {
+        Some(format!("  · {}", t!("messages.plan_limit")))
+    } else {
+        None
+    };
+
+    let (list_area, footer_area) = if status_footer.is_some() && area.height >= 3 {
         let split = Layout::default()
             .direction(Direction::Vertical)
             .constraints([Constraint::Min(2), Constraint::Length(1)])
@@ -126,12 +181,12 @@ fn render_results_body(
 
     render_post_rows(frame, list_area, state, modal, &visible);
 
-    if let Some(lim_area) = limit_area {
-        let limit_line = Line::from(Span::styled(
-            format!("  · {}", t!("messages.plan_limit")),
+    if let (Some(line_area), Some(text)) = (footer_area, status_footer) {
+        let status_line = Line::from(Span::styled(
+            text,
             Style::default().fg(state.theme.text_muted),
         ));
-        frame.render_widget(Paragraph::new(limit_line), lim_area);
+        frame.render_widget(Paragraph::new(status_line), line_area);
     }
 }
 
@@ -149,80 +204,12 @@ fn empty_state_message(modal: &SearchModalState) -> String {
     }
 }
 
-fn render_post_rows(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    state: &AppState,
-    modal: &SearchModalState,
-    visible: &[&Post],
-) {
-    render_two_line_modal_rows(
-        frame,
-        area,
-        state,
-        (visible, modal.selected),
-        |lines, post, is_selected, width| {
-            append_result_item(lines, post, is_selected, width, state);
-        },
-    );
-}
-
-fn append_result_item(
-    out: &mut Vec<Line<'static>>,
-    post: &Post,
-    selected: bool,
-    width: usize,
-    state: &AppState,
-) {
-    let theme = &state.theme;
-    let channel = sanitize_terminal_text(&state.channel_display_target(post.channel_id));
-    let author = resolve_author(post, state).name;
-    let date = format_date(i64::try_from(post.create_at).unwrap_or(i64::MAX));
-    let thread_cue = if post.root_id.is_some() { " ↳" } else { "" };
-
-    let header_raw = if channel.is_empty() {
-        format!("{author} · {date}{thread_cue}")
-    } else {
-        format!("{channel} · {author} · {date}{thread_cue}")
-    };
-    let header_text = truncate_to_width(&header_raw, width.saturating_sub(2));
-
-    let raw_body = if post.message.trim().is_empty() {
-        post.attachment_summary().unwrap_or_default()
-    } else {
-        post.message.clone()
-    };
-    let single_line = raw_body.split_whitespace().collect::<Vec<_>>().join(" ");
-    let preview_text =
-        truncate_to_width(&format_inline_text(&single_line), width.saturating_sub(4));
-
-    if selected {
-        let sel = theme.selection_style();
-        out.push(Line::from(vec![
-            Span::styled("▎ ", sel.add_modifier(Modifier::BOLD)),
-            Span::styled(header_text, sel.add_modifier(Modifier::BOLD)),
-        ]));
-        out.push(Line::from(vec![
-            Span::styled("▎   ", sel),
-            Span::styled(preview_text, sel),
-        ]));
-    } else {
-        out.push(Line::from(vec![
-            Span::raw("  "),
-            Span::styled(header_text, Style::default().fg(theme.text_muted)),
-        ]));
-        out.push(Line::from(vec![
-            Span::raw("    "),
-            Span::styled(preview_text, Style::default().fg(theme.text)),
-        ]));
-    }
-}
-
 fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, modal: &SearchModalState) {
-    let select = t!("search.action_select");
-    let switch = t!("search.action_switch");
-    let close = t!("help_modal.close");
-
+    let (select, switch, close) = (
+        t!("search.action_select"),
+        t!("search.action_switch"),
+        t!("help_modal.close"),
+    );
     match modal.tab {
         SearchTab::Search => {
             let trimmed = modal.query().trim();
@@ -246,8 +233,7 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, modal: &Se
             );
         }
         SearchTab::Saved => {
-            let jump = t!("search.action_jump");
-            let unsave = t!("search.action_unsave");
+            let (jump, unsave) = (t!("search.action_jump"), t!("search.action_unsave"));
             render_modal_footer(
                 frame,
                 area,
