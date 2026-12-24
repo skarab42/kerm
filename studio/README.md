@@ -27,8 +27,7 @@ studio/
 ├── remotion/                       # Remotion 1080p60 showcase video project
 │   ├── public/captures/            # (gitignored) H.264 MP4 captures produced by showcase tapes
 │   └── out/                        # (gitignored) Rendered showcase video (kerm-showcase.mp4)
-├── out/                            # (gitignored) Generated feature GIFs and PNG keyframes
-└── record.ps1                      # Recording runner (to be replaced by `cargo xtask studio`)
+└── out/                            # (gitignored) Generated feature GIFs and PNG keyframes
 ```
 
 ---
@@ -46,28 +45,31 @@ studio/
 
 ## Recording Tapes
 
-From the repository root:
+From any directory in the repository:
 
 ```powershell
+# Validate all `.tape` files under `studio/tapes/` with `vhs validate`
+cargo xtask studio validate
+
 # Build `kerm-chat` + `kerm-chat-mock` and record all feature doc tapes (`studio/tapes/chat/[0-9]*.tape`)
-pwsh -NoProfile -File studio/record.ps1
+cargo xtask studio docs
 
 # Record Remotion showcase MP4 captures (`studio/tapes/showcase/*.tape` -> `studio/remotion/public/captures/`)
-pwsh -NoProfile -File studio/record.ps1 -Target video
+cargo xtask studio showcase
 
 # Record both feature doc tapes and Remotion showcase captures
-pwsh -NoProfile -File studio/record.ps1 -Target all
+cargo xtask studio all
 
 # Re-record a single scenario without rebuilding binaries
-pwsh -NoProfile -File studio/record.ps1 -Tape 02-threads -SkipBuild
-pwsh -NoProfile -File studio/record.ps1 -Tape chat -SkipBuild
-pwsh -NoProfile -File studio/record.ps1 -Tape meet-split -SkipBuild
+cargo xtask studio docs --tape 02-threads --skip-build
+cargo xtask studio showcase --tape chat --skip-build
+cargo xtask studio showcase --tape meet-split --skip-build
 
 # Keep each tape's isolated temp config directory for debugging
-pwsh -NoProfile -File studio/record.ps1 -Tape 01-navigation -SkipBuild -KeepConfig
+cargo xtask studio docs --tape 01-navigation --skip-build --keep-config
 ```
 
-For each job, `record.ps1` spawns fresh loopback `kerm-chat-mock` and/or `kerm-meet-mock` processes, provisions isolated temporary config directories, executes `vhs` (running `meet-alex.tape` and `meet-alice.tape` concurrently against a single shared `kerm-meet-mock --no-seed-peers` server), and tears down processes, temp directories, and environment variables in a `finally` block.
+For each job, `cargo xtask studio` spawns fresh loopback `kerm-chat-mock` and/or `kerm-meet-mock` processes, provisions isolated temporary config directories, executes `vhs` (running `meet-alex.tape` and `meet-alice.tape` concurrently against a single shared `kerm-meet-mock --no-seed-peers` server), and tears down child processes and temp directories cleanly via `Drop` guards without mutating the parent environment.
 
 ---
 
@@ -96,7 +98,7 @@ pnpm --dir studio/remotion exec tsc --noEmit
 
 ## Adding a New Feature Tape
 
-1. Create `studio/tapes/chat/NN-feature.tape` (numbered so `record.ps1` picks it up automatically).
+1. Create `studio/tapes/chat/NN-feature.tape` (numbered so `cargo xtask studio docs` picks it up automatically).
 2. Source the shared base preset and point `Output` / `Screenshot` to `studio/out/`:
 
    ```tape
@@ -118,4 +120,4 @@ pnpm --dir studio/remotion exec tsc --noEmit
    ```
 
 3. Keep each clip focused (~8–15 seconds) and end cleanly with `Ctrl+C`.
-4. Validate syntax with `vhs validate studio/tapes/chat/NN-feature.tape` and record with `pwsh -NoProfile -File studio/record.ps1 -Tape 04-my-feature`.
+4. Validate syntax with `cargo xtask studio validate` and record with `cargo xtask studio docs --tape 04-my-feature`.

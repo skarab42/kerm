@@ -1,13 +1,15 @@
-//! Workspace verification tasks for `kerm`.
+//! Workspace verification and studio recording tasks for `kerm`.
 //!
 //! Run via `cargo xtask <subcommand>`:
 //! - `boundaries` — enforce the 4-layer workspace architecture and `xtask` isolation.
 //! - `release-plz` — enforce `release-plz.toml` parity with workspace product crates.
 //! - `check` — run all workspace verification tasks.
+//! - `studio` — validate and record VHS visual docs and Remotion showcase tapes.
 
 mod boundaries;
 mod metadata;
 mod release_plz;
+mod studio;
 
 use std::process::ExitCode;
 
@@ -17,7 +19,8 @@ Usage: cargo xtask <command>
 Commands:
   boundaries   Validate 4-layer workspace boundaries and xtask isolation
   release-plz  Validate release-plz.toml parity with workspace crates
-  check        Run all workspace checks (boundaries + release-plz)";
+  check        Run all workspace checks (boundaries + release-plz)
+  studio       Validate or record studio VHS tapes (`cargo xtask studio --help`)";
 
 fn run_all_checks() -> Result<(), String> {
     let mut errors = Vec::new();
@@ -39,6 +42,7 @@ fn dispatch(args: &[&str]) -> Result<(), String> {
         ["boundaries"] => boundaries::check_boundaries(),
         ["release-plz"] => release_plz::check_release_plz(),
         ["check"] => run_all_checks(),
+        ["studio", rest @ ..] => studio::run(rest),
         ["-h" | "--help" | "help"] => {
             println!("{USAGE}");
             Ok(())
