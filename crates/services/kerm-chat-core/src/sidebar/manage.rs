@@ -1,5 +1,6 @@
 //! Pure, UI-agnostic sidebar category mutation planners, preference helpers, and state updaters.
 
+use kerm_app::fuzzy::{FuzzyMatcher, FuzzyQuery};
 use kerm_chat_api::models::{
     channel::{Channel, ChannelCategory, ChannelType, UpdateChannelCategoryRequest},
     user::UserPreference,
@@ -207,6 +208,67 @@ pub fn unread_channel_ids_in_section(section_id: &str, ctx: &SidebarBuildContext
                 .map(|e| e.channel.id)
                 .collect()
         })
+}
+
+/// Resolves a user-supplied category query against eligible [`MoveTarget`]s.
+///
+/// Matches standard category aliases (`"favorites"` / `"fav"`, `"channels"`, `"direct_messages"`
+/// / `"dms"`) and custom category display names case-insensitively, falling back to smart-case
+/// fuzzy matching on `display_name`.
+#[must_use]
+pub fn resolve_move_target<'a>(
+    targets: &'a [MoveTarget],
+    raw_query: &str,
+) -> Option<&'a MoveTarget> {
+    let needle = raw_query.trim();
+    if needle.is_empty() {
+        return None;
+    }
+    let lower = needle.to_lowercase();
+    let alias_kind = match lower.as_str() {
+        "favorites" | "favorite" | "fav" => Some("favorites"),
+        "channels" | "channel" => Some("channels"),
+        "direct_messages" | "direct messages" | "dms" | "dm" => Some("direct_messages"),
+        _ => None,
+    };
+    if let Some(kind) = alias_kind
+        && let Some(target) = targets.iter().find(|t| t.kind == kind)
+    {
+        return Some(target);
+    }
+    if let Some(exact) = targets
+        .iter()
+        .find(|t| t.display_name.to_lowercase() == lower || t.kind.eq_ignore_ascii_case(needle))
+    {
+        return Some(exact);
+    }
+    let query = FuzzyQuery::new(needle);
+    let mut matcher = FuzzyMatcher::new();
+    targets
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, target)| {
+            let score = matcher.score_any(&[&target.display_name, &target.kind], &query)?;
+            Some(((score, std::cmp::Reverse(idx)), target))
+        })
+        .max_by_key(|(rank, _)| *rank)
+        .map(|(_, target)| target)
+}
+
+/// Applies planned [`UpdateChannelCategoryRequest`]s optimistically to `categories` in place.
+pub fn apply_optimistic_categories_update(
+    categories: &mut [ChannelCategory],
+    updates: &[UpdateChannelCategoryRequest],
+) {
+    for req in updates {
+        if let Some(cat) = categories.iter_mut().find(|c| c.id == req.id) {
+            cat.display_name.clone_from(&req.display_name);
+            cat.sorting = req.sorting;
+            cat.muted = req.muted;
+            cat.collapsed = req.collapsed;
+            cat.channel_ids.clone_from(&req.channel_ids);
+        }
+    }
 }
 
 /// Applies a server-confirmed list of created/updated [`ChannelCategory`] records to `categories`.
@@ -516,5 +578,63 @@ mod tests {
         ));
         assert_eq!(cats.len(), 1);
         assert_eq!(order, vec!["c2".to_owned()]);
+    }
+
+    #[test]
+    fn resolve_move_target_matches_standard_aliases_and_custom_names()
+    -> Result<(), serde_json::Error> {
+        let pub_ch = sample_channel(10, "O", "General")?;
+        let dm_ch = sample_channel(11, "D", "Alice")?;
+        let cats = vec![
+            sample_cat("fav", "favorites", "Favorites", vec![]),
+            sample_cat("c1", "custom", "Project Alpha", vec![]),
+            sample_cat("ch", "channels", "Channels", vec![pub_ch.id]),
+            sample_cat("dm", "direct_messages", "Direct Messages", vec![dm_ch.id]),
+        ];
+        let order: Vec<String> = cats.iter().map(|c| c.id.clone()).collect();
+
+        let pub_targets = eligible_move_targets(&pub_ch, &cats, &order);
+        assert_eq!(resolve_move_target(&pub_targets, "   "), None);
+        for (query, expected) in [
+            ("FAV", "fav"),
+            ("favorites", "fav"),
+            ("channels", "ch"),
+            ("project alpha", "c1"),
+            ("alpha", "c1"),
+        ] {
+            assert_eq!(
+                resolve_move_target(&pub_targets, query).map(|t| t.category_id.as_str()),
+                Some(expected)
+            );
+        }
+        assert_eq!(resolve_move_target(&pub_targets, "dms"), None);
+
+        let dm_targets = eligible_move_targets(&dm_ch, &cats, &order);
+        assert_eq!(
+            resolve_move_target(&dm_targets, "dms").map(|t| t.category_id.as_str()),
+            Some("dm")
+        );
+        assert_eq!(
+            resolve_move_target(&dm_targets, "direct_messages").map(|t| t.category_id.as_str()),
+            Some("dm")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn apply_optimistic_categories_update_mutates_matching_categories_in_place()
+    -> Result<(), serde_json::Error> {
+        let uid = Uuid::from_u128(1);
+        let tid = Uuid::from_u128(2);
+        let ch = sample_channel(10, "O", "General")?;
+        let mut cats = vec![
+            sample_cat("fav", "favorites", "Favorites", vec![]),
+            sample_cat("ch", "channels", "Channels", vec![ch.id]),
+        ];
+        let updates = plan_favorite_toggle(&ch, &cats, uid, tid).unwrap_or_default();
+        apply_optimistic_categories_update(&mut cats, &updates);
+        assert_eq!(cats[0].channel_ids, vec![ch.id]);
+        assert_eq!(cats[1].channel_ids, Vec::<Uuid>::new());
+        Ok(())
     }
 }

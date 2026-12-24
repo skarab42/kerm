@@ -1,8 +1,9 @@
 //! Runtime execution context, realtime task handles, and request coalescing guards.
 
 mod realtime_handle;
+mod tick_timer;
 
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{collections::HashSet, sync::Arc};
 
 use kerm_chat_api::ChatClient;
 use kerm_chat_core::{
@@ -14,9 +15,10 @@ use kerm_tui::{NotifyCapabilities, TuiPreferences};
 use tokio::{sync::mpsc, task::JoinHandle};
 use uuid::Uuid;
 
-pub(super) use self::realtime_handle::RealtimeHandle;
+pub(super) use self::{realtime_handle::RealtimeHandle, tick_timer::UiTickTimer};
 use super::{
     api_tasks::{RefreshChannelsJob, RefreshStatusesParams},
+    category_tasks::CategoryTaskKey,
     draft_tasks::DraftTaskKey,
     load_error_to_action,
     pin_tasks::PinTaskKey,
@@ -54,6 +56,7 @@ pub(super) struct RuntimeContext {
     pub(super) draft_tasks: SerializedWriteQueue<DraftTaskKey>,
     pub(super) bookmark_tasks: SerializedWriteQueue<BookmarkTaskKey>,
     pub(super) pin_tasks: SerializedWriteQueue<PinTaskKey>,
+    pub(super) category_tasks: SerializedWriteQueue<CategoryTaskKey>,
     pub(super) mention_search_task: Option<JoinHandle<()>>,
     #[cfg(test)]
     pub(super) fake_io: bool,
@@ -101,6 +104,7 @@ impl RuntimeContext {
             draft_tasks: SerializedWriteQueue::new(),
             bookmark_tasks: SerializedWriteQueue::new(),
             pin_tasks: SerializedWriteQueue::new(),
+            category_tasks: SerializedWriteQueue::new(),
             mention_search_task: None,
             #[cfg(test)]
             fake_io: true,
@@ -320,30 +324,5 @@ impl CoalesceMode {
             (false, false) => Self::ImmediateClearPending,
             (_, true) => Self::Immediate,
         }
-    }
-}
-
-/// Periodic UI tick timer with `Delay` missed-tick policy and idle-to-active reset.
-pub(super) struct UiTickTimer {
-    interval: tokio::time::Interval,
-    was_armed: bool,
-}
-
-impl UiTickTimer {
-    pub(super) fn with_period(period: Duration) -> Self {
-        let mut interval = tokio::time::interval(period);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        Self {
-            interval,
-            was_armed: false,
-        }
-    }
-
-    pub(super) fn sync(&mut self, needs_tick: bool) -> &mut tokio::time::Interval {
-        if needs_tick && !self.was_armed {
-            self.interval.reset();
-        }
-        self.was_armed = needs_tick;
-        &mut self.interval
     }
 }

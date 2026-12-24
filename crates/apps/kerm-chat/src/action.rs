@@ -4,6 +4,9 @@ mod attach;
 mod broadcast_confirm;
 #[cfg(test)]
 mod broadcast_confirm_tests;
+pub(crate) mod category_manage;
+#[cfg(test)]
+mod category_manage_tests;
 mod channel_notify;
 #[cfg(test)]
 mod channel_notify_tests;
@@ -252,6 +255,34 @@ fn reduce_workspace_updates(state: &mut AppState, action: WorkspaceAction) -> Ve
             rollback_collapsed,
             message,
         ),
+        other => reduce_category_manage_updates(state, other),
+    }
+}
+
+fn reduce_category_manage_updates(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect> {
+    match action {
+        WorkspaceAction::CategoriesUpdated {
+            generation,
+            categories,
+            origin,
+        } => category_manage::apply_categories_updated(state, generation, categories, origin),
+        WorkspaceAction::CategoriesUpdateFailed {
+            generation,
+            rollback_categories,
+            message,
+        } => category_manage::rollback_sidebar_mutation(state, generation, message, |s| {
+            s.categories = rollback_categories;
+        }),
+        WorkspaceAction::CategoryOrderUpdated { generation, order } => {
+            category_manage::apply_category_order_updated(state, generation, order)
+        }
+        WorkspaceAction::CategoryOrderUpdateFailed {
+            generation,
+            rollback_order,
+            message,
+        } => category_manage::rollback_sidebar_mutation(state, generation, message, |s| {
+            s.category_order = rollback_order;
+        }),
         other => reduce_workspace_session_errors(state, other),
     }
 }

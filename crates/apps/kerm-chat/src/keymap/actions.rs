@@ -194,6 +194,14 @@ pub(crate) enum ChatSidebarAction {
     Mute,
     /// Open per-channel notification preferences for the selected channel.
     ChannelNotifications,
+    /// Toggle favorite status on the selected channel.
+    Favorite,
+    /// Open the "Move to…" category picker for the selected channel.
+    MoveChannel,
+    /// Move the selected sidebar category header up in display order.
+    ReorderCategoryUp,
+    /// Move the selected sidebar category header down in display order.
+    ReorderCategoryDown,
     /// Open the workspace search modal from the sidebar.
     SearchLocal,
     /// Jump directly to the active message composer.
@@ -226,6 +234,22 @@ impl_chat_action_names!(
             ChannelNotifications,
             "channel_notifications",
             "Open channel notification preferences"
+        ),
+        (Favorite, "favorite", "Toggle favorite on selected channel"),
+        (
+            MoveChannel,
+            "move_channel",
+            "Move selected channel to another category"
+        ),
+        (
+            ReorderCategoryUp,
+            "reorder_category_up",
+            "Move selected category up"
+        ),
+        (
+            ReorderCategoryDown,
+            "reorder_category_down",
+            "Move selected category down"
         ),
         (SearchLocal, "search_local", "Open workspace search"),
         (FocusComposer, "focus_composer", "Focus message composer"),

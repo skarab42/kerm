@@ -81,6 +81,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         | Overlay::PostItemsPicker(_)
         | Overlay::NotifySettings(_)
         | Overlay::ChannelNotify(_)
+        | Overlay::MoveChannel(_)
         | Overlay::RemindersModal(_)
         | Overlay::PinnedPosts(_)
         | Overlay::Update(_)

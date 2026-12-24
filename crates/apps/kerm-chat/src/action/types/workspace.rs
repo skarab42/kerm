@@ -16,7 +16,7 @@ pub(crate) use kerm_chat_core::model::WorkspaceSnapshot;
 use kerm_core::UpdateEvent;
 use uuid::Uuid;
 
-use super::super::params::{CategoryUpdateOrigin, ChannelNotifyOrigin};
+use super::super::params::{CategoriesUpdateOrigin, CategoryUpdateOrigin, ChannelNotifyOrigin};
 
 /// Outcome of one provisional workspace request.
 #[derive(Debug)]
@@ -104,6 +104,25 @@ pub(crate) enum WorkspaceAction {
         generation: u64,
         category_id: String,
         rollback_collapsed: Option<bool>,
+        message: String,
+    },
+    CategoriesUpdated {
+        generation: u64,
+        categories: Vec<ChannelCategory>,
+        origin: CategoriesUpdateOrigin,
+    },
+    CategoriesUpdateFailed {
+        generation: u64,
+        rollback_categories: Vec<ChannelCategory>,
+        message: String,
+    },
+    CategoryOrderUpdated {
+        generation: u64,
+        order: Vec<String>,
+    },
+    CategoryOrderUpdateFailed {
+        generation: u64,
+        rollback_order: Vec<String>,
         message: String,
     },
     CommandExecuted {

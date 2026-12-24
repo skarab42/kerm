@@ -31,6 +31,9 @@ mod message_attachments;
 mod message_item;
 mod messages;
 mod messages_header;
+mod move_channel;
+#[cfg(test)]
+mod move_channel_tests;
 mod notify_settings;
 mod onboarding;
 mod overlays;

@@ -180,6 +180,48 @@ fn vim_preset_exposes_expected_bindings() {
 }
 
 #[test]
+fn sidebar_category_actions_are_bound_across_all_presets() {
+    for preset in [
+        KeymapPreset::Default,
+        KeymapPreset::Vim,
+        KeymapPreset::Vscode,
+    ] {
+        let mut km = ChatKeymap::from_preset(preset);
+        assert_eq!(
+            km.sidebar.dispatch(key(KeyCode::Char('f'))),
+            DispatchOutcome::Matched(ChatSidebarAction::Favorite)
+        );
+        assert_eq!(
+            km.sidebar
+                .dispatch(KeyEvent::new(KeyCode::Char('M'), KeyModifiers::SHIFT)),
+            DispatchOutcome::Matched(ChatSidebarAction::MoveChannel)
+        );
+        assert_eq!(
+            km.sidebar
+                .dispatch(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT)),
+            DispatchOutcome::Matched(ChatSidebarAction::ReorderCategoryUp)
+        );
+        assert_eq!(
+            km.sidebar
+                .dispatch(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT)),
+            DispatchOutcome::Matched(ChatSidebarAction::ReorderCategoryDown)
+        );
+    }
+
+    let mut vim = ChatKeymap::from_preset(KeymapPreset::Vim);
+    assert_eq!(
+        vim.sidebar
+            .dispatch(KeyEvent::new(KeyCode::Char('K'), KeyModifiers::SHIFT)),
+        DispatchOutcome::Matched(ChatSidebarAction::ReorderCategoryUp)
+    );
+    assert_eq!(
+        vim.sidebar
+            .dispatch(KeyEvent::new(KeyCode::Char('J'), KeyModifiers::SHIFT)),
+        DispatchOutcome::Matched(ChatSidebarAction::ReorderCategoryDown)
+    );
+}
+
+#[test]
 fn remind_action_is_bound_to_m_across_all_presets() {
     for preset in [
         KeymapPreset::Default,

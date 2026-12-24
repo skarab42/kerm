@@ -13,6 +13,7 @@ use super::{
         spawn_mark_viewed, spawn_paged_posts_query, spawn_refresh_channels, spawn_refresh_statuses,
         spawn_send_message,
     },
+    category_tasks::{CategoryTask, spawn_category_task},
     config_effects::{
         dispatch_update_or_notify_effect, handle_create_keymap, handle_edit_keymap,
         handle_reload_config, handle_save_command_history, handle_save_keymap,
@@ -25,8 +26,7 @@ use super::{
     meet_tasks::spawn_meet_effect,
     mutation_tasks::{
         dispatch_status_effect, spawn_add_reaction, spawn_delete_post, spawn_edit_post,
-        spawn_execute_command, spawn_remove_reaction, spawn_update_category,
-        spawn_update_channel_notify_props,
+        spawn_execute_command, spawn_remove_reaction, spawn_update_channel_notify_props,
     },
     pin_tasks::{spawn_load_pinned_posts, spawn_set_post_pinned},
     refresh_tasks::spawn_workspace_refresh,
@@ -295,7 +295,9 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         PostEffect::AddReaction(p) => spawn_add_reaction(ctx, p),
         PostEffect::RemoveReaction(p) => spawn_remove_reaction(ctx, p),
         PostEffect::UpdateChannelNotifyProps(p) => spawn_update_channel_notify_props(ctx, p),
-        PostEffect::UpdateCategory(p) => spawn_update_category(ctx, p),
+        PostEffect::UpdateCategory(p) => spawn_category_task(ctx, CategoryTask::UpdateOne(p)),
+        PostEffect::UpdateCategories(p) => spawn_category_task(ctx, CategoryTask::UpdateMany(p)),
+        PostEffect::UpdateCategoryOrder(p) => spawn_category_task(ctx, CategoryTask::Reorder(p)),
         PostEffect::UpsertDraft(p) => ctx.spawn_draft_task(DraftWrite::Save(p)),
         PostEffect::DeleteDraft(p) => ctx.spawn_draft_task(DraftWrite::Delete(p)),
         PostEffect::SetPostFlagged(p) => spawn_set_post_flagged(ctx, p),

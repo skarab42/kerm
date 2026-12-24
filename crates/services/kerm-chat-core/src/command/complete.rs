@@ -123,8 +123,10 @@ pub fn complete_domain_arg(
     arg: &str,
     ctx: &CompletionContext<'_>,
 ) -> Vec<SlashCompletion> {
-    if !matches!(cmd, "/attach" | "/upload" | "/mute" | "/unmute" | "/notify")
-        && arg.contains(char::is_whitespace)
+    if !matches!(
+        cmd,
+        "/attach" | "/upload" | "/mute" | "/unmute" | "/notify" | "/category"
+    ) && arg.contains(char::is_whitespace)
     {
         return Vec::new();
     }
@@ -163,6 +165,8 @@ pub fn complete_domain_arg(
         ),
         "/meet" => complete_meet_arg(arg, ctx.dm_users),
         "/mute" | "/unmute" => complete_mute_arg(cmd, arg, ctx),
+        "/fav" | "/favorite" => complete_fav_arg(cmd, arg, ctx),
+        "/category" => complete_category_arg(arg, ctx),
         "/attach" | "/upload" => crate::attachments::complete_attach_candidates(cmd, arg),
         _ => complete_server_command_hint(cmd, arg, ctx.server_commands),
     }
@@ -199,7 +203,7 @@ fn complete_server_command_hint(
 }
 
 fn complete_notify_arg(arg: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
-    if let Some(target_query) = strip_notify_channel_prefix(arg) {
+    if let Some(target_query) = strip_keyword_prefix(arg, "channel") {
         return complete_from_list(
             ctx.channels
                 .iter()
@@ -221,12 +225,52 @@ fn complete_notify_arg(arg: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompl
     )
 }
 
-fn strip_notify_channel_prefix(arg: &str) -> Option<&str> {
-    let rest = arg.get(.."channel".len())?;
-    if !rest.eq_ignore_ascii_case("channel") {
+fn complete_fav_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
+    complete_from_list(
+        ctx.channels
+            .iter()
+            .chain(ctx.dm_users.iter())
+            .map(String::as_str),
+        arg.trim_start_matches(['#', '@']),
+        "",
+        |v| format!("{cmd} {v}"),
+    )
+}
+
+fn complete_category_arg(arg: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
+    if let Some(rest) = strip_keyword_prefix(arg, "move") {
+        if let Some((ch_token, cat_query)) = rest.split_once(char::is_whitespace) {
+            return complete_from_list(
+                ["favorites", "channels", "direct_messages"]
+                    .into_iter()
+                    .chain(ctx.categories.iter().map(String::as_str)),
+                cat_query.trim_start(),
+                "",
+                |v| format!("/category move {ch_token} {v}"),
+            );
+        }
+        return complete_from_list(
+            ctx.channels
+                .iter()
+                .chain(ctx.dm_users.iter())
+                .map(String::as_str),
+            rest.trim_start_matches(['#', '@']),
+            "",
+            |v| format!("/category move {v}"),
+        );
+    }
+    if arg.contains(char::is_whitespace) {
+        return Vec::new();
+    }
+    complete_from_list(["move"].into_iter(), arg, "", |v| format!("/category {v}"))
+}
+
+fn strip_keyword_prefix<'a>(arg: &'a str, keyword: &str) -> Option<&'a str> {
+    let prefix = arg.get(..keyword.len())?;
+    if !prefix.eq_ignore_ascii_case(keyword) {
         return None;
     }
-    let after = arg.get("channel".len()..)?;
+    let after = arg.get(keyword.len()..)?;
     let first = after.chars().next()?;
     first.is_whitespace().then(|| after.trim_start())
 }
@@ -452,5 +496,48 @@ mod tests {
 
         // Server command with neither hint nor description does not surface an empty detail bar.
         assert_eq!(complete_slash("/bare ", &ctx), Vec::new());
+    }
+
+    #[test]
+    fn fav_and_category_move_completion_suggests_channels_and_categories() {
+        let ctx = CompletionContext {
+            channels: &["general".to_owned(), "engineering".to_owned()],
+            dm_users: &["alice".to_owned()],
+            categories: &["Ops".to_owned()],
+            workspaces: &[],
+            server_commands: &[],
+        };
+
+        let fav_targets = complete_slash("/fav gen", &ctx);
+        assert_eq!(
+            fav_targets.first().map(|c| c.insert.as_str()),
+            Some("/fav general")
+        );
+        let fav_dm = complete_slash("/favorite @ali", &ctx);
+        assert_eq!(
+            fav_dm.first().map(|c| c.insert.as_str()),
+            Some("/favorite alice")
+        );
+
+        let cat_sub = complete_slash("/category m", &ctx);
+        assert_eq!(
+            cat_sub.first().map(|c| c.insert.as_str()),
+            Some("/category move")
+        );
+        let cat_ch = complete_slash("/category move #gen", &ctx);
+        assert_eq!(
+            cat_ch.first().map(|c| c.insert.as_str()),
+            Some("/category move general")
+        );
+        let cat_dest_std = complete_slash("/category move general fav", &ctx);
+        assert_eq!(
+            cat_dest_std.first().map(|c| c.insert.as_str()),
+            Some("/category move general favorites")
+        );
+        let cat_dest_custom = complete_slash("/category move general op", &ctx);
+        assert_eq!(
+            cat_dest_custom.first().map(|c| c.insert.as_str()),
+            Some("/category move general Ops")
+        );
     }
 }

@@ -7,6 +7,7 @@ use kerm_chat_api::{
 use kerm_chat_core::{domain::ThreadsFilter, drafts::DraftClearPolicy};
 use uuid::Uuid;
 
+mod category;
 mod command;
 mod dm;
 mod post_actions;
@@ -14,6 +15,7 @@ mod reminder;
 mod scheduled;
 
 pub(crate) use self::{
+    category::{CategoriesUpdateOrigin, CategoriesUpdateParams, CategoryOrderUpdateParams},
     command::ExecuteCommandParams,
     dm::{CreateDirectChannelParams, SearchMentionUsersParams, SearchUsersParams},
     post_actions::{

@@ -1,14 +1,17 @@
 //! Locale-agnostic domain slash command registry, parser, and fuzzy argument completion shared
 //! across `kerm-chat` frontends.
 
+mod category;
 mod complete;
 pub mod inline;
 mod server;
+mod specs;
 
-use kerm_app::{CommandDef, SlashInput, parse_slash_input};
+use kerm_app::{SlashInput, parse_slash_input};
 use kerm_chat_api::models::user::PresenceState;
 
 pub use self::{
+    category::{CategoryCommand, parse_category_args},
     complete::{
         CompletionContext, SlashCompletion, complete_command_names_with_server,
         complete_domain_arg, complete_slash,
@@ -19,175 +22,8 @@ pub use self::{
         collides_with_local, is_execution_blocked_web_only, is_hidden_from_autocomplete,
         normalize_server_commands,
     },
+    specs::COMMAND_SPECS,
 };
-
-/// Canonical registry of UI-agnostic domain chat slash commands in display order.
-///
-/// Frontend-specific commands (such as `/theme`, `/keymap`, `/mouse`) and localized description
-/// keys belong in the frontend shell rather than `kerm-chat-core`.
-pub const COMMAND_SPECS: &[CommandDef] = &[
-    CommandDef {
-        name: "join",
-        aliases: &[],
-        usage: "/join <channel>",
-        takes_arg: true,
-        description_key: "",
-    },
-    CommandDef {
-        name: "msg",
-        aliases: &[],
-        usage: "/msg [user] [text]",
-        takes_arg: true,
-        description_key: "",
-    },
-    CommandDef {
-        name: "meet",
-        aliases: &[],
-        usage: "/meet [target|web|decline|cancel]",
-        takes_arg: true,
-        description_key: "",
-    },
-    CommandDef {
-        name: "me",
-        aliases: &[],
-        usage: "/me <action>",
-        takes_arg: true,
-        description_key: "",
-    },
-    CommandDef {
-        name: "mute",
-        aliases: &[],
-        usage: "/mute [target]",
-        takes_arg: true,
-        description_key: "",
-    },
-    CommandDef {
-        name: "unmute",
-        aliases: &[],
-        usage: "/unmute [target]",
-        takes_arg: true,
-        description_key: "",
-    },
-    CommandDef {
-        name: "search",
-        aliases: &[],
-        usage: "/search [query]",
-        takes_arg: true,
-        description_key: "",
-    },
-    CommandDef {
-        name: "saved",
-        aliases: &["flagged"],
-        usage: "/saved",
-        takes_arg: false,
-        description_key: "",
-    },
-    CommandDef {
-        name: "pin",
-        aliases: &[],
-        usage: "/pin",
-        takes_arg: false,
-        description_key: "",
-    },
-    CommandDef {
-        name: "pins",
-        aliases: &["pinned"],
-        usage: "/pins",
-        takes_arg: false,
-        description_key: "",
-    },
-    CommandDef {
-        name: "reminders",
-        aliases: &[],
-        usage: "/reminders",
-        takes_arg: false,
-        description_key: "",
-    },
-    CommandDef {
-        name: "attach",
-        aliases: &["upload"],
-        usage: "/attach <path>",
-        takes_arg: true,
-        description_key: "",
-    },
-    CommandDef {
-        name: "ws",
-        aliases: &[],
-        usage: "/ws [name]",
-        takes_arg: true,
-        description_key: "",
-    },
-    CommandDef {
-        name: "status",
-        aliases: &[],
-        usage: "/status [state]",
-        takes_arg: true,
-        description_key: "",
-    },
-    CommandDef {
-        name: "threads",
-        aliases: &[],
-        usage: "/threads [all|unread]",
-        takes_arg: true,
-        description_key: "",
-    },
-    CommandDef {
-        name: "drafts",
-        aliases: &[],
-        usage: "/drafts [drafts|scheduled]",
-        takes_arg: true,
-        description_key: "",
-    },
-    CommandDef {
-        name: "schedule",
-        aliases: &[],
-        usage: "/schedule [when] [message]",
-        takes_arg: true,
-        description_key: "",
-    },
-    CommandDef {
-        name: "notify",
-        aliases: &[],
-        usage: "/notify [off|mentions|all|test|channel [target]]",
-        takes_arg: true,
-        description_key: "",
-    },
-    CommandDef {
-        name: "update",
-        aliases: &[],
-        usage: "/update [daily|weekly|startup|off]",
-        takes_arg: true,
-        description_key: "",
-    },
-    CommandDef {
-        name: "clear",
-        aliases: &[],
-        usage: "/clear",
-        takes_arg: false,
-        description_key: "",
-    },
-    CommandDef {
-        name: "help",
-        aliases: &["?", "shortcuts"],
-        usage: "/help | /?",
-        takes_arg: false,
-        description_key: "",
-    },
-    CommandDef {
-        name: "logout",
-        aliases: &[],
-        usage: "/logout",
-        takes_arg: false,
-        description_key: "",
-    },
-    CommandDef {
-        name: "quit",
-        aliases: &["q"],
-        usage: "/quit | /q",
-        takes_arg: false,
-        description_key: "",
-    },
-];
 
 /// Result of parsing trimmed composer input against domain commands.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,6 +57,10 @@ pub enum SlashCommand {
     Mute(Option<String>),
     /// `/unmute [channel|category]` — unmute the active channel, a named channel, or a custom category.
     Unmute(Option<String>),
+    /// `/fav [channel]` (alias `/favorite`) — toggle favorite status on the active or named channel.
+    Favorite(Option<String>),
+    /// `/category <subcommand> ...` — manage sidebar categories (e.g. `move <channel> <category>`).
+    Category(CategoryCommand),
     /// `/search [query]` — open global workspace search (submitting `query` if provided).
     Search(Option<String>),
     /// `/saved` (alias `/flagged`) — open saved/flagged posts.
@@ -303,6 +143,8 @@ pub fn parse_input(raw: &str) -> ParsedInput {
                 "me" => SlashCommand::Me(opt_arg),
                 "mute" => SlashCommand::Mute(opt_arg),
                 "unmute" => SlashCommand::Unmute(opt_arg),
+                "fav" => SlashCommand::Favorite(opt_arg),
+                "category" => SlashCommand::Category(parse_category_args(args)),
                 "search" => SlashCommand::Search(opt_arg),
                 "saved" => SlashCommand::Saved,
                 "pin" => SlashCommand::Pin,
@@ -505,5 +347,33 @@ mod tests {
         );
         assert!(super::is_persistable_command("/pins"));
         assert!(super::is_persistable_command("/pinned"));
+    }
+
+    #[test]
+    fn parses_fav_and_category_move_commands_and_marks_them_persistable() {
+        assert_eq!(
+            parse_input("/fav"),
+            ParsedInput::Command(SlashCommand::Favorite(None))
+        );
+        assert_eq!(
+            parse_input("/favorite #general"),
+            ParsedInput::Command(SlashCommand::Favorite(Some("#general".to_owned())))
+        );
+        assert_eq!(
+            parse_input("/category move #general My Team"),
+            ParsedInput::Command(SlashCommand::Category(super::CategoryCommand::Move {
+                channel: "#general".to_owned(),
+                category: "My Team".to_owned(),
+            }))
+        );
+        assert_eq!(
+            parse_input("/category"),
+            ParsedInput::Command(SlashCommand::Category(super::CategoryCommand::Usage))
+        );
+        assert!(super::is_persistable_command("/fav"));
+        assert!(super::is_persistable_command("/fav #general"));
+        assert!(super::is_persistable_command(
+            "/category move #general favorites"
+        ));
     }
 }

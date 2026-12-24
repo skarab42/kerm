@@ -115,6 +115,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::Search(s) => super::search_modal::render(frame, area, state, s),
         Overlay::NotifySettings(m) => super::notify_settings::render(frame, area, state, *m),
         Overlay::ChannelNotify(m) => super::channel_notify::render(frame, area, state, m),
+        Overlay::MoveChannel(m) => super::move_channel::render(frame, area, state, m),
         Overlay::DmPicker(p) => super::dm_picker::render(frame, area, state, p),
         Overlay::ScheduleModal(m) => super::schedule_modal::render(frame, area, state, m),
         Overlay::RemindPicker(m) => super::remind_picker::render(frame, area, state, m),

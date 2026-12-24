@@ -108,6 +108,7 @@ pub(super) fn test_runtime_context(
         draft_tasks: SerializedWriteQueue::new(),
         bookmark_tasks: SerializedWriteQueue::new(),
         pin_tasks: SerializedWriteQueue::new(),
+        category_tasks: SerializedWriteQueue::new(),
         mention_search_task: None,
         fake_io: true,
     };

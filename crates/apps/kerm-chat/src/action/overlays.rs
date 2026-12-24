@@ -10,6 +10,7 @@ use kerm_tui::{
 use super::{
     Effect, PostEffect,
     broadcast_confirm::handle_broadcast_confirm_key,
+    category_manage::{confirm_move_channel_picker, move_channel_picker},
     channel_notify::handle_channel_notify_key,
     dm::handle_dm_picker_key,
     mark_all_read::handle_mark_all_read_confirm_key,
@@ -169,6 +170,13 @@ pub(super) fn handle_overlay_key(
         Overlay::Search(_) => handle_search_modal_key(state, key, common_outcome),
         Overlay::NotifySettings(_) => handle_notify_settings_key(state, key),
         Overlay::ChannelNotify(_) => handle_channel_notify_key(state, key),
+        Overlay::MoveChannel(_) => dispatch_simple_list_picker(
+            state,
+            key,
+            common_outcome,
+            confirm_move_channel_picker,
+            move_channel_picker,
+        ),
         Overlay::DmPicker(_) => handle_dm_picker_key(state, key),
         Overlay::ScheduleModal(_) => handle_schedule_modal_key(state, key),
         Overlay::RemindPicker(_) => handle_remind_picker_key(state, key),

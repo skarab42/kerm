@@ -23,9 +23,10 @@ pub use self::{
     manage::{
         MoveTarget, SHOW_UNREAD_SECTION_PREF, SIDEBAR_SETTINGS_CATEGORY,
         apply_confirmed_categories_update, apply_confirmed_category_delete,
-        apply_confirmed_category_order, build_show_unread_section_pref, category_quota_reached,
-        eligible_move_targets, parse_show_unread_section_pref, plan_favorite_toggle,
-        plan_move_channel, plan_reorder_category, unread_channel_ids_in_section,
+        apply_confirmed_category_order, apply_optimistic_categories_update,
+        build_show_unread_section_pref, category_quota_reached, eligible_move_targets,
+        parse_show_unread_section_pref, plan_favorite_toggle, plan_move_channel,
+        plan_reorder_category, resolve_move_target, unread_channel_ids_in_section,
     },
     mute::{
         MuteLookup, ResolvedMuteTarget, blocking_muted_category, resolve_mute_target,

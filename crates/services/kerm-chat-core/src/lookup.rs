@@ -31,6 +31,41 @@ use crate::{domain::ChannelEntry, model::dm_peer_id};
 /// Finds the best matching channel in `entries` (`#` optional, smart-case fuzzy).
 #[must_use]
 pub fn find_channel_by_query(entries: &[ChannelEntry], raw_query: &str) -> Option<Uuid> {
+    find_channel_matching(entries, raw_query, |_| true)
+}
+
+/// Resolves a channel or DM query with explicit `#` / `@` prefix routing:
+/// - Leading `#`: searches non-DM channels exclusively (never matches or falls back to a DM).
+/// - Leading `@`: searches DMs exclusively via [`find_dm_by_user`] (never matches a channel).
+/// - Unprefixed: searches channels via [`find_channel_by_query`], falling back to [`find_dm_by_user`].
+#[must_use]
+pub fn find_channel_or_dm<S: BuildHasher>(
+    entries: &[ChannelEntry],
+    users: &HashMap<Uuid, User, S>,
+    me_id: Option<Uuid>,
+    raw_query: &str,
+) -> Option<Uuid> {
+    let trimmed = raw_query.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.starts_with('#') {
+        return find_channel_matching(entries, trimmed, |entry| {
+            entry.channel.kind != ChannelType::Direct
+        });
+    }
+    if trimmed.starts_with('@') {
+        return find_dm_by_user(entries, users, me_id, trimmed);
+    }
+    find_channel_by_query(entries, trimmed)
+        .or_else(|| find_dm_by_user(entries, users, me_id, trimmed))
+}
+
+fn find_channel_matching(
+    entries: &[ChannelEntry],
+    raw_query: &str,
+    predicate: impl Fn(&ChannelEntry) -> bool,
+) -> Option<Uuid> {
     let needle = raw_query.trim().trim_start_matches('#');
     let mut lookup = LookupMatcher::new(needle);
     if lookup.is_empty() {
@@ -39,6 +74,7 @@ pub fn find_channel_by_query(entries: &[ChannelEntry], raw_query: &str) -> Optio
     entries
         .iter()
         .enumerate()
+        .filter(|(_, entry)| predicate(entry))
         .filter_map(|(idx, entry)| {
             let (exact, score) = lookup.score_any(&[&entry.label, &entry.channel.name])?;
             Some(((exact, score, Reverse(idx)), entry.channel.id))

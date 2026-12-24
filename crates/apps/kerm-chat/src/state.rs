@@ -10,6 +10,7 @@ mod drafts_view;
 mod init;
 mod lookup;
 mod media_preview;
+mod move_channel;
 mod onboarding;
 mod overlays;
 mod pin;
@@ -63,6 +64,7 @@ pub(crate) use self::{
     dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey, DraftStore},
     drafts_view::{DraftsTab, DraftsViewState, ScheduledPostEntry, ScheduledStore},
+    move_channel::MoveChannelModalState,
     onboarding::{
         OnboardingFeedback, OnboardingFocus, OnboardingSaveMode, OnboardingState, Screen,
         cycle_onboarding_save_mode,

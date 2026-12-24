@@ -5,6 +5,10 @@ use kerm_tui::DispatchOutcome;
 
 use super::{
     Effect,
+    category_manage::{
+        open_selected_sidebar_move_channel, reorder_selected_sidebar_category,
+        toggle_selected_sidebar_favorite,
+    },
     channel_notify::open_selected_sidebar_channel_notify,
     drafts_view::open_drafts_view,
     focus::{focus_contextual_composer, focus_messages_pane},
@@ -51,6 +55,10 @@ pub(super) fn handle_sidebar_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
         }
         ChatSidebarAction::Mute => toggle_selected_sidebar_mute(state),
         ChatSidebarAction::ChannelNotifications => open_selected_sidebar_channel_notify(state),
+        ChatSidebarAction::Favorite => toggle_selected_sidebar_favorite(state),
+        ChatSidebarAction::MoveChannel => open_selected_sidebar_move_channel(state),
+        ChatSidebarAction::ReorderCategoryUp => reorder_selected_sidebar_category(state, -1),
+        ChatSidebarAction::ReorderCategoryDown => reorder_selected_sidebar_category(state, 1),
         ChatSidebarAction::Confirm => handle_sidebar_enter(state),
         ChatSidebarAction::SearchLocal => open_search_modal(state, None),
         ChatSidebarAction::FocusComposer => focus_contextual_composer(state),
