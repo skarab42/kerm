@@ -150,6 +150,11 @@ pub(crate) enum PostAction {
         generation: u64,
         failed_count: usize,
     },
+    SetPinnedSucceeded {
+        generation: u64,
+        request_id: u64,
+        post_id: Uuid,
+    },
     /// `(generation, request_id, post_id, localized_error_message)`.
     SetPinnedFailed(u64, u64, Uuid, String),
     PinnedLoaded {
@@ -249,6 +254,11 @@ pub(crate) enum SearchAction {
         request_id: u64,
         message: String,
         background: bool,
+    },
+    SetFlaggedSucceeded {
+        generation: u64,
+        request_id: u64,
+        post_id: Uuid,
     },
     /// `(generation, request_id, post_id, localized_error_message)`.
     SetFlaggedFailed(u64, u64, Uuid, String),

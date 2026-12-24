@@ -928,3 +928,67 @@ fn optimistic_bookmark_toggle_fences_out_inflight_flagged_posts_load()
     assert!(state.flagged_post_ids.contains(&post.id));
     Ok(())
 }
+
+fn bookmark_toggle_req_id(state: &mut AppState) -> Result<u64, Box<dyn std::error::Error>> {
+    let fx = reduce(state, Action::Key(key(KeyCode::Char('b'))));
+    match fx.as_slice() {
+        [Effect::Post(PostEffect::SetPostFlagged(p))] => Ok(p.request_id),
+        _ => Err(format!("expected SetPostFlagged, got {fx:?}").into()),
+    }
+}
+
+#[test]
+fn bookmark_completion_updates_baseline_and_rapid_double_toggle_preserves_original_baseline()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_gen, _, alice_id) = seeded_state()?;
+    let post = make_post(911, ch_gen, alice_id, "baseline bookmark");
+    state.stream.buffer.posts.push(post.clone());
+    state.stream.selected_post_id = Some(post.id);
+    state.focus = FocusPane::Messages;
+    let generation = state.workspace_generation;
+
+    // 1. Toggle 1 (false -> true) succeeds and clears its tracker entry.
+    let req1 = bookmark_toggle_req_id(&mut state)?;
+    assert!(state.flagged_post_ids.contains(&post.id));
+    let _ = reduce(
+        &mut state,
+        Action::Search(SearchAction::SetFlaggedSucceeded {
+            generation,
+            request_id: req1,
+            post_id: post.id,
+        }),
+    );
+    assert!(state.bookmark_requests.is_empty());
+
+    // 2. Later toggle 2 (true -> false) fails -> rolls back to confirmed `true`, not `false`.
+    let req2 = bookmark_toggle_req_id(&mut state)?;
+    assert!(!state.flagged_post_ids.contains(&post.id));
+    let _ = reduce(
+        &mut state,
+        Action::Search(SearchAction::SetFlaggedFailed(
+            generation,
+            req2,
+            post.id,
+            "unsave failed".to_owned(),
+        )),
+    );
+    assert!(state.flagged_post_ids.contains(&post.id));
+
+    // 3. Rapid double-toggle without completion (true -> false -> true): if the 2nd fails,
+    //    it rolls back to the original confirmed baseline `true` (not intermediate `false`).
+    let _ = bookmark_toggle_req_id(&mut state)?;
+    let req4 = bookmark_toggle_req_id(&mut state)?;
+    assert!(state.flagged_post_ids.contains(&post.id));
+    let _ = reduce(
+        &mut state,
+        Action::Search(SearchAction::SetFlaggedFailed(
+            generation,
+            req4,
+            post.id,
+            "resave failed".to_owned(),
+        )),
+    );
+    assert!(state.flagged_post_ids.contains(&post.id));
+    assert!(state.bookmark_requests.is_empty());
+    Ok(())
+}

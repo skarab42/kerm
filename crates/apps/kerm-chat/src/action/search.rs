@@ -326,6 +326,15 @@ pub(super) fn reduce_search(state: &mut AppState, action: SearchAction) -> Vec<E
             message,
             background,
         } => state.apply_flagged_failed(generation, request_id, message, background),
+        SearchAction::SetFlaggedSucceeded {
+            generation,
+            request_id,
+            post_id,
+        } => {
+            if generation == state.workspace_generation {
+                state.bookmark_requests.complete(&post_id, request_id);
+            }
+        }
         SearchAction::SetFlaggedFailed(generation, request_id, post_id, message) => {
             if let Some(previous_flagged) =
                 state.apply_set_flagged_failed((generation, request_id), post_id, message)

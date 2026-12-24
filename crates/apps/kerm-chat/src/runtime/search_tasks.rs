@@ -119,10 +119,17 @@ pub(super) fn spawn_set_post_flagged(ctx: &mut RuntimeContext, p: SetPostFlagged
         move |api| async move {
             set_post_flagged(&api, &p.subdomain, p.user_id, p.post_id, p.flagged).await
         },
-        move |msg| {
-            Action::Search(SearchAction::SetFlaggedFailed(
-                generation, request_id, post_id, msg,
-            ))
-        },
+        (
+            Action::Search(SearchAction::SetFlaggedSucceeded {
+                generation,
+                request_id,
+                post_id,
+            }),
+            move |msg| {
+                Action::Search(SearchAction::SetFlaggedFailed(
+                    generation, request_id, post_id, msg,
+                ))
+            },
+        ),
     );
 }
