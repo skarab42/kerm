@@ -5,7 +5,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 use kerm_chat_api::{
     Subdomain,
     models::{
-        channel::{CategorySorting, Channel, ChannelCategory, ChannelMember},
+        channel::{BatchUpdatedCategory, CategorySorting, Channel, ChannelCategory, ChannelMember},
         post::Post,
         server::Server,
         user::CurrentUser,
@@ -146,13 +146,24 @@ fn extract_order_update(effects: Vec<Effect>) -> CategoryOrderUpdateParams {
         .unwrap_or_else(|| unreachable!("expected PostEffect::UpdateCategoryOrder"))
 }
 
+fn batch_cat(id: &str, channel_ids: Vec<Uuid>) -> BatchUpdatedCategory {
+    BatchUpdatedCategory {
+        id: id.to_owned(),
+        channel_ids,
+        sorting: None,
+    }
+}
+
 #[test]
 fn favorite_toggle_optimistic_confirm_and_stale_generation() {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
     let (mut state, gen_id, rnd_id) = state_with_categories();
+    state.categories[0].collapsed = true;
+    state.categories[0].muted = true;
+    state.categories[0].sorting = CategorySorting::Alphabetical;
 
-    let effects = reduce(&mut state, Action::Key(key(KeyCode::Char('f'))));
-    let params = extract_categories_update(effects);
+    let params =
+        extract_categories_update(reduce(&mut state, Action::Key(key(KeyCode::Char('f')))));
     assert_eq!(
         params.origin,
         CategoriesUpdateOrigin::FavoriteToggle {
@@ -175,28 +186,28 @@ fn favorite_toggle_optimistic_confirm_and_stale_generation() {
     );
     assert!(state.banner.is_none());
 
-    let confirmed = vec![
-        sample_category("fav_1", "favorites", "Favorites", vec![gen_id]),
-        sample_category("ch_1", "channels", "Channels", vec![rnd_id]),
-    ];
+    // Real kChat batch PUT returns partial `{id, sorting: null, channel_ids}` payloads.
     let _ = reduce(
         &mut state,
         Action::Workspace(WorkspaceAction::CategoriesUpdated {
             generation: gen_now,
-            categories: confirmed,
+            categories: vec![
+                batch_cat("fav_1", vec![gen_id]),
+                batch_cat("ch_1", vec![rnd_id]),
+            ],
             origin: params.origin,
         }),
     );
+    let fav = &state.categories[0];
     assert_eq!(
-        state.banner.as_ref().map(|b| b.kind),
-        Some(BannerKind::Info)
+        (fav.kind.as_str(), fav.display_name.as_str()),
+        ("favorites", "Favorites")
     );
-    assert!(
-        state
-            .banner
-            .as_ref()
-            .is_some_and(|b| b.text.contains("Added #General to Favorites"))
-    );
+    assert!(fav.collapsed && fav.muted && fav.sorting == CategorySorting::Alphabetical);
+    assert_eq!(fav.channel_ids, vec![gen_id]);
+    assert!(state.banner.as_ref().is_some_and(
+        |b| b.kind == BannerKind::Info && b.text.contains("Added #General to Favorites")
+    ));
 }
 
 #[test]
@@ -491,13 +502,15 @@ fn slash_fav_covers_active_channel_thread_parent_and_sanitized_error() {
 #[test]
 fn slash_category_move_covers_success_noop_and_errors() {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let (mut state, gen_id, _) = state_with_categories();
+    let (mut state, gen_id, rnd_id) = state_with_categories();
+    state.categories[1].collapsed = true;
+    state.categories[1].muted = true;
+    state.categories[1].sorting = CategorySorting::Recent;
     state.focus = FocusPane::Composer;
     state.sync_composer_focus();
 
     state.replace_composer_text("/category move #general Ops");
-    let effects = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
-    let params = extract_categories_update(effects);
+    let params = extract_categories_update(reduce(&mut state, Action::Key(key(KeyCode::Enter))));
     assert_eq!(
         params.origin,
         CategoriesUpdateOrigin::MoveChannel {
@@ -505,29 +518,41 @@ fn slash_category_move_covers_success_noop_and_errors() {
             target_label: "Ops".to_owned(),
         }
     );
-    assert_eq!(state.categories[1].channel_ids, vec![gen_id]);
+    let gen_now = state.workspace_generation;
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CategoriesUpdated {
+            generation: gen_now,
+            categories: vec![
+                batch_cat("cat_ops", vec![gen_id]),
+                batch_cat("ch_1", vec![rnd_id]),
+            ],
+            origin: params.origin,
+        }),
+    );
+    let ops = &state.categories[1];
+    assert_eq!(
+        (ops.kind.as_str(), ops.display_name.as_str()),
+        ("custom", "Ops")
+    );
+    assert!(ops.collapsed && ops.muted && ops.sorting == CategorySorting::Recent);
+    assert_eq!(ops.channel_ids, vec![gen_id]);
 
     state.replace_composer_text("/category move #general Ops");
-    let effects = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
-    assert_no_category_update(&effects);
+    assert_no_category_update(&reduce(&mut state, Action::Key(key(KeyCode::Enter))));
     assert_eq!(
         state.banner.as_ref().map(|b| b.kind),
         Some(BannerKind::Info)
     );
 
-    state.replace_composer_text("/category move #general nonexistent");
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
-    assert_eq!(
-        state.banner.as_ref().map(|b| b.kind),
-        Some(BannerKind::Error)
-    );
-
-    state.replace_composer_text("/category move");
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
-    assert_eq!(
-        state.banner.as_ref().map(|b| b.kind),
-        Some(BannerKind::Error)
-    );
+    for bad_cmd in ["/category move #general nonexistent", "/category move"] {
+        state.replace_composer_text(bad_cmd);
+        let _ = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
+        assert_eq!(
+            state.banner.as_ref().map(|b| b.kind),
+            Some(BannerKind::Error)
+        );
+    }
 }
 
 #[test]

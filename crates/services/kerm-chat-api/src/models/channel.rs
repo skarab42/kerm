@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 pub use self::{
     category::{
-        CategorySorting, ChannelCategoriesResponse, ChannelCategory, CreateChannelCategoryRequest,
-        UpdateChannelCategoryRequest,
+        BatchUpdatedCategory, CategorySorting, ChannelCategoriesResponse, ChannelCategory,
+        CreateChannelCategoryRequest, UpdateChannelCategoryRequest,
     },
     notify_props::{
         ChannelAutoFollowThreads, ChannelIgnoreMentions, ChannelMarkUnread, ChannelNotifyLevel,

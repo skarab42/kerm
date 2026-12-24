@@ -1,9 +1,9 @@
 //! Sidebar category management actions: Favorite toggle, `Move to…` modal, `/fav`,
 //! `/category move`, and category reordering with optimistic updates and rollback.
 
-use kerm_chat_api::models::channel::ChannelCategory;
+use kerm_chat_api::models::channel::BatchUpdatedCategory;
 use kerm_chat_core::sidebar::{
-    MoveTarget, apply_confirmed_categories_update, apply_confirmed_category_order,
+    MoveTarget, apply_confirmed_batch_categories_update, apply_confirmed_category_order,
     apply_optimistic_categories_update, category_matches_section_id, eligible_move_targets,
     plan_favorite_toggle, plan_move_channel, plan_reorder_category, resolve_move_target,
 };
@@ -179,13 +179,13 @@ pub(super) fn reorder_selected_sidebar_category(state: &mut AppState, delta: isi
 pub(super) fn apply_categories_updated(
     state: &mut AppState,
     generation: u64,
-    updated: Vec<ChannelCategory>,
+    updated: Vec<BatchUpdatedCategory>,
     origin: CategoriesUpdateOrigin,
 ) -> Vec<Effect> {
     if generation != state.workspace_generation {
         return Vec::new();
     }
-    apply_confirmed_categories_update(&mut state.categories, updated);
+    apply_confirmed_batch_categories_update(&mut state.categories, updated);
     state.rebuild_sidebar();
     let msg = match origin {
         CategoriesUpdateOrigin::FavoriteToggle {

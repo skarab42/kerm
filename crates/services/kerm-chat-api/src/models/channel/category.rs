@@ -223,12 +223,30 @@ pub struct ChannelCategoriesResponse {
     pub order: Vec<String>,
 }
 
+/// Partial sidebar channel category returned by batch
+/// `PUT /api/v4/users/me/teams/:teamId/channels/categories`.
+///
+/// Unlike `GET .../categories` and single-category `PUT .../categories/:categoryId`, Infomaniak
+/// kChat's batch update endpoint returns only `id`, `sorting` (often `null`), and `channel_ids`,
+/// omitting `type`, `display_name`, `collapsed`, `muted`, `user_id`, and `team_id`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct BatchUpdatedCategory {
+    /// Category identifier.
+    pub id: String,
+    /// Authoritative ordered channel UUIDs in this category.
+    #[serde(default, deserialize_with = "null_or_default")]
+    pub channel_ids: Vec<Uuid>,
+    /// Optional sorting preference (`None` when kChat returns `"sorting": null` or omits it).
+    #[serde(default)]
+    pub sorting: Option<CategorySorting>,
+}
+
 #[cfg(test)]
 mod tests {
     use uuid::Uuid;
 
     use super::{
-        CategorySorting, ChannelCategory, CreateChannelCategoryRequest,
+        BatchUpdatedCategory, CategorySorting, ChannelCategory, CreateChannelCategoryRequest,
         UpdateChannelCategoryRequest,
     };
 
@@ -325,6 +343,43 @@ mod tests {
         let with_ch = CreateChannelCategoryRequest::custom(user_id, team_id, "Infra", vec![ch_id]);
         let with_ch_json = serde_json::to_value(&with_ch)?;
         assert_eq!(with_ch_json["channel_ids"], serde_json::json!([ch_id]));
+        Ok(())
+    }
+
+    #[test]
+    fn batch_updated_category_deserializes_null_omitted_default_and_explicit_sorting()
+    -> Result<(), serde_json::Error> {
+        let ch_a = Uuid::from_u128(10);
+        let null_sorting: BatchUpdatedCategory = serde_json::from_str(&format!(
+            r#"{{"id":"cat-1","sorting":null,"channel_ids":["{ch_a}"]}}"#
+        ))?;
+        assert_eq!(
+            null_sorting,
+            BatchUpdatedCategory {
+                id: "cat-1".to_owned(),
+                channel_ids: vec![ch_a],
+                sorting: None,
+            }
+        );
+
+        let omitted_sorting: BatchUpdatedCategory =
+            serde_json::from_str(r#"{"id":"cat-2","channel_ids":null}"#)?;
+        assert_eq!(
+            omitted_sorting,
+            BatchUpdatedCategory {
+                id: "cat-2".to_owned(),
+                channel_ids: Vec::new(),
+                sorting: None,
+            }
+        );
+
+        let empty_sorting: BatchUpdatedCategory =
+            serde_json::from_str(r#"{"id":"cat-3","sorting":"","channel_ids":[]}"#)?;
+        assert_eq!(empty_sorting.sorting, Some(CategorySorting::Default));
+
+        let alpha_sorting: BatchUpdatedCategory =
+            serde_json::from_str(r#"{"id":"cat-4","sorting":"alpha","channel_ids":[]}"#)?;
+        assert_eq!(alpha_sorting.sorting, Some(CategorySorting::Alphabetical));
         Ok(())
     }
 }

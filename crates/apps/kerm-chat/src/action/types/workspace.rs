@@ -3,7 +3,9 @@
 use std::collections::HashMap;
 
 use kerm_chat_api::models::{
-    channel::{CategorySorting, ChannelCategory, UpdateChannelNotifyPropsRequest},
+    channel::{
+        BatchUpdatedCategory, CategorySorting, ChannelCategory, UpdateChannelNotifyPropsRequest,
+    },
     command::CommandResponse,
     conference::Conference,
     draft::Draft,
@@ -130,7 +132,7 @@ pub(crate) enum WorkspaceAction {
     },
     CategoriesUpdated {
         generation: u64,
-        categories: Vec<ChannelCategory>,
+        categories: Vec<BatchUpdatedCategory>,
         origin: CategoriesUpdateOrigin,
     },
     CategoriesUpdateFailed {
