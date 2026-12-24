@@ -1,10 +1,13 @@
-//! Team user listing and search REST endpoints on [`ChatClient`].
+//! Team user listing, search, and preference REST endpoints on [`ChatClient`].
 
 use serde::Serialize;
 use uuid::Uuid;
 
 use super::ChatClient;
-use crate::{ApiError, Subdomain, models::user::User};
+use crate::{
+    ApiError, Subdomain,
+    models::user::{User, UserPreference},
+};
 
 #[derive(Serialize)]
 struct SearchUsersBody<'a> {
@@ -63,5 +66,44 @@ impl ChatClient {
             .workspace_url(subdomain, "/api/v4/users/search")?;
         self.send_idempotent_json(self.http.post(url).json(&body))
             .await
+    }
+
+    /// Lists all user preferences for the authenticated user (`GET /api/v4/users/me/preferences`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
+    pub async fn list_my_preferences(
+        &self,
+        subdomain: &Subdomain,
+    ) -> Result<Vec<UserPreference>, ApiError> {
+        let prefs: Vec<UserPreference> = self
+            .get_json(subdomain, "/api/v4/users/me/preferences")
+            .await?;
+        tracing::debug!(subdomain = %subdomain, count = prefs.len(), "loaded user preferences");
+        Ok(prefs)
+    }
+
+    /// Saves one or more user preferences (`PUT /api/v4/users/me/preferences`).
+    ///
+    /// Short-circuits without hitting the network when `prefs` is empty, and discards the
+    /// response body on any HTTP 2xx status.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport or HTTP status failure.
+    pub async fn save_my_preferences(
+        &self,
+        subdomain: &Subdomain,
+        prefs: &[UserPreference],
+    ) -> Result<(), ApiError> {
+        if prefs.is_empty() {
+            return Ok(());
+        }
+        let url = self
+            .resolver
+            .workspace_url(subdomain, "/api/v4/users/me/preferences")?;
+        self.send_bytes(self.http.put(url).json(prefs)).await?;
+        Ok(())
     }
 }

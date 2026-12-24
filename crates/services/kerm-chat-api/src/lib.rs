@@ -16,8 +16,9 @@ pub use hosts::HostResolver;
 pub use kerm_core::BearerToken;
 pub use models::{
     channel::{
-        ChannelAutoFollowThreads, ChannelIgnoreMentions, ChannelMarkUnread, ChannelNotifyLevel,
-        ChannelNotifyProps, ChannelStats, ChannelThreadNotify, UpdateChannelNotifyPropsRequest,
+        CategorySorting, ChannelAutoFollowThreads, ChannelIgnoreMentions, ChannelMarkUnread,
+        ChannelNotifyLevel, ChannelNotifyProps, ChannelStats, ChannelThreadNotify,
+        CreateChannelCategoryRequest, UpdateChannelNotifyPropsRequest,
     },
     command::{CommandResponse, CommandResponseType, CommandSuggestion, ExecuteCommandRequest},
     conference::{Conference, ConferenceJoin},
@@ -28,6 +29,7 @@ pub use models::{
         CreateScheduledPostRequest, ScheduledPost, ScheduledPostsResponse,
         UpdateScheduledPostRequest,
     },
+    user::UserPreference,
 };
 pub use url::Url;
 pub use validation::Subdomain;

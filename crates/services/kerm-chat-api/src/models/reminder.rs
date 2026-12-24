@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize, Serializer};
 use uuid::Uuid;
 
-use crate::quirks::{null_or_default, optional_php_bool};
+use crate::quirks::{null_or_default, optional_non_negative_u32, optional_php_bool};
 
 /// Preset reminder delay options accepted by kChat `POST /api/v4/users/me/posts/{post_id}/reminder`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -87,4 +87,7 @@ pub struct CloudLimits {
     /// Whether custom date/time reminders are enabled on the current workspace plan.
     #[serde(default, deserialize_with = "optional_php_bool")]
     pub reminder_custom_date: Option<bool>,
+    /// Maximum number of custom sidebar categories allowed by the workspace plan (`None` = unlimited/unknown).
+    #[serde(default, deserialize_with = "optional_non_negative_u32")]
+    pub sidebar_categories: Option<u32>,
 }

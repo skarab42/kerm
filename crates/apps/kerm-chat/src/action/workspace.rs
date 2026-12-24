@@ -140,6 +140,7 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
         .filter(|cmd| !collides_with_local(&cmd.name, crate::command::command_specs()))
         .collect();
     state.reminder_custom_date = snapshot.reminder_custom_date;
+    state.show_unread_section = snapshot.show_unread_section;
     state.max_post_size = snapshot.max_post_size;
     state.users = snapshot.users.into_iter().map(|u| (u.id, u)).collect();
     cache_authenticated_user(state);
@@ -201,6 +202,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.active_conferences.clear();
     state.server_commands.clear();
     state.reminder_custom_date = true;
+    state.show_unread_section = false;
     state.max_post_size = kerm_chat_core::DEFAULT_MAX_POST_SIZE;
     state.sidebar_unread_only = false;
     state.sidebar_rows.clear();

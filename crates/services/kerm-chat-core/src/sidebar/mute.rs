@@ -127,7 +127,7 @@ mod tests {
     use std::collections::HashMap;
 
     use kerm_chat_api::models::{
-        channel::{Channel, ChannelCategory, ChannelUnreadSummary},
+        channel::{CategorySorting, Channel, ChannelCategory, ChannelUnreadSummary},
         user::User,
     };
     use uuid::Uuid;
@@ -166,6 +166,7 @@ mod tests {
             display_name: name.to_owned(),
             collapsed: false,
             muted: false,
+            sorting: CategorySorting::Default,
             channel_ids: Vec::new(),
         }
     }

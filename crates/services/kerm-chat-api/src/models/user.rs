@@ -161,6 +161,21 @@ pub struct UpdateUserStatusRequest {
     pub status: PresenceState,
 }
 
+/// User preference record returned by `GET /api/v4/users/me/preferences` and sent to
+/// `PUT /api/v4/users/me/preferences` or `POST /api/v4/users/me/preferences/delete`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserPreference {
+    /// Owner user UUID.
+    pub user_id: Uuid,
+    /// Preference category (e.g. `"flagged_post"`, `"sidebar_settings"`).
+    pub category: String,
+    /// Preference key name.
+    pub name: String,
+    /// String-encoded preference value.
+    #[serde(default, deserialize_with = "null_or_default")]
+    pub value: String,
+}
+
 /// Known presence states with a lossless fallback for unknown server values.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PresenceState {

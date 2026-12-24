@@ -165,6 +165,7 @@ pub(crate) struct AppState {
     pub(crate) sidebar_section_limits: HashMap<String, usize>,
     pub(crate) muted_visibility: MutedVisibility,
     pub(crate) sidebar_unread_only: bool,
+    pub(crate) show_unread_section: bool,
     pub(crate) sidebar_rows: Vec<SidebarRow>,
     pub(crate) selected_row: usize,
     pub(crate) active_channel_id: Option<Uuid>,

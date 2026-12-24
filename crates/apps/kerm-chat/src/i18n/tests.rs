@@ -325,6 +325,10 @@ fn format_activity_indicator_combines_recording_and_typing() {
 fn format_sidebar_section_title_covers_all_variants() {
     let _locale = TestLocaleGuard::set("en");
     assert_eq!(
+        format_sidebar_section_title(&SidebarSectionTitle::Unreads),
+        "UNREADS"
+    );
+    assert_eq!(
         format_sidebar_section_title(&SidebarSectionTitle::Favorites),
         "FAVORITES"
     );
@@ -399,6 +403,10 @@ fn format_byte_size_covers_boundary_values() {
 #[test]
 fn formatters_resolve_french_locale() {
     let _locale = TestLocaleGuard::set("fr");
+    assert_eq!(
+        format_sidebar_section_title(&SidebarSectionTitle::Unreads),
+        "NON LUS"
+    );
     assert_eq!(
         format_sidebar_section_title(&SidebarSectionTitle::DirectMessages),
         "MESSAGES DIRECTS"

@@ -25,6 +25,7 @@ impl AppState {
             category_order: &self.category_order,
             users: &self.users,
             statuses: &self.statuses,
+            show_unread_section: self.show_unread_section,
         }
     }
 

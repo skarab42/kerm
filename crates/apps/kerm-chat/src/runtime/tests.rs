@@ -1160,6 +1160,8 @@ fn minimal_account_b_snapshot() -> Result<crate::action::WorkspaceSnapshot, serd
         custom_emojis: Vec::new(),
         server_commands: Vec::new(),
         reminder_custom_date: true,
+        sidebar_categories_limit: None,
+        show_unread_section: false,
         max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
         active_conferences: Vec::new(),
     })
@@ -1256,35 +1258,21 @@ fn startup_catchup_snapshot(
     me_id: Uuid,
     author_id: Uuid,
 ) -> Result<crate::action::WorkspaceSnapshot, serde_json::Error> {
-    let server: kerm_chat_api::models::server::Server =
-        serde_json::from_value(serde_json::json!({
-            "id": team_id,
-            "name": "acme",
-            "display_name": "Acme",
-            "team_id": team_id
-        }))?;
-    let me: kerm_chat_api::models::user::CurrentUser = serde_json::from_value(serde_json::json!({
-        "id": me_id,
-        "user_id": 42_u64,
-        "username": "me"
-    }))?;
-    let author: kerm_chat_api::models::user::User = serde_json::from_value(serde_json::json!({
-        "id": author_id,
-        "username": "alice"
-    }))?;
-    let channel: kerm_chat_api::models::channel::Channel =
-        serde_json::from_value(serde_json::json!({
-            "id": ch_id,
-            "team_id": team_id,
-            "type": "O",
-            "display_name": "General",
-            "name": "general"
-        }))?;
-    let mut statuses = std::collections::HashMap::new();
-    statuses.insert(
+    let server: kerm_chat_api::models::server::Server = serde_json::from_value(
+        serde_json::json!({"id": team_id, "name": "acme", "display_name": "Acme", "team_id": team_id}),
+    )?;
+    let me: kerm_chat_api::models::user::CurrentUser = serde_json::from_value(
+        serde_json::json!({"id": me_id, "user_id": 42_u64, "username": "me"}),
+    )?;
+    let author: kerm_chat_api::models::user::User =
+        serde_json::from_value(serde_json::json!({"id": author_id, "username": "alice"}))?;
+    let channel: kerm_chat_api::models::channel::Channel = serde_json::from_value(
+        serde_json::json!({"id": ch_id, "team_id": team_id, "type": "O", "display_name": "General", "name": "general"}),
+    )?;
+    let statuses = std::collections::HashMap::from([(
         author_id,
         kerm_chat_api::models::user::PresenceState::Online,
-    );
+    )]);
     Ok(crate::action::WorkspaceSnapshot {
         servers: vec![server],
         active_server_idx: 0,
@@ -1300,6 +1288,8 @@ fn startup_catchup_snapshot(
         custom_emojis: Vec::new(),
         server_commands: Vec::new(),
         reminder_custom_date: true,
+        sidebar_categories_limit: None,
+        show_unread_section: false,
         max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
         active_conferences: Vec::new(),
         users: vec![author],

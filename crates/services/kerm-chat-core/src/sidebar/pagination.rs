@@ -5,7 +5,7 @@ use std::{
     hash::BuildHasher,
 };
 
-use kerm_chat_api::models::channel::ChannelCategory;
+use kerm_chat_api::models::channel::{CategorySorting, ChannelCategory};
 use uuid::Uuid;
 
 use super::{
@@ -77,6 +77,7 @@ pub fn push_sidebar_sections<S: BuildHasher>(
                 title: SidebarSectionTitle::Muted,
                 items: muted,
                 muted: false,
+                sorting: CategorySorting::Default,
             },
             options,
         );
@@ -269,6 +270,7 @@ mod tests {
                 title: SidebarSectionTitle::Channels,
                 items,
                 muted: false,
+                sorting: CategorySorting::Default,
             },
             SectionPushOptions {
                 collapsed: false,
@@ -344,6 +346,7 @@ mod tests {
             category_order: &[],
             users: &users,
             statuses: &statuses,
+            show_unread_section: false,
         };
 
         // ch-18 is at index 17 -> needed limit is 18.
@@ -375,6 +378,7 @@ mod tests {
                 title: SidebarSectionTitle::Channels,
                 items: entries,
                 muted: false,
+                sorting: CategorySorting::Default,
             };
             let cfg = SidebarSectionEmitConfig {
                 muted_visibility,

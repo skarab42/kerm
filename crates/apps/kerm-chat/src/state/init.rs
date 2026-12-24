@@ -111,6 +111,7 @@ impl AppState {
             sidebar_section_limits: HashMap::new(),
             muted_visibility: MutedVisibility::Collapsed,
             sidebar_unread_only: false,
+            show_unread_section: false,
             sidebar_rows: Vec::new(),
             selected_row: 0,
             active_channel_id: None,

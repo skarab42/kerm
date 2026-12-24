@@ -258,6 +258,7 @@ fn format_scoped_indicator(
 #[must_use]
 pub(crate) fn format_sidebar_section_title(title: &SidebarSectionTitle) -> String {
     let label = match title {
+        SidebarSectionTitle::Unreads => t!("sidebar.section_unreads"),
         SidebarSectionTitle::Favorites => t!("sidebar.favorites"),
         SidebarSectionTitle::Channels => t!("sidebar.channels"),
         SidebarSectionTitle::DirectMessages => t!("sidebar.direct_messages"),
