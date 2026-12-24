@@ -34,14 +34,14 @@ pub(crate) struct Cli {
     #[arg(long, value_name = "PATH", env = "KERM_MEET_CONFIG_DIR", hide = true)]
     pub(crate) config_dir: Option<PathBuf>,
 
-    /// Directory of `<name>.png` portraits for loopback demo video frames.
+    /// Directory of `<name>.png` portraits for loopback mock video frames.
     #[arg(
         long,
         value_name = "PATH",
-        env = "KERM_MEET_DEMO_VIDEO_DIR",
+        env = "KERM_MEET_MOCK_VIDEO_DIR",
         hide = true
     )]
-    pub(crate) demo_video_dir: Option<PathBuf>,
+    pub(crate) mock_video_dir: Option<PathBuf>,
 
     /// Shared UI and logging options.
     #[command(flatten)]
@@ -57,14 +57,14 @@ mod tests {
     use super::Cli;
 
     #[test]
-    fn parses_hidden_ws_url_config_dir_and_demo_video_dir_flags() -> Result<(), clap::Error> {
+    fn parses_hidden_ws_url_config_dir_and_mock_video_dir_flags() -> Result<(), clap::Error> {
         let parsed = Cli::try_parse_from([
             "kerm-meet",
             "--ws-url",
             "ws://127.0.0.1:8080/xmpp-websocket",
             "--config-dir",
-            "/tmp/kerm-meet-demo",
-            "--demo-video-dir",
+            "/tmp/kerm-meet-mock",
+            "--mock-video-dir",
             "/tmp/kerm-meet-assets",
         ])?;
         assert_eq!(
@@ -73,10 +73,10 @@ mod tests {
         );
         assert_eq!(
             parsed.config_dir,
-            Some(PathBuf::from("/tmp/kerm-meet-demo"))
+            Some(PathBuf::from("/tmp/kerm-meet-mock"))
         );
         assert_eq!(
-            parsed.demo_video_dir,
+            parsed.mock_video_dir,
             Some(PathBuf::from("/tmp/kerm-meet-assets"))
         );
         Ok(())
@@ -87,6 +87,6 @@ mod tests {
         let help = Cli::command().render_long_help().to_string();
         assert!(!help.contains("--ws-url"));
         assert!(!help.contains("--config-dir"));
-        assert!(!help.contains("--demo-video-dir"));
+        assert!(!help.contains("--mock-video-dir"));
     }
 }

@@ -18,6 +18,9 @@ kerm/
 ├── rust-toolchain.toml             # pinned nightly toolchain (rustfmt + clippy)
 ├── rustfmt.toml                    # formatting rules
 ├── xtask/                          # zero-coupling workspace tooling (`cargo xtask check`: 4-layer boundaries + release-plz parity)
+├── tools/                          # non-released local dev tools (`Layer::DevTool`, `version = "0.0.0"`, `publish = false`, `dist = false`)
+│   ├── kerm-chat-mock/             # Local in-memory kChat v4 REST + Pusher v7 mock server (offline dev, E2E TUI tests, studio captures)
+│   └── kerm-meet-mock/             # Local in-memory RFC 7395 XMPP-over-WebSocket + MUC mock server (offline dev, E2E TUI tests, studio captures)
 └── crates/
     ├── core/                       # 100% headless, UI-agnostic, locale-agnostic foundation
     │   ├── kerm-core/              # Auth, SecretStore, OS paths, atomic TOML helpers, HTTP/rustls policy, kMeet handoff, self-updater
@@ -30,11 +33,9 @@ kerm/
     │   └── kerm-meet-media/        # Pure-Rust WebRTC (str0m), TURN (turns TCP:443), Colibri SCTP, Opus 48 kHz, VP8, cpal audio & nokhwa webcam
     ├── ui/                         # Shared presentation toolkits (locale-agnostic, 0 services/*)
     │   └── kerm-tui/               # Terminal & CLI primitives (`clap`, Ratatui widgets, Crossterm/keymaps, OSC/graphics, VT100 FrameFixes); re-exports kerm-app
-    └── apps/                       # Dedicated app binaries (lib.rs + thin main.rs + locales/{en,fr}.toml) + local demo servers
+    └── apps/                       # Dedicated app binaries (lib.rs + thin main.rs + locales/{en,fr}.toml)
         ├── kerm-chat/              # Team-chat TUI (TEA loop, widgets, keymap, i18n)
-        ├── kerm-chat-demo/         # Standalone deterministic offline demo server (kChat v4 REST + Pusher v7 WebSocket, non-dist)
-        ├── kerm-meet/              # Live conferencing TUI (Lobby, Participants, VU meters, /audio, /camera, /notify, Video Stage + Local Preview, Room Chat)
-        └── kerm-meet-demo/         # Standalone deterministic offline demo server (RFC 7395 XMPP-over-WebSocket + multi-client MUC broker, non-dist)
+        └── kerm-meet/              # Live conferencing TUI (Lobby, Participants, VU meters, /audio, /camera, /notify, Video Stage + Local Preview, Room Chat)
 ```
 
 ### Dependency Direction
@@ -51,6 +52,7 @@ crates/apps/kerm-chat (binary + lib)
 - `crates/core/*` (`kerm-core`, `kerm-app`) and `crates/services/*` are 100% headless and locale-agnostic: zero awareness of CLI parsing (`clap`), UI toolkits (`ratatui`, `crossterm`), or `rust-i18n`. `kerm-core` has zero internal dependencies, and `services/*` may depend only on `core/*` and same-domain `services/*`.
 - `crates/ui/*` (starting with `kerm-tui`, cleanly extensible to future UI toolkits or frontends) isolates shared, locale-agnostic presentation primitives depending only on `core/*` and `ui/*` (zero `services/*`, zero `rust-i18n`).
 - `crates/apps/*` assemble `core/*`, `services/*`, and `ui/*`, owning their own `locales/{en,fr}.toml` and parity tests. Each app exposes its entrypoint from `lib.rs` (via `app.rs`) with a thin `main.rs`, allowing clean integration testing and future composition into a unified multi-service launcher if desired.
+- `tools/*` (`Layer::DevTool`, `version = "0.0.0"`, `publish = false`, `dist = false`) host non-released developer tools and mock servers (`kerm-chat-mock`, `kerm-meet-mock`). They may depend on `core/*`, `services/*`, and `ui/*`, but no product crate or `xtask` may depend on `tools/*` (and dev tools do not depend on each other).
 
 ---
 

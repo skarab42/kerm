@@ -11,13 +11,13 @@ use tracing::warn;
 
 use super::{
     RuntimeContext,
-    demo_media::DemoMediaHandle,
     devices::{
         ConfigTaskKind, DeviceEnumKind, persist_meet_config, save_recent_room, spawn_config_task,
         spawn_device_load,
     },
     handles::{disconnect_gracefully, spawn_session_handle},
     media::{send_voice_cmd, start_voice_session, stop_active_voice},
+    mock_media::MockMediaHandle,
 };
 use crate::{
     action::{Action, Effect},
@@ -332,9 +332,9 @@ async fn start_meet_session(
         ctx.tx.clone(),
     ));
     if ctx.endpoints.is_overridden() {
-        ctx.demo_media = Some(DemoMediaHandle::spawn(
+        ctx.mock_media = Some(MockMediaHandle::spawn(
             ctx.voice_generation,
-            ctx.demo_video_dir.clone(),
+            ctx.mock_video_dir.clone(),
             ctx.tx.clone(),
         ));
     }

@@ -26,15 +26,15 @@ pub(crate) struct LaunchOptions {
     pub(crate) initial_jwt: Option<BearerToken>,
     pub(crate) auto_nick_eligible: bool,
     pub(crate) endpoints: EndpointOverrides,
-    pub(crate) demo_video_dir: Option<PathBuf>,
+    pub(crate) mock_video_dir: Option<PathBuf>,
 }
 
 impl LaunchOptions {
-    /// Returns the demo video portrait directory only when loopback `--ws-url` is active.
-    pub(crate) fn effective_demo_video_dir(&self) -> Option<&Path> {
+    /// Returns the mock video portrait directory only when loopback `--ws-url` is active.
+    pub(crate) fn effective_mock_video_dir(&self) -> Option<&Path> {
         self.endpoints
             .is_overridden()
-            .then_some(self.demo_video_dir.as_deref())
+            .then_some(self.mock_video_dir.as_deref())
             .flatten()
     }
 }
@@ -51,13 +51,13 @@ pub(super) async fn init_runtime_session(
     if !launch.endpoints.is_overridden() {
         init_meet_updates(&mut state, &store, config.ui.update_check, &tx);
     }
-    let demo_video_dir = launch.effective_demo_video_dir().map(Path::to_path_buf);
+    let mock_video_dir = launch.effective_mock_video_dir().map(Path::to_path_buf);
     let pending_initial_jwt = launch.initial_room.as_ref().and(launch.initial_jwt);
     let mut ctx = RuntimeContext {
         store,
         config,
         endpoints: launch.endpoints,
-        demo_video_dir,
+        mock_video_dir,
         notify_caps,
         tx,
         session_generation: state.session_generation,
@@ -66,7 +66,7 @@ pub(super) async fn init_runtime_session(
         active_session: None,
         active_voice: None,
         local_preview: None,
-        demo_media: None,
+        mock_media: None,
         pending_initial_jwt,
         #[cfg(test)]
         fake_io: true,

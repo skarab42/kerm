@@ -123,7 +123,7 @@ fn build_launch_options(
         initial_jwt,
         auto_nick_eligible: args.nick.is_none() && !has_persisted_nick,
         endpoints,
-        demo_video_dir: args.demo_video_dir.clone(),
+        mock_video_dir: args.mock_video_dir.clone(),
     }
 }
 

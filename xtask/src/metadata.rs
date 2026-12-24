@@ -58,12 +58,13 @@ pub(crate) enum Layer {
     Service(String),
     Ui,
     App,
+    DevTool,
     Tooling,
 }
 
 impl Layer {
     pub(crate) const fn is_product(&self) -> bool {
-        !matches!(self, Self::Tooling)
+        !matches!(self, Self::DevTool | Self::Tooling)
     }
 }
 
@@ -148,9 +149,10 @@ pub(crate) fn classify_layer(
         }
         ["crates", "ui", dir, "Cargo.toml"] if !dir.is_empty() => Ok(Layer::Ui),
         ["crates", "apps", dir, "Cargo.toml"] if !dir.is_empty() => Ok(Layer::App),
+        ["tools", dir, "Cargo.toml"] if !dir.is_empty() => Ok(Layer::DevTool),
         ["xtask", "Cargo.toml"] if crate_name == "xtask" => Ok(Layer::Tooling),
         _ => Err(format!(
-            "crate `{crate_name}` at `{}` must live under `crates/{{core,services,ui,apps}}/*` or `xtask/`",
+            "crate `{crate_name}` at `{}` must live under `crates/{{core,services,ui,apps}}/*`, `tools/*`, or `xtask/`",
             rel.display()
         )),
     }

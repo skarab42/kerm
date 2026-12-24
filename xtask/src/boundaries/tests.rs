@@ -56,7 +56,19 @@ fn classifies_layers_and_rejects_invalid_locations() {
         classify_layer(root, Path::new("/ws/xtask/Cargo.toml"), "xtask"),
         Ok(Layer::Tooling)
     );
+    assert_eq!(
+        classify_layer(
+            root,
+            Path::new("/ws/tools/kerm-chat-mock/Cargo.toml"),
+            "kerm-chat-mock"
+        ),
+        Ok(Layer::DevTool)
+    );
+    assert!(!Layer::DevTool.is_product());
+    assert!(!Layer::Tooling.is_product());
+    assert!(Layer::App.is_product());
     assert!(classify_layer(root, Path::new("/ws/xtask/Cargo.toml"), "other").is_err());
+    assert!(classify_layer(root, Path::new("/ws/tools/Cargo.toml"), "tools").is_err());
     assert!(classify_layer(root, Path::new("/ws/crates/misc/foo/Cargo.toml"), "foo").is_err());
     assert!(classify_layer(root, Path::new("/ws/other/foo/Cargo.toml"), "foo").is_err());
     assert!(classify_layer(root, Path::new("/ws/crates/services/bad/Cargo.toml"), "bad").is_err());
@@ -93,6 +105,17 @@ fn rejects_forbidden_internal_dependency_directions() {
         ("kerm-chat-core", &chat, &Layer::Tooling, false),
         ("kerm-tui", &Layer::Ui, &Layer::Tooling, false),
         ("kerm-chat", &Layer::App, &Layer::Tooling, false),
+        ("kerm-app", &Layer::Core, &Layer::DevTool, false),
+        ("kerm-chat-core", &chat, &Layer::DevTool, false),
+        ("kerm-tui", &Layer::Ui, &Layer::DevTool, false),
+        ("kerm-chat", &Layer::App, &Layer::DevTool, false),
+        ("xtask", &Layer::Tooling, &Layer::DevTool, false),
+        ("kerm-chat-mock", &Layer::DevTool, &Layer::App, false),
+        ("kerm-chat-mock", &Layer::DevTool, &Layer::DevTool, false),
+        ("kerm-chat-mock", &Layer::DevTool, &Layer::Tooling, false),
+        ("kerm-chat-mock", &Layer::DevTool, &Layer::Core, true),
+        ("kerm-chat-mock", &Layer::DevTool, &chat, true),
+        ("kerm-chat-mock", &Layer::DevTool, &Layer::Ui, true),
         ("kerm-app", &Layer::Core, &Layer::Core, true),
         ("kerm-chat-core", &chat, &chat, true),
         ("kerm-tui", &Layer::Ui, &Layer::Core, true),
@@ -284,5 +307,82 @@ fn enforces_dev_dependency_ban_contract() {
     assert!(
         transitive_violations.is_empty(),
         "expected transitive dep behind dev edge to be allowed, got {transitive_violations:?}"
+    );
+}
+
+#[test]
+fn allows_dev_tool_depending_on_service_crate() {
+    let allowed = metadata_with(
+        &["id-mock", "id-api"],
+        vec![
+            pkg(
+                "id-mock",
+                "kerm-chat-mock",
+                "tools/kerm-chat-mock/Cargo.toml",
+                &["kerm-chat-api"],
+            ),
+            pkg(
+                "id-api",
+                "kerm-chat-api",
+                "crates/services/kerm-chat-api/Cargo.toml",
+                &[],
+            ),
+        ],
+        vec![node("id-mock", &[("id-api", None)]), node("id-api", &[])],
+    );
+    let violations = validate_workspace(&allowed);
+    assert!(
+        violations.is_empty(),
+        "expected dev tool -> service dep to be allowed, got {violations:?}"
+    );
+}
+
+#[test]
+fn rejects_product_or_xtask_depending_on_dev_tool() {
+    let product_depends_on_dev_tool = metadata_with(
+        &["id-chat", "id-mock"],
+        vec![
+            pkg(
+                "id-chat",
+                "kerm-chat",
+                "crates/apps/kerm-chat/Cargo.toml",
+                &["kerm-chat-mock"],
+            ),
+            pkg(
+                "id-mock",
+                "kerm-chat-mock",
+                "tools/kerm-chat-mock/Cargo.toml",
+                &[],
+            ),
+        ],
+        vec![node("id-chat", &[("id-mock", None)]), node("id-mock", &[])],
+    );
+    let violations = validate_workspace(&product_depends_on_dev_tool);
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.contains("`kerm-chat`") && v.contains("`kerm-chat-mock`")),
+        "expected kerm-chat -> kerm-chat-mock violation, got {violations:?}"
+    );
+
+    let xtask_depends_on_dev_tool = metadata_with(
+        &["id-xtask", "id-mock"],
+        vec![
+            pkg("id-xtask", "xtask", "xtask/Cargo.toml", &["kerm-chat-mock"]),
+            pkg(
+                "id-mock",
+                "kerm-chat-mock",
+                "tools/kerm-chat-mock/Cargo.toml",
+                &[],
+            ),
+        ],
+        vec![node("id-xtask", &[("id-mock", None)]), node("id-mock", &[])],
+    );
+    let violations = validate_workspace(&xtask_depends_on_dev_tool);
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.contains("`xtask`") && v.contains("`kerm-chat-mock`")),
+        "expected xtask -> kerm-chat-mock violation, got {violations:?}"
     );
 }

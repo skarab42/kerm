@@ -10,8 +10,8 @@ use super::{
 use crate::action::Action;
 
 pub(super) async fn stop_active_voice(ctx: &mut RuntimeContext) {
-    if let Some(demo) = ctx.demo_media.take() {
-        demo.stop().await;
+    if let Some(mock) = ctx.mock_media.take() {
+        mock.stop().await;
     }
     stop_local_preview(ctx).await;
     if let Some(voice) = ctx.active_voice.take() {

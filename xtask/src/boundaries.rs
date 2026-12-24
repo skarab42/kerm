@@ -48,7 +48,7 @@ pub(crate) fn is_internal_dep_allowed(
     match (from_layer, to_layer) {
         (Layer::Core | Layer::Service(_) | Layer::Ui, Layer::Core)
         | (Layer::Ui, Layer::Ui)
-        | (Layer::App, Layer::Core | Layer::Service(_) | Layer::Ui) => true,
+        | (Layer::App | Layer::DevTool, Layer::Core | Layer::Service(_) | Layer::Ui) => true,
         (Layer::Service(from_domain), Layer::Service(to_domain)) => from_domain == to_domain,
         _ => false,
     }
@@ -58,7 +58,7 @@ fn banned_external_crates(crate_name: &str, layer: &Layer) -> Vec<&'static str> 
     let mut banned = match layer {
         Layer::Core | Layer::Service(_) => CORE_AND_SERVICE_BANNED.to_vec(),
         Layer::Ui => UI_BANNED.to_vec(),
-        Layer::App | Layer::Tooling => Vec::new(),
+        Layer::App | Layer::DevTool | Layer::Tooling => Vec::new(),
     };
     if crate_name == "kerm-core" {
         banned.extend_from_slice(KERM_CORE_EXTRA_BANNED);

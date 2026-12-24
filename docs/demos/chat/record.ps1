@@ -6,8 +6,8 @@
 
 .DESCRIPTION
     Builds the required binaries (unless -SkipBuild is passed), then starts
-    fresh deterministic loopback demo servers (`kerm-chat-demo` and/or
-    `kerm-meet-demo`), creates isolated temp config directories, runs `vhs` to
+    fresh deterministic loopback mock servers (`kerm-chat-mock` and/or
+    `kerm-meet-mock`), creates isolated temp config directories, runs `vhs` to
     render outputs under `docs/demos/chat/out/` and/or `video/public/captures/`,
     and tears down servers, temp directories, and environment variables cleanly.
 
@@ -287,10 +287,10 @@ try {
         $buildArgs = [System.Collections.Generic.List[string]]::new()
         $buildArgs.Add('build')
         if ($needsChat) {
-            $buildArgs.AddRange([string[]]@('-p', 'kerm-chat', '-p', 'kerm-chat-demo'))
+            $buildArgs.AddRange([string[]]@('-p', 'kerm-chat', '-p', 'kerm-chat-mock'))
         }
         if ($needsMeet) {
-            $buildArgs.AddRange([string[]]@('-p', 'kerm-meet', '-p', 'kerm-meet-demo'))
+            $buildArgs.AddRange([string[]]@('-p', 'kerm-meet', '-p', 'kerm-meet-mock'))
         }
         Write-Host "==> Running cargo $($buildArgs -join ' ')..." -ForegroundColor Cyan
         & cargo @buildArgs
@@ -307,18 +307,18 @@ try {
         [System.IO.Path]::GetFullPath($env:CARGO_TARGET_DIR, $repoRoot)
     }
     $chatBin = Join-Path $targetDir 'debug' "kerm-chat$exeSuffix"
-    $chatDemoBin = Join-Path $targetDir 'debug' "kerm-chat-demo$exeSuffix"
+    $chatMockBin = Join-Path $targetDir 'debug' "kerm-chat-mock$exeSuffix"
     $meetBin = Join-Path $targetDir 'debug' "kerm-meet$exeSuffix"
-    $meetDemoBin = Join-Path $targetDir 'debug' "kerm-meet-demo$exeSuffix"
+    $meetMockBin = Join-Path $targetDir 'debug' "kerm-meet-mock$exeSuffix"
 
     $requiredBins = [System.Collections.Generic.List[string]]::new()
     if ($needsChat) {
         $requiredBins.Add($chatBin)
-        $requiredBins.Add($chatDemoBin)
+        $requiredBins.Add($chatMockBin)
     }
     if ($needsMeet) {
         $requiredBins.Add($meetBin)
-        $requiredBins.Add($meetDemoBin)
+        $requiredBins.Add($meetMockBin)
     }
     foreach ($bin in $requiredBins) {
         if (-not (Test-Path -LiteralPath $bin -PathType Leaf)) {
@@ -340,7 +340,7 @@ try {
         'KERM_CHAT_BIN',
         'KERM_MEET_WS_URL',
         'KERM_MEET_CONFIG_DIR',
-        'KERM_MEET_DEMO_VIDEO_DIR',
+        'KERM_MEET_MOCK_VIDEO_DIR',
         'KERM_MEET_BIN'
     ) + $scrubEnvKeys
 
@@ -365,11 +365,11 @@ try {
                 $relTape = [System.IO.Path]::GetRelativePath($repoRoot, $tapeFile.FullName)
                 Write-Host "`n==> Recording $relTape..." -ForegroundColor Cyan
 
-                $chatConfigDir = Join-Path ([System.IO.Path]::GetTempPath()) ("kerm-chat-demo-" + [Guid]::NewGuid().ToString('N'))
+                $chatConfigDir = Join-Path ([System.IO.Path]::GetTempPath()) ("kerm-chat-mock-" + [Guid]::NewGuid().ToString('N'))
                 New-Item -ItemType Directory -Path $chatConfigDir -Force | Out-Null
                 $tempDirs.Add($chatConfigDir)
 
-                $chatServer = Start-DemoServer -BinaryPath $chatDemoBin -Label 'kerm-chat-demo' -ExpectedKeys @('KERM_CHAT_API_URL', 'KERM_CHAT_WS_URL', 'KERM_API_TOKEN')
+                $chatServer = Start-DemoServer -BinaryPath $chatMockBin -Label 'kerm-chat-mock' -ExpectedKeys @('KERM_CHAT_API_URL', 'KERM_CHAT_WS_URL', 'KERM_API_TOKEN')
                 Write-Host "    Chat API: $($chatServer.Env['KERM_CHAT_API_URL']) | WS: $($chatServer.Env['KERM_CHAT_WS_URL'])" -ForegroundColor DarkGray
 
                 $env:KERM_CHAT_API_URL = $chatServer.Env['KERM_CHAT_API_URL']
@@ -384,12 +384,12 @@ try {
                     # English locale so showcase captures stay locale-independent on any host OS.
                     Set-Content -LiteralPath (Join-Path $chatConfigDir 'config.toml') -Value "[ui]`nlang = `"en`"`n" -Encoding utf8NoBOM
 
-                    $meetServer = Start-DemoServer -BinaryPath $meetDemoBin -Label 'kerm-meet-demo' -ExpectedKeys @('KERM_MEET_WS_URL') -Arguments @('--no-seed-peers')
+                    $meetServer = Start-DemoServer -BinaryPath $meetMockBin -Label 'kerm-meet-mock' -ExpectedKeys @('KERM_MEET_WS_URL') -Arguments @('--no-seed-peers')
                     Write-Host "    Meet WS:  $($meetServer.Env['KERM_MEET_WS_URL'])" -ForegroundColor DarkGray
 
                     $env:KERM_MEET_WS_URL = $meetServer.Env['KERM_MEET_WS_URL']
                     $env:KERM_MEET_CONFIG_DIR = $chatConfigDir
-                    $env:KERM_MEET_DEMO_VIDEO_DIR = $meetAssetsDir
+                    $env:KERM_MEET_MOCK_VIDEO_DIR = $meetAssetsDir
                     $env:KERM_MEET_BIN = $meetBin
                 }
 
@@ -403,18 +403,18 @@ try {
                 Write-Host "`n==> Recording concurrently: $($relTapes -join ' + ')..." -ForegroundColor Cyan
 
                 $meetArgs = if ($job.Kind -eq 'meet-split' -or $job.Files[0].Name -match '^showcase-') { @('--no-seed-peers') } else { @() }
-                $meetServer = Start-DemoServer -BinaryPath $meetDemoBin -Label 'kerm-meet-demo' -ExpectedKeys @('KERM_MEET_WS_URL') -Arguments $meetArgs
+                $meetServer = Start-DemoServer -BinaryPath $meetMockBin -Label 'kerm-meet-mock' -ExpectedKeys @('KERM_MEET_WS_URL') -Arguments $meetArgs
                 Write-Host "    Shared Meet WS: $($meetServer.Env['KERM_MEET_WS_URL'])" -ForegroundColor DarkGray
 
                 foreach ($relTape in $relTapes) {
-                    $meetConfigDir = Join-Path ([System.IO.Path]::GetTempPath()) ("kerm-meet-demo-" + [Guid]::NewGuid().ToString('N'))
+                    $meetConfigDir = Join-Path ([System.IO.Path]::GetTempPath()) ("kerm-meet-mock-" + [Guid]::NewGuid().ToString('N'))
                     New-Item -ItemType Directory -Path $meetConfigDir -Force | Out-Null
                     $tempDirs.Add($meetConfigDir)
 
                     $overrides = @{
                         KERM_MEET_WS_URL         = $meetServer.Env['KERM_MEET_WS_URL']
                         KERM_MEET_CONFIG_DIR     = $meetConfigDir
-                        KERM_MEET_DEMO_VIDEO_DIR = $meetAssetsDir
+                        KERM_MEET_MOCK_VIDEO_DIR = $meetAssetsDir
                         KERM_MEET_BIN            = $meetBin
                     }
                     $vhsJobs.Add((Start-VhsProcess -VhsPath $vhsPath -RepoRoot $repoRoot -RelTape $relTape -EnvOverrides $overrides -ScrubKeys $scrubEnvKeys))

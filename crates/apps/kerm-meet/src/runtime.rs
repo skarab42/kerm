@@ -1,13 +1,13 @@
 //! Async TEA runtime loop connecting terminal events, `kerm-meet-rt`, and Ratatui.
 
 mod bootstrap;
-mod demo_media;
 mod devices;
 mod effects;
 mod endpoints;
 mod handles;
 mod hd_video;
 mod media;
+mod mock_media;
 #[cfg(test)]
 mod tests;
 
@@ -32,10 +32,10 @@ use self::handles::spawn_session_handle;
 pub(crate) use self::{bootstrap::LaunchOptions, endpoints::EndpointOverrides};
 use self::{
     bootstrap::init_runtime_session,
-    demo_media::{DemoMediaHandle, DemoParticipant},
     effects::{dispatch_effects, shutdown_sessions},
     handles::{LocalPreviewHandle, SessionHandle, VoiceHandle},
     hd_video::{EncodedVideoResult, HdVideoRenderer, flush_hd_video, is_hd_video_active},
+    mock_media::{MockMediaHandle, MockParticipant},
 };
 use crate::{
     action::{Action, reduce},
@@ -50,7 +50,7 @@ struct RuntimeContext {
     store: ConfigStore,
     config: MeetConfig,
     endpoints: EndpointOverrides,
-    demo_video_dir: Option<PathBuf>,
+    mock_video_dir: Option<PathBuf>,
     notify_caps: NotifyCapabilities,
     tx: mpsc::Sender<Action>,
     session_generation: u64,
@@ -59,7 +59,7 @@ struct RuntimeContext {
     active_session: Option<SessionHandle>,
     active_voice: Option<VoiceHandle>,
     local_preview: Option<LocalPreviewHandle>,
-    demo_media: Option<DemoMediaHandle>,
+    mock_media: Option<MockMediaHandle>,
     pending_initial_jwt: Option<BearerToken>,
     #[cfg(test)]
     fake_io: bool,
@@ -173,8 +173,8 @@ async fn apply_loop_event(
             ctx.voice_generation = state.voice_generation;
             ctx.video_muted = state.local_media.video_muted;
             dispatch_effects(ctx, effects).await;
-            if let Some(demo) = &ctx.demo_media {
-                demo.sync_participants(DemoParticipant::from_state(state));
+            if let Some(mock) = &ctx.mock_media {
+                mock.sync_participants(MockParticipant::from_state(state));
             }
             *needs_redraw = true;
             pending

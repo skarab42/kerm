@@ -425,3 +425,95 @@ version_group = "kerm"
         "expected non-anchor changelog_include violation, got {violations:?}"
     );
 }
+
+fn sample_metadata_with_dev_tool() -> Metadata {
+    let mut meta = sample_metadata();
+    meta.workspace_members.push("id-mock".to_owned());
+    meta.packages.push(member_pkg(
+        "id-mock",
+        "kerm-chat-mock",
+        "tools/kerm-chat-mock/Cargo.toml",
+    ));
+    meta
+}
+
+#[test]
+fn accepts_dev_tool_as_non_product_tooling() {
+    let config = r#"
+[[package]]
+name = "kerm-chat"
+release = true
+changelog_include = ["kerm-core", "kerm-tui"]
+version_group = "kerm"
+
+[[package]]
+name = "kerm-core"
+version_group = "kerm"
+
+[[package]]
+name = "kerm-tui"
+version_group = "kerm"
+
+[[package]]
+name = "xtask"
+release = false
+git_tag_name = "xtask-v{{ version }}"
+
+[[package]]
+name = "kerm-chat-mock"
+release = false
+git_tag_name = "{{ package }}-v{{ version }}"
+"#;
+    let violations = validate_release_plz(&sample_metadata_with_dev_tool(), config);
+    assert!(
+        violations.is_empty(),
+        "expected no violations for valid dev tool config, got {violations:?}"
+    );
+}
+
+#[test]
+fn rejects_dev_tool_in_version_group_or_changelog_include() {
+    let config = r#"
+[[package]]
+name = "kerm-chat"
+release = true
+changelog_include = ["kerm-core", "kerm-tui", "kerm-chat-mock"]
+version_group = "kerm"
+
+[[package]]
+name = "kerm-core"
+version_group = "kerm"
+
+[[package]]
+name = "kerm-tui"
+version_group = "kerm"
+
+[[package]]
+name = "xtask"
+release = false
+git_tag_name = "xtask-v{{ version }}"
+
+[[package]]
+name = "kerm-chat-mock"
+version_group = "kerm"
+"#;
+    let violations = validate_release_plz(&sample_metadata_with_dev_tool(), config);
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.contains("tooling crate `kerm-chat-mock` must set `release = false`")),
+        "expected release = false violation, got {violations:?}"
+    );
+    assert!(
+        violations
+            .iter()
+            .any(|v| v.contains("tooling crate `kerm-chat-mock` must not set `version_group`")),
+        "expected version_group violation, got {violations:?}"
+    );
+    assert!(
+        violations.iter().any(|v| {
+            v.contains("tooling crate `kerm-chat-mock` must not appear in `changelog_include`")
+        }),
+        "expected changelog_include violation, got {violations:?}"
+    );
+}
