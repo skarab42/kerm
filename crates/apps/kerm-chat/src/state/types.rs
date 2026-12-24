@@ -8,7 +8,7 @@ pub(crate) use kerm_chat_core::{
         ChannelEntry, EditingPost, LoadStatus, LoadedPostPage, MutedVisibility, PaginationState,
         SidebarHeader, SidebarMuteTarget, SidebarRow, SidebarSectionTitle, channel_kind_glyph,
     },
-    model::{MAX_CHANNEL_POSTS_BUFFER, POSTS_PAGE_SIZE},
+    model::MAX_CHANNEL_POSTS_BUFFER,
     realtime::RealtimeSyncState,
 };
 pub(crate) use kerm_tui::{BannerKind, CompletionVisibility};

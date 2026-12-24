@@ -56,6 +56,16 @@ impl PostBuffer {
         self.posts = fetched;
     }
 
+    /// Merges a fetched `Latest` [`PostList`] page into the buffer, automatically determining
+    /// whether the page covers the entire channel (`next_post_id.is_none()` and fewer than
+    /// [`POSTS_PAGE_SIZE`] entries) so deletions inside the window are pruned accurately.
+    pub fn merge_latest_page(&mut self, page: &PostList, max_buffer: usize) {
+        let fetched = extract_channel_root_posts(page);
+        let covers_entire_channel =
+            page.next_post_id.is_none() && page.order.len() < usize::from(POSTS_PAGE_SIZE);
+        self.merge_live_page(fetched, covers_entire_channel, max_buffer);
+    }
+
     /// Merges a live-tail post page into the buffer, pruning posts deleted inside the fetched
     /// window and trimming oldest posts when exceeding `max_buffer`.
     pub fn merge_live_page(
@@ -518,6 +528,44 @@ mod tests {
         assert!(!buffer.posts[0].is_pinned);
         // Missing post
         assert!(!buffer.set_pinned(missing_id, true));
+        Ok(())
+    }
+
+    #[test]
+    fn merge_latest_page_prunes_deletions_and_preserves_older_when_paginated()
+    -> Result<(), serde_json::Error> {
+        let p1 = make_post(1, 1_000, "oldest")?;
+        let p2 = make_post(2, 2_000, "middle")?;
+        let p3 = make_post(3, 3_000, "newest")?;
+
+        // When next_post_id is None and len < POSTS_PAGE_SIZE, page covers entire channel:
+        // p2 is missing from the page so it gets pruned, while p3 is inserted.
+        let mut buffer = PostBuffer::with_posts(vec![p1.clone(), p2.clone()]);
+        let full_page = PostList {
+            order: vec![p3.id, p1.id],
+            posts: BTreeMap::from([(p1.id, p1.clone()), (p3.id, p3.clone())]),
+            next_post_id: None,
+            prev_post_id: None,
+            has_next: false,
+            has_limitation: false,
+        };
+        buffer.merge_latest_page(&full_page, 100);
+        let ids: Vec<Uuid> = buffer.posts.iter().map(|p| p.id).collect();
+        assert_eq!(ids, vec![p1.id, p3.id]);
+
+        // When next_post_id is Some, older posts before window_start are preserved.
+        let mut paginated = PostBuffer::with_posts(vec![p1.clone(), p2.clone()]);
+        let tail_page = PostList {
+            order: vec![p3.id, p2.id],
+            posts: BTreeMap::from([(p2.id, p2.clone()), (p3.id, p3.clone())]),
+            next_post_id: Some(p1.id),
+            prev_post_id: None,
+            has_next: true,
+            has_limitation: false,
+        };
+        paginated.merge_latest_page(&tail_page, 100);
+        let ids: Vec<Uuid> = paginated.posts.iter().map(|p| p.id).collect();
+        assert_eq!(ids, vec![p1.id, p2.id, p3.id]);
         Ok(())
     }
 }

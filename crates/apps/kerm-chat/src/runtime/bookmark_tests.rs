@@ -151,6 +151,22 @@ impl Harness {
         self.press_messages_key(KeyCode::Char('b'), KeyModifiers::NONE);
     }
 
+    async fn drain_bookmark_succeeded(&mut self, expected_reqs: &[u64]) -> TestResult {
+        for &expected_req in expected_reqs {
+            let ok_action = timeout(WAIT, self.rx.recv())
+                .await?
+                .ok_or("missing SetFlaggedSucceeded action")?;
+            assert!(matches!(
+                &ok_action,
+                Action::Search(SearchAction::SetFlaggedSucceeded { request_id, post_id, .. })
+                    if *request_id == expected_req && *post_id == POST_ID
+            ));
+            let effects = reduce(&mut self.state, ok_action);
+            dispatch_effects(None, &mut self.ctx, &self.state, effects);
+        }
+        Ok(())
+    }
+
     pub(super) async fn assert_no_pending_action(&mut self) {
         let pending = timeout(Duration::from_millis(80), self.rx.recv()).await;
         assert!(
@@ -221,7 +237,9 @@ async fn overlapping_bookmark_toggle_late_success_preserves_last_choice() -> Tes
     assert!(store.apply(first).await?);
     let second = next_request(&h.listener).await?;
     assert!(!store.apply(second).await?);
+    h.drain_bookmark_succeeded(&[1, 2]).await?;
     h.assert_no_pending_action().await;
+    assert!(h.state.bookmark_requests.is_empty());
 
     // 4. UI state and the next Saved reload both reflect the final choice (unsaved).
     assert!(!h.state.flagged_post_ids.contains(&POST_ID));
@@ -264,17 +282,16 @@ async fn overlapping_bookmark_toggle_late_failure_does_not_roll_back_newer_choic
     assert!(
         matches!(
             &stale_failure,
-            Action::Search(SearchAction::SetFlaggedFailed {
-                post_id,
-                attempted_flagged: true,
-                ..
-            }) if *post_id == POST_ID
+            Action::Search(SearchAction::SetFlaggedFailed(_, 1, post_id, _))
+                if *post_id == POST_ID
         ),
         "expected stale SetFlaggedFailed for Toggle 1, got {stale_failure:?}"
     );
     let effects = reduce(&mut h.state, stale_failure);
     dispatch_effects(None, &mut h.ctx, &h.state, effects);
+    h.drain_bookmark_succeeded(&[2, 3]).await?;
     h.assert_no_pending_action().await;
+    assert!(h.state.bookmark_requests.is_empty());
 
     // 5. Stale failure from Toggle 1 must NOT roll back Toggle 3's saved state or show an error.
     assert!(
@@ -351,11 +368,14 @@ async fn saved_reload_waits_for_inflight_bookmark_toggle() -> TestResult {
     let flagged_req = next_request(&h.listener).await?;
     store.serve_flagged(flagged_req).await?;
 
-    let action = timeout(WAIT, h.rx.recv())
-        .await?
-        .ok_or("missing FlaggedLoaded action")?;
-    let effects = reduce(&mut h.state, action);
-    dispatch_effects(None, &mut h.ctx, &h.state, effects);
+    for _ in 0..2 {
+        let action = timeout(WAIT, h.rx.recv())
+            .await?
+            .ok_or("missing bookmark completion or FlaggedLoaded action")?;
+        let effects = reduce(&mut h.state, action);
+        dispatch_effects(None, &mut h.ctx, &h.state, effects);
+    }
+    assert!(h.state.bookmark_requests.is_empty());
 
     assert!(h.state.flagged_post_ids.contains(&POST_ID));
     assert!(matches!(

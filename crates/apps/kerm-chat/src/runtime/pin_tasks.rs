@@ -19,13 +19,14 @@ use crate::action::{
 /// Workspace and target post key for serialized pin/unpin writes.
 pub(super) type PinTaskKey = (Subdomain, Uuid);
 
-/// Spawns a serialized API write on `queue` keyed by `key`, forwarding `map_err` on failure.
+/// Spawns a serialized API write on `queue` keyed by `key`, forwarding `on_ok` on success and
+/// `map_err` on failure.
 pub(super) fn spawn_serialized_write<K, F, Fut, MapErr>(
     queue: &mut SerializedWriteQueue<K>,
     (api, tx, env_display): (&Option<ChatClient>, &mpsc::Sender<Action>, String),
     (key, generation): (K, u64),
     run: F,
-    map_err: MapErr,
+    (on_ok, map_err): (Action, MapErr),
 ) where
     K: Eq + Hash + Send + 'static,
     F: FnOnce(ChatClient) -> Fut + Send + 'static,
@@ -40,10 +41,11 @@ pub(super) fn spawn_serialized_write<K, F, Fut, MapErr>(
         key,
         async move { run(api).await },
         move |result| async move {
-            if let Err(err) = result {
-                let action = load_error_to_action_with(&err, &env_display, generation, map_err);
-                send_action(&tx, action).await;
-            }
+            let action = match result {
+                Ok(()) => on_ok,
+                Err(err) => load_error_to_action_with(&err, &env_display, generation, map_err),
+            };
+            send_action(&tx, action).await;
         },
     );
 }
@@ -71,16 +73,18 @@ pub(super) fn spawn_set_post_pinned(ctx: &mut RuntimeContext, params: SetPostPin
                 unpin_post(&api, &subdomain, post_id).await
             }
         },
-        move |message| {
-            let previous_pinned = !pinned;
-            Action::Post(PostAction::SetPinnedFailed {
+        (
+            Action::Post(PostAction::SetPinnedSucceeded {
                 generation,
                 request_id,
                 post_id,
-                previous_pinned,
-                message,
-            })
-        },
+            }),
+            move |message| {
+                Action::Post(PostAction::SetPinnedFailed(
+                    generation, request_id, post_id, message,
+                ))
+            },
+        ),
     );
 }
 

@@ -17,8 +17,9 @@ use uuid::Uuid;
 
 pub use self::{
     saved::{
-        SavedPostLookupContext, channel_display_label, channel_display_target,
-        filtered_saved_posts, ordered_pinned_posts, ordered_posts_from_list, post_author_label,
+        SavedPostLookupContext, apply_pinned_post_edit, channel_display_label,
+        channel_display_target, filtered_saved_posts, ordered_pinned_posts,
+        ordered_posts_from_list, post_author_label, remove_pinned_post,
     },
     users::{
         DmCandidate, SwitcherItem, dm_map_by_peer, dm_picker_candidates, existing_dm_for_user,
@@ -129,6 +130,28 @@ pub fn find_server_by_query<'a>(servers: &'a [Server], raw_query: &str) -> Optio
         })
         .max_by_key(|(rank, _)| *rank)
         .map(|(_, srv)| srv)
+}
+
+/// Returns all accessible workspaces matching `raw_query` by subdomain or display name.
+///
+/// An empty query returns all `servers` in their original order; non-empty queries rank
+/// exact matches first, then higher fuzzy scores, preserving original order on ties.
+#[must_use]
+pub fn filtered_servers<'a>(servers: &'a [Server], raw_query: &str) -> Vec<&'a Server> {
+    let mut lookup = LookupMatcher::new(raw_query.trim());
+    if lookup.is_empty() {
+        return servers.iter().collect();
+    }
+    let mut ranked: Vec<(bool, u32, usize, &Server)> = servers
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, srv)| {
+            let (exact, score) = lookup.score_any(&[srv.name.as_str(), &srv.display_name])?;
+            Some((exact, score, idx, srv))
+        })
+        .collect();
+    ranked.sort_by_key(|&(exact, score, idx, _)| (Reverse(exact), Reverse(score), idx));
+    ranked.into_iter().map(|(_, _, _, srv)| srv).collect()
 }
 
 /// Returns all sidebar channel entries matching the Quick Switcher query.

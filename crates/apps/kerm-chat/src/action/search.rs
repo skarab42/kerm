@@ -54,8 +54,8 @@ fn emit_set_flagged(state: &mut AppState, post_id: uuid::Uuid, flagged: bool) ->
         return Vec::new();
     };
     let (subdomain, generation) = (server.name.clone(), state.workspace_generation);
-    let request_id = state.next_flagged_request_id();
-    state.bookmark_request_ids.insert(post_id, request_id);
+    let _ = state.next_flagged_request_id();
+    let request_id = state.bookmark_requests.start(post_id, !flagged);
     let msg = if flagged {
         state.flagged_post_ids.insert(post_id);
         t!("search.post_saved")
@@ -326,19 +326,19 @@ pub(super) fn reduce_search(state: &mut AppState, action: SearchAction) -> Vec<E
             message,
             background,
         } => state.apply_flagged_failed(generation, request_id, message, background),
-        SearchAction::SetFlaggedFailed {
+        SearchAction::SetFlaggedSucceeded {
             generation,
             request_id,
             post_id,
-            attempted_flagged,
-            message,
         } => {
-            if state.apply_set_flagged_failed(
-                (generation, request_id),
-                post_id,
-                attempted_flagged,
-                message,
-            ) && !attempted_flagged
+            if generation == state.workspace_generation {
+                state.bookmark_requests.complete(&post_id, request_id);
+            }
+        }
+        SearchAction::SetFlaggedFailed(generation, request_id, post_id, message) => {
+            if let Some(previous_flagged) =
+                state.apply_set_flagged_failed((generation, request_id), post_id, message)
+                && previous_flagged
                 && matches!(&state.overlay, Overlay::Search(m) if m.tab == SearchTab::Saved)
             {
                 return load_saved_posts_effect(state);

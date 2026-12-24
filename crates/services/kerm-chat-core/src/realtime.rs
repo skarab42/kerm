@@ -1,12 +1,13 @@
 //! Pusher v7 real-time payload decoding and post-disconnect resynchronization state machine.
 
-use kerm_chat_api::models::post::{EPHEMERAL_POST_TYPE, Post};
+use kerm_chat_api::models::post::{EPHEMERAL_POST_TYPE, Post, Reaction};
 use kerm_chat_rt::{
     EVENT_CUSTOM_STATUS_CHANGED, EVENT_PREFERENCE_CHANGED, EVENT_PREFERENCES_CHANGED,
     EVENT_PREFERENCES_DELETED, EVENT_SCHEDULED_POST_CREATED, EVENT_SCHEDULED_POST_DELETED,
     EVENT_SCHEDULED_POST_UPDATED, EVENT_THREAD_FOLLOW_CHANGED, EVENT_THREAD_READ_CHANGED,
     EVENT_USER_UPDATED, PRESENCE_CHANNEL_PREFIX,
 };
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tracing::debug;
 use uuid::Uuid;
@@ -214,14 +215,29 @@ fn parse_post_json(data: &Value) -> Option<Value> {
     parse_embedded_json(data, "post")
 }
 
+fn extract_event_payload<T: DeserializeOwned>(
+    data: &Value,
+    key: &str,
+    label: &'static str,
+) -> Option<T> {
+    let value = parse_embedded_json(data, key)?;
+    serde_json::from_value::<T>(value)
+        .inspect_err(|err| debug!(label, error = %err, "ignoring invalid realtime payload"))
+        .ok()
+}
+
 /// Decodes a [`Post`] from a Pusher v7 event `data` payload, handling both object and
 /// double-encoded JSON string `data.post` forms.
 #[must_use]
 pub fn extract_event_post(data: &Value) -> Option<Post> {
-    let post_value = parse_post_json(data)?;
-    serde_json::from_value::<Post>(post_value)
-        .inspect_err(|err| debug!(error = %err, "ignoring non-post realtime payload"))
-        .ok()
+    extract_event_payload(data, "post", "post")
+}
+
+/// Decodes a [`Reaction`] from a Pusher v7 event `data` payload, handling both object and
+/// double-encoded JSON string `data.reaction` forms.
+#[must_use]
+pub fn extract_event_reaction(data: &Value) -> Option<Reaction> {
+    extract_event_payload(data, "reaction", "reaction")
 }
 
 fn has_valid_uuid(map: &serde_json::Map<String, Value>, key: &str) -> bool {
@@ -267,7 +283,7 @@ pub fn extract_ephemeral_post(data: &Value, fallback_now_ms: u64) -> Option<Post
 /// top-level fields and nested/double-encoded `data.post` objects.
 #[must_use]
 pub fn extract_deleted_post_target(data: &Value) -> Option<(Uuid, Uuid)> {
-    let post_value = parse_post_json(data);
+    let post_value = parse_embedded_json(data, "post");
     let channel_id = parse_uuid_field(data, "channel_id").or_else(|| {
         post_value
             .as_ref()
@@ -314,8 +330,8 @@ mod tests {
     use super::{
         DELETED_POSTS_SKEW_MS, RealtimeSyncState, extract_deleted_post_target,
         extract_ephemeral_post, extract_event_channel_id, extract_event_post,
-        extract_event_user_id, is_preference_event, is_thread_meta_event, is_user_profile_event,
-        is_workspace_subscription_channel,
+        extract_event_reaction, extract_event_user_id, is_preference_event, is_thread_meta_event,
+        is_user_profile_event, is_workspace_subscription_channel,
     };
 
     #[test]
@@ -411,6 +427,34 @@ mod tests {
         let malformed = json!({ "post": "{not-json" });
         assert!(extract_event_post(&malformed).is_none());
         assert!(extract_event_channel_id(&malformed).is_none());
+    }
+
+    #[test]
+    fn decodes_double_encoded_and_object_reaction_payloads() {
+        let post_id = Uuid::from_u128(20);
+        let user_id = Uuid::from_u128(30);
+        let reaction_json = json!({
+            "user_id": user_id,
+            "post_id": post_id,
+            "emoji_name": "rocket",
+            "create_at": 1_700_000_000_000_u64
+        });
+
+        let double_encoded = json!({ "reaction": reaction_json.to_string() });
+        let decoded = extract_event_reaction(&double_encoded);
+        assert_eq!(decoded.as_ref().map(|r| r.post_id), Some(post_id));
+        assert_eq!(
+            decoded.as_ref().map(|r| r.emoji_name.as_str()),
+            Some("rocket")
+        );
+
+        let object_payload = json!({ "reaction": reaction_json });
+        let decoded_obj = extract_event_reaction(&object_payload);
+        assert_eq!(decoded_obj.as_ref().map(|r| r.user_id), Some(user_id));
+
+        assert!(extract_event_reaction(&json!({ "reaction": "{bad-json" })).is_none());
+        assert!(extract_event_reaction(&json!({ "reaction": 42 })).is_none());
+        assert!(extract_event_reaction(&json!({})).is_none());
     }
 
     #[test]

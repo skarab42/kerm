@@ -107,12 +107,21 @@ pub struct SecretStore {
 
 impl SecretStore {
     /// Creates a [`SecretStore`] using the given suite paths and backend preference.
+    ///
+    /// When `paths.use_os_keyring()` is `false` (isolated directories created via
+    /// [`KermPaths::from_dir`]), the host OS keyring is disabled so tests never touch
+    /// real OS credentials.
     #[must_use]
     pub const fn new(paths: KermPaths, backend: AuthBackend) -> Self {
+        let keyring = if paths.use_os_keyring() {
+            KeyringProvider::Native
+        } else {
+            KeyringProvider::Disabled
+        };
         Self {
             paths,
             backend,
-            keyring: KeyringProvider::Native,
+            keyring,
             env: EnvSource::Process,
             local_dotenv: LocalDotenv::Cwd,
         }

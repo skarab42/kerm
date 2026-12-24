@@ -1,4 +1,6 @@
-//! Sidebar section metadata, ordering, merging, sorting, and row emission helpers.
+//! Sidebar section metadata, ordering, merging, sorting, collapse, and row emission helpers.
+
+mod collapse;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -9,6 +11,10 @@ use kerm_app::sanitize_display_text;
 use kerm_chat_api::models::channel::{ChannelCategory, ChannelType};
 use uuid::Uuid;
 
+pub use self::collapse::{
+    CategoryCollapseChange, SectionCollapseState, apply_confirmed_category_update,
+    is_section_collapsed, set_section_collapsed,
+};
 use super::is_channel_entry_unread;
 use crate::domain::{
     ChannelEntry, SidebarHeader, SidebarRow, SidebarSectionTitle, effective_mention_count,

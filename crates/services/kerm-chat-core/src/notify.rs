@@ -1,15 +1,15 @@
 //! UI-agnostic notification policy, mention matching, per-channel cooldowns, and unread badge math.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     hash::BuildHasher,
     time::{Duration, Instant},
 };
 
 use kerm_chat_api::models::{
     channel::{
-        ChannelAutoFollowThreads, ChannelIgnoreMentions, ChannelNotifyLevel, ChannelNotifyProps,
-        ChannelThreadNotify, ChannelType,
+        ChannelAutoFollowThreads, ChannelIgnoreMentions, ChannelMember, ChannelNotifyLevel,
+        ChannelNotifyProps, ChannelThreadNotify, ChannelType, UpdateChannelNotifyPropsRequest,
     },
     post::Post,
     user::PresenceState,
@@ -247,6 +247,68 @@ fn starts_with_mention_token(after_at: &str, trigger: &str) -> bool {
     }
 }
 
+/// Parsed target argument for `/notify channel [target]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotifyChannelArg<'a> {
+    /// Target the currently active channel.
+    Active,
+    /// Target a specific channel by query (slug, display name, or DM user).
+    Target(&'a str),
+}
+
+/// Parses a trimmed `/notify` argument when it addresses per-channel settings
+/// (`channel` or `channel <target>`, case-insensitive).
+#[must_use]
+pub fn parse_notify_channel_arg(trimmed: &str) -> Option<NotifyChannelArg<'_>> {
+    if trimmed.eq_ignore_ascii_case("channel") {
+        return Some(NotifyChannelArg::Active);
+    }
+    let (head, rest) = trimmed.split_once(char::is_whitespace)?;
+    head.eq_ignore_ascii_case("channel").then(|| {
+        let target = rest.trim();
+        if target.is_empty() {
+            NotifyChannelArg::Active
+        } else {
+            NotifyChannelArg::Target(target)
+        }
+    })
+}
+
+/// Applies `request` to the cached [`ChannelMember::notify_props`] for `request.channel_id`,
+/// inserting a default member entry when absent and `user_id` is `Some`.
+///
+/// Returns `true` if `members` was mutated, or `false` when no entry existed and `user_id` is `None`.
+pub fn upsert_member_notify_props<S: BuildHasher>(
+    members: &mut HashMap<Uuid, ChannelMember, S>,
+    user_id: Option<Uuid>,
+    request: &UpdateChannelNotifyPropsRequest,
+) -> bool {
+    if let Some(member) = members.get_mut(&request.channel_id) {
+        request.apply_to_map(&mut member.notify_props);
+        return true;
+    }
+    let Some(user_id) = user_id else {
+        return false;
+    };
+    let mut notify_props = BTreeMap::new();
+    request.apply_to_map(&mut notify_props);
+    members.insert(
+        request.channel_id,
+        ChannelMember {
+            channel_id: request.channel_id,
+            user_id,
+            last_viewed_at: 0,
+            msg_count: 0,
+            mention_count: 0,
+            msg_count_root: 0,
+            mention_count_root: 0,
+            urgent_mention_count: 0,
+            notify_props,
+        },
+    );
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use std::{
@@ -262,8 +324,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        CHANNEL_NOTIFY_COOLDOWN, IncomingPostNotifyContext, ThreadFollowState, post_mentions_user,
-        resolve_thread_follow_state, should_notify_incoming_post, total_unread_badge_count,
+        CHANNEL_NOTIFY_COOLDOWN, IncomingPostNotifyContext, NotifyChannelArg, ThreadFollowState,
+        parse_notify_channel_arg, post_mentions_user, resolve_thread_follow_state,
+        should_notify_incoming_post, total_unread_badge_count, upsert_member_notify_props,
     };
     use crate::{
         config::{NotificationConfig, NotifyMode},
@@ -672,5 +735,128 @@ mod tests {
             resolve_thread_follow_state(&inbox, Some(t2), ChannelAutoFollowThreads::Off, false),
             ThreadFollowState::Unknown
         );
+    }
+
+    #[test]
+    fn parse_notify_channel_arg_handles_case_whitespace_targets_and_non_matches() {
+        assert_eq!(
+            parse_notify_channel_arg("channel"),
+            Some(NotifyChannelArg::Active)
+        );
+        assert_eq!(
+            parse_notify_channel_arg("CHANNEL"),
+            Some(NotifyChannelArg::Active)
+        );
+        assert_eq!(
+            parse_notify_channel_arg("channel   "),
+            Some(NotifyChannelArg::Active)
+        );
+        assert_eq!(
+            parse_notify_channel_arg("channel #general"),
+            Some(NotifyChannelArg::Target("#general"))
+        );
+        assert_eq!(
+            parse_notify_channel_arg("Channel  alice"),
+            Some(NotifyChannelArg::Target("alice"))
+        );
+        assert_eq!(parse_notify_channel_arg("mentions"), None);
+        assert_eq!(parse_notify_channel_arg("channels"), None);
+        assert_eq!(parse_notify_channel_arg(""), None);
+    }
+
+    #[test]
+    fn upsert_member_notify_props_updates_existing_preserving_counters() {
+        use std::collections::BTreeMap;
+
+        use kerm_chat_api::models::channel::{
+            ChannelMarkUnread, ChannelMember, ChannelNotifyLevel, ChannelNotifyProps,
+            UpdateChannelNotifyPropsRequest,
+        };
+
+        let ch_existing = Uuid::from_u128(601);
+        let user_id = Uuid::from_u128(700);
+        let mut members = HashMap::from([(
+            ch_existing,
+            ChannelMember {
+                channel_id: ch_existing,
+                user_id,
+                last_viewed_at: 1_234,
+                msg_count: 42,
+                mention_count: 3,
+                msg_count_root: 20,
+                mention_count_root: 1,
+                urgent_mention_count: 0,
+                notify_props: BTreeMap::new(),
+            },
+        )]);
+
+        let req = UpdateChannelNotifyPropsRequest::from_props(
+            ch_existing,
+            user_id,
+            ChannelNotifyProps {
+                mark_unread: ChannelMarkUnread::Mention,
+                desktop: ChannelNotifyLevel::None,
+                ..ChannelNotifyProps::default()
+            },
+        );
+        assert!(upsert_member_notify_props(&mut members, None, &req));
+        let updated = &members[&ch_existing];
+        assert_eq!(updated.msg_count, 42);
+        assert_eq!(updated.last_viewed_at, 1_234);
+        assert_eq!(updated.mention_count, 3);
+        assert!(updated.is_muted());
+        assert_eq!(
+            updated.parsed_notify_props().desktop,
+            ChannelNotifyLevel::None
+        );
+    }
+
+    #[test]
+    fn upsert_member_notify_props_inserts_new_or_ignores_missing_user() {
+        use kerm_chat_api::models::channel::{
+            ChannelNotifyLevel, ChannelNotifyProps, UpdateChannelNotifyPropsRequest,
+        };
+
+        let (ch_new, ch_missing, user_id) = (
+            Uuid::from_u128(602),
+            Uuid::from_u128(603),
+            Uuid::from_u128(700),
+        );
+        let mut members = HashMap::new();
+
+        let insert_new = UpdateChannelNotifyPropsRequest::from_props(
+            ch_new,
+            user_id,
+            ChannelNotifyProps {
+                desktop: ChannelNotifyLevel::All,
+                ..ChannelNotifyProps::default()
+            },
+        );
+        assert!(upsert_member_notify_props(
+            &mut members,
+            Some(user_id),
+            &insert_new
+        ));
+        let inserted = &members[&ch_new];
+        assert_eq!(
+            (inserted.channel_id, inserted.user_id, inserted.msg_count),
+            (ch_new, user_id, 0)
+        );
+        assert_eq!(
+            inserted.parsed_notify_props().desktop,
+            ChannelNotifyLevel::All
+        );
+
+        let missing_req = UpdateChannelNotifyPropsRequest::from_props(
+            ch_missing,
+            user_id,
+            ChannelNotifyProps::default(),
+        );
+        assert!(!upsert_member_notify_props(
+            &mut members,
+            None,
+            &missing_req
+        ));
+        assert!(!members.contains_key(&ch_missing));
     }
 }

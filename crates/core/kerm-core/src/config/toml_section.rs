@@ -77,3 +77,40 @@ fn merge_toml_tables(existing: &mut toml::Table, incoming: toml::Table) {
         }
     }
 }
+
+/// Replaces or removes `[section.subsection]` inside `table` while preserving all sibling
+/// keys in `[section]` (including unknown keys) and all unrelated top-level sections.
+///
+/// Passing `None` removes `subsection` from `[section]` (and removes `[section]` if empty).
+///
+/// # Errors
+///
+/// Returns [`CoreError::TomlSerialize`] if `value` cannot be converted into a TOML value.
+pub fn replace_toml_subsection<T: Serialize>(
+    table: &mut toml::Table,
+    section: &str,
+    subsection: &str,
+    value: Option<&T>,
+) -> Result<(), CoreError> {
+    let Some(value) = value else {
+        if let Some(toml::Value::Table(parent)) = table.get_mut(section) {
+            parent.remove(subsection);
+            if parent.is_empty() {
+                table.remove(section);
+            }
+        }
+        return Ok(());
+    };
+
+    let serialized = toml::Value::try_from(value)?;
+    let entry = table
+        .entry(section.to_owned())
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    if !entry.is_table() {
+        *entry = toml::Value::Table(toml::Table::new());
+    }
+    if let toml::Value::Table(parent) = entry {
+        parent.insert(subsection.to_owned(), serialized);
+    }
+    Ok(())
+}

@@ -1,13 +1,13 @@
 //! Sidebar grouping, collapsible sections, channel resolution, and selection helpers.
 
 use kerm_chat_core::sidebar::{
-    ChannelSection, SECTION_MUTED, SectionPushOptions, filter_unread_sections,
-    partition_sidebar_channels, push_channel_section, selected_sidebar_mute_target,
+    SECTION_MUTED, SidebarSectionEmitConfig, filter_unread_sections, partition_sidebar_channels,
+    push_sidebar_sections, selected_sidebar_mute_target,
 };
 use uuid::Uuid;
 
 use super::{
-    AppState, ChannelEntry, MutedVisibility, SidebarMuteTarget, SidebarRow, SidebarSectionTitle,
+    AppState, ChannelEntry, MutedVisibility, SidebarMuteTarget, SidebarRow,
     drafts::resolve_sidebar_selection, sidebar_sections::CategoryCollapseChange,
 };
 
@@ -227,23 +227,19 @@ impl AppState {
         };
 
         let mut rows = vec![SidebarRow::ThreadsView, SidebarRow::DraftsView];
-        for section in sections {
-            let options = self.section_push_options(&section.id);
-            push_channel_section(&mut rows, section, options);
-        }
-        if self.muted_visibility != MutedVisibility::Hidden {
-            let options = self.section_push_options(SECTION_MUTED);
-            push_channel_section(
-                &mut rows,
-                ChannelSection {
-                    id: SECTION_MUTED.to_owned(),
-                    title: SidebarSectionTitle::Muted,
-                    items: muted,
-                    muted: false,
-                },
-                options,
-            );
-        }
+        push_sidebar_sections(
+            &mut rows,
+            sections,
+            muted,
+            &SidebarSectionEmitConfig {
+                muted_visibility: self.muted_visibility,
+                unread_only: self.sidebar_unread_only,
+                section_limits: &self.sidebar_section_limits,
+                active_channel_id: self.active_channel_id,
+                categories: &self.categories,
+                ephemeral_collapsed: &self.ephemeral_collapsed_sections,
+            },
+        );
 
         self.sidebar_rows = rows;
         if prev_threads_view {
@@ -256,15 +252,6 @@ impl AppState {
                 prev_header.as_deref(),
                 prev_show_more.as_deref(),
             );
-        }
-    }
-
-    fn section_push_options(&self, section_id: &str) -> SectionPushOptions {
-        SectionPushOptions {
-            collapsed: self.is_section_collapsed(section_id),
-            visible_limit: (!self.sidebar_unread_only)
-                .then(|| self.section_visible_limit(section_id)),
-            active_channel_id: self.active_channel_id,
         }
     }
 

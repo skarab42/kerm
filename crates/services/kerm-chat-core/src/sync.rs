@@ -1,6 +1,8 @@
-//! Concurrency primitives for coalesced refreshes, debounced batching, and per-key serialized async write queues.
+//! Concurrency primitives for coalesced refreshes, debounced batching, request fencing, and
+//! per-key serialized async write queues.
 
 mod batch;
+mod fencing;
 
 use std::{
     collections::HashMap,
@@ -12,7 +14,7 @@ use std::{
 use tokio::{sync::watch, task::JoinHandle};
 use tracing::warn;
 
-pub use self::batch::DebouncedBatcher;
+pub use self::{batch::DebouncedBatcher, fencing::InFlightTracker};
 
 #[derive(Debug)]
 struct CoalescerState<T> {

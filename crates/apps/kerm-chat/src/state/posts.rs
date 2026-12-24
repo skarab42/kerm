@@ -13,10 +13,7 @@ use kerm_chat_core::{
 use tracing::info;
 use uuid::Uuid;
 
-use super::{
-    AppState, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, POSTS_PAGE_SIZE,
-    PaginationState,
-};
+use super::{AppState, LoadStatus, LoadedPostPage, MAX_CHANNEL_POSTS_BUFFER, PaginationState};
 
 impl AppState {
     /// Resets all channel-scoped state (thread, edit mode, pending attachments, message stream,
@@ -83,18 +80,13 @@ impl AppState {
         }
         self.insert_users(page.users);
 
-        let fetched = extract_channel_root_posts(&page.posts);
-
         if reset_scroll || self.stream.buffer.posts.is_empty() {
+            let fetched = extract_channel_root_posts(&page.posts);
             self.replace_channel_buffer(fetched, &page.posts, page.is_around);
         } else {
-            let covers_entire_channel = page.posts.next_post_id.is_none()
-                && page.posts.order.len() < usize::from(POSTS_PAGE_SIZE);
-            self.stream.buffer.merge_live_page(
-                fetched,
-                covers_entire_channel,
-                MAX_CHANNEL_POSTS_BUFFER,
-            );
+            self.stream
+                .buffer
+                .merge_latest_page(&page.posts, MAX_CHANNEL_POSTS_BUFFER);
             self.newest_post_id = page.posts.order.first().copied().or(self.newest_post_id);
             if self.oldest_post_id.is_none() {
                 self.oldest_post_id = page.posts.order.last().copied();

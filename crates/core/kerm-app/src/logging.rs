@@ -48,7 +48,13 @@ pub fn init(
     Ok((guard, path))
 }
 
-fn prepare_log_file(path: &Path) -> io::Result<File> {
+/// Creates any missing parent directories with restricted permissions and opens `path` for
+/// private appending (`0700` dir / `0600` file on Unix).
+///
+/// # Errors
+///
+/// Returns an error if the parent directory or log file cannot be created or restricted.
+pub fn prepare_log_file(path: &Path) -> io::Result<File> {
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty())
         && !parent.try_exists()?
     {

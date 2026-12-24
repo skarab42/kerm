@@ -214,6 +214,7 @@ formal_plural = "Vos paramètres"
                 .iter()
                 .any(|v| v.starts_with("room.formal_plural:"))
         );
+        assert!(find_french_formal_register_violations("[broken\nkey = ").is_err());
         Ok(())
     }
 }

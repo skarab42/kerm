@@ -1,5 +1,7 @@
 //! Native OS desktop notifications via `notify-rust` and UI-agnostic payload sanitization.
 
+use std::{sync::mpsc, time::Duration};
+
 use crate::text::{sanitize_display_text, truncate_chars};
 
 /// Maximum length for notification titles before ellipsis truncation.
@@ -42,20 +44,65 @@ pub fn sanitize_notification_payload(title: &str, body: &str) -> (String, String
     )
 }
 
+fn show_notification(title: &str, body: &str) -> bool {
+    let mut notification = notify_rust::Notification::new();
+    notification.appname("kerm").summary(title).body(body);
+    match notification.show() {
+        Ok(_handle) => true,
+        Err(err) => {
+            tracing::debug!(error = %err, "native OS notification failed");
+            false
+        }
+    }
+}
+
 /// Dispatches a native OS notification with already-sanitized `title` and `body` on a dedicated OS
 /// thread so Linux `zbus` never calls `block_on` inside a Tokio worker thread.
 pub fn send_native_os_notification(title: String, body: String) {
     let spawn = std::thread::Builder::new()
         .name("kerm-notify".to_owned())
         .spawn(move || {
-            let mut notification = notify_rust::Notification::new();
-            notification.appname("kerm").summary(&title).body(&body);
-            if let Err(err) = notification.show() {
-                tracing::debug!(error = %err, "native OS notification failed");
+            let _delivered = show_notification(&title, &body);
+        });
+    if let Err(err) = spawn {
+        tracing::warn!(error = %err, "failed to spawn native notification thread");
+    }
+}
+
+/// Dispatches a native OS notification with already-sanitized `title` and `body` on a dedicated OS
+/// thread and waits up to `timeout` for delivery to succeed.
+///
+/// Returns `true` only if the notification was successfully shown by the OS within `timeout`;
+/// returns `false` on thread spawn failure, OS delivery error, or timeout.
+///
+/// Intended for fatal-error exit paths where a detached thread would otherwise be terminated by
+/// process exit before the OS notification daemon receives the message.
+pub fn send_native_os_notification_blocking(
+    title: String,
+    body: String,
+    timeout: Duration,
+) -> bool {
+    let (done_tx, done_rx) = mpsc::channel();
+    let spawn = std::thread::Builder::new()
+        .name("kerm-notify".to_owned())
+        .spawn(move || {
+            let delivered = show_notification(&title, &body);
+            if done_tx.send(delivered).is_err() {
+                tracing::debug!(
+                    "bounded native OS notification receiver dropped before delivery finished"
+                );
             }
         });
     if let Err(err) = spawn {
         tracing::warn!(error = %err, "failed to spawn native notification thread");
+        return false;
+    }
+    match done_rx.recv_timeout(timeout) {
+        Ok(delivered) => delivered,
+        Err(err) => {
+            tracing::debug!(error = %err, "bounded native OS notification did not finish in time");
+            false
+        }
     }
 }
 

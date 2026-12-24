@@ -24,6 +24,22 @@ fn press_pin(h: &mut Harness) {
     h.press_messages_key(KeyCode::Char('P'), KeyModifiers::SHIFT);
 }
 
+async fn drain_pin_succeeded(h: &mut Harness, expected_reqs: &[u64]) -> TestResult {
+    for &expected_req in expected_reqs {
+        let ok_action = timeout(WAIT, h.rx.recv())
+            .await?
+            .ok_or("missing SetPinnedSucceeded action")?;
+        assert!(matches!(
+            &ok_action,
+            Action::Post(PostAction::SetPinnedSucceeded { request_id, post_id, .. })
+                if *request_id == expected_req && *post_id == POST_ID
+        ));
+        let effects = reduce(&mut h.state, ok_action);
+        dispatch_effects(None, &mut h.ctx, &h.state, effects);
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn overlapping_pin_toggles_serialize_and_ignore_stale_failure() -> TestResult {
     let mut h = Harness::new().await?;
@@ -63,15 +79,13 @@ async fn overlapping_pin_toggles_serialize_and_ignore_stale_failure() -> TestRes
         .ok_or("missing stale SetPinnedFailed action")?;
     assert!(matches!(
         &stale_failure,
-        Action::Post(PostAction::SetPinnedFailed {
-            post_id,
-            previous_pinned: false,
-            ..
-        }) if *post_id == POST_ID
+        Action::Post(PostAction::SetPinnedFailed(_, 1, post_id, _)) if *post_id == POST_ID
     ));
     let effects = reduce(&mut h.state, stale_failure);
     dispatch_effects(None, &mut h.ctx, &h.state, effects);
+    drain_pin_succeeded(&mut h, &[2, 3]).await?;
     h.assert_no_pending_action().await;
+    assert!(h.state.pin_requests.is_empty());
 
     assert!(h.state.stream.buffer.posts[0].is_pinned);
     assert_ne!(
@@ -157,11 +171,14 @@ async fn load_pinned_posts_waits_for_in_flight_pin_write_barrier() -> TestResult
         .respond("200 OK", pinned_list_payload(ch_id, &me_id))
         .await?;
 
-    let action = timeout(WAIT, h.rx.recv())
-        .await?
-        .ok_or("missing PinnedLoaded action")?;
-    let effects = reduce(&mut h.state, action);
-    dispatch_effects(None, &mut h.ctx, &h.state, effects);
+    for _ in 0..2 {
+        let action = timeout(WAIT, h.rx.recv())
+            .await?
+            .ok_or("missing pin completion or PinnedLoaded action")?;
+        let effects = reduce(&mut h.state, action);
+        dispatch_effects(None, &mut h.ctx, &h.state, effects);
+    }
+    assert!(h.state.pin_requests.is_empty());
     assert!(matches!(
         &h.state.overlay,
         crate::state::Overlay::PinnedPosts(m) if !m.loading && m.posts.len() == 1 && m.posts[0].id == POST_ID

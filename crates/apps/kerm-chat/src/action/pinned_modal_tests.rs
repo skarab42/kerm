@@ -282,13 +282,12 @@ fn pinned_modal_unpin_and_failure_rollback_restore_buffers_and_refresh_modal() -
 
     let rollback_fx = reduce(
         &mut state,
-        Action::Post(PostAction::SetPinnedFailed {
-            generation: params.generation,
-            request_id: params.request_id,
-            post_id: p1.id,
-            previous_pinned: true,
-            message: "unpin failed".to_owned(),
-        }),
+        Action::Post(PostAction::SetPinnedFailed(
+            params.generation,
+            params.request_id,
+            p1.id,
+            "unpin failed".to_owned(),
+        )),
     );
     assert!(state.stream.buffer.posts[0].is_pinned);
     assert!(matches!(

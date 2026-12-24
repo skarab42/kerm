@@ -4,7 +4,7 @@ use kerm_chat_api::{UpdateChannelNotifyPropsRequest, models::channel::ChannelCat
 use kerm_chat_core::{
     lookup::channel_display_label as core_channel_display_label,
     sidebar::{
-        MuteLookup, ResolvedMuteTarget, blocking_muted_category,
+        MuteLookup, ResolvedMuteTarget, apply_confirmed_category_update, blocking_muted_category,
         resolve_mute_target as core_resolve_mute_target,
     },
 };
@@ -180,13 +180,7 @@ pub(super) fn apply_category_updated(
     }
     let muted = updated.muted;
     let label = sanitize_terminal_text(&updated.display_name);
-    if let Some(existing) = state.categories.iter_mut().find(|c| c.id == updated.id) {
-        existing.muted = updated.muted;
-        existing.collapsed = updated.collapsed;
-        if !updated.channel_ids.is_empty() {
-            existing.channel_ids = updated.channel_ids;
-        }
-    }
+    apply_confirmed_category_update(&mut state.categories, updated);
     state.rebuild_sidebar();
     if origin == CategoryUpdateOrigin::Mute {
         let msg = if muted {

@@ -24,7 +24,7 @@ kerm/
     │   └── kerm-app/               # UI-agnostic app utilities shared across all kerm apps (zero clap/ratatui/crossterm; see headless-core.md)
     ├── services/                   # Pure domain clients & headless engines (0 UI, 0 i18n)
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
-    │   ├── kerm-chat-core/         # Headless chat domain core (config, loaders, models, completion, sync; see headless-core.md)
+    │   ├── kerm-chat-core/         # Headless chat domain core (config, loaders, models, completion, sync/fencing; see headless-core.md)
     │   ├── kerm-chat-rt/           # Pusher v7 WebSocket client (jittered reconnect backoff, Wake probe, graceful close) & event decoder
     │   ├── kerm-meet-rt/           # Pure-Rust XMPP-over-WebSocket (RFC 7395), MUC & Jingle signaling, plus `meet_api`
     │   └── kerm-meet-media/        # Pure-Rust WebRTC (str0m), TURN (turns TCP:443), Colibri SCTP, Opus 48 kHz, VP8, cpal audio & nokhwa webcam
@@ -54,7 +54,7 @@ crates/apps/kerm-chat (binary + lib)
 
 ## 2. Shared Configuration & Token Resolution (`kerm-core`)
 
-All `kerm` TUIs share `<config_dir>/kerm/config.toml` with common `[ui]`, `[tui]`, and `[auth]` sections plus isolated per-service tables (`[chat]`, `[meet]`, `[drive]`, …), written atomically via temp-file rename:
+All `kerm` TUIs share `<config_dir>/kerm/config.toml` with common `[ui]`, `[tui]`, and `[auth]` sections plus isolated per-service tables (`[chat]`, `[meet]`, `[drive]`, …), updated atomically via temp-file rename (`write_toml_section`, `merge_toml_section`, and `replace_toml_subsection`):
 
 ```toml
 [ui]
@@ -73,7 +73,7 @@ backend = "auto" # "auto" (default) | "keyring" | "env"
 workspace = "my-team"
 ```
 
-Named custom user keymaps live in `<config_dir>/kerm/keymaps/*.toml` (loaded by `KeymapRegistry` alongside pure built-in presets; 3-layer cascade: `base` preset → `[common.*]` → `[<svc>.*]`; see [`docs/keybindings.md`](keybindings.md), [ADR 0001](adr/0001-keymap-architecture-and-boundaries.md), and [ADR 0003](adr/0003-named-custom-keymaps.md)). Custom user themes live in `<config_dir>/kerm/themes/*.toml` (loaded by `ThemeRegistry` alongside built-in presets; see [`docs/services/chat/ux.md`](services/chat/ux.md#1-design-direction--themes)). Update check cadence timestamps and pending post-update "What's New" release notes are atomically stored in `<data_dir>/update-state.json`. Set `KERM_CONFIG_DIR`, `KERM_DATA_DIR`, or `KERM_CACHE_DIR` to override the resolved config, data, or cache directory (useful for isolated profiles and cross-platform testing).
+Named custom user keymaps live in `<config_dir>/kerm/keymaps/*.toml` (loaded by `KeymapRegistry` alongside pure built-in presets; 3-layer cascade: `base` preset → `[common.*]` → `[<svc>.*]`; see [`docs/keybindings.md`](keybindings.md), [ADR 0001](adr/0001-keymap-architecture-and-boundaries.md), and [ADR 0003](adr/0003-named-custom-keymaps.md)). Custom user themes live in `<config_dir>/kerm/themes/*.toml` (loaded by `ThemeRegistry` alongside built-in presets calibrated against `kerm-app::theme::contrast`'s 3-tier APCA contrast contract; see [`docs/services/chat/ux.md`](services/chat/ux.md#1-design-direction--themes)). Update check cadence timestamps and pending post-update "What's New" release notes are atomically stored in `<data_dir>/update-state.json`. Set `KERM_CONFIG_DIR`, `KERM_DATA_DIR`, or `KERM_CACHE_DIR` to override the resolved config, data, or cache directory (useful for isolated profiles and cross-platform testing); isolated paths created via `KermPaths::from_dir` (`KermPaths::use_os_keyring() == false`) disable the host OS keyring so tests never touch real OS credentials.
 
 Token resolution for any service `<svc>` (e.g. `chat`, `meet`) follows strict precedence according to `[auth] backend`:
 1. `KERM_<SVC>_API_TOKEN` environment variable (service-specific override).
@@ -90,7 +90,7 @@ Each TUI follows **The Elm Architecture (TEA)** over `tokio`:
 
 1. **Event Loop (single UI task):** Receives `Action` values from a bounded `tokio::sync::mpsc` channel:
    - Terminal keyboard, mouse, paste, focus (`FocusGained`/`FocusLost`), and resize events (`crossterm::event::EventStream`).
-   - Completed HTTP responses, fenced by generation and request IDs.
+   - Completed HTTP responses, fenced by generation and request IDs (including per-key optimistic request fencing/rollback via `kerm-chat-core::sync::InFlightTracker`).
    - Live real-time events (when applicable, e.g. `kerm-chat-rt`).
    - Periodic tick (`150ms`) gated by `state.needs_tick()` (zero idle wakeups).
 2. **Pure Reducer (`reduce(&mut state, action) -> Vec<Effect>`):**

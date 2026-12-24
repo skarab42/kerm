@@ -288,29 +288,94 @@ fn pin_failure_rolls_back_both_buffers_only_when_fence_matches() -> TestResult {
     ] {
         let _ = reduce(
             &mut state,
-            Action::Post(PostAction::SetPinnedFailed {
-                generation: gen_id,
-                request_id: req_id,
+            Action::Post(PostAction::SetPinnedFailed(
+                gen_id,
+                req_id,
                 post_id,
-                previous_pinned: false,
-                message: msg.to_owned(),
-            }),
+                msg.to_owned(),
+            )),
         );
         assert_both_buffers_pinned(&state, true);
     }
 
     let _ = reduce(
         &mut state,
-        Action::Post(PostAction::SetPinnedFailed {
+        Action::Post(PostAction::SetPinnedFailed(
             generation,
             request_id,
             post_id,
-            previous_pinned: false,
-            message: "server error".to_owned(),
-        }),
+            "server error".to_owned(),
+        )),
     );
     assert_both_buffers_pinned(&state, false);
     assert_banner(&state, BannerKind::Error, "server error");
+    Ok(())
+}
+
+fn pin_toggle_req_id(state: &mut AppState) -> Result<u64, Box<dyn std::error::Error>> {
+    let fx = press_shift_p(state);
+    match fx.as_slice() {
+        [Effect::Post(PostEffect::SetPostPinned(p))] => Ok(p.request_id),
+        _ => Err(format!("expected SetPostPinned, got {fx:?}").into()),
+    }
+}
+
+#[test]
+fn pin_completion_updates_baseline_and_rapid_double_toggle_preserves_original_baseline()
+-> TestResult {
+    let (mut state, _, me_id, ch_id) = seeded_state()?;
+    let post_id = Uuid::from_u128(208);
+    let post = make_post(post_id, ch_id, me_id, "baseline pin", false);
+    state.stream.buffer.posts.push(post.clone());
+    state.stream.selected_post_id = Some(post_id);
+    open_thread_with_posts(&mut state, ch_id, &post, &[]);
+    state.focus = FocusPane::Messages;
+    let generation = state.workspace_generation;
+
+    // 1. Toggle 1 (false -> true) succeeds and clears its tracker entry.
+    let req1 = pin_toggle_req_id(&mut state)?;
+    assert_both_buffers_pinned(&state, true);
+    let _ = reduce(
+        &mut state,
+        Action::Post(PostAction::SetPinnedSucceeded {
+            generation,
+            request_id: req1,
+            post_id,
+        }),
+    );
+    assert!(state.pin_requests.is_empty());
+
+    // 2. Later toggle 2 (true -> false) fails -> must roll back to confirmed `true`, not `false`.
+    let req2 = pin_toggle_req_id(&mut state)?;
+    assert_both_buffers_pinned(&state, false);
+    let _ = reduce(
+        &mut state,
+        Action::Post(PostAction::SetPinnedFailed(
+            generation,
+            req2,
+            post_id,
+            "unpin failed".to_owned(),
+        )),
+    );
+    assert_both_buffers_pinned(&state, true);
+    assert_banner(&state, BannerKind::Error, "unpin failed");
+
+    // 3. Rapid double-toggle without completion (true -> false -> true): if the 2nd fails,
+    //    it rolls back to the original confirmed baseline `true` (not intermediate `false`).
+    let _ = pin_toggle_req_id(&mut state)?;
+    let req4 = pin_toggle_req_id(&mut state)?;
+    assert_both_buffers_pinned(&state, true);
+    let _ = reduce(
+        &mut state,
+        Action::Post(PostAction::SetPinnedFailed(
+            generation,
+            req4,
+            post_id,
+            "repin failed".to_owned(),
+        )),
+    );
+    assert_both_buffers_pinned(&state, true);
+    assert!(state.pin_requests.is_empty());
     Ok(())
 }
 
