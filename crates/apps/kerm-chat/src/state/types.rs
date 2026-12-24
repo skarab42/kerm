@@ -83,6 +83,8 @@ pub(crate) struct LayoutRegions {
     pub(crate) modal_cancel_btn: Rect,
     pub(crate) modal_confirm_btn: Rect,
     pub(crate) preview_image_area: Rect,
+    pub(crate) search_tabs: [Rect; 3],
+    pub(crate) search_file_chips: [Rect; 8],
 }
 
 /// Visual line range (`start_line..end_line`) of a single rendered post in the wrapped stream.

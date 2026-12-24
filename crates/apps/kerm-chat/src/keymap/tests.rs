@@ -796,7 +796,7 @@ fn common_global_multi_key_chord_dispatches_once_in_theme_picker_and_search() {
     assert_eq!(state.keymap.pending_prefix(), None);
     assert!(matches!(
         &state.overlay,
-        Overlay::Search(m) if m.tab == crate::state::SearchTab::Saved && m.query().is_empty()
+        Overlay::Search(m) if m.tab == crate::state::SearchTab::Files && m.query().is_empty()
     ));
 }
 

@@ -83,6 +83,8 @@ mod schedule_modal;
 mod scheduled;
 mod search;
 #[cfg(test)]
+mod search_files_tests;
+#[cfg(test)]
 mod search_tests;
 mod server_cmd;
 #[cfg(test)]

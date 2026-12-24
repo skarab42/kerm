@@ -269,7 +269,7 @@ pub(crate) struct DownloadAttachmentParams {
     pub(crate) open_after: bool,
 }
 
-/// Parameters for searching posts across a workspace team.
+/// Parameters for searching posts or files across a workspace team.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct SearchPostsParams {
     /// Workspace generation fencing counter.

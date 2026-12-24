@@ -1,21 +1,32 @@
 //! TEA handlers for global workspace search, paginated loading, saved/flagged posts, and bookmarks.
 
+mod files;
 mod input;
 mod saved;
 
 use kerm_tui::{local_utc_offset_seconds, wrap_index};
 use rust_i18n::t;
 
-use self::saved::{load_saved_posts_effect, switch_search_tab, unsave_selected_post};
+use self::{
+    files::{
+        cycle_file_type_filter, jump_to_selected_search_file_post, maybe_prefetch_next_files_page,
+        open_selected_search_file, submit_file_search_query,
+    },
+    saved::{load_saved_posts_effect, unsave_selected_post},
+};
 pub(super) use self::{
+    files::{preview_selected_search_file, set_file_type_filter},
     input::{handle_search_modal_key, is_blocked_single_line_newline, paste_search_input},
-    saved::{open_saved_modal, refresh_flagged_posts_background, toggle_bookmark_selected_post},
+    saved::{
+        open_saved_modal, refresh_flagged_posts_background, switch_search_tab_to,
+        toggle_bookmark_selected_post,
+    },
 };
 use super::{Effect, QueryEffect, SearchAction, jump::jump_to_post, params::SearchPostsParams};
 use crate::state::{AppState, Overlay, SearchModalState, SearchTab};
 
 /// Remaining rows from the bottom of search results that trigger automatic next-page prefetch.
-const SEARCH_PREFETCH_THRESHOLD: usize = 3;
+pub(super) const SEARCH_PREFETCH_THRESHOLD: usize = 3;
 
 /// Opens the global Search & Saved modal on the Search tab, submitting `initial` if non-empty.
 pub(super) fn open_search_modal(state: &mut AppState, initial: Option<String>) -> Vec<Effect> {
@@ -42,10 +53,15 @@ fn edit_search_input(
     mutate(modal, &theme);
     if modal.query() != before {
         modal.selected = 0;
-        if modal.tab == SearchTab::Search {
+        let tab = modal.tab;
+        if matches!(tab, SearchTab::Search | SearchTab::Files) {
             let next_id = state.next_search_request_id();
             if let Overlay::Search(modal) = &mut state.overlay {
-                modal.reset_search_results(next_id);
+                if tab == SearchTab::Search {
+                    modal.reset_search_results(next_id);
+                } else {
+                    modal.reset_file_results(next_id);
+                }
             }
         }
     }
@@ -54,23 +70,27 @@ fn edit_search_input(
 
 /// Advances the live search debounce timer on each UI tick, submitting when it reaches zero.
 pub(super) fn tick_search_debounce(state: &mut AppState) -> Vec<Effect> {
-    if let Overlay::Search(m) = &mut state.overlay
-        && m.tab == SearchTab::Search
+    let tab = if let Overlay::Search(m) = &mut state.overlay
+        && matches!(m.tab, SearchTab::Search | SearchTab::Files)
         && m.debounce_ticks > 0
     {
         m.debounce_ticks -= 1;
-        if m.debounce_ticks == 0 {
-            return submit_search_query(state);
-        }
+        (m.debounce_ticks == 0).then_some(m.tab)
+    } else {
+        None
+    };
+    match tab {
+        Some(SearchTab::Search) => submit_search_query(state),
+        Some(SearchTab::Files) => submit_file_search_query(state),
+        _ => Vec::new(),
     }
-    Vec::new()
 }
 
-/// Moves the selected index across visible search/saved results with wrap-around, prefetching
-/// the next search results page when navigating near the bottom of the list.
+/// Moves the selected index across visible search/files/saved results with wrap-around,
+/// prefetching the next results page when navigating near the bottom of the list.
 pub(super) fn move_search_selection(state: &mut AppState, delta: isize) -> Vec<Effect> {
-    let len = match &state.overlay {
-        Overlay::Search(modal) => state.search_modal_visible_posts(modal).len(),
+    let (tab, len) = match &state.overlay {
+        Overlay::Search(modal) => (modal.tab, state.search_modal_visible_len(modal)),
         _ => return Vec::new(),
     };
     if let Overlay::Search(modal) = &mut state.overlay
@@ -78,7 +98,11 @@ pub(super) fn move_search_selection(state: &mut AppState, delta: isize) -> Vec<E
     {
         modal.selected = idx;
     }
-    maybe_prefetch_next_search_page(state)
+    match tab {
+        SearchTab::Search => maybe_prefetch_next_search_page(state),
+        SearchTab::Files => maybe_prefetch_next_files_page(state),
+        SearchTab::Saved => Vec::new(),
+    }
 }
 
 fn maybe_prefetch_next_search_page(state: &mut AppState) -> Vec<Effect> {
@@ -101,43 +125,61 @@ fn maybe_prefetch_next_search_page(state: &mut AppState) -> Vec<Effect> {
     if !should_prefetch {
         return Vec::new();
     }
-    let Some((subdomain, team_id)) = active_team(state) else {
+    let request_id = state.next_search_request_id();
+    let (next_page, terms) = match &state.overlay {
+        Overlay::Search(modal) => (
+            modal.pagination.page.saturating_add(1),
+            modal.submitted_query.clone(),
+        ),
+        _ => return Vec::new(),
+    };
+    let Some(params) = build_search_params(state, request_id, terms, next_page) else {
         return Vec::new();
     };
-    let (generation, request_id) = (state.workspace_generation, state.next_search_request_id());
-    let Overlay::Search(modal) = &mut state.overlay else {
-        return Vec::new();
-    };
-    let next_page = modal.pagination.page.saturating_add(1);
-    let terms = modal.submitted_query.clone();
-    modal.pagination.loading_more = true;
-    modal.request_id = request_id;
-    let params = SearchPostsParams {
-        generation,
-        request_id,
-        subdomain,
-        team_id,
-        terms,
-        page: next_page,
-        time_zone_offset: Some(local_utc_offset_seconds()),
-    };
+    if let Overlay::Search(modal) = &mut state.overlay {
+        modal.pagination.loading_more = true;
+        modal.request_id = request_id;
+    }
     vec![Effect::Query(QueryEffect::SearchPosts(params))]
 }
 
 fn confirm_search_modal(state: &mut AppState) -> Vec<Effect> {
-    let should_submit = match &state.overlay {
+    enum ConfirmAction {
+        SubmitPosts,
+        SubmitFiles,
+        JumpPost,
+        PreviewFile,
+    }
+    let action = match &state.overlay {
         Overlay::Search(modal) if modal.loading => return Vec::new(),
         Overlay::Search(modal) if modal.tab == SearchTab::Search => {
             let trimmed = modal.query().trim();
-            !trimmed.is_empty() && (trimmed != modal.submitted_query || modal.results.is_empty())
+            if !trimmed.is_empty() && (trimmed != modal.submitted_query || modal.results.is_empty())
+            {
+                ConfirmAction::SubmitPosts
+            } else {
+                ConfirmAction::JumpPost
+            }
         }
-        Overlay::Search(_) => false,
+        Overlay::Search(modal) if modal.tab == SearchTab::Files => {
+            let trimmed = modal.query().trim();
+            if !trimmed.is_empty()
+                && (trimmed != modal.file_search.submitted_query
+                    || modal.file_search.files.is_empty())
+            {
+                ConfirmAction::SubmitFiles
+            } else {
+                ConfirmAction::PreviewFile
+            }
+        }
+        Overlay::Search(_) => ConfirmAction::JumpPost,
         _ => return Vec::new(),
     };
-    if should_submit {
-        submit_search_query(state)
-    } else {
-        jump_to_selected_search_post(state)
+    match action {
+        ConfirmAction::SubmitPosts => submit_search_query(state),
+        ConfirmAction::SubmitFiles => submit_file_search_query(state),
+        ConfirmAction::JumpPost => jump_to_selected_search_post(state),
+        ConfirmAction::PreviewFile => preview_selected_search_file(state),
     }
 }
 
@@ -167,44 +209,62 @@ fn active_team(state: &AppState) -> Option<(kerm_chat_api::Subdomain, uuid::Uuid
         .map(|s| (s.name.clone(), s.effective_team_id()))
 }
 
-fn submit_search_query_reset_check(modal: &SearchModalState) -> bool {
-    modal.tab == SearchTab::Saved && modal.query().trim() != modal.submitted_query
-}
-
-fn submit_search_query(state: &mut AppState) -> Vec<Effect> {
-    let Some((subdomain, team_id)) = active_team(state) else {
-        return Vec::new();
-    };
-    let (generation, request_id) = (state.workspace_generation, state.next_search_request_id());
-    let Overlay::Search(modal) = &mut state.overlay else {
-        return Vec::new();
-    };
-    let terms = modal.query().trim().to_owned();
-    if terms.is_empty() {
-        return Vec::new();
-    }
-    modal.submitted_query.clone_from(&terms);
-    modal.results.clear();
-    modal.matches.clear();
-    modal.pagination.reset();
-    modal.limitations.search = false;
-    modal.debounce_ticks = 0;
-    modal.loading = true;
-    modal.request_id = request_id;
-    modal.selected = 0;
-    let params = SearchPostsParams {
-        generation,
+pub(super) fn build_search_params(
+    state: &AppState,
+    request_id: u64,
+    terms: String,
+    page: u32,
+) -> Option<SearchPostsParams> {
+    let (subdomain, team_id) = active_team(state)?;
+    Some(SearchPostsParams {
+        generation: state.workspace_generation,
         request_id,
         subdomain,
         team_id,
         terms,
-        page: 0,
+        page,
         time_zone_offset: Some(local_utc_offset_seconds()),
+    })
+}
+
+pub(super) fn prepare_search_submit(
+    state: &mut AppState,
+    reset_tab: impl FnOnce(&mut SearchModalState, String, u64),
+) -> Option<SearchPostsParams> {
+    let request_id = state.next_search_request_id();
+    let terms = match &state.overlay {
+        Overlay::Search(modal) => modal.query().trim().to_owned(),
+        _ => return None,
+    };
+    if terms.is_empty() {
+        return None;
+    }
+    let params = build_search_params(state, request_id, terms.clone(), 0)?;
+    let Overlay::Search(modal) = &mut state.overlay else {
+        return None;
+    };
+    reset_tab(modal, terms, request_id);
+    modal.debounce_ticks = 0;
+    modal.loading = true;
+    modal.selected = 0;
+    Some(params)
+}
+
+fn submit_search_query(state: &mut AppState) -> Vec<Effect> {
+    let Some(params) = prepare_search_submit(state, |modal, terms, request_id| {
+        modal.submitted_query = terms;
+        modal.results.clear();
+        modal.matches.clear();
+        modal.pagination.reset();
+        modal.limitations.search = false;
+        modal.request_id = request_id;
+    }) else {
+        return Vec::new();
     };
     vec![Effect::Query(QueryEffect::SearchPosts(params))]
 }
 
-/// Applies async search, flagged-post load, and bookmark-toggle failure actions.
+/// Applies async search, file-search, flagged-post load, and bookmark-toggle failure actions.
 pub(super) fn reduce_search(state: &mut AppState, action: SearchAction) -> Vec<Effect> {
     match action {
         SearchAction::SearchLoaded {
@@ -214,6 +274,13 @@ pub(super) fn reduce_search(state: &mut AppState, action: SearchAction) -> Vec<E
             results,
             users,
         } => state.apply_search_loaded((generation, request_id), page, *results, users),
+        SearchAction::FilesLoaded {
+            generation,
+            request_id,
+            page,
+            results,
+            users,
+        } => state.apply_files_loaded((generation, request_id), page, *results, users),
         SearchAction::FlaggedLoaded {
             generation,
             request_id,
@@ -221,11 +288,23 @@ pub(super) fn reduce_search(state: &mut AppState, action: SearchAction) -> Vec<E
             users,
             background,
         } => state.apply_flagged_loaded((generation, request_id), &posts, users, background),
+        other => return reduce_search_outcome(state, other),
+    }
+    Vec::new()
+}
+
+fn reduce_search_outcome(state: &mut AppState, action: SearchAction) -> Vec<Effect> {
+    match action {
         SearchAction::SearchFailed {
             generation,
             request_id,
             message,
         } => state.apply_search_failed(generation, request_id, message),
+        SearchAction::FilesFailed {
+            generation,
+            request_id,
+            message,
+        } => state.apply_files_failed(generation, request_id, message),
         SearchAction::FlaggedFailed {
             generation,
             request_id,
@@ -250,6 +329,9 @@ pub(super) fn reduce_search(state: &mut AppState, action: SearchAction) -> Vec<E
                 return load_saved_posts_effect(state);
             }
         }
+        SearchAction::SearchLoaded { .. }
+        | SearchAction::FilesLoaded { .. }
+        | SearchAction::FlaggedLoaded { .. } => {}
     }
     Vec::new()
 }

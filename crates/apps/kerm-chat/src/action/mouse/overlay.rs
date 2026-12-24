@@ -2,6 +2,7 @@
 
 use crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
 use kerm_chat_api::{ReminderPreset, models::user::PresenceState};
+use kerm_chat_core::search::FileTypeFilter;
 use kerm_tui::hit_list_row;
 use ratatui::layout::{Position, Rect};
 
@@ -31,10 +32,13 @@ use crate::{
         remind_picker::{click_remind_picker_preset, scroll_remind_picker},
         reminders_modal::open_selected_reminder,
         schedule_modal::confirm_schedule_modal,
-        search::{jump_to_selected_search_post, move_search_selection},
+        search::{
+            jump_to_selected_search_post, move_search_selection, preview_selected_search_file,
+            set_file_type_filter, switch_search_tab_to,
+        },
         sidebar_actions::{confirm_sidebar_actions_picker, move_sidebar_actions_picker},
     },
-    state::{AppState, Overlay, ScheduleModalFocus, filtered_reactions_for_post},
+    state::{AppState, Overlay, ScheduleModalFocus, SearchTab, filtered_reactions_for_post},
 };
 
 pub(super) fn handle_overlay_mouse(
@@ -61,6 +65,9 @@ pub(super) fn handle_overlay_mouse(
                     Overlay::CategoryMarkReadConfirm(_) => confirm_mark_category_read(state),
                     _ => Vec::new(),
                 };
+            }
+            if let Some(effects) = handle_search_chrome_click(state, &regions, pos) {
+                return effects;
             }
             handle_overlay_list_click(state, pos)
         }
@@ -147,9 +154,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
             let active = state.my_reaction_names(rp.post_id);
             Some(filtered_reactions_for_post(&rp.query, &active, &state.custom_emojis).len())
         }
-        Overlay::Search(modal) => {
-            (!modal.loading).then(|| state.search_modal_visible_posts(modal).len())
-        }
+        Overlay::Search(modal) => (!modal.loading).then(|| state.search_modal_visible_len(modal)),
         Overlay::NotifySettings(_) => Some(crate::state::NotifySettingsState::ITEM_COUNT),
         Overlay::ChannelNotify(_) => Some(crate::state::ChannelNotifyState::ROW_COUNT),
         Overlay::MoveChannel(modal) => Some(modal.targets.len()),
@@ -183,13 +188,7 @@ fn handle_overlay_list_click(state: &mut AppState, pos: Position) -> Vec<Effect>
         state.overlay,
         Overlay::Search(_) | Overlay::RemindersModal(_) | Overlay::PinnedPosts(_)
     ) {
-        return handle_two_line_modal_click(
-            state,
-            regions.overlay_list,
-            regions.overlay_list_offset,
-            len,
-            pos,
-        );
+        return handle_two_line_modal_click(state, &regions, len, pos);
     }
     if matches!(state.overlay, Overlay::NotifySettings(_)) {
         return handle_notify_settings_click(state, regions.overlay_list, pos);
@@ -269,22 +268,27 @@ fn activate_secondary_overlay_row(state: &mut AppState, idx: usize) -> Vec<Effec
 
 fn handle_two_line_modal_click(
     state: &mut AppState,
-    list_area: Rect,
-    offset: usize,
+    regions: &crate::state::LayoutRegions,
     len: usize,
     pos: Position,
 ) -> Vec<Effect> {
+    let list_area = regions.overlay_list;
     if !list_area.contains(pos) {
         return Vec::new();
     }
-    let idx = offset + usize::from(pos.y.saturating_sub(list_area.y)) / 2;
+    let idx = regions.overlay_list_offset + usize::from(pos.y.saturating_sub(list_area.y)) / 2;
     if idx >= len {
         return Vec::new();
     }
     match &mut state.overlay {
         Overlay::Search(modal) => {
+            let tab = modal.tab;
             modal.selected = idx;
-            jump_to_selected_search_post(state)
+            if tab == SearchTab::Files {
+                preview_selected_search_file(state)
+            } else {
+                jump_to_selected_search_post(state)
+            }
         }
         Overlay::RemindersModal(modal) => {
             modal.selected = idx;
@@ -296,6 +300,33 @@ fn handle_two_line_modal_click(
         }
         _ => Vec::new(),
     }
+}
+
+fn handle_search_chrome_click(
+    state: &mut AppState,
+    regions: &crate::state::LayoutRegions,
+    pos: Position,
+) -> Option<Vec<Effect>> {
+    let Overlay::Search(modal) = &state.overlay else {
+        return None;
+    };
+    for (idx, rect) in regions.search_tabs.iter().enumerate() {
+        if rect.contains(pos)
+            && let Some(tab) = SearchTab::from_index(idx)
+        {
+            return Some(switch_search_tab_to(state, tab));
+        }
+    }
+    if modal.tab == SearchTab::Files {
+        for (idx, rect) in regions.search_file_chips.iter().enumerate() {
+            if rect.contains(pos)
+                && let Some(&filter) = FileTypeFilter::ALL.get(idx)
+            {
+                return Some(set_file_type_filter(state, filter));
+            }
+        }
+    }
+    None
 }
 
 fn handle_notify_settings_click(

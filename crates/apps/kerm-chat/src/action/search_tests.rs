@@ -26,6 +26,10 @@ fn ctrl(ch: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL)
 }
 
+fn backtab() -> KeyEvent {
+    KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT)
+}
+
 fn make_post(id: u128, channel_id: Uuid, user_id: Uuid, message: &str) -> Post {
     crate::test_helpers::test_post(Uuid::from_u128(id), channel_id, user_id, message)
 }
@@ -190,8 +194,8 @@ fn saved_tab_fuzzy_filters_and_ctrl_d_unsaves_without_hijacking_letter_d()
     let (mut state, ch_gen, ch_ops, alice_id) = seeded_state()?;
     let _ = reduce(&mut state, Action::Key(ctrl('f')));
 
-    // Tab switches to Saved and triggers LoadFlaggedPosts once
-    let effects = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    // Shift+Tab switches from Search to Saved and triggers LoadFlaggedPosts once
+    let effects = reduce(&mut state, Action::Key(backtab()));
     let req_id = match effects.first() {
         Some(Effect::Query(QueryEffect::LoadFlaggedPosts(p))) => p.request_id,
         other => return Err(format!("expected LoadFlaggedPosts, got {other:?}").into()),
@@ -238,9 +242,9 @@ fn saved_tab_fuzzy_filters_and_ctrl_d_unsaves_without_hijacking_letter_d()
         Effect::Post(PostEffect::SetPostFlagged(p)) if p.post_id == p1.id && !p.flagged
     )));
 
-    // Tab away and back does not re-fetch once saved_loaded == true
+    // Switch away to Search and back to Saved does not re-fetch once saved_loaded == true
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
-    let effects = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    let effects = reduce(&mut state, Action::Key(backtab()));
     assert_eq!(effects, Vec::new());
     Ok(())
 }
@@ -572,7 +576,7 @@ fn editing_or_clearing_query_on_saved_tab_resets_stale_search_results_on_return(
     );
 
     // Switch to Saved, replace query with "ops", and switch back to Search
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    let _ = reduce(&mut state, Action::Key(backtab()));
     let _ = reduce(&mut state, Action::Key(ctrl('u')));
     for ch in "ops".chars() {
         let _ = reduce(&mut state, Action::Key(key(KeyCode::Char(ch))));
@@ -601,7 +605,7 @@ fn editing_or_clearing_query_on_saved_tab_resets_stale_search_results_on_return(
         false,
     );
 
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    let _ = reduce(&mut state, Action::Key(backtab()));
     let _ = reduce(&mut state, Action::Key(ctrl('u')));
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
     assert!(matches!(
@@ -626,7 +630,7 @@ fn tab_from_inflight_search_to_unloaded_saved_and_back_rearms_debounce()
     ));
 
     // Switch to unloaded Saved while Search is still in-flight
-    let effects = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    let effects = reduce(&mut state, Action::Key(backtab()));
     assert!(
         effects
             .iter()
@@ -649,7 +653,7 @@ fn tab_from_inflight_search_to_unloaded_saved_and_back_rearms_debounce()
         m.saved_loaded = true;
     }
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Enter))); // starts in-flight search
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab))); // to loaded Saved
+    let _ = reduce(&mut state, Action::Key(backtab())); // to loaded Saved
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab))); // back to Search
     assert!(matches!(
         &state.overlay,
@@ -676,7 +680,7 @@ fn abandoned_inflight_search_and_flagged_responses_are_fenced_after_tab_switch()
         }
         _ => return Err("expected Search overlay".into()),
     };
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    let _ = reduce(&mut state, Action::Key(backtab()));
     dispatch_search_loaded(
         &mut state,
         search_req,

@@ -198,6 +198,7 @@ pub(crate) enum QueryEffect {
         subdomain: Subdomain,
     },
     SearchPosts(SearchPostsParams),
+    SearchFiles(SearchPostsParams),
     LoadFlaggedPosts(FlaggedPostsParams),
     LoadPinnedPosts(LoadPinnedPostsParams),
     LoadReminders(LoadRemindersParams),

@@ -2,9 +2,10 @@
 
 mod preview;
 
+use kerm_chat_api::models::post::FileInfo;
 use kerm_chat_core::attachments::{
     OpenableItem, PreviewItem, extract_openable_items, extract_preview_items, is_image_file,
-    post_files,
+    is_text_file, post_files,
 };
 use rust_i18n::t;
 
@@ -23,12 +24,30 @@ pub(super) fn preview_selected_media(state: &mut AppState, in_thread: bool) -> V
     let Some(post) = state.selected_post(in_thread).cloned() else {
         return Vec::new();
     };
+    let gallery = extract_preview_items(&post);
+    if gallery.is_empty() {
+        state.set_info(t!("media.preview_none").into_owned());
+        return Vec::new();
+    }
+    open_media_preview_gallery(state, gallery)
+}
+
+/// Opens the centered in-TUI media preview modal for a single [`FileInfo`] attachment, or surfaces
+/// a localized notice when the file format is not previewable in-TUI (e.g. PDF, video, archive).
+pub(super) fn preview_file_info(state: &mut AppState, file: FileInfo) -> Vec<Effect> {
+    if !is_image_file(&file) && !is_text_file(&file) {
+        let name = crate::format::sanitize_terminal_text(&file.name);
+        state.set_info(t!("search.file_preview_unsupported", name = name.as_str()).into_owned());
+        return Vec::new();
+    }
+    open_media_preview_gallery(state, vec![PreviewItem::Attachment(file)])
+}
+
+fn open_media_preview_gallery(state: &mut AppState, gallery: Vec<PreviewItem>) -> Vec<Effect> {
     let Some(subdomain) = state.active_server().map(|s| s.name.clone()) else {
         return Vec::new();
     };
-    let gallery = extract_preview_items(&post);
     let Some(first) = gallery.first() else {
-        state.set_info(t!("media.preview_none").into_owned());
         return Vec::new();
     };
     let spec = build_preview_item_spec(first);

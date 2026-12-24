@@ -243,18 +243,25 @@ pub(super) fn pair_key(first: Option<String>, second: Option<String>) -> Option<
     }
 }
 
-/// Renders a modal footer help bar and records the `"Esc"` cue's hit-rect in `modal_cancel_btn`.
+/// Renders a modal footer help bar, dropping intermediate hints before the trailing `"Esc"`
+/// cue on narrow widths, and records the `"Esc"` cue's hit-rect in `modal_cancel_btn`.
 pub(crate) fn render_modal_footer(
     frame: &mut Frame<'_>,
     area: Rect,
     bindings: &[(&str, &str)],
     state: &AppState,
 ) {
-    if let Some(rect) = modal_footer_esc_rect(area, bindings) {
+    let max_width = usize::from(area.width);
+    let mut fitted = bindings.to_vec();
+    let mut line = build_help_bar_line(&fitted, &state.theme);
+    while fitted.len() > 1 && line.width() > max_width {
+        fitted.remove(fitted.len() - 2);
+        line = build_help_bar_line(&fitted, &state.theme);
+    }
+    if let Some(rect) = modal_footer_esc_rect(area, &fitted) {
         let mut regions = state.layout.get();
         regions.modal_cancel_btn = rect;
         state.layout.set(regions);
     }
-    let line = build_help_bar_line(bindings, &state.theme);
     frame.render_widget(Paragraph::new(line), area);
 }

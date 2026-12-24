@@ -4,7 +4,10 @@ use std::collections::HashSet;
 
 use kerm_chat_api::Subdomain;
 use kerm_chat_core::{
-    loader::{SearchQueryParams, load_flagged_posts, load_search_posts, set_post_flagged},
+    loader::{
+        SearchQueryParams, load_flagged_posts, load_search_files, load_search_posts,
+        set_post_flagged,
+    },
     sync::WriteBarrier,
 };
 use uuid::Uuid;
@@ -30,9 +33,21 @@ enum PostListQueryKind {
         page: u32,
         time_zone_offset: Option<i32>,
     },
+    Files {
+        terms: String,
+        page: u32,
+        time_zone_offset: Option<i32>,
+    },
     Flagged {
         background: bool,
     },
+}
+
+#[derive(Clone, Copy)]
+enum QueryFailureKind {
+    Search,
+    Files,
+    Flagged { background: bool },
 }
 
 pub(super) fn spawn_search_effect(
@@ -47,6 +62,18 @@ pub(super) fn spawn_search_effect(
             subdomain: p.subdomain,
             team_id: p.team_id,
             query: PostListQueryKind::Search {
+                terms: p.terms,
+                page: p.page,
+                time_zone_offset: p.time_zone_offset,
+            },
+            pending_bookmarks: WriteBarrier::default(),
+        },
+        QueryEffect::SearchFiles(p) => PostListQueryJob {
+            generation: p.generation,
+            request_id: p.request_id,
+            subdomain: p.subdomain,
+            team_id: p.team_id,
+            query: PostListQueryKind::Files {
                 terms: p.terms,
                 page: p.page,
                 time_zone_offset: p.time_zone_offset,
@@ -87,20 +114,26 @@ async fn run_post_list_query(
     known: &HashSet<Uuid>,
 ) -> Action {
     let (generation, request_id) = (job.generation, job.request_id);
-    let flagged_bg = match job.query {
-        PostListQueryKind::Search { .. } => None,
-        PostListQueryKind::Flagged { background } => Some(background),
+    let failure_kind = match job.query {
+        PostListQueryKind::Search { .. } => QueryFailureKind::Search,
+        PostListQueryKind::Files { .. } => QueryFailureKind::Files,
+        PostListQueryKind::Flagged { background } => QueryFailureKind::Flagged { background },
     };
     match execute_post_list_query(api, job, known).await {
         Ok(action) => action,
         Err(err) => load_error_to_action_with(&err, env_display, generation, |message| {
-            Action::Search(match flagged_bg {
-                None => SearchAction::SearchFailed {
+            Action::Search(match failure_kind {
+                QueryFailureKind::Search => SearchAction::SearchFailed {
                     generation,
                     request_id,
                     message,
                 },
-                Some(background) => SearchAction::FlaggedFailed {
+                QueryFailureKind::Files => SearchAction::FilesFailed {
+                    generation,
+                    request_id,
+                    message,
+                },
+                QueryFailureKind::Flagged { background } => SearchAction::FlaggedFailed {
                     generation,
                     request_id,
                     message,
@@ -124,12 +157,26 @@ async fn execute_post_list_query(
             page,
             time_zone_offset,
         } => {
-            let mut params = SearchQueryParams::new(&terms);
-            params.page = page;
-            params.time_zone_offset = time_zone_offset;
+            let params = query_params(&terms, page, time_zone_offset);
             let (results, users) =
                 load_search_posts(api, &job.subdomain, job.team_id, params, known).await?;
             Ok(Action::Search(SearchAction::SearchLoaded {
+                generation,
+                request_id,
+                page,
+                results: Box::new(results),
+                users,
+            }))
+        }
+        PostListQueryKind::Files {
+            terms,
+            page,
+            time_zone_offset,
+        } => {
+            let params = query_params(&terms, page, time_zone_offset);
+            let (results, users) =
+                load_search_files(api, &job.subdomain, job.team_id, params, known).await?;
+            Ok(Action::Search(SearchAction::FilesLoaded {
                 generation,
                 request_id,
                 page,
@@ -149,6 +196,17 @@ async fn execute_post_list_query(
             }))
         }
     }
+}
+
+const fn query_params(
+    terms: &str,
+    page: u32,
+    time_zone_offset: Option<i32>,
+) -> SearchQueryParams<'_> {
+    let mut params = SearchQueryParams::new(terms);
+    params.page = page;
+    params.time_zone_offset = time_zone_offset;
+    params
 }
 
 /// Serializes bookmark toggles per `(subdomain, user_id, post_id)` so rapid save/unsave

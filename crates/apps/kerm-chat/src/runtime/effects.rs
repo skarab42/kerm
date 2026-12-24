@@ -32,7 +32,7 @@ use super::{
     refresh_tasks::spawn_workspace_refresh,
     reminder_tasks::{ReminderTask, spawn_reminder_task},
     scheduled_tasks::{
-        ScheduledPostEffect, spawn_load_scheduled_posts, spawn_scheduled_post_effect,
+        ScheduledPostEffect, spawn_load_scheduled_posts, spawn_scheduled_post_effect as spawn_sched,
     },
     search_tasks::{spawn_search_effect, spawn_set_post_flagged},
     session_effects::{
@@ -67,6 +67,7 @@ pub(super) fn dispatch_effects(
                     | QueryEffect::LoadThreadsList(_)
                     | QueryEffect::RefreshChannels { .. }
                     | QueryEffect::SearchPosts(_)
+                    | QueryEffect::SearchFiles(_)
                     | QueryEffect::LoadFlaggedPosts(_)
                     | QueryEffect::LoadPinnedPosts(_)
             )
@@ -237,7 +238,9 @@ fn dispatch_query_effect(
         | QueryEffect::RefreshDrafts { .. }
         | QueryEffect::RefreshServers { .. }
         | QueryEffect::RefreshConferences { .. }) => spawn_workspace_refresh(ctx, other, me_id),
-        other @ (QueryEffect::SearchPosts(_) | QueryEffect::LoadFlaggedPosts(_)) => {
+        other @ (QueryEffect::SearchPosts(_)
+        | QueryEffect::SearchFiles(_)
+        | QueryEffect::LoadFlaggedPosts(_)) => {
             spawn_search_effect(ctx, other, known_users);
         }
         QueryEffect::LoadPinnedPosts(p) => spawn_load_pinned_posts(ctx, p, known_users),
@@ -316,10 +319,6 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         PostEffect::SendScheduledNow(p) => spawn_sched(ctx, ScheduledPostEffect::SendNow(p)),
         PostEffect::ExecuteCommand(p) => spawn_execute_command(ctx, p),
     }
-}
-
-fn spawn_sched(ctx: &RuntimeContext, effect: ScheduledPostEffect) {
-    spawn_scheduled_post_effect(ctx, effect);
 }
 
 fn dispatch_post_misc(ctx: &RuntimeContext, effect: PostEffect) {

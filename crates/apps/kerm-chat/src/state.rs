@@ -26,6 +26,7 @@ mod reminders_modal;
 pub(crate) mod render_cache;
 mod schedule_modal;
 mod search;
+mod search_modal;
 mod sidebar;
 mod sidebar_actions;
 mod sidebar_sections;
