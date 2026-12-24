@@ -1,7 +1,11 @@
 //! Keyboard and bracketed-paste input handlers for `Overlay::Search`.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use kerm_tui::{CommonGlobalAction, CommonNavAction, DispatchOutcome, is_bare_printable_char};
+use kerm_tui::{
+    CommonGlobalAction, CommonNavAction, ComposerStyle, DispatchOutcome, InlineToken,
+    InlineTriggerKind, completion::char_col_to_byte, is_bare_printable_char, next_completion,
+    prev_completion, replace_inline_token, sanitize_pasted_text,
+};
 
 use super::{
     confirm_search_modal, cycle_file_type_filter, edit_search_input,
@@ -23,19 +27,25 @@ pub(in crate::action) fn handle_search_modal_key(
     match common_outcome {
         DispatchOutcome::Pending(_) => return Vec::new(),
         DispatchOutcome::Matched(CommonGlobalAction::FocusNext) => {
+            if try_search_operator_tab(state, false) {
+                return Vec::new();
+            }
             if let Overlay::Search(m) = &state.overlay {
                 return switch_search_tab_to(state, m.tab.next());
             }
             return Vec::new();
         }
         DispatchOutcome::Matched(CommonGlobalAction::FocusPrev) => {
+            if try_search_operator_tab(state, true) {
+                return Vec::new();
+            }
             if let Overlay::Search(m) = &state.overlay {
                 return switch_search_tab_to(state, m.tab.prev());
             }
             return Vec::new();
         }
         DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => {
-            state.dismiss_overlay();
+            dismiss_search_modal_or_completion(state);
             return Vec::new();
         }
         DispatchOutcome::Unmatched
@@ -62,7 +72,7 @@ pub(in crate::action) fn handle_search_modal_key(
 
 /// Inserts sanitized single-line pasted text at the Search/Saved input cursor.
 pub(in crate::action) fn paste_search_input(state: &mut AppState, text: &str) {
-    let clean = kerm_tui::sanitize_pasted_text(text, false);
+    let clean = sanitize_pasted_text(text, false);
     if !clean.is_empty() {
         let _ = edit_search_input(state, |m, _| {
             kerm_tui::apply_composer_paste(&mut m.input, &clean);
@@ -117,7 +127,7 @@ fn dispatch_search_modal_action(state: &mut AppState, key: KeyEvent) -> Option<V
     }
     match state.keymap.common.nav.dispatch(key) {
         DispatchOutcome::Matched(CommonNavAction::Cancel) => {
-            state.dismiss_overlay();
+            dismiss_search_modal_or_completion(state);
             return Some(Vec::new());
         }
         DispatchOutcome::Matched(CommonNavAction::MoveUp) => {
@@ -147,4 +157,115 @@ pub(in crate::action) const fn is_blocked_single_line_newline(key: KeyEvent) -> 
     matches!(key.code, KeyCode::Enter | KeyCode::Char('\n' | '\r'))
         || (key.modifiers.contains(KeyModifiers::CONTROL)
             && matches!(key.code, KeyCode::Char('j' | 'm')))
+}
+
+fn dismiss_search_modal_or_completion(state: &mut AppState) {
+    let has_completion = matches!(
+        &state.overlay,
+        Overlay::Search(modal) if state.search_operator_completion(modal).is_some()
+    );
+    if has_completion {
+        if let Overlay::Search(modal) = &mut state.overlay {
+            modal.operator_dismissed = true;
+            modal.operator_cycle.clear();
+        }
+        return;
+    }
+    state.dismiss_overlay();
+}
+
+struct OperatorTabStep {
+    token_start: usize,
+    token_end: usize,
+    original_token: String,
+    inserted: String,
+    can_cycle: bool,
+    is_operator_prefix: bool,
+    tab: SearchTab,
+}
+
+fn resolve_operator_tab_step(state: &AppState, reverse: bool) -> Option<OperatorTabStep> {
+    let Overlay::Search(modal) = &state.overlay else {
+        return None;
+    };
+    let completed = state.search_operator_completion(modal)?;
+    let line = modal.query();
+    let cursor = modal.input.cursor();
+    let (row, col) = (cursor.0, cursor.1);
+    let current_inserted = modal
+        .operator_cycle
+        .current_inserted_for(row, col, line)
+        .unwrap_or("");
+    let original_token = modal
+        .operator_cycle
+        .active_token_for(row, col, line)
+        .map_or_else(
+            || {
+                let (_, start_byte) = char_col_to_byte(line, completed.token_start);
+                let (_, end_byte) = char_col_to_byte(line, completed.token_end);
+                line.get(start_byte..end_byte).unwrap_or("").to_owned()
+            },
+            |token| token.query.to_owned(),
+        );
+    let replacement = if reverse {
+        prev_completion(current_inserted, &completed.candidates)
+    } else {
+        next_completion(current_inserted, &completed.candidates)
+    }?;
+    let inserted = sanitize_pasted_text(replacement, false);
+    let is_operator_prefix = inserted.ends_with(':');
+    Some(OperatorTabStep {
+        token_start: completed.token_start,
+        token_end: completed.token_end,
+        original_token,
+        inserted,
+        can_cycle: !is_operator_prefix && completed.candidates.len() > 1,
+        is_operator_prefix,
+        tab: modal.tab,
+    })
+}
+
+fn try_search_operator_tab(state: &mut AppState, reverse: bool) -> bool {
+    let Some(step) = resolve_operator_tab_step(state, reverse) else {
+        return false;
+    };
+    let next_id = (!step.is_operator_prefix).then(|| state.next_search_request_id());
+    let theme = state.theme;
+    let Overlay::Search(modal) = &mut state.overlay else {
+        return false;
+    };
+    let placeholder = modal.placeholder();
+    let style = ComposerStyle::new(&theme, &placeholder, true);
+    replace_inline_token(
+        &mut modal.input,
+        style,
+        step.token_start,
+        step.token_end,
+        &step.inserted,
+    );
+    modal.operator_dismissed = false;
+    if step.can_cycle {
+        modal.operator_cycle.record(
+            0,
+            InlineToken {
+                kind: InlineTriggerKind::SearchOperator,
+                start_char: step.token_start,
+                end_char: step.token_end,
+                query: &step.original_token,
+            },
+            step.inserted,
+        );
+    } else {
+        modal.operator_cycle.clear();
+    }
+    if let Some(req_id) = next_id {
+        if step.tab == SearchTab::Search {
+            modal.reset_search_results(req_id);
+        } else if step.tab == SearchTab::Files {
+            modal.reset_file_results(req_id);
+        }
+    } else {
+        modal.debounce_ticks = 0;
+    }
+    true
 }

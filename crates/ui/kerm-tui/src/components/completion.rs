@@ -173,6 +173,23 @@ fn render_completion_detail(
     true
 }
 
+/// Renders only the 1-line `[Tab] ...` completion strip into `area` without painting a detail
+/// bar above `area` (ideal for compact modal inputs where the row above is the input itself).
+pub fn render_inline_completion_strip(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    textarea: &TextArea<'_>,
+    completions: &[SlashCompletion],
+    theme: &Theme,
+) {
+    if completions.is_empty() || area.height == 0 {
+        return;
+    }
+    let strip_area = Rect::new(area.x, area.y, area.width, 1);
+    let active_idx = active_completion_index(textarea, completions);
+    render_completion_strip(frame, strip_area, active_idx, completions, theme);
+}
+
 /// Renders the completion strip into `slot_area` when `completions` is non-empty, plus an
 /// anchored 1-line detail bar immediately above when the active completion carries a `hint` or
 /// `description`.

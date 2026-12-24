@@ -171,6 +171,7 @@ pub(in crate::action) fn switch_search_tab_to(
     }
     modal.tab = target;
     modal.configure_input(&theme);
+    modal.reset_operator_completion();
     modal.selected = 0;
     modal.loading = false;
     modal.pagination.loading_more = false;

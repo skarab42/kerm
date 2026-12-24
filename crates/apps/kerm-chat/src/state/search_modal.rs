@@ -2,9 +2,15 @@
 
 use std::collections::BTreeMap;
 
-use kerm_chat_api::models::post::{FileInfo, Post};
-use kerm_chat_core::search::FileTypeFilter;
-use kerm_tui::{ComposerStyle, Theme, configure_composer_textarea, new_composer_textarea};
+use kerm_chat_api::models::{
+    channel::Channel,
+    post::{FileInfo, Post},
+    user::User,
+};
+use kerm_chat_core::search::{FileTypeFilter, SearchOperatorCompletion, complete_search_operator};
+use kerm_tui::{
+    ComposerStyle, InlineCycleState, Theme, configure_composer_textarea, new_composer_textarea,
+};
 use ratatui_textarea::{CursorMove, TextArea};
 use rust_i18n::t;
 use uuid::Uuid;
@@ -122,6 +128,8 @@ pub(crate) struct SearchModalState {
     pub(crate) limitations: SearchLimitations,
     pub(crate) selected: usize,
     pub(crate) request_id: u64,
+    pub(crate) operator_cycle: InlineCycleState,
+    pub(crate) operator_dismissed: bool,
 }
 
 impl SearchModalState {
@@ -160,6 +168,8 @@ impl SearchModalState {
             limitations: SearchLimitations::default(),
             selected: 0,
             request_id: 0,
+            operator_cycle: InlineCycleState::default(),
+            operator_dismissed: false,
         }
     }
 
@@ -179,9 +189,21 @@ impl SearchModalState {
             .collect()
     }
 
+    /// Returns the localized input placeholder for the currently active tab.
+    #[must_use]
+    pub(crate) fn placeholder(&self) -> String {
+        tab_placeholder(self.tab)
+    }
+
+    /// Resets any active operator completion cycle and dismissal flag.
+    pub(crate) fn reset_operator_completion(&mut self) {
+        self.operator_cycle.clear();
+        self.operator_dismissed = false;
+    }
+
     /// Updates the input textarea styling and tab-specific placeholder.
     pub(crate) fn configure_input(&mut self, theme: &Theme) {
-        let placeholder = tab_placeholder(self.tab);
+        let placeholder = self.placeholder();
         configure_composer_textarea(
             &mut self.input,
             ComposerStyle::new(theme, &placeholder, true),
@@ -190,8 +212,9 @@ impl SearchModalState {
 
     /// Clears the input textarea while preserving theme styling and placeholder.
     pub(crate) fn clear_input(&mut self, theme: &Theme) {
-        let placeholder = tab_placeholder(self.tab);
+        let placeholder = self.placeholder();
         self.input = new_composer_textarea(ComposerStyle::new(theme, &placeholder, true));
+        self.reset_operator_completion();
     }
 
     /// Returns whether the currently active tab's response reported `has_limitation`.
@@ -260,6 +283,8 @@ impl PartialEq for SearchModalState {
             && self.limitations == other.limitations
             && self.selected == other.selected
             && self.request_id == other.request_id
+            && self.operator_cycle == other.operator_cycle
+            && self.operator_dismissed == other.operator_dismissed
             && slices_equal_by(&self.results, &other.results, |a, b| {
                 a.id == b.id && a.message == b.message
             })
@@ -273,4 +298,38 @@ impl Eq for SearchModalState {}
 
 fn slices_equal_by<T>(a: &[T], b: &[T], eq: impl Fn(&T, &T) -> bool) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(lhs, rhs)| eq(lhs, rhs))
+}
+
+impl super::AppState {
+    /// Computes active search-operator autocomplete candidates for `modal` when on the
+    /// `Messages` or `Files` tab and not dismissed via `Esc`.
+    #[must_use]
+    pub(crate) fn search_operator_completion(
+        &self,
+        modal: &SearchModalState,
+    ) -> Option<SearchOperatorCompletion> {
+        if modal.operator_dismissed || !matches!(modal.tab, SearchTab::Search | SearchTab::Files) {
+            return None;
+        }
+        let line = modal.query();
+        let cursor = modal.input.cursor();
+        let (row, col) = (cursor.0, cursor.1);
+        let users: Vec<&User> = self.users.values().collect();
+        let channels: Vec<&Channel> = self.channels.iter().collect();
+        let today = kerm_tui::local_today();
+
+        if let Some(active) = modal.operator_cycle.active_token_for(row, col, line) {
+            let mut completed = complete_search_operator(
+                active.query,
+                active.query.chars().count(),
+                &users,
+                &channels,
+                today,
+            )?;
+            completed.token_start = active.start_char;
+            completed.token_end = active.end_char;
+            return Some(completed);
+        }
+        complete_search_operator(line, col, &users, &channels, today)
+    }
 }

@@ -243,3 +243,59 @@ fn files_tab_sparse_filter_prefetch_shows_loading_more_spinner_not_empty_state()
     );
     Ok(())
 }
+
+#[test]
+fn operator_completion_strip_renders_on_messages_and_files_tabs_and_hides_when_dismissed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, ..) = setup_files_state()?;
+
+    for tab in [SearchTab::Search, SearchTab::Files] {
+        let mut modal = SearchModalState::open_search("from:", &state.theme);
+        modal.tab = tab;
+        modal.configure_input(&state.theme);
+        state.overlay = Overlay::Search(Box::new(modal));
+
+        for (w, h) in [(80, 24), (120, 36)] {
+            let (_buf, out) = render_frame(&state, w, h)?;
+            assert!(
+                out.contains("❯ from:"),
+                "input row must remain intact on {tab:?} {w}x{h}:\n{out}"
+            );
+            assert!(
+                out.contains("[Tab] @alice"),
+                "expected operator completion strip on {tab:?} {w}x{h}:\n{out}"
+            );
+            assert!(
+                out.contains("[Tab] Complete"),
+                "expected updated footer Tab hint on {tab:?} {w}x{h}:\n{out}"
+            );
+            if tab == SearchTab::Files {
+                assert!(
+                    out.contains("All") && out.contains("Docs"),
+                    "expected file chips alongside completion strip on {w}x{h}:\n{out}"
+                );
+            }
+        }
+
+        if let Overlay::Search(modal) = &mut state.overlay {
+            modal.operator_dismissed = true;
+        }
+        let (_buf, out) = render_frame(&state, 80, 24)?;
+        assert!(
+            !out.contains("[Tab] @alice"),
+            "dismissed completion strip must not render on {tab:?}:\n{out}"
+        );
+        assert!(
+            !out.contains("[Tab] Complete"),
+            "footer must clear [Tab] Complete after dismissal on {tab:?}:\n{out}"
+        );
+        if tab == SearchTab::Search {
+            assert!(
+                out.contains("[Tab] Switch"),
+                "footer must revert to [Tab] Switch after dismissal on {tab:?}:\n{out}"
+            );
+        }
+    }
+    Ok(())
+}

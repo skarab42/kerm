@@ -24,6 +24,13 @@ pub fn local_utc_offset_seconds() -> i32 {
         .seconds()
 }
 
+/// Returns today's local civil date in the active timezone (respecting
+/// [`with_timezone_override`] in tests).
+#[must_use]
+pub fn local_today() -> jiff::civil::Date {
+    Timestamp::now().to_zoned(active_timezone()).date()
+}
+
 /// Runs `f` with the current thread's local formatting timezone temporarily overridden to the
 /// named IANA timezone (e.g. `"Europe/Zurich"`).
 ///
@@ -281,9 +288,9 @@ pub fn truncate_middle_chars(text: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        format_date, format_hhmm, local_utc_offset_seconds, sanitize_display_multiline_text,
-        sanitize_display_text, sanitize_pasted_text, shorten_path_display, strip_http_scheme,
-        with_timezone_override,
+        format_date, format_hhmm, local_today, local_utc_offset_seconds,
+        sanitize_display_multiline_text, sanitize_display_text, sanitize_pasted_text,
+        shorten_path_display, strip_http_scheme, with_timezone_override,
     };
 
     #[test]
@@ -363,6 +370,16 @@ mod tests {
         })?;
         with_timezone_override("Asia/Tokyo", || {
             assert_eq!(local_utc_offset_seconds(), 9 * 3600);
+        })
+    }
+
+    #[test]
+    fn local_today_matches_zoned_date_under_timezone_override() -> Result<(), String> {
+        with_timezone_override("UTC", || {
+            let expected = jiff::Timestamp::now()
+                .to_zoned(jiff::tz::TimeZone::UTC)
+                .date();
+            assert_eq!(local_today(), expected);
         })
     }
 }

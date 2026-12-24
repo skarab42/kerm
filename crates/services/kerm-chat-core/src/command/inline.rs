@@ -41,6 +41,7 @@ pub fn complete_inline_token<S1: BuildHasher, S2: BuildHasher>(
         InlineTriggerKind::Mention => complete_mentions(token.query, users, channel_author_ids),
         InlineTriggerKind::Emoji => complete_emojis(token.query, custom_emojis),
         InlineTriggerKind::Channel => complete_channels(token.query, channels),
+        InlineTriggerKind::SearchOperator => Vec::new(),
     }
 }
 

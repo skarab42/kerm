@@ -188,6 +188,8 @@ fn handle_overlay_global_dismiss(
         DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => {
             if state.keymap.pending_prefix().is_some() {
                 state.keymap.reset_pending();
+            } else if matches!(state.overlay, Overlay::Search(_)) {
+                return false;
             } else {
                 state.dismiss_overlay();
             }

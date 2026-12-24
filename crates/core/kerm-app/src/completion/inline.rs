@@ -12,6 +12,8 @@ pub enum InlineTriggerKind {
     Emoji,
     /// `~channel` trigger (activates at 0+ query characters; ignores `~~` strikethrough).
     Channel,
+    /// Search-bar operator completion (`from:`, `in:`, `on:`, `ext:`, etc.).
+    SearchOperator,
 }
 
 /// Active inline token under the composer cursor on a single line.

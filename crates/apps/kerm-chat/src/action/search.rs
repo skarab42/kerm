@@ -53,6 +53,7 @@ fn edit_search_input(
     mutate(modal, &theme);
     if modal.query() != before {
         modal.selected = 0;
+        modal.reset_operator_completion();
         let tab = modal.tab;
         if matches!(tab, SearchTab::Search | SearchTab::Files) {
             let next_id = state.next_search_request_id();

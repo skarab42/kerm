@@ -39,7 +39,7 @@ pub use components::{
     },
     completion::{
         ActiveGhost, accept_ghost_completion, active_ghost_completion, render_completion_slot,
-        render_ghost_text,
+        render_ghost_text, render_inline_completion_strip,
     },
     composer::{
         ComposerContext, ComposerStyle, apply_composer_fallback_key, apply_composer_key,
@@ -152,7 +152,7 @@ pub use terminal::{
     map_terminal_event, normalize_altgr_key, poll_ready_terminal_event, wheel_scroll_direction,
 };
 pub use text::{
-    format_date, format_hhmm, init_local_offset, local_utc_offset_seconds,
+    format_date, format_hhmm, init_local_offset, local_today, local_utc_offset_seconds,
     sanitize_display_multiline_text, sanitize_display_text, sanitize_multiline_text,
     sanitize_pasted_text, sanitize_terminal_text, shorten_path_display, shorten_url_display,
     strip_http_scheme, tail_to_width, truncate_middle, truncate_to_width, with_timezone_override,

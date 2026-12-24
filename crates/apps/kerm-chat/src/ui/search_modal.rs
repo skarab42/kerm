@@ -43,40 +43,52 @@ pub(super) fn render(
     regions.overlay_modal = frame_areas.outer;
     state.layout.set(regions);
 
-    let constraints: &[Constraint] = if modal.tab == SearchTab::Files {
-        &[
-            Constraint::Length(1), // tab strip
-            Constraint::Length(1), // search input
-            Constraint::Length(1), // file type filter chips
-            Constraint::Length(1), // divider
-            Constraint::Min(3),    // results / empty / loading
-            Constraint::Length(1), // footer keycaps
-        ]
-    } else {
-        &[
-            Constraint::Length(1), // tab strip
-            Constraint::Length(1), // search/filter input
-            Constraint::Length(1), // divider
-            Constraint::Min(3),    // results / empty / loading
-            Constraint::Length(1), // footer keycaps
-        ]
-    };
+    let completion = state.search_operator_completion(modal);
+    let has_completion = completion.is_some();
+    let is_files = modal.tab == SearchTab::Files;
+
+    let mut constraints = Vec::with_capacity(7);
+    constraints.push(Constraint::Length(1)); // tab strip
+    constraints.push(Constraint::Length(1)); // search/filter input
+    if has_completion {
+        constraints.push(Constraint::Length(1)); // operator completion strip
+    }
+    if is_files {
+        constraints.push(Constraint::Length(1)); // file type filter chips
+    }
+    constraints.push(Constraint::Length(1)); // divider
+    constraints.push(Constraint::Min(3)); // results / empty / loading
+    constraints.push(Constraint::Length(1)); // footer keycaps
+
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints(constraints)
         .split(frame_areas.inner);
 
-    render_tab_strip(frame, chunks[0], state, modal);
-    render_input_row(frame, chunks[1], modal, &state.theme);
-    let offset = if modal.tab == SearchTab::Files {
-        render_file_filter_chips(frame, chunks[2], state, modal.file_search.filter);
-        1
-    } else {
-        0
-    };
-    kerm_tui::render_horizontal_divider(frame, chunks[2 + offset], &state.theme, false);
-    render_results_body(frame, chunks[3 + offset], state, modal);
-    render_footer(frame, chunks[4 + offset], state, modal);
+    let mut row = 0;
+    render_tab_strip(frame, chunks[row], state, modal);
+    row += 1;
+    render_input_row(frame, chunks[row], modal, &state.theme);
+    row += 1;
+    if let Some(ref completed) = completion {
+        kerm_tui::render_inline_completion_strip(
+            frame,
+            chunks[row],
+            &modal.input,
+            &completed.candidates,
+            &state.theme,
+        );
+        row += 1;
+    }
+    if is_files {
+        render_file_filter_chips(frame, chunks[row], state, modal.file_search.filter);
+        row += 1;
+    }
+    kerm_tui::render_horizontal_divider(frame, chunks[row], &state.theme, false);
+    row += 1;
+    render_results_body(frame, chunks[row], state, modal);
+    row += 1;
+    render_footer(frame, chunks[row], state, modal, has_completion);
 }
 
 fn render_input_row(frame: &mut Frame<'_>, area: Rect, modal: &SearchModalState, theme: &Theme) {
