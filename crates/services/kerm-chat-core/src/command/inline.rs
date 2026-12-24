@@ -18,6 +18,7 @@ use kerm_app::{
 use kerm_chat_api::models::{emoji::CustomEmoji, user::User};
 use uuid::Uuid;
 
+pub(crate) use self::channel::complete_channels_from_slice;
 pub use self::{channel::complete_channels, emoji::complete_emojis};
 use crate::domain::ChannelEntry;
 
@@ -63,6 +64,30 @@ pub fn complete_mentions<S1: BuildHasher, S2: BuildHasher>(
     users: &HashMap<Uuid, User, S1>,
     channel_author_ids: &HashSet<Uuid, S2>,
 ) -> Vec<SlashCompletion> {
+    let users_slice: Vec<&User> = users.values().collect();
+    complete_mentions_inner(
+        query,
+        &users_slice,
+        |id| channel_author_ids.contains(&id),
+        true,
+    )
+}
+
+/// Returns up to 8 ranked user-only `@mention` completions (excluding `@all`/`@here`/`@channel`)
+/// from `users`, formatted with `@<username>` labels and `@<username> ` insertions.
+pub(crate) fn complete_user_mentions_from_slice(
+    query: &str,
+    users: &[&User],
+) -> Vec<SlashCompletion> {
+    complete_mentions_inner(query, users, |_| false, false)
+}
+
+fn complete_mentions_inner<F: Fn(Uuid) -> bool>(
+    query: &str,
+    users: &[&User],
+    is_channel_author: F,
+    include_builtins: bool,
+) -> Vec<SlashCompletion> {
     let needle_lower = query.to_lowercase();
     let fuzzy_query = FuzzyQuery::new_normalized(query);
     let mut matcher = FuzzyMatcher::new();
@@ -71,15 +96,21 @@ pub fn complete_mentions<S1: BuildHasher, S2: BuildHasher>(
 
     collect_user_mentions(
         users,
-        channel_author_ids,
+        is_channel_author,
         (&needle_lower, &fuzzy_query),
         (&mut matcher, &mut seen, &mut ranked),
     );
-    collect_builtin_mentions(
-        (&needle_lower, &fuzzy_query),
-        (&mut matcher, &mut seen, &mut ranked),
-    );
+    if include_builtins {
+        collect_builtin_mentions(
+            (&needle_lower, &fuzzy_query),
+            (&mut matcher, &mut seen, &mut ranked),
+        );
+    }
 
+    sort_and_format_mentions(ranked)
+}
+
+fn sort_and_format_mentions(mut ranked: Vec<RankedMention>) -> Vec<SlashCompletion> {
     ranked.sort_by(|a, b| {
         (
             Reverse(a.exact),
@@ -109,9 +140,9 @@ pub fn complete_mentions<S1: BuildHasher, S2: BuildHasher>(
         .collect()
 }
 
-fn collect_user_mentions<S1: BuildHasher, S2: BuildHasher>(
-    users: &HashMap<Uuid, User, S1>,
-    channel_author_ids: &HashSet<Uuid, S2>,
+fn collect_user_mentions<F: Fn(Uuid) -> bool>(
+    users: &[&User],
+    is_channel_author: F,
     (needle_lower, fuzzy_query): (&str, &FuzzyQuery),
     (matcher, seen, ranked): (
         &mut FuzzyMatcher,
@@ -119,10 +150,10 @@ fn collect_user_mentions<S1: BuildHasher, S2: BuildHasher>(
         &mut Vec<RankedMention>,
     ),
 ) {
-    let mut sorted_users: Vec<&User> = users.values().collect();
+    let mut sorted_users: Vec<&User> = users.to_vec();
     sorted_users.sort_by(|a, b| {
-        let a_in = channel_author_ids.contains(&a.id);
-        let b_in = channel_author_ids.contains(&b.id);
+        let a_in = is_channel_author(a.id);
+        let b_in = is_channel_author(b.id);
         b_in.cmp(&a_in)
             .then_with(|| {
                 a.username
@@ -144,11 +175,7 @@ fn collect_user_mentions<S1: BuildHasher, S2: BuildHasher>(
         if !seen.insert(username_lower.clone()) {
             continue;
         }
-        let tier = if channel_author_ids.contains(&user.id) {
-            0
-        } else {
-            2
-        };
+        let tier = if is_channel_author(user.id) { 0 } else { 2 };
         let Some(score) = score_user_mention(user, &username, matcher, fuzzy_query) else {
             continue;
         };

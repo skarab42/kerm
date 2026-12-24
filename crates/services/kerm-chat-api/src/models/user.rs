@@ -41,6 +41,9 @@ pub struct CurrentUser {
     /// Arbitrary user properties (contains `customStatus` when set; handles PHP `[]`).
     #[serde(default, deserialize_with = "empty_array_or_map")]
     pub props: BTreeMap<String, Value>,
+    /// Notification properties (`mention_keys`, `first_name`, etc.; handles PHP `[]`).
+    #[serde(default, deserialize_with = "empty_array_or_map")]
+    pub notify_props: BTreeMap<String, Value>,
 }
 
 impl CurrentUser {

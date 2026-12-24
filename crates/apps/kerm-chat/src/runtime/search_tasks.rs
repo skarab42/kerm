@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use kerm_chat_api::Subdomain;
 use kerm_chat_core::{
-    loader::{load_flagged_posts, load_search_posts, set_post_flagged},
+    loader::{SearchQueryParams, load_flagged_posts, load_search_posts, set_post_flagged},
     sync::WriteBarrier,
 };
 use uuid::Uuid;
@@ -65,9 +65,15 @@ fn spawn_post_list_query(ctx: &RuntimeContext, job: PostListQueryJob, known_user
         job.pending_bookmarks.wait().await;
         let is_search = job.terms.is_some();
         let result = match &job.terms {
-            Some(terms) => {
-                load_search_posts(&api, &job.subdomain, job.team_id, terms, &known).await
-            }
+            Some(terms) => load_search_posts(
+                &api,
+                &job.subdomain,
+                job.team_id,
+                SearchQueryParams::new(terms),
+                &known,
+            )
+            .await
+            .map(|(results, users)| (results.into_post_list(), users)),
             None => load_flagged_posts(&api, &job.subdomain, job.team_id, &known).await,
         };
         let (generation, request_id) = (job.generation, job.request_id);

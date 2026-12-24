@@ -4,7 +4,7 @@ mod clipboard;
 pub mod decoder;
 mod open_save;
 mod path_complete;
-mod post_media;
+pub(crate) mod post_media;
 
 use std::path::{Path, PathBuf};
 

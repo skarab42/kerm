@@ -1154,26 +1154,23 @@ async fn upsert_and_delete_drafts_encode_expected_requests()
 #[tokio::test]
 async fn search_posts_encodes_request_and_validates_inputs()
 -> Result<(), Box<dyn std::error::Error>> {
-    use kerm_chat_api::SearchPostsPage;
+    use kerm_chat_api::SearchOptions;
 
     let sub = Subdomain::parse("acme")?;
     let team_id = Uuid::from_u128(400);
-    let empty_php_list = r#"{"order":[],"posts":[],"has_limitation":true}"#;
-    let (url, rx) = spawn_single_response_server(json_ok_response(empty_php_list))?;
-    let search_list = make_client(url)?
-        .search_posts(
-            &sub,
-            team_id,
-            "deploy",
-            SearchPostsPage {
-                page: 1,
-                per_page: 50,
-            },
-        )
+    let empty_php = r#"{"order":[],"posts":[],"matches":[],"has_limitation":true}"#;
+    let (url, rx) = spawn_single_response_server(json_ok_response(empty_php))?;
+    let opts = SearchOptions {
+        page: 1,
+        per_page: 50,
+        is_or_search: true,
+        time_zone_offset: Some(3600),
+    };
+    let res = make_client(url)?
+        .search_posts(&sub, team_id, "deploy", opts)
         .await?;
-    assert_eq!(search_list.order, Vec::<Uuid>::new());
-    assert!(search_list.posts.is_empty());
-    assert!(search_list.has_limitation);
+    assert_eq!(res.order, Vec::<Uuid>::new());
+    assert!(res.posts.is_empty() && res.matches.is_empty() && res.has_limitation);
     let req = rx.recv()?;
     assert_eq!(
         req.request_line,
@@ -1183,27 +1180,63 @@ async fn search_posts_encodes_request_and_validates_inputs()
     assert_eq!(
         body,
         serde_json::json!({
-            "terms": "deploy",
-            "is_or_search": false,
-            "page": 1,
-            "per_page": 50
+            "terms": "deploy", "is_or_search": true, "time_zone_offset": 3600, "page": 1, "per_page": 50
         })
     );
 
     let offline = make_client(Url::parse("http://127.0.0.1:9")?)?;
+    let default_opts = SearchOptions::new(0, 50);
     assert!(matches!(
         offline
-            .search_posts(
-                &sub,
-                team_id,
-                "   ",
-                SearchPostsPage {
-                    page: 0,
-                    per_page: 50,
-                },
-            )
+            .search_posts(&sub, team_id, "   ", default_opts)
             .await,
         Err(ApiError::InvalidInput { field: "terms", .. })
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn search_files_encodes_request_and_validates_inputs()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::SearchOptions;
+
+    let sub = Subdomain::parse("acme")?;
+    let team_id = Uuid::from_u128(401);
+    let body_json = r#"{"order":["f1"],"file_infos":{"f1":{"id":"f1","name":"spec.pdf","extension":"pdf","create_at":1700000000000}},"has_limitation":0}"#;
+    let (url, rx) = spawn_single_response_server(json_ok_response(body_json))?;
+    let mut page20 = SearchOptions::new(0, 20);
+    page20.time_zone_offset = Some(3600);
+    let results = make_client(url)?
+        .search_files(&sub, team_id, "ext:pdf spec", page20)
+        .await?;
+    assert_eq!(results.order, vec!["f1"]);
+    assert_eq!(results.file_infos.len(), 1);
+    assert!(!results.has_limitation);
+    let req = rx.recv()?;
+    assert_eq!(
+        req.request_line,
+        format!("POST /api/v4/teams/{team_id}/files/search HTTP/1.1")
+    );
+    let body: serde_json::Value = serde_json::from_str(&req.body)?;
+    assert_eq!(
+        body,
+        serde_json::json!({ "terms": "ext:pdf spec", "is_or_search": false, "time_zone_offset": 3600, "page": 0, "per_page": 20 })
+    );
+
+    let offline = make_client(Url::parse("http://127.0.0.1:9")?)?;
+    assert!(matches!(
+        offline.search_files(&sub, team_id, "", page20).await,
+        Err(ApiError::InvalidInput { field: "terms", .. })
+    ));
+    let invalid_page = SearchOptions::new(0, 201);
+    assert!(matches!(
+        offline
+            .search_files(&sub, team_id, "spec", invalid_page)
+            .await,
+        Err(ApiError::InvalidInput {
+            field: "per_page",
+            ..
+        })
     ));
     Ok(())
 }

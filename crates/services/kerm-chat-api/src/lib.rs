@@ -8,7 +8,7 @@ pub mod quirks;
 pub mod validation;
 
 pub use client::{
-    ChannelPostsQuery, ChatClient, PostPageCursor, RetryPolicy, SearchPostsPage, ThreadListQuery,
+    ChannelPostsQuery, ChatClient, PostPageCursor, RetryPolicy, SearchOptions, ThreadListQuery,
     ThreadPostsQuery,
 };
 pub use error::ApiError;
@@ -29,6 +29,7 @@ pub use models::{
         CreateScheduledPostRequest, ScheduledPost, ScheduledPostsResponse,
         UpdateScheduledPostRequest,
     },
+    search::{FileSearchResults, PostSearchResults},
     user::UserPreference,
 };
 pub use url::Url;
