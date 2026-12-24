@@ -6,9 +6,9 @@ use kerm_chat_api::models::channel::{ChannelCategory, CreateChannelCategoryReque
 use kerm_chat_core::{
     lookup::find_custom_category_by_query,
     sidebar::{
-        apply_confirmed_categories_update, apply_confirmed_category_delete,
-        category_matches_section_id, category_quota_reached, custom_section_id,
-        validate_category_name,
+        apply_confirmed_category_create, apply_confirmed_category_delete,
+        apply_optimistic_category_rename, category_matches_section_id, category_quota_reached,
+        custom_section_id, validate_category_name,
     },
 };
 use rust_i18n::t;
@@ -20,7 +20,8 @@ pub(super) use self::modal::{
 use super::{
     Effect, PostEffect, WorkspaceAction,
     category_manage::rollback_sidebar_mutation,
-    params::{CategoryUpdateOrigin, CategoryUpdateParams, CreateCategoryParams},
+    mute::commit_single_category_mutation,
+    params::{CategoryUpdateOrigin, CreateCategoryParams},
 };
 use crate::{
     format::sanitize_terminal_text,
@@ -155,13 +156,9 @@ fn apply_category_created(
     if generation != state.workspace_generation {
         return Vec::new();
     }
-    let cat_id = category.id.clone();
-    let section_id = custom_section_id(&cat_id);
+    let section_id = custom_section_id(&category.id);
     let label = sanitize_terminal_text(&category.display_name);
-    apply_confirmed_categories_update(&mut state.categories, vec![category]);
-    if !state.category_order.iter().any(|id| id == &cat_id) {
-        state.category_order.push(cat_id);
-    }
+    apply_confirmed_category_create(&mut state.categories, &mut state.category_order, category);
     state.rebuild_sidebar();
     state.select_sidebar_section_header(&section_id);
     if matches!(
@@ -258,37 +255,9 @@ fn commit_category_rename(
     category_id: &str,
     new_name: String,
 ) -> Vec<Effect> {
-    let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
-        return Vec::new();
-    };
-    let subdomain = server.name.clone();
-    let team_id = server.effective_team_id();
-    let user_id = me.id;
-    let Some(cat) = state
-        .categories
-        .iter_mut()
-        .find(|c| c.kind == "custom" && c.id == category_id)
-    else {
-        return Vec::new();
-    };
-    let previous_name = std::mem::replace(&mut cat.display_name, new_name.clone());
-    let request = cat
-        .to_update_request(user_id, team_id, None, None)
-        .with_display_name(new_name);
-    let req_team_id = request.team_id;
-    state.rebuild_sidebar();
-    vec![Effect::Post(PostEffect::UpdateCategory(
-        CategoryUpdateParams {
-            generation: state.workspace_generation,
-            subdomain,
-            team_id: req_team_id,
-            category: request,
-            rollback_collapsed: None,
-            rollback_display_name: Some(previous_name),
-            rollback_sorting: None,
-            origin: CategoryUpdateOrigin::Rename,
-        },
-    ))]
+    commit_single_category_mutation(state, CategoryUpdateOrigin::Rename, |cats, uid, tid| {
+        apply_optimistic_category_rename(cats, category_id, new_name, uid, tid)
+    })
 }
 
 fn custom_category_not_found(state: &mut AppState, query: &str) -> Vec<Effect> {

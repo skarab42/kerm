@@ -569,6 +569,30 @@ mod tests {
     }
 
     #[test]
+    fn category_rename_completion_handles_quoted_multiword_targets() {
+        let ctx = CompletionContext {
+            channels: &[],
+            dm_users: &[],
+            categories: &["Ops & Alerts".to_owned(), "Project Alpha".to_owned()],
+            workspaces: &[],
+            server_commands: &[],
+        };
+        let partial = complete_slash("/category rename \"Ops &", &ctx);
+        assert_eq!(
+            partial.first().map(|c| c.insert.as_str()),
+            Some("/category rename \"Ops & Alerts\" ")
+        );
+        assert_eq!(
+            complete_slash("/category rename \"Ops & Alerts\" ", &ctx),
+            Vec::new()
+        );
+        assert_eq!(
+            complete_slash("/category rename \"Ops & Alerts\" New", &ctx),
+            Vec::new()
+        );
+    }
+
+    #[test]
     fn category_sort_read_and_unreads_completion_work() {
         let ctx = CompletionContext {
             channels: &["general".to_owned()],
@@ -586,6 +610,10 @@ mod tests {
             (
                 "/category sort channels alp",
                 "/category sort channels alpha",
+            ),
+            (
+                "/category sort channels def",
+                "/category sort channels default",
             ),
             ("/category read unr", "/category read unreads"),
             ("/category read op", "/category read Ops"),

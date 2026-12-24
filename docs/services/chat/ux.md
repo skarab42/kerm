@@ -137,7 +137,7 @@ Typed directly in either the main channel composer or the thread reply composer 
 | `/mute [target]` | Mute the active channel (or open thread's channel when run in a thread), a named channel/DM, or a custom sidebar category. |
 | `/unmute [target]` | Unmute the active channel (or open thread's channel when run in a thread), a named channel/DM, or a custom sidebar category. |
 | `/fav [channel]` | Alias `/favorite`. Toggle Favorites status on the active channel (or open thread's parent channel) or a named channel/DM. |
-| `/category <subcommand> ...` | Manage server-synced sidebar categories: `create <name>`, `rename <old> <new>` (supports quoted multi-word names), `delete <name>`, `move <channel> <category>`, `sort <category> <manual\|alpha\|recent>`, and `read [category]` (marks all unread channels in a section as read). |
+| `/category <subcommand> ...` | Manage server-synced sidebar categories: `create <name>`, `rename <old> <new>` (supports quoted multi-word names), `delete <name>`, `move <channel> <category>`, `sort <category> <default\|manual\|alpha\|recent>`, and `read [category]` (marks all unread channels in a section as read). |
 | `/unreads [on\|off]` | Toggle or explicitly set the optional top `UNREADS` sidebar section (`sidebar_settings / show_unread_section`). |
 | `/search [query]` | Open the Search & Saved modal on the `Search` tab (immediately submits `[query]` when provided). |
 | `/saved` | Alias `/flagged`. Open the Search & Saved modal on the `Saved` tab with live client-side fuzzy filtering. |

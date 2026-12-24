@@ -11,8 +11,19 @@ use kerm_chat_api::{
 use tracing::info;
 use uuid::Uuid;
 
-use super::{LoadError, errors::call_api, log_and_format_error};
+use super::{LoadError, LoadErrorKind, LoadErrorReason, errors::call_api, log_and_format_error};
 use crate::sidebar::{build_show_unread_section_pref, parse_show_unread_section_pref};
+
+/// Returns `true` when `err` indicates that creating a custom sidebar category was rejected
+/// due to workspace plan quota or permissions (`HTTP 403` / `HTTP 409`).
+#[must_use]
+pub const fn is_category_create_quota_error(err: &LoadError) -> bool {
+    matches!(err.kind, LoadErrorKind::Forbidden)
+        || matches!(
+            err.reason,
+            LoadErrorReason::Forbidden(_) | LoadErrorReason::Conflict(_)
+        )
+}
 
 /// Updates per-channel notification properties (`mark_unread`, `desktop`, `push`,
 /// `ignore_channel_mentions`, `channel_auto_follow_threads`) on the server.
@@ -216,4 +227,33 @@ pub async fn load_channel_stats(
         "channel stats loaded"
     );
     Ok(stats)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_category_create_quota_error;
+    use crate::loader::{LoadError, LoadErrorKind, LoadErrorReason};
+
+    #[test]
+    fn is_category_create_quota_error_matches_forbidden_and_conflict() {
+        assert!(is_category_create_quota_error(&LoadError::new(
+            LoadErrorKind::Forbidden,
+            LoadErrorReason::Forbidden(None),
+        )));
+        assert!(is_category_create_quota_error(&LoadError::other(
+            LoadErrorReason::Forbidden(Some("quota".to_owned())),
+        )));
+        assert!(is_category_create_quota_error(&LoadError::other(
+            LoadErrorReason::Conflict(Some("limit reached".to_owned())),
+        )));
+        assert!(!is_category_create_quota_error(&LoadError::unauthorized(
+            LoadErrorReason::TokenExpired(None),
+        )));
+        assert!(!is_category_create_quota_error(&LoadError::other(
+            LoadErrorReason::Network,
+        )));
+        assert!(!is_category_create_quota_error(&LoadError::other(
+            LoadErrorReason::RateLimited,
+        )));
+    }
 }

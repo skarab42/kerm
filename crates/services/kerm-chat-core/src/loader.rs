@@ -36,8 +36,8 @@ use uuid::Uuid;
 use self::errors::log_and_format_sign_in_error;
 pub use self::{
     channels::{
-        create_channel_category, delete_channel_category, load_channel_stats,
-        load_show_unread_section, mark_channels_read, set_show_unread_section,
+        create_channel_category, delete_channel_category, is_category_create_quota_error,
+        load_channel_stats, load_show_unread_section, mark_channels_read, set_show_unread_section,
         update_channel_categories, update_channel_category, update_channel_category_order,
         update_channel_notify_props,
     },

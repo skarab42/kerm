@@ -63,7 +63,7 @@ fn format_quoted_category_insert(subcmd: &str, name: &str) -> String {
 }
 
 fn complete_category_rename_arg(rest: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
-    if rest.contains(char::is_whitespace) {
+    if split_quoted_target_pair(rest, true).is_some() {
         return Vec::new();
     }
     let needle = rest.trim_start_matches(['"', '\'']);
@@ -97,7 +97,7 @@ fn complete_category_move_arg(rest: &str, ctx: &CompletionContext<'_>) -> Vec<Sl
 fn complete_category_sort_arg(rest: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
     if let Some((target_raw, mode_query)) = split_quoted_target_pair(rest, true) {
         return complete_from_list(
-            ["manual", "alpha", "recent"].into_iter(),
+            ["manual", "alpha", "recent", "default"].into_iter(),
             mode_query,
             "",
             |v| format!("/category sort {target_raw} {v}"),

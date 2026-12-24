@@ -31,7 +31,7 @@ pub enum CategoryCommand {
         /// Target category query (standard alias or custom display name).
         category: String,
     },
-    /// `/category sort <category> <manual|alpha|recent>` — change a category's sort mode.
+    /// `/category sort <category> <default|manual|alpha|recent>` — change a category's sort mode.
     Sort {
         /// Target category query (standard alias or custom display name; supports quotes).
         target: String,
@@ -112,7 +112,7 @@ fn parse_move_args(rest: &str) -> CategoryCommand {
     let Some((channel, category)) = rest.split_once(char::is_whitespace) else {
         return CategoryCommand::Usage;
     };
-    let category = category.trim();
+    let category = strip_matching_quotes(category).trim();
     if channel.is_empty() || category.is_empty() {
         return CategoryCommand::Usage;
     }
@@ -125,7 +125,8 @@ fn parse_move_args(rest: &str) -> CategoryCommand {
 fn parse_sort_args(rest: &str) -> CategoryCommand {
     parse_target_and_value(rest, |raw_mode| {
         match raw_mode.trim().to_ascii_lowercase().as_str() {
-            "manual" | "default" => Some(CategorySorting::Manual),
+            "default" => Some(CategorySorting::Default),
+            "manual" => Some(CategorySorting::Manual),
             "alpha" | "alphabetical" => Some(CategorySorting::Alphabetical),
             "recent" | "recency" => Some(CategorySorting::Recent),
             _ => None,
@@ -286,6 +287,20 @@ mod tests {
                 category: "Project Alpha".to_owned(),
             }
         );
+        assert_eq!(
+            parse_category_args(r#"move #ops "Ops & Alerts""#),
+            CategoryCommand::Move {
+                channel: "#ops".to_owned(),
+                category: "Ops & Alerts".to_owned(),
+            }
+        );
+        assert_eq!(
+            parse_category_args("move #ops 'Project Alpha'"),
+            CategoryCommand::Move {
+                channel: "#ops".to_owned(),
+                category: "Project Alpha".to_owned(),
+            }
+        );
     }
 
     #[test]
@@ -310,6 +325,7 @@ mod tests {
             "move",
             "move #general",
             "move #general   ",
+            r#"move #general """#,
             "sort",
             "sort Ops",
             "sort Ops unknown",
@@ -341,7 +357,7 @@ mod tests {
             (
                 "sort 'Project Alpha' default",
                 "Project Alpha",
-                CategorySorting::Manual,
+                CategorySorting::Default,
             ),
             (
                 "sort favorites manual",

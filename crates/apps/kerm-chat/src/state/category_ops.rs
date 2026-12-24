@@ -1,6 +1,7 @@
 //! Modal states for sidebar category sort mode selection and mark-category-read confirmation.
 
 use kerm_chat_api::models::channel::CategorySorting;
+use kerm_chat_core::sidebar::SELECTABLE_CATEGORY_SORTINGS;
 use kerm_tui::wrap_index;
 use uuid::Uuid;
 
@@ -28,11 +29,7 @@ pub(crate) struct CategorySortModalState {
 
 impl CategorySortModalState {
     /// Ordered selectable sort modes displayed in the picker.
-    pub(crate) const OPTIONS: [CategorySorting; 3] = [
-        CategorySorting::Manual,
-        CategorySorting::Alphabetical,
-        CategorySorting::Recent,
-    ];
+    pub(crate) const OPTIONS: [CategorySorting; 3] = SELECTABLE_CATEGORY_SORTINGS;
 
     /// Opens the picker pre-selecting the category's current effective sort mode.
     #[must_use]

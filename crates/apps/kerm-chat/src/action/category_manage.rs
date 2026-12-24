@@ -257,20 +257,16 @@ fn toggle_channel_favorite(state: &mut AppState, channel_id: Uuid) -> Vec<Effect
     let Some(channel) = state.channels.iter().find(|c| c.id == channel_id) else {
         return Vec::new();
     };
-    let was_favorited = state
-        .categories
-        .iter()
-        .any(|c| c.kind == "favorites" && c.channel_ids.contains(&channel_id));
     let team_id = server.effective_team_id();
-    let Some(updates) = plan_favorite_toggle(channel, &state.categories, me.id, team_id) else {
+    let Some(plan) = plan_favorite_toggle(channel, &state.categories, me.id, team_id) else {
         return Vec::new();
     };
     commit_categories_update(
         state,
-        updates,
+        plan.updates,
         CategoriesUpdateOrigin::FavoriteToggle {
             channel_id,
-            favorited: !was_favorited,
+            favorited: plan.favorited,
         },
     )
 }

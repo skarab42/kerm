@@ -22,9 +22,12 @@ use uuid::Uuid;
 
 pub use self::{
     manage::{
-        MoveTarget, SHOW_UNREAD_SECTION_PREF, SIDEBAR_SETTINGS_CATEGORY,
-        apply_confirmed_categories_update, apply_confirmed_category_delete,
+        CategoryRollbackPatch, FavoriteTogglePlan, MoveTarget, SHOW_UNREAD_SECTION_PREF,
+        SIDEBAR_SETTINGS_CATEGORY, SingleCategoryMutation, apply_category_rollback,
+        apply_channels_marked_read, apply_confirmed_categories_update,
+        apply_confirmed_category_create, apply_confirmed_category_delete,
         apply_confirmed_category_order, apply_optimistic_categories_update,
+        apply_optimistic_category_rename, apply_optimistic_category_sort,
         build_show_unread_section_pref, category_quota_reached, eligible_move_targets,
         parse_show_unread_section_pref, plan_favorite_toggle, plan_move_channel,
         plan_reorder_category, resolve_move_target, unread_channel_ids_in_section,
@@ -43,12 +46,12 @@ pub use self::{
     sections::{
         CUSTOM_SECTION_PREFIX, CategoryCollapseChange, ChannelSection, SECTION_CHANNELS,
         SECTION_DIRECT_MESSAGES, SECTION_FAVORITES, SECTION_MUTED, SECTION_UNREADS,
-        SIDEBAR_SECTION_EXPAND_STEP, SIDEBAR_SECTION_INITIAL_LIMIT, SectionCollapseState,
-        SectionPushOptions, append_uncategorized_channels, apply_confirmed_category_update,
-        category_matches_section_id, category_section_meta, custom_category_title,
-        custom_section_id, effective_section_sorting, filter_unread_sections, is_section_collapsed,
-        merge_or_push_section, ordered_categories, push_channel_section, set_section_collapsed,
-        sort_sections,
+        SELECTABLE_CATEGORY_SORTINGS, SIDEBAR_SECTION_EXPAND_STEP, SIDEBAR_SECTION_INITIAL_LIMIT,
+        SectionCollapseState, SectionPushOptions, append_uncategorized_channels,
+        apply_confirmed_category_update, category_matches_section_id, category_section_meta,
+        custom_category_title, custom_section_id, effective_section_sorting,
+        filter_unread_sections, is_section_collapsed, merge_or_push_section, ordered_categories,
+        push_channel_section, set_section_collapsed, sort_sections,
     },
 };
 use crate::{

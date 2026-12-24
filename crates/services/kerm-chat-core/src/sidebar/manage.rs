@@ -1,5 +1,7 @@
 //! Pure, UI-agnostic sidebar category mutation planners, preference helpers, and state updaters.
 
+mod mutations;
+
 use kerm_app::sanitize_display_text;
 use kerm_chat_api::models::{
     channel::{Channel, ChannelCategory, ChannelType, UpdateChannelCategoryRequest},
@@ -7,6 +9,13 @@ use kerm_chat_api::models::{
 };
 use uuid::Uuid;
 
+pub use self::mutations::{
+    CategoryRollbackPatch, SingleCategoryMutation, apply_category_rollback,
+    apply_channels_marked_read, apply_confirmed_categories_update, apply_confirmed_category_create,
+    apply_confirmed_category_delete, apply_confirmed_category_order,
+    apply_optimistic_categories_update, apply_optimistic_category_rename,
+    apply_optimistic_category_sort,
+};
 use super::{
     SECTION_MUTED, SidebarBuildContext, is_channel_entry_unread, ordered_categories,
     partition_sidebar_channels,
@@ -70,6 +79,15 @@ pub fn validate_category_name(raw: &str) -> Option<String> {
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
+/// Planned batch category updates for toggling a channel's Favorite status.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FavoriteTogglePlan {
+    /// `true` when the channel is being added to Favorites; `false` when unfavorited.
+    pub favorited: bool,
+    /// Minimal server category updates to apply.
+    pub updates: Vec<UpdateChannelCategoryRequest>,
+}
+
 /// Plans the category updates needed to toggle `channel`'s favorite status.
 ///
 /// Moves `channel` into `"favorites"` if not currently favorited; otherwise moves it back to
@@ -80,7 +98,7 @@ pub fn plan_favorite_toggle(
     categories: &[ChannelCategory],
     user_id: Uuid,
     team_id: Uuid,
-) -> Option<Vec<UpdateChannelCategoryRequest>> {
+) -> Option<FavoriteTogglePlan> {
     let in_favorites = categories
         .iter()
         .any(|c| c.kind == "favorites" && c.channel_ids.contains(&channel.id));
@@ -94,7 +112,11 @@ pub fn plan_favorite_toggle(
         "favorites"
     };
     let target = categories.iter().find(|c| c.kind == target_kind)?;
-    plan_move_channel(channel.id, &target.id, categories, user_id, team_id)
+    let updates = plan_move_channel(channel.id, &target.id, categories, user_id, team_id)?;
+    Some(FavoriteTogglePlan {
+        favorited: !in_favorites,
+        updates,
+    })
 }
 
 /// Lists eligible destination categories for moving `channel`, ordered by `order`.
@@ -232,56 +254,6 @@ pub fn resolve_move_target<'a>(
     super::resolve::resolve_by_kind_and_name(targets, raw_query, |t| (&t.kind, &t.display_name))
 }
 
-/// Applies planned [`UpdateChannelCategoryRequest`]s optimistically to `categories` in place.
-pub fn apply_optimistic_categories_update(
-    categories: &mut [ChannelCategory],
-    updates: &[UpdateChannelCategoryRequest],
-) {
-    for req in updates {
-        if let Some(cat) = categories.iter_mut().find(|c| c.id == req.id) {
-            cat.display_name.clone_from(&req.display_name);
-            cat.sorting = req.sorting;
-            cat.muted = req.muted;
-            cat.collapsed = req.collapsed;
-            cat.channel_ids.clone_from(&req.channel_ids);
-        }
-    }
-}
-
-/// Applies a server-confirmed list of created/updated [`ChannelCategory`] records to `categories`.
-///
-/// Existing categories with matching IDs are replaced in place (including authoritative empty
-/// `channel_ids`); new categories are appended.
-pub fn apply_confirmed_categories_update(
-    categories: &mut Vec<ChannelCategory>,
-    updated: Vec<ChannelCategory>,
-) {
-    for cat in updated {
-        if let Some(existing) = categories.iter_mut().find(|c| c.id == cat.id) {
-            *existing = cat;
-        } else {
-            categories.push(cat);
-        }
-    }
-}
-
-/// Removes a deleted category from both `categories` and `order`, returning `true` if removed.
-pub fn apply_confirmed_category_delete(
-    categories: &mut Vec<ChannelCategory>,
-    order: &mut Vec<String>,
-    category_id: &str,
-) -> bool {
-    let prev_len = categories.len();
-    categories.retain(|c| c.id != category_id);
-    order.retain(|id| id != category_id);
-    categories.len() != prev_len
-}
-
-/// Replaces `order` with the server-confirmed category display order.
-pub fn apply_confirmed_category_order(order: &mut Vec<String>, new_order: Vec<String>) {
-    *order = new_order;
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -380,23 +352,25 @@ mod tests {
         ];
 
         // Favorite a public channel -> removed from channels, prepended to favorites.
-        let fav_updates = plan_favorite_toggle(&pub_ch, &cats, uid, tid);
-        assert_eq!(fav_updates.as_ref().map(Vec::len), Some(2));
-        if let Some(updates) = fav_updates {
-            assert_eq!(updates[0].id, "fav");
-            assert_eq!(updates[0].channel_ids, vec![pub_ch.id, dm_ch.id]);
-            assert_eq!(updates[1].id, "ch");
-            assert_eq!(updates[1].channel_ids, Vec::<Uuid>::new());
+        let fav_plan = plan_favorite_toggle(&pub_ch, &cats, uid, tid);
+        assert_eq!(fav_plan.as_ref().map(|p| p.favorited), Some(true));
+        assert_eq!(fav_plan.as_ref().map(|p| p.updates.len()), Some(2));
+        if let Some(plan) = fav_plan {
+            assert_eq!(plan.updates[0].id, "fav");
+            assert_eq!(plan.updates[0].channel_ids, vec![pub_ch.id, dm_ch.id]);
+            assert_eq!(plan.updates[1].id, "ch");
+            assert_eq!(plan.updates[1].channel_ids, Vec::<Uuid>::new());
         }
 
         // Unfavorite a DM -> removed from favorites, moved back to direct_messages.
-        let unfav_updates = plan_favorite_toggle(&dm_ch, &cats, uid, tid);
-        assert_eq!(unfav_updates.as_ref().map(Vec::len), Some(2));
-        if let Some(updates) = unfav_updates {
-            assert_eq!(updates[0].id, "fav");
-            assert_eq!(updates[0].channel_ids, Vec::<Uuid>::new());
-            assert_eq!(updates[1].id, "dm");
-            assert_eq!(updates[1].channel_ids, vec![dm_ch.id]);
+        let unfav_plan = plan_favorite_toggle(&dm_ch, &cats, uid, tid);
+        assert_eq!(unfav_plan.as_ref().map(|p| p.favorited), Some(false));
+        assert_eq!(unfav_plan.as_ref().map(|p| p.updates.len()), Some(2));
+        if let Some(plan) = unfav_plan {
+            assert_eq!(plan.updates[0].id, "fav");
+            assert_eq!(plan.updates[0].channel_ids, Vec::<Uuid>::new());
+            assert_eq!(plan.updates[1].id, "dm");
+            assert_eq!(plan.updates[1].channel_ids, vec![dm_ch.id]);
         }
         Ok(())
     }
@@ -623,7 +597,7 @@ mod tests {
             sample_cat("fav", "favorites", "Favorites", vec![]),
             sample_cat("ch", "channels", "Channels", vec![ch.id]),
         ];
-        let updates = plan_favorite_toggle(&ch, &cats, uid, tid).unwrap_or_default();
+        let updates = plan_favorite_toggle(&ch, &cats, uid, tid).map_or_default(|p| p.updates);
         apply_optimistic_categories_update(&mut cats, &updates);
         assert_eq!(cats[0].channel_ids, vec![ch.id]);
         assert_eq!(cats[1].channel_ids, Vec::<Uuid>::new());

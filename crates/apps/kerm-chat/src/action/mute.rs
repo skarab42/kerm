@@ -7,7 +7,8 @@ use kerm_chat_api::{
 use kerm_chat_core::{
     lookup::channel_display_label as core_channel_display_label,
     sidebar::{
-        MuteLookup, ResolvedMuteTarget, apply_confirmed_category_update, blocking_muted_category,
+        CategoryRollbackPatch, MuteLookup, ResolvedMuteTarget, SingleCategoryMutation,
+        apply_category_rollback, apply_confirmed_category_update, blocking_muted_category,
         resolve_mute_target as core_resolve_mute_target,
     },
 };
@@ -173,6 +174,38 @@ fn build_category_update_effect(
     )))
 }
 
+/// Applies an optimistic single-category mutation, rebuilds the sidebar, and emits
+/// `PostEffect::UpdateCategory` with its rollback patch.
+pub(super) fn commit_single_category_mutation(
+    state: &mut AppState,
+    origin: CategoryUpdateOrigin,
+    mutate: impl FnOnce(&mut [ChannelCategory], Uuid, Uuid) -> Option<SingleCategoryMutation>,
+) -> Vec<Effect> {
+    let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
+        return Vec::new();
+    };
+    let subdomain = server.name.clone();
+    let team_id = server.effective_team_id();
+    let user_id = me.id;
+    let Some(mutation) = mutate(&mut state.categories, user_id, team_id) else {
+        return Vec::new();
+    };
+    let req_team_id = mutation.request.team_id;
+    state.rebuild_sidebar();
+    vec![Effect::Post(PostEffect::UpdateCategory(
+        CategoryUpdateParams {
+            generation: state.workspace_generation,
+            subdomain,
+            team_id: req_team_id,
+            category: mutation.request,
+            rollback_collapsed: mutation.rollback.collapsed,
+            rollback_display_name: mutation.rollback.display_name,
+            rollback_sorting: mutation.rollback.sorting,
+            origin,
+        },
+    ))]
+}
+
 /// Applies a confirmed sidebar category update (`collapsed` and/or `muted`) and rebuilds the sidebar.
 pub(super) fn apply_category_updated(
     state: &mut AppState,
@@ -236,22 +269,12 @@ pub(super) fn apply_category_update_failed(
     if generation != state.workspace_generation {
         return Vec::new();
     }
-    let mut changed = false;
-    if let Some(existing) = state.categories.iter_mut().find(|c| c.id == category_id) {
-        if let Some(prev_collapsed) = rollback_collapsed {
-            existing.collapsed = prev_collapsed;
-            changed = true;
-        }
-        if let Some(prev_name) = rollback_display_name {
-            existing.display_name = prev_name;
-            changed = true;
-        }
-        if let Some(prev_sorting) = rollback_sorting {
-            existing.sorting = prev_sorting;
-            changed = true;
-        }
-    }
-    if changed {
+    let patch = CategoryRollbackPatch {
+        collapsed: rollback_collapsed,
+        display_name: rollback_display_name,
+        sorting: rollback_sorting,
+    };
+    if apply_category_rollback(&mut state.categories, category_id, patch) {
         state.rebuild_sidebar();
     }
     state.set_error(message);

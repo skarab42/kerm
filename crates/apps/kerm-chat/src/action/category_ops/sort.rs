@@ -2,16 +2,13 @@
 
 use kerm_chat_api::models::channel::{CategorySorting, ChannelCategory};
 use kerm_chat_core::sidebar::{
-    category_matches_section_id, category_section_meta, effective_section_sorting,
-    resolve_category_by_query,
+    apply_optimistic_category_sort, category_matches_section_id, category_section_meta,
+    effective_section_sorting, resolve_category_by_query,
 };
 use rust_i18n::t;
 
 use crate::{
-    action::{
-        Effect, PostEffect,
-        params::{CategoryUpdateOrigin, CategoryUpdateParams},
-    },
+    action::{Effect, mute::commit_single_category_mutation, params::CategoryUpdateOrigin},
     format::sanitize_terminal_text,
     state::{AppState, CategorySortModalState, Overlay},
 };
@@ -19,13 +16,14 @@ use crate::{
 /// Returns the localized display label for a [`CategorySorting`] mode.
 #[must_use]
 pub(crate) fn sorting_label(sorting: CategorySorting) -> String {
-    match sorting {
-        CategorySorting::Manual | CategorySorting::Default => {
-            t!("category_ops.sort_manual").into_owned()
-        }
-        CategorySorting::Alphabetical => t!("category_ops.sort_alpha").into_owned(),
-        CategorySorting::Recent => t!("category_ops.sort_recent").into_owned(),
-    }
+    use CategorySorting::{Alphabetical, Default, Manual, Recent};
+    let cow = match sorting {
+        Default => t!("category_ops.sort_default"),
+        Manual => t!("category_ops.sort_manual"),
+        Alphabetical => t!("category_ops.sort_alpha"),
+        Recent => t!("category_ops.sort_recent"),
+    };
+    cow.into_owned()
 }
 
 /// Returns the localized display label for a sidebar category `(kind, display_name)` pair.
@@ -82,10 +80,12 @@ pub(crate) fn confirm_category_sort_picker(state: &mut AppState) -> Vec<Effect> 
     if next == modal.current {
         return Vec::new();
     }
-    commit_category_sort(state, &modal.category_id, next)
+    commit_single_category_mutation(state, CategoryUpdateOrigin::Sort, |cats, uid, tid| {
+        apply_optimistic_category_sort(cats, &modal.category_id, next, uid, tid)
+    })
 }
 
-/// Executes `/category sort <category> <manual|alpha|recent>`.
+/// Executes `/category sort <category> <default|manual|alpha|recent>`.
 pub(crate) fn cmd_category_sort(
     state: &mut AppState,
     target: &str,
@@ -101,42 +101,15 @@ pub(crate) fn cmd_category_sort(
         state.set_error(t!("cmd.category_target_not_found", query = safe.as_str()).into_owned());
         return Vec::new();
     };
-    if effective_section_sorting(&section_id, current_sorting) == sorting {
+    let unchanged = if sorting == CategorySorting::Default {
+        current_sorting == CategorySorting::Default
+    } else {
+        effective_section_sorting(&section_id, current_sorting) == sorting
+    };
+    if unchanged {
         return Vec::new();
     }
-    commit_category_sort(state, &cat_id, sorting)
-}
-
-fn commit_category_sort(
-    state: &mut AppState,
-    category_id: &str,
-    sorting: CategorySorting,
-) -> Vec<Effect> {
-    let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
-        return Vec::new();
-    };
-    let subdomain = server.name.clone();
-    let team_id = server.effective_team_id();
-    let user_id = me.id;
-    let Some(cat) = state.categories.iter_mut().find(|c| c.id == category_id) else {
-        return Vec::new();
-    };
-    let previous_sorting = std::mem::replace(&mut cat.sorting, sorting);
-    let request = cat
-        .to_update_request(user_id, team_id, None, None)
-        .with_sorting(sorting);
-    let req_team_id = request.team_id;
-    state.rebuild_sidebar();
-    vec![Effect::Post(PostEffect::UpdateCategory(
-        CategoryUpdateParams {
-            generation: state.workspace_generation,
-            subdomain,
-            team_id: req_team_id,
-            category: request,
-            rollback_collapsed: None,
-            rollback_display_name: None,
-            rollback_sorting: Some(previous_sorting),
-            origin: CategoryUpdateOrigin::Sort,
-        },
-    ))]
+    commit_single_category_mutation(state, CategoryUpdateOrigin::Sort, |cats, uid, tid| {
+        apply_optimistic_category_sort(cats, &cat_id, sorting, uid, tid)
+    })
 }

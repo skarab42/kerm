@@ -278,7 +278,7 @@ fn slash_category_sort_and_confirmed_update_work() -> TestResult {
     drop(locale);
 
     // Standard category sort confirmation localizes display name in French ("Canaux").
-    let _fr = crate::i18n::TestLocaleGuard::set("fr");
+    let fr = crate::i18n::TestLocaleGuard::set("fr");
     let std_confirmed: ChannelCategory = serde_json::from_value(json!({
         "id": "cat_ch", "type": "channels", "display_name": "Channels", "sorting": "recent"
     }))?;
@@ -293,6 +293,46 @@ fn slash_category_sort_and_confirmed_update_work() -> TestResult {
     assert!(matches!(
         &state.banner,
         Some(b) if b.kind == BannerKind::Info && b.text.contains("Canaux")
+    ));
+    drop(fr);
+    Ok(())
+}
+
+#[test]
+fn slash_category_sort_default_resets_mode_and_deduplicates_noop() -> TestResult {
+    let _en = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, _gen_id, _dev_id) = seeded_ops_state()?;
+    let active_gen = state.workspace_generation;
+
+    let default_fx = run_slash(&mut state, r#"/category sort "Ops & Alerts" default"#);
+    assert!(default_fx.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpdateCategory(CategoryUpdateParams {
+            category,
+            rollback_sorting: Some(CategorySorting::Manual),
+            origin: CategoryUpdateOrigin::Sort,
+            ..
+        })) if category.id == "cat_ops" && category.sorting == CategorySorting::Default
+    )));
+    assert!(
+        !run_slash(&mut state, r#"/category sort "Ops & Alerts" default"#)
+            .iter()
+            .any(|e| matches!(e, Effect::Post(_)))
+    );
+    let default_confirmed: ChannelCategory = serde_json::from_value(json!({
+        "id": "cat_ops", "type": "custom", "display_name": "Ops & Alerts", "sorting": ""
+    }))?;
+    let _ = reduce(
+        &mut state,
+        Action::Workspace(WorkspaceAction::CategoryUpdated {
+            generation: active_gen,
+            category: default_confirmed,
+            origin: CategoryUpdateOrigin::Sort,
+        }),
+    );
+    assert!(matches!(
+        &state.banner,
+        Some(b) if b.kind == BannerKind::Info && b.text.contains("Default")
     ));
     Ok(())
 }

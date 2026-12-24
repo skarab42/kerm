@@ -37,6 +37,13 @@ pub const SIDEBAR_SECTION_INITIAL_LIMIT: usize = 15;
 /// Number of additional channel rows revealed each time a section's `Show more` row is activated.
 pub const SIDEBAR_SECTION_EXPAND_STEP: usize = 20;
 
+/// Ordered user-selectable sidebar category sorting modes for sort pickers.
+pub const SELECTABLE_CATEGORY_SORTINGS: [CategorySorting; 3] = [
+    CategorySorting::Manual,
+    CategorySorting::Alphabetical,
+    CategorySorting::Recent,
+];
+
 /// Display options controlling section collapse and progressive pagination.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SectionPushOptions {

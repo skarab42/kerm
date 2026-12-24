@@ -5,7 +5,7 @@ use kerm_chat_api::{
     models::channel::{CategorySorting, ChannelCategory},
 };
 use kerm_chat_core::loader::{
-    LoadError, LoadErrorKind, LoadErrorReason, create_channel_category, delete_channel_category,
+    LoadError, create_channel_category, delete_channel_category, is_category_create_quota_error,
     set_show_unread_section, update_channel_categories, update_channel_category,
     update_channel_category_order,
 };
@@ -168,7 +168,7 @@ fn rollback_sidebar_action(
 }
 
 fn format_create_error(err: &LoadError, quota_limit: Option<u32>, fallback: String) -> String {
-    if err.kind == LoadErrorKind::Forbidden || matches!(err.reason, LoadErrorReason::Conflict(_)) {
+    if is_category_create_quota_error(err) {
         if let Some(limit) = quota_limit {
             return t!("category_crud.quota_reached", limit = limit).into_owned();
         }

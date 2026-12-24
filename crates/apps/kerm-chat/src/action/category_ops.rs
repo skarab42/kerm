@@ -3,8 +3,8 @@
 mod sort;
 
 use kerm_chat_core::sidebar::{
-    category_matches_section_id, resolve_section_by_query, section_for_channel,
-    unread_channel_ids_in_section,
+    apply_channels_marked_read as core_apply_channels_marked_read, category_matches_section_id,
+    resolve_section_by_query, section_for_channel, unread_channel_ids_in_section,
 };
 use rust_i18n::t;
 use uuid::Uuid;
@@ -142,17 +142,7 @@ fn apply_channels_marked_read(
     if generation != state.workspace_generation {
         return Vec::new();
     }
-    for &ch_id in channel_ids {
-        if let Some(ch) = state.channels.iter().find(|c| c.id == ch_id)
-            && let Some(member) = state.members.get_mut(&ch_id)
-        {
-            member.msg_count = ch.total_msg_count;
-            member.msg_count_root = ch.total_msg_count_root;
-            member.mention_count = 0;
-            member.mention_count_root = 0;
-            member.urgent_mention_count = 0;
-        }
-    }
+    core_apply_channels_marked_read(&state.channels, &mut state.members, channel_ids);
     if state
         .active_channel_id
         .is_some_and(|active| channel_ids.contains(&active))
