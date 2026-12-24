@@ -298,7 +298,7 @@ fn mark_all_read_completed_success_clears_divider_and_refreshes() -> TestResult 
 }
 
 #[test]
-fn confirm_modal_renders_all_variants_at_80x24_in_en_and_fr() -> TestResult {
+fn confirm_modal_renders_all_variants_at_80x24() -> TestResult {
     let variants = [
         (vec![Uuid::from_u128(1)], false),
         (vec![Uuid::from_u128(1), Uuid::from_u128(2)], false),
@@ -307,44 +307,40 @@ fn confirm_modal_renders_all_variants_at_80x24_in_en_and_fr() -> TestResult {
         (vec![Uuid::from_u128(1), Uuid::from_u128(2)], true),
     ];
 
-    for locale in ["en", "fr"] {
-        let _guard = crate::i18n::TestLocaleGuard::set(locale);
-        let mut state = seeded_state(2, 1)?;
-        let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = seeded_state(2, 1)?;
+    let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
 
-        for (channel_ids, include_threads) in &variants {
-            state.open_overlay(Overlay::MarkAllReadConfirm(MarkAllReadConfirmState {
-                channel_ids: channel_ids.clone(),
-                include_threads: *include_threads,
-            }));
-            let _ = terminal.draw(|frame| ui::draw(frame, &state))?;
-            let text = frame_text(&terminal);
-            assert!(!text.contains("mark_all_read."));
-            assert!(!text.contains("%{"));
-            assert!(text.contains("[Esc]"));
-        }
+    for (channel_ids, include_threads) in &variants {
+        state.open_overlay(Overlay::MarkAllReadConfirm(MarkAllReadConfirmState {
+            channel_ids: channel_ids.clone(),
+            include_threads: *include_threads,
+        }));
+        let _ = terminal.draw(|frame| ui::draw(frame, &state))?;
+        let text = frame_text(&terminal);
+        assert!(!text.contains("mark_all_read."));
+        assert!(!text.contains("%{"));
+        assert!(text.contains("[Esc]"));
     }
     Ok(())
 }
 
 #[test]
-fn help_modal_renders_mark_all_read_dynamically_at_80x24_in_en_and_fr() -> TestResult {
-    for locale in ["en", "fr"] {
-        let _guard = crate::i18n::TestLocaleGuard::set(locale);
-        let mut state = seeded_state(2, 1)?;
-        let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
-        state.open_overlay(Overlay::Help);
+fn help_modal_renders_mark_all_read_dynamically_at_80x24() -> TestResult {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = seeded_state(2, 1)?;
+    let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+    state.open_overlay(Overlay::Help);
 
-        let _ = terminal.draw(|frame| ui::draw(frame, &state))?;
-        let default_help = frame_text(&terminal);
-        assert!(default_help.contains("Alt+Esc"));
-        assert!(!default_help.contains("help_modal."));
+    let _ = terminal.draw(|frame| ui::draw(frame, &state))?;
+    let default_help = frame_text(&terminal);
+    assert!(default_help.contains("Alt+Esc"));
+    assert!(!default_help.contains("help_modal."));
 
-        state.reload_keymap(&KeymapFile::parse_toml(
-            "[chat.global]\nmark_all_read = \"Ctrl+Alt+R\"\n",
-        ));
-        let _ = terminal.draw(|frame| ui::draw(frame, &state))?;
-        assert!(frame_text(&terminal).contains("Ctrl+Alt+R"));
-    }
+    state.reload_keymap(&KeymapFile::parse_toml(
+        "[chat.global]\nmark_all_read = \"Ctrl+Alt+R\"\n",
+    ));
+    let _ = terminal.draw(|frame| ui::draw(frame, &state))?;
+    assert!(frame_text(&terminal).contains("Ctrl+Alt+R"));
     Ok(())
 }

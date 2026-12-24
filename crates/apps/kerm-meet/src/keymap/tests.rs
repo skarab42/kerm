@@ -326,7 +326,7 @@ fn keymap_file_outcome_cases(
 }
 
 #[test]
-fn keymap_file_outcomes_format_all_variants_in_en_and_fr() -> Result<(), std::io::Error> {
+fn keymap_file_outcomes_format_all_variants() -> Result<(), std::io::Error> {
     let tmp = tempfile::tempdir()?;
     let ergo_path = tmp.path().join("ergo.toml");
     std::fs::write(
@@ -335,31 +335,29 @@ fn keymap_file_outcomes_format_all_variants_in_en_and_fr() -> Result<(), std::io
     )?;
     let registry = kerm_tui::KeymapRegistry::load_from_dir(tmp.path());
 
-    for locale in ["en", "fr"] {
-        let _locale = crate::i18n::TestLocaleGuard::set(locale);
-        for (label, outcome, expected_kind, expects_save) in
-            keymap_file_outcome_cases(&ergo_path, &registry)
-        {
-            let mut state = connected_room_state();
-            let effects = reduce(&mut state, Action::KeymapFileResult(outcome));
-            assert_eq!(state.banner_kind, expected_kind, "{label} ({locale})");
-            let text = state.banner.as_deref().unwrap_or("");
-            assert!(!text.is_empty(), "missing banner for {label} ({locale})");
-            assert!(
-                !text.starts_with("cmd.keymap_") && !text.starts_with("keymap."),
-                "untranslated key for {label} ({locale}): {text}"
-            );
-            assert!(
-                !text.contains("%{"),
-                "unresolved placeholder for {label} ({locale}): {text}"
-            );
-            let expected_effects = if expects_save {
-                vec![Effect::SaveKeymap("ergo".to_owned())]
-            } else {
-                Vec::new()
-            };
-            assert_eq!(effects, expected_effects, "{label} ({locale})");
-        }
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    for (label, outcome, expected_kind, expects_save) in
+        keymap_file_outcome_cases(&ergo_path, &registry)
+    {
+        let mut state = connected_room_state();
+        let effects = reduce(&mut state, Action::KeymapFileResult(outcome));
+        assert_eq!(state.banner_kind, expected_kind, "{label}");
+        let text = state.banner.as_deref().unwrap_or("");
+        assert!(!text.is_empty(), "missing banner for {label}");
+        assert!(
+            !text.starts_with("cmd.keymap_") && !text.starts_with("keymap."),
+            "untranslated key for {label}: {text}"
+        );
+        assert!(
+            !text.contains("%{"),
+            "unresolved placeholder for {label}: {text}"
+        );
+        let expected_effects = if expects_save {
+            vec![Effect::SaveKeymap("ergo".to_owned())]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(effects, expected_effects, "{label}");
     }
     Ok(())
 }

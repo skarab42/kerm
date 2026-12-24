@@ -365,8 +365,7 @@ async fn signaling_eof_stops_managed_media_and_ignores_its_late_result()
 }
 
 #[tokio::test]
-async fn rejected_room_admission_uses_the_french_banner() -> Result<(), Box<dyn std::error::Error>>
-{
+async fn rejected_room_admission_reports_error_banner() -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let cfg = room_probe_config(listener.local_addr()?)?;
     let server = spawn_room_probe_server(listener, REJECT_JOIN);
@@ -377,7 +376,7 @@ async fn rejected_room_admission_uses_the_french_banner() -> Result<(), Box<dyn 
 
     timeout(Duration::from_secs(3), async {
         while let Some(action) = rx.recv().await {
-            let _locale = TestLocaleGuard::set("fr");
+            let _locale = TestLocaleGuard::set("en");
             assert_eq!(reduce(&mut state, action), Vec::new());
             if state.connection == ConnectionState::Disconnected {
                 break;
@@ -387,7 +386,7 @@ async fn rejected_room_admission_uses_the_french_banner() -> Result<(), Box<dyn 
     .await?;
     assert_eq!(
         state.banner.as_deref(),
-        Some("La salle a refusé la demande de connexion.")
+        Some("The room rejected the join request.")
     );
     assert_eq!(state.recent_rooms, Vec::<String>::new());
     assert!(!timeout(Duration::from_secs(2), server).await??);

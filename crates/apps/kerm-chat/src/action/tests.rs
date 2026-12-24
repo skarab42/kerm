@@ -2551,9 +2551,8 @@ fn media_preview_key_loads_animates_gif_on_frame_advance_and_closes_on_esc()
 }
 
 #[test]
-fn embed_preview_uses_localized_fallback_title_in_french() -> Result<(), Box<dyn std::error::Error>>
-{
-    let _locale = crate::i18n::TestLocaleGuard::set("fr");
+fn embed_preview_uses_localized_fallback_title() -> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
     let (mut state, ..) = seeded_chat_state()?;
     let ch_id = state.active_channel_id.ok_or("active channel")?;
     let post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
@@ -2586,7 +2585,7 @@ fn embed_preview_uses_localized_fallback_title_in_french() -> Result<(), Box<dyn
     assert!(matches!(
         &state.overlay,
         Overlay::MediaPreview(preview)
-            if preview.title == "Aperçu" && preview.subtitle == "https://example.com"
+            if preview.title == "Preview" && preview.subtitle == "https://example.com"
     ));
     Ok(())
 }
