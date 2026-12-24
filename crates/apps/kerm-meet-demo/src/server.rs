@@ -16,12 +16,17 @@ pub struct MeetDemoConfig {
     pub seed_peers: bool,
 }
 
+impl MeetDemoConfig {
+    /// Default configuration binding an ephemeral loopback port with deterministic virtual peers.
+    pub const DEFAULT: Self = Self {
+        ws_port: 0,
+        seed_peers: true,
+    };
+}
+
 impl Default for MeetDemoConfig {
     fn default() -> Self {
-        Self {
-            ws_port: 0,
-            seed_peers: true,
-        }
+        Self::DEFAULT
     }
 }
 

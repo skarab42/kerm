@@ -69,7 +69,9 @@ impl KeyringProvider {
         backend: AuthBackend,
         svc_key: &str,
     ) -> Result<bool, CoreError> {
-        if matches!(self, Self::Disabled) || backend == AuthBackend::Env {
+        if backend == AuthBackend::Env
+            || (matches!(self, Self::Disabled) && backend != AuthBackend::Keyring)
+        {
             return Ok(false);
         }
         let store = match self.open() {
