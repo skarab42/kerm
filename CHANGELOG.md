@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.11](https://github.com/skarab42/kerm/compare/v0.1.10...v0.1.11) - 2026-12-24
+
+### Added
+
+- *(chat)* clamp sidebar navigation at boundaries and paginate long sections ("Show more") ([#232](https://github.com/skarab42/kerm/pull/232))
+- *(chat)* voice messages — inline automatic transcription and audio playback ([#229](https://github.com/skarab42/kerm/pull/229))
+- *(chat)* syntax-highlighted code preview, copy content (y), and WebP support ([#226](https://github.com/skarab42/kerm/pull/226))
+- *(chat)* pin/unpin posts (P, /pin) and channel Pinned Posts view (/pins, Alt+p) ([#225](https://github.com/skarab42/kerm/pull/225))
+- *(chat)* core keyboard shortcuts parity ([#224](https://github.com/skarab42/kerm/pull/224))
+- *(chat)* composer & Markdown parity (MaxPostSize, @all confirm, ~channel, / hints, @/#/~ highlighting) ([#222](https://github.com/skarab42/kerm/pull/222))
+
+### Fixed
+
+- *(chat)* render active toast/banner above modal overlays ([#233](https://github.com/skarab42/kerm/pull/233))
+- *(meet)* support mouse selection in device pickers and add i18n parity tests
+- *(chat)* flush realtime Lagged on heartbeat, batch user refreshes, and bound ThreadSession
+- *(security)* sanitize CommonMark character references in markdown
+
+### Other
+
+- promote UI-agnostic foundations and chat domain logic to core crates ([#234](https://github.com/skarab42/kerm/pull/234))
+- *(chat)* use paused Tokio time in runtime tests and cover sync invariants
+- *(chat)* centralize /status parser, system emojis, and category update builder
+
 ## [0.1.10](https://github.com/skarab42/kerm/compare/v0.1.9...v0.1.10) - 2026-12-20
 
 ### Added
