@@ -42,6 +42,8 @@ pub(super) fn sidebar_drop_priority(km: &ChatKeymap) -> Vec<String> {
         ChatSidebarAction::DeleteCategory,
         ChatSidebarAction::CreateCategory,
         ChatSidebarAction::ToggleUnreadsSection,
+        ChatSidebarAction::SortCategory,
+        ChatSidebarAction::RenameCategory,
     ]
     .into_iter()
     .filter_map(|action| km.sidebar.primary_key(action))
@@ -53,7 +55,13 @@ fn push_context_hints(
     km: &ChatKeymap,
     ctx: Option<&SidebarRowContext>,
 ) {
-    let pairs: Vec<(ChatSidebarAction, &str)> = match ctx {
+    for (action, i18n_key) in context_hint_pairs(ctx) {
+        push_key(items, km.sidebar.primary_key(action), i18n_key);
+    }
+}
+
+fn context_hint_pairs(ctx: Option<&SidebarRowContext>) -> Vec<(ChatSidebarAction, &'static str)> {
+    match ctx {
         Some(SidebarRowContext::Channel {
             favorited, muted, ..
         }) => vec![
@@ -68,6 +76,7 @@ fn push_context_hints(
                 if *muted { "help.unmute" } else { "help.mute" },
             ),
             (ChatSidebarAction::ChannelNotifications, "help.notify"),
+            (ChatSidebarAction::OpenActions, "help.actions"),
         ],
         Some(SidebarRowContext::CustomCategory { muted, .. }) => vec![
             (ChatSidebarAction::Confirm, "help.toggle"),
@@ -78,17 +87,20 @@ fn push_context_hints(
                 if *muted { "help.unmute" } else { "help.mute" },
             ),
             (ChatSidebarAction::DeleteCategory, "help.delete"),
+            (ChatSidebarAction::OpenActions, "help.actions"),
         ],
         Some(SidebarRowContext::StandardCategory { .. }) => vec![
             (ChatSidebarAction::Confirm, "help.toggle"),
             (ChatSidebarAction::SortCategory, "help.sort"),
             (ChatSidebarAction::MarkCategoryRead, "help.read"),
             (ChatSidebarAction::CreateCategory, "help.new_category"),
+            (ChatSidebarAction::OpenActions, "help.actions"),
         ],
         Some(SidebarRowContext::VirtualSection { .. }) => vec![
             (ChatSidebarAction::Confirm, "help.toggle"),
             (ChatSidebarAction::MarkCategoryRead, "help.read"),
             (ChatSidebarAction::ToggleUnreadsSection, "help.unreads"),
+            (ChatSidebarAction::OpenActions, "help.actions"),
         ],
         Some(SidebarRowContext::ShowMore { .. }) => {
             vec![(ChatSidebarAction::Confirm, "help.expand")]
@@ -96,8 +108,5 @@ fn push_context_hints(
         Some(SidebarRowContext::ThreadsView | SidebarRowContext::DraftsView) | None => {
             vec![(ChatSidebarAction::Confirm, "help.open")]
         }
-    };
-    for (action, i18n_key) in pairs {
-        push_key(items, km.sidebar.primary_key(action), i18n_key);
     }
 }

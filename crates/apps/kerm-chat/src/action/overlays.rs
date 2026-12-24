@@ -33,6 +33,7 @@ use super::{
     reminders_modal::handle_reminders_modal_key,
     schedule_modal::handle_schedule_modal_key,
     search::handle_search_modal_key,
+    sidebar_actions::handle_sidebar_actions_key,
     status_cmd::{emit_clear_custom_status, emit_status_update},
     update::{handle_update_modal_key, handle_whats_new_modal_key},
     workspace::switch_to_workspace,
@@ -163,6 +164,7 @@ fn handle_secondary_overlay_key(
             confirm_category_sort_picker,
             move_category_sort_picker,
         ),
+        Overlay::SidebarActions(_) => handle_sidebar_actions_key(state, key, common_outcome),
         Overlay::CategoryMarkReadConfirm(_) => {
             dispatch_yes_no_confirm(state, key, confirm_mark_category_read)
         }

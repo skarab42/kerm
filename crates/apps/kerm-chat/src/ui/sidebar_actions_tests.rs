@@ -1,0 +1,211 @@
+//! Deterministic `TestBackend` UI rendering tests for the contextual sidebar Actions modal (`a`).
+
+use kerm_chat_core::sidebar::SidebarMenuAction;
+use kerm_tui::{KeymapFile, KeymapPreset, ThemePreset};
+
+use crate::{
+    keymap::ChatKeymap,
+    state::{AppState, Overlay, SidebarActionsModalState},
+    test_helpers::render_app_to_string,
+};
+
+fn state_with_actions_modal(
+    target_label: &str,
+    actions: Vec<SidebarMenuAction>,
+    preset: KeymapPreset,
+) -> AppState {
+    let mut state = AppState::new(ThemePreset::default());
+    state.apply_keymap(preset);
+    state.open_overlay(Overlay::SidebarActions(Box::new(
+        SidebarActionsModalState {
+            target_label: target_label.to_owned(),
+            actions,
+            selected: 0,
+        },
+    )));
+    state
+}
+
+fn sample_custom_category_actions() -> Vec<SidebarMenuAction> {
+    vec![
+        SidebarMenuAction::RenameCategory,
+        SidebarMenuAction::SortCategory,
+        SidebarMenuAction::ToggleMute {
+            currently_muted: false,
+        },
+        SidebarMenuAction::MarkCategoryRead,
+        SidebarMenuAction::ReorderCategoryUp,
+        SidebarMenuAction::ReorderCategoryDown,
+        SidebarMenuAction::DeleteCategory,
+        SidebarMenuAction::CreateCategory,
+        SidebarMenuAction::ToggleUnreadsSection {
+            currently_enabled: true,
+        },
+    ]
+}
+
+#[test]
+fn sidebar_actions_modal_renders_channel_actions_at_80x24_and_120x36()
+-> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let state = state_with_actions_modal(
+        "general",
+        vec![
+            SidebarMenuAction::MoveChannel,
+            SidebarMenuAction::ToggleFavorite {
+                currently_favorited: false,
+            },
+            SidebarMenuAction::ToggleMute {
+                currently_muted: true,
+            },
+            SidebarMenuAction::ChannelNotifications,
+            SidebarMenuAction::CreateCategory,
+        ],
+        KeymapPreset::Default,
+    );
+    for (w, h) in [(80, 24), (120, 36)] {
+        let text = render_app_to_string(&state, w, h)?;
+        for needle in [
+            "Actions: general",
+            "Move to…",
+            "[M]",
+            "Add to Favorites",
+            "[f]",
+            "Unmute",
+            "[m]",
+            "Notification preferences…",
+            "[n]",
+            "Create new category…",
+            "[c]",
+            "Run",
+            "Cancel",
+        ] {
+            assert!(
+                text.contains(needle),
+                "missing {needle:?} at {w}x{h}:\n{text}"
+            );
+        }
+        let regions = state.layout.get();
+        assert!(regions.overlay_modal.width > 0);
+        assert!(regions.overlay_list.height > 0);
+        assert!(regions.modal_cancel_btn.width > 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn sidebar_actions_modal_renders_custom_category_in_fr_at_80x24()
+-> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("fr");
+    let state = state_with_actions_modal(
+        "Ops",
+        sample_custom_category_actions(),
+        KeymapPreset::Default,
+    );
+    let text = render_app_to_string(&state, 80, 24)?;
+    for needle in [
+        "Actions : Ops",
+        "Renommer la catégorie…",
+        "[r]",
+        "Monter la catégorie",
+        "[Shift+↑]",
+        "Masquer la section Non lus",
+        "[u]",
+        "Exécuter",
+        "Annuler",
+    ] {
+        assert!(
+            text.contains(needle),
+            "missing {needle:?} at 80x24 (fr):\n{text}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn sidebar_actions_modal_reflects_preset_and_unbound_keybindings()
+-> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+
+    let vim_state =
+        state_with_actions_modal("Ops", sample_custom_category_actions(), KeymapPreset::Vim);
+    let vim_text = render_app_to_string(&vim_state, 80, 24)?;
+    assert!(
+        vim_text.contains("[K]") && vim_text.contains("[J]"),
+        "{vim_text}"
+    );
+
+    let vscode_state = state_with_actions_modal(
+        "Ops",
+        sample_custom_category_actions(),
+        KeymapPreset::Vscode,
+    );
+    let vscode_text = render_app_to_string(&vscode_state, 80, 24)?;
+    assert!(
+        vscode_text.contains("[F2]") && vscode_text.contains("[Delete]"),
+        "{vscode_text}"
+    );
+
+    let mut custom_state = state_with_actions_modal(
+        "general",
+        vec![
+            SidebarMenuAction::MoveChannel,
+            SidebarMenuAction::CreateCategory,
+        ],
+        KeymapPreset::Default,
+    );
+    let file = KeymapFile::parse_toml("base = \"default\"\n[chat.sidebar]\nmove_channel = []\n");
+    custom_state.keymap = ChatKeymap::load(KeymapPreset::Default, &file);
+    let custom_text = render_app_to_string(&custom_state, 80, 24)?;
+    assert!(custom_text.contains("Move to…"));
+    assert!(!custom_text.contains("[M]"));
+    assert!(custom_text.contains("[c]"));
+    Ok(())
+}
+
+#[test]
+fn sidebar_actions_modal_sanitizes_and_truncates_long_emoji_target_names()
+-> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let state = state_with_actions_modal(
+        "🚀🔥 very-long-emoji-category-\x1b[31mansi\x1b[0m-name-that-must-truncate-cleanly",
+        vec![SidebarMenuAction::MoveChannel],
+        KeymapPreset::Default,
+    );
+    let text = render_app_to_string(&state, 80, 24)?;
+    assert!(!text.contains('\x1b'));
+    assert!(text.contains("Actions: 🚀") && text.contains('🔥'));
+    assert!(text.contains('…'));
+    assert!(text.contains('╭') && text.contains('╮') && text.contains('╰') && text.contains('╯'));
+    Ok(())
+}
+
+#[test]
+fn help_modal_includes_sidebar_open_actions_and_fits_80x24_in_en_and_fr()
+-> Result<(), std::convert::Infallible> {
+    let cases = [
+        (KeymapPreset::Default, true),
+        (KeymapPreset::Vim, true),
+        (KeymapPreset::Vscode, false),
+    ];
+    for locale in ["en", "fr"] {
+        let _guard = crate::i18n::TestLocaleGuard::set(locale);
+        for (preset, check_bottom) in cases {
+            let mut state = AppState::new(ThemePreset::default());
+            state.apply_keymap(preset);
+            state.open_overlay(Overlay::Help);
+            let rendered = render_app_to_string(&state, 80, 24)?;
+            assert!(
+                rendered.contains("a/m/n") && rendered.contains("·Ord"),
+                "missing 'a/m/n' or '·Ord' ({preset:?}, {locale}):\n{rendered}"
+            );
+            if check_bottom {
+                assert!(
+                    rendered.contains("/quit | /q"),
+                    "overflow at 80x24 ({preset:?}, {locale}):\n{rendered}"
+                );
+            }
+        }
+    }
+    Ok(())
+}

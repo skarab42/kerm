@@ -47,6 +47,8 @@ pub(crate) enum ChatSidebarAction {
     MarkCategoryRead,
     /// Toggle the optional top `UNREADS` sidebar section.
     ToggleUnreadsSection,
+    /// Open the contextual Actions menu for the selected sidebar row.
+    OpenActions,
     /// Open the workspace search modal from the sidebar.
     SearchLocal,
     /// Jump directly to the active message composer.
@@ -125,6 +127,11 @@ impl_chat_action_names!(
             ToggleUnreadsSection,
             "toggle_unreads_section",
             "Toggle top Unreads sidebar section"
+        ),
+        (
+            OpenActions,
+            "open_actions",
+            "Open contextual actions menu for selected sidebar row"
         ),
         (SearchLocal, "search_local", "Open workspace search"),
         (FocusComposer, "focus_composer", "Focus message composer"),

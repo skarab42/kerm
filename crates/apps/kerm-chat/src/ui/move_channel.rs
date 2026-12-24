@@ -71,6 +71,25 @@ pub(super) fn render_simple_picker_modal(
     );
 }
 
+/// Renders a centered rounded simple list picker modal over `items` with a per-item row builder.
+pub(super) fn render_simple_picker_items<T>(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    (spec, items): (&SimplePickerModalSpec<'_>, &[T]),
+    render_item: impl Fn(&T, bool, usize) -> Line<'static>,
+) {
+    render_simple_picker_modal(frame, area, state, spec, |window, width| {
+        items[window.clone()]
+            .iter()
+            .enumerate()
+            .map(|(rel_idx, item)| {
+                render_item(item, window.start + rel_idx == spec.selected, width)
+            })
+            .collect()
+    });
+}
+
 /// Renders the `Move to…` category picker modal centered over `area`.
 pub(super) fn render(
     frame: &mut Frame<'_>,
@@ -81,40 +100,21 @@ pub(super) fn render(
     let rows = modal.targets.len().clamp(1, 10);
     let title = modal_title(&modal.channel_label, area.width);
     let confirm = t!("move_channel.confirm");
-    render_simple_picker_modal(
+    let spec = SimplePickerModalSpec {
+        width: MODAL_WIDTH,
+        height: u16::try_from(rows.saturating_add(6)).unwrap_or(10),
+        title: &title,
+        selected: modal.selected,
+        len: modal.targets.len(),
+        confirm_label: &confirm,
+    };
+    render_simple_picker_items(
         frame,
         area,
         state,
-        &SimplePickerModalSpec {
-            width: MODAL_WIDTH,
-            height: u16::try_from(rows.saturating_add(6)).unwrap_or(10),
-            title: &title,
-            selected: modal.selected,
-            len: modal.targets.len(),
-            confirm_label: &confirm,
-        },
-        |window, width| build_target_lines(modal, window, width, &state.theme),
+        (&spec, &modal.targets),
+        |target, selected, width| target_row_line(target, selected, width, &state.theme),
     );
-}
-
-fn build_target_lines(
-    modal: &MoveChannelModalState,
-    window: std::ops::Range<usize>,
-    width: usize,
-    theme: &Theme,
-) -> Vec<Line<'static>> {
-    modal.targets[window.clone()]
-        .iter()
-        .enumerate()
-        .map(|(rel_idx, target)| {
-            target_row_line(
-                target,
-                window.start + rel_idx == modal.selected,
-                width,
-                theme,
-            )
-        })
-        .collect()
 }
 
 /// Truncates a modal title to fit within `modal_width.min(area_width)` minus border/padding.

@@ -3859,10 +3859,17 @@ fn sidebar_contextual_help_bar_renders_channel_and_category_hints_at_120x36()
         (
             regular,
             &[
-                "↵ Open", "M Move", "f Fav", "m Mute", "n Notify", "i Write", "/? Help",
+                "↵ Open",
+                "M Move",
+                "f Fav",
+                "m Mute",
+                "n Notify",
+                "a Actions",
+                "i Write",
+                "/? Help",
             ],
         ),
-        (fav, &["f Unfav"]),
+        (fav, &["f Unfav", "a Actions"]),
         (
             custom,
             &[
@@ -3871,12 +3878,20 @@ fn sidebar_contextual_help_bar_renders_channel_and_category_hints_at_120x36()
                 "s Sort",
                 "m Mute",
                 "d Delete",
+                "a Actions",
                 "i Write",
             ],
         ),
         (
             std_cat,
-            &["↵ Toggle", "s Sort", "R Read", "c New", "i Write"],
+            &[
+                "↵ Toggle",
+                "s Sort",
+                "R Read",
+                "c New",
+                "a Actions",
+                "i Write",
+            ],
         ),
     ];
     for &(row, expected) in cases {
@@ -3898,7 +3913,7 @@ fn sidebar_contextual_help_bar_renders_virtual_and_utility_hints_at_120x36()
         &mut state,
         virt,
         (120, 36),
-        &["↵ Toggle", "R Read", "u Unreads", "i Write"],
+        &["↵ Toggle", "R Read", "u Unreads", "a Actions", "i Write"],
     )?;
     for (label, row) in [
         (
@@ -3912,13 +3927,76 @@ fn sidebar_contextual_help_bar_renders_virtual_and_utility_hints_at_120x36()
     ] {
         let line = assert_help_line_contains(&mut state, row, (120, 36), &["↵ Open", "i Write"])?;
         assert!(
-            !line.contains("M Move"),
-            "unexpected 'M Move' on {label}:\n{line}"
+            !line.contains("M Move") && !line.contains("a Actions"),
+            "unexpected contextual hint on {label}:\n{line}"
         );
     }
-    assert_help_line_contains(&mut state, show_more, (120, 36), &["↵ Expand", "i Write"])?;
+    let show_more_line =
+        assert_help_line_contains(&mut state, show_more, (120, 36), &["↵ Expand", "i Write"])?;
+    assert!(
+        !show_more_line.contains("a Actions"),
+        "unexpected 'a Actions' on ShowMore:\n{show_more_line}"
+    );
     Ok(())
 }
+
+const SIDEBAR_HELP_80X24_EN: [&[&str]; 5] = [
+    &[
+        "↑/↓ Navigate",
+        "↵ Open",
+        "M Move",
+        "m Mute",
+        "a Actions",
+        "/? Help",
+    ],
+    &[
+        "↑/↓ Navigate",
+        "↵ Toggle",
+        "r Rename",
+        "m Unmute",
+        "a Actions",
+        "/? Help",
+    ],
+    &[
+        "↑/↓ Navigate",
+        "↵ Toggle",
+        "s Sort",
+        "R Read",
+        "a Actions",
+        "/? Help",
+    ],
+    &["↑/↓ Navigate", "↵ Toggle", "R Read", "a Actions", "/? Help"],
+    &["↑/↓ Navigate", "↵ Expand", "/? Help"],
+];
+
+const SIDEBAR_HELP_80X24_FR: [&[&str]; 5] = [
+    &[
+        "↑/↓ Naviguer",
+        "↵ Ouvrir",
+        "M Déplacer",
+        "m Muet",
+        "a Actions",
+        "/? Aide",
+    ],
+    &[
+        "↑/↓ Naviguer",
+        "↵ Basculer",
+        "r Renommer",
+        "m Réactiver",
+        "a Actions",
+        "/? Aide",
+    ],
+    &[
+        "↑/↓ Naviguer",
+        "↵ Basculer",
+        "s Trier",
+        "R Lu",
+        "a Actions",
+        "/? Aide",
+    ],
+    &["↑/↓ Naviguer", "↵ Basculer", "R Lu", "a Actions", "/? Aide"],
+    &["↑/↓ Naviguer", "↵ Déplier", "/? Aide"],
+];
 
 #[test]
 fn sidebar_contextual_help_bar_fits_80x24_in_en_and_fr_without_clipping()
@@ -3929,41 +4007,8 @@ fn sidebar_contextual_help_bar_fits_80x24_in_en_and_fr_without_clipping()
     let [_, fav, custom, std_cat, virt, show_more] = contextual_sidebar_rows(&state)?;
     let rows = [fav, custom, std_cat, virt, show_more];
 
-    let en: [&[&str]; 5] = [
-        &["↑/↓ Navigate", "↵ Open", "M Move", "m Mute", "/? Help"],
-        &[
-            "↑/↓ Navigate",
-            "↵ Toggle",
-            "r Rename",
-            "s Sort",
-            "m Unmute",
-            "/? Help",
-        ],
-        &["↑/↓ Navigate", "↵ Toggle", "s Sort", "R Read", "/? Help"],
-        &["↑/↓ Navigate", "↵ Toggle", "R Read", "u Unreads", "/? Help"],
-        &["↑/↓ Navigate", "↵ Expand", "/? Help"],
-    ];
-    let fr: [&[&str]; 5] = [
-        &[
-            "↑/↓ Naviguer",
-            "↵ Ouvrir",
-            "M Déplacer",
-            "m Muet",
-            "/? Aide",
-        ],
-        &[
-            "↑/↓ Naviguer",
-            "↵ Basculer",
-            "r Renommer",
-            "s Trier",
-            "m Réactiver",
-            "/? Aide",
-        ],
-        &["↑/↓ Naviguer", "↵ Basculer", "s Trier", "R Lu", "/? Aide"],
-        &["↑/↓ Naviguer", "↵ Basculer", "R Lu", "u Non lus", "/? Aide"],
-        &["↑/↓ Naviguer", "↵ Déplier", "/? Aide"],
-    ];
-    for (locale, expected_per_row) in [("en", en), ("fr", fr)] {
+    for (locale, expected_per_row) in [("en", SIDEBAR_HELP_80X24_EN), ("fr", SIDEBAR_HELP_80X24_FR)]
+    {
         let _guard = crate::i18n::TestLocaleGuard::set(locale);
         for (row_idx, expected) in rows.into_iter().zip(expected_per_row) {
             assert_help_line_contains(&mut state, row_idx, (80, 24), expected)?;

@@ -284,7 +284,7 @@ fn section_display_title_by_id(state: &AppState, section_id: &str) -> String {
     }
 }
 
-fn format_section_display_title(
+pub(super) fn format_section_display_title(
     state: &AppState,
     section_id: &str,
     title: &SidebarSectionTitle,
