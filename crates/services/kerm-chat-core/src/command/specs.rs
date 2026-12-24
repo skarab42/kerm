@@ -59,7 +59,14 @@ pub const COMMAND_SPECS: &[CommandDef] = &[
     CommandDef {
         name: "category",
         aliases: &[],
-        usage: "/category <create|rename|delete|move> ...",
+        usage: "/category <create|rename|delete|move|sort|read> ...",
+        takes_arg: true,
+        description_key: "",
+    },
+    CommandDef {
+        name: "unreads",
+        aliases: &[],
+        usage: "/unreads [on|off]",
         takes_arg: true,
         description_key: "",
     },

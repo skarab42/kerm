@@ -24,12 +24,7 @@ use crate::{
 /// Returns the localized display label for a [`MoveTarget`].
 #[must_use]
 pub(crate) fn move_target_label(target: &MoveTarget) -> String {
-    match target.kind.as_str() {
-        "favorites" => t!("move_channel.target_favorites").into_owned(),
-        "channels" => t!("move_channel.target_channels").into_owned(),
-        "direct_messages" => t!("move_channel.target_dms").into_owned(),
-        _ => sanitize_terminal_text(&target.display_name),
-    }
+    super::category_ops::category_kind_label(&target.kind, &target.display_name)
 }
 
 /// Toggles Favorite status for the channel currently highlighted in the sidebar (`f`).

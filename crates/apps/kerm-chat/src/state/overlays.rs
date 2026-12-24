@@ -215,6 +215,8 @@ pub(crate) enum Overlay {
     MoveChannel(Box<super::MoveChannelModalState>),
     CategoryInput(Box<super::CategoryInputModalState>),
     CategoryDeleteConfirm(super::CategoryDeleteConfirmState),
+    CategorySort(super::CategorySortModalState),
+    CategoryMarkReadConfirm(super::CategoryMarkReadConfirmState),
     DmPicker(Box<super::DmPickerState>),
     ScheduleModal(Box<super::ScheduleModalState>),
     RemindPicker(Box<super::RemindPickerState>),

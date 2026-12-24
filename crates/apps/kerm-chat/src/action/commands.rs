@@ -7,6 +7,7 @@ use super::{
     attach::cmd_attach,
     category_crud::{cmd_category_create, cmd_category_delete, cmd_category_rename},
     category_manage::{cmd_category_move, cmd_fav},
+    category_ops::{cmd_category_read, cmd_category_sort, cmd_unreads},
     composer_submit::{ComposerTarget, send_chat_message},
     dm::cmd_msg,
     drafts::sync_thread_draft,
@@ -51,6 +52,7 @@ fn execute_domain_command(
         DomainSlashCommand::Unmute(arg) => cmd_mute(state, target, arg, false),
         DomainSlashCommand::Favorite(arg) => cmd_fav(state, target, arg),
         DomainSlashCommand::Category(cmd) => cmd_category(state, &cmd),
+        DomainSlashCommand::Unreads(arg) => cmd_unreads(state, arg),
         DomainSlashCommand::Search(arg) => open_search_modal(state, arg),
         DomainSlashCommand::Saved => open_saved_modal(state),
         DomainSlashCommand::Pin => {
@@ -95,6 +97,8 @@ fn cmd_category(
         }
         CategoryCommand::Delete { target } => cmd_category_delete(state, target),
         CategoryCommand::Move { channel, category } => cmd_category_move(state, channel, category),
+        CategoryCommand::Sort { target, sorting } => cmd_category_sort(state, target, *sorting),
+        CategoryCommand::Read { target } => cmd_category_read(state, target.as_deref()),
         CategoryCommand::Usage => {
             state.set_error(t!("cmd.category_usage").into_owned());
             Vec::new()

@@ -10,6 +10,9 @@ mod category_crud_tests;
 pub(crate) mod category_manage;
 #[cfg(test)]
 mod category_manage_tests;
+pub(crate) mod category_ops;
+#[cfg(test)]
+mod category_ops_tests;
 mod channel_notify;
 #[cfg(test)]
 mod channel_notify_tests;
@@ -251,12 +254,13 @@ fn reduce_workspace_updates(state: &mut AppState, action: WorkspaceAction) -> Ve
             category_id,
             rollback_collapsed,
             rollback_display_name,
+            rollback_sorting,
             message,
         } => mute::apply_category_update_failed(
             state,
             generation,
             &category_id,
-            (rollback_collapsed, rollback_display_name),
+            (rollback_collapsed, rollback_display_name, rollback_sorting),
             message,
         ),
         other => reduce_category_manage_updates(state, other),
@@ -293,6 +297,12 @@ fn reduce_category_manage_updates(state: &mut AppState, action: WorkspaceAction)
         } => category_manage::rollback_sidebar_mutation(state, generation, message, |s| {
             s.category_order = rollback_order;
         }),
+        ops @ (WorkspaceAction::ChannelsMarkedRead { .. }
+        | WorkspaceAction::ChannelsMarkReadFailed { .. }
+        | WorkspaceAction::ShowUnreadSectionUpdated { .. }
+        | WorkspaceAction::ShowUnreadSectionUpdateFailed { .. }) => {
+            category_ops::reduce_category_ops_action(state, ops)
+        }
         other => reduce_workspace_session_errors(state, other),
     }
 }

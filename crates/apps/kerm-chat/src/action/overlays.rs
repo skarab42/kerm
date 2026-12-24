@@ -1,5 +1,7 @@
 //! Keyboard handlers for modal overlays (Help, Delete Confirm, Workspace/Status/Theme pickers).
 
+mod list_nav;
+
 use crossterm::event::KeyEvent;
 use kerm_chat_api::models::user::PresenceState;
 use kerm_tui::{
@@ -7,11 +9,15 @@ use kerm_tui::{
     wrap_index,
 };
 
+pub(super) use self::list_nav::{ListModalNav, dispatch_list_modal_nav};
 use super::{
     Effect, PostEffect,
     broadcast_confirm::handle_broadcast_confirm_key,
     category_crud::{handle_category_delete_confirm_key, handle_category_input_key},
     category_manage::{confirm_move_channel_picker, move_channel_picker},
+    category_ops::{
+        confirm_category_sort_picker, confirm_mark_category_read, move_category_sort_picker,
+    },
     channel_notify::handle_channel_notify_key,
     dm::handle_dm_picker_key,
     mark_all_read::handle_mark_all_read_confirm_key,
@@ -42,46 +48,6 @@ use crate::{
 
 pub(super) type PickerConfirmFn = fn(&mut AppState) -> Vec<Effect>;
 pub(super) type PickerMoveFn = fn(&mut AppState, isize);
-
-/// Common navigation outcome for non-filterable list modals (`/reminders`, `/pins`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum ListModalNav {
-    Dismiss,
-    Move(isize),
-    First,
-    Last,
-    Confirm,
-    Unhandled,
-}
-
-/// Maps standard list-modal navigation keys (`Esc`/`q`, `↑`/`↓`/`j`/`k`/`Ctrl+P`/`Ctrl+N`,
-/// `Home`/`End`/`G`, `Enter`, and `[common.nav]` bindings) into a [`ListModalNav`].
-pub(super) fn dispatch_list_modal_nav(
-    nav: &mut kerm_tui::Keymap<CommonNavAction>,
-    key: KeyEvent,
-) -> ListModalNav {
-    use crossterm::event::{KeyCode, KeyModifiers};
-    match (key.code, key.modifiers) {
-        (KeyCode::Esc | KeyCode::Char('q'), KeyModifiers::NONE) => ListModalNav::Dismiss,
-        (KeyCode::Char('p'), KeyModifiers::CONTROL)
-        | (KeyCode::Up | KeyCode::Char('k'), KeyModifiers::NONE) => ListModalNav::Move(-1),
-        (KeyCode::Char('n'), KeyModifiers::CONTROL)
-        | (KeyCode::Down | KeyCode::Char('j'), KeyModifiers::NONE) => ListModalNav::Move(1),
-        (KeyCode::Home, KeyModifiers::NONE) => ListModalNav::First,
-        (KeyCode::End, KeyModifiers::NONE)
-        | (KeyCode::Char('G'), KeyModifiers::NONE | KeyModifiers::SHIFT) => ListModalNav::Last,
-        (KeyCode::Enter, KeyModifiers::NONE) => ListModalNav::Confirm,
-        _ => match nav.dispatch(key) {
-            DispatchOutcome::Matched(CommonNavAction::MoveUp) => ListModalNav::Move(-1),
-            DispatchOutcome::Matched(CommonNavAction::MoveDown) => ListModalNav::Move(1),
-            DispatchOutcome::Matched(CommonNavAction::JumpTop) => ListModalNav::First,
-            DispatchOutcome::Matched(CommonNavAction::JumpBottom) => ListModalNav::Last,
-            DispatchOutcome::Matched(CommonNavAction::Confirm) => ListModalNav::Confirm,
-            DispatchOutcome::Matched(CommonNavAction::Cancel) => ListModalNav::Dismiss,
-            _ => ListModalNav::Unhandled,
-        },
-    }
-}
 
 /// Dispatches a filterable list picker action (`Cancel`, `Confirm`, `Move`, `QueryChanged`)
 /// for modals backed by a `(query, selected)` pair.
@@ -180,6 +146,26 @@ pub(super) fn handle_overlay_key(
         ),
         Overlay::CategoryInput(_) => handle_category_input_key(state, key),
         Overlay::CategoryDeleteConfirm(_) => handle_category_delete_confirm_key(state, key),
+        _ => handle_secondary_overlay_key(state, key, common_outcome),
+    }
+}
+
+fn handle_secondary_overlay_key(
+    state: &mut AppState,
+    key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
+) -> Vec<Effect> {
+    match state.overlay {
+        Overlay::CategorySort(_) => dispatch_simple_list_picker(
+            state,
+            key,
+            common_outcome,
+            confirm_category_sort_picker,
+            move_category_sort_picker,
+        ),
+        Overlay::CategoryMarkReadConfirm(_) => {
+            dispatch_yes_no_confirm(state, key, confirm_mark_category_read)
+        }
         Overlay::DmPicker(_) => handle_dm_picker_key(state, key),
         Overlay::ScheduleModal(_) => handle_schedule_modal_key(state, key),
         Overlay::RemindPicker(_) => handle_remind_picker_key(state, key),
@@ -187,7 +173,7 @@ pub(super) fn handle_overlay_key(
         Overlay::PinnedPosts(_) => handle_pinned_modal_key(state, key),
         Overlay::Update(_) => handle_update_modal_key(state, key, common_outcome),
         Overlay::WhatsNew(_) => handle_whats_new_modal_key(state, key, common_outcome),
-        Overlay::None => Vec::new(),
+        _ => Vec::new(),
     }
 }
 

@@ -22,7 +22,7 @@ use super::{
     },
     dm_tasks::{cancel_mention_search, spawn_dm_effect, spawn_mention_search},
     draft_tasks::DraftWrite,
-    mark_all_read_task::spawn_mark_all_read,
+    mark_all_read_task::{spawn_mark_all_read, spawn_mark_channels_read},
     meet_tasks::spawn_meet_effect,
     mutation_tasks::{
         dispatch_status_effect, spawn_add_reaction, spawn_delete_post, spawn_edit_post,
@@ -291,6 +291,7 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         | PostEffect::DeletePost { .. }
         | PostEffect::MarkChannelViewed { .. }
         | PostEffect::MarkAllRead(_)
+        | PostEffect::MarkChannelsRead(_)
         | PostEffect::MarkPostUnread(_) => dispatch_post_misc(ctx, effect),
         PostEffect::AddReaction(p) => spawn_add_reaction(ctx, p),
         PostEffect::RemoveReaction(p) => spawn_remove_reaction(ctx, p),
@@ -300,6 +301,9 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         PostEffect::UpdateCategory(p) => spawn_category_task(ctx, CategoryTask::UpdateOne(p)),
         PostEffect::UpdateCategories(p) => spawn_category_task(ctx, CategoryTask::UpdateMany(p)),
         PostEffect::UpdateCategoryOrder(p) => spawn_category_task(ctx, CategoryTask::Reorder(p)),
+        PostEffect::SetShowUnreadSection(p) => {
+            spawn_category_task(ctx, CategoryTask::SetShowUnreadSection(p));
+        }
         PostEffect::UpsertDraft(p) => ctx.spawn_draft_task(DraftWrite::Save(p)),
         PostEffect::DeleteDraft(p) => ctx.spawn_draft_task(DraftWrite::Delete(p)),
         PostEffect::SetPostFlagged(p) => spawn_set_post_flagged(ctx, p),
@@ -339,6 +343,7 @@ fn dispatch_post_misc(ctx: &RuntimeContext, effect: PostEffect) {
             post_id,
         } => spawn_mark_viewed(ctx, generation, subdomain, channel_id, post_id),
         PostEffect::MarkAllRead(params) => spawn_mark_all_read(ctx, params),
+        PostEffect::MarkChannelsRead(params) => spawn_mark_channels_read(ctx, params),
         PostEffect::MarkPostUnread(params) => spawn_mark_post_unread(ctx, params),
         _ => {}
     }

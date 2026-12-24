@@ -23,6 +23,7 @@ use crate::action::{
     params::{
         CategoriesUpdateOrigin, CategoriesUpdateParams, CategoryOrderUpdateParams,
         CategoryUpdateOrigin, CategoryUpdateParams, CreateCategoryParams, DeleteCategoryParams,
+        MarkChannelsReadParams, SetShowUnreadSectionParams,
     },
 };
 
@@ -118,6 +119,7 @@ fn sample_single_task(sub: Subdomain, team_id: Uuid) -> CategoryTask {
         category: sample_update_req("cat_ops", team_id),
         rollback_collapsed: Some(false),
         rollback_display_name: None,
+        rollback_sorting: None,
         origin: CategoryUpdateOrigin::Collapse,
     })
 }
@@ -241,6 +243,98 @@ async fn create_and_delete_category_share_fifo_queue_and_map_quota_errors() -> T
         second_act,
         Action::Workspace(WorkspaceAction::CategoryDeleted { category_id, .. })
             if category_id == "cat_1"
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn show_unread_section_shares_fifo_queue_with_category_mutations() -> TestResult {
+    let mut h = Harness::new().await?;
+    let team_id = Uuid::from_u128(701);
+    let sub = Subdomain::parse("acme")?;
+    let single_path = format!("PUT /api/v4/users/me/teams/{team_id}/channels/categories/cat_ops ");
+
+    spawn_category_task(&mut h.ctx, sample_single_task(sub.clone(), team_id));
+    let first_req = next_request(&h.listener).await?;
+    assert!(first_req.line.starts_with(&single_path));
+
+    spawn_category_task(
+        &mut h.ctx,
+        CategoryTask::SetShowUnreadSection(SetShowUnreadSectionParams {
+            generation: 1,
+            subdomain: sub,
+            team_id,
+            user_id: Uuid::from_u128(703),
+            enabled: true,
+            previous: false,
+        }),
+    );
+    assert_no_next_request(
+        &h.listener,
+        "show_unread_section update overtook in-flight category mutation",
+    )
+    .await;
+
+    let cat_json =
+        json!({"id": "cat_ops", "type": "custom", "display_name": "Ops", "collapsed": true});
+    first_req.respond("200 OK", cat_json).await?;
+    let pref_req = next_request(&h.listener).await?;
+    assert!(
+        pref_req
+            .line
+            .starts_with("PUT /api/v4/users/me/preferences ")
+    );
+    pref_req.respond("200 OK", json!({"status": "OK"})).await?;
+
+    let first_act = timeout(WAIT, h.rx.recv())
+        .await?
+        .ok_or("missing CategoryUpdated")?;
+    let second_act = timeout(WAIT, h.rx.recv())
+        .await?
+        .ok_or("missing ShowUnreadSectionUpdated")?;
+    assert!(matches!(
+        first_act,
+        Action::Workspace(WorkspaceAction::CategoryUpdated { .. })
+    ));
+    assert!(matches!(
+        second_act,
+        Action::Workspace(WorkspaceAction::ShowUnreadSectionUpdated { enabled: true, .. })
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn mark_channels_read_hits_batch_endpoint_and_emits_action() -> TestResult {
+    let mut h = Harness::new().await?;
+    let ch1 = Uuid::from_u128(801);
+    super::mark_all_read_task::spawn_mark_channels_read(
+        &h.ctx,
+        MarkChannelsReadParams {
+            generation: 1,
+            subdomain: Subdomain::parse("acme")?,
+            category_title: "Channels".to_owned(),
+            channel_ids: vec![ch1],
+        },
+    );
+    let mark_req = next_request(&h.listener).await?;
+    assert!(
+        mark_req
+            .line
+            .starts_with("POST /api/v4/channels/members/me/mark_read ")
+    );
+    mark_req
+        .respond(
+            "200 OK",
+            json!({"status": "OK", "last_viewed_at_times": {}}),
+        )
+        .await?;
+    let mark_act = timeout(WAIT, h.rx.recv())
+        .await?
+        .ok_or("missing ChannelsMarkedRead")?;
+    assert!(matches!(
+        mark_act,
+        Action::Workspace(WorkspaceAction::ChannelsMarkedRead { channel_ids, .. })
+            if channel_ids == vec![ch1]
     ));
     Ok(())
 }

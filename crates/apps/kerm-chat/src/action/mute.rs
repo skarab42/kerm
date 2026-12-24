@@ -1,6 +1,9 @@
 //! Channel and custom sidebar category mute/unmute command and state transitions.
 
-use kerm_chat_api::{UpdateChannelNotifyPropsRequest, models::channel::ChannelCategory};
+use kerm_chat_api::{
+    UpdateChannelNotifyPropsRequest,
+    models::channel::{CategorySorting, ChannelCategory},
+};
 use kerm_chat_core::{
     lookup::channel_display_label as core_channel_display_label,
     sidebar::{
@@ -164,6 +167,7 @@ fn build_category_update_effect(
             category: request,
             rollback_collapsed,
             rollback_display_name: None,
+            rollback_sorting: None,
             origin,
         },
     )))
@@ -180,7 +184,8 @@ pub(super) fn apply_category_updated(
         return Vec::new();
     }
     let muted = updated.muted;
-    let label = sanitize_terminal_text(&updated.display_name);
+    let sorting = updated.sorting;
+    let label = super::category_ops::category_kind_label(&updated.kind, &updated.display_name);
     apply_confirmed_category_update(&mut state.categories, updated);
     state.rebuild_sidebar();
     match origin {
@@ -199,16 +204,33 @@ pub(super) fn apply_category_updated(
             state.set_info(t!("category_crud.renamed", name = label.as_str()).into_owned());
             Vec::new()
         }
+        CategoryUpdateOrigin::Sort => {
+            let mode = super::category_ops::sorting_label(sorting);
+            state.set_info(
+                t!(
+                    "category_ops.sorted",
+                    category = label.as_str(),
+                    mode = mode.as_str()
+                )
+                .into_owned(),
+            );
+            Vec::new()
+        }
         CategoryUpdateOrigin::Collapse => Vec::new(),
     }
 }
 
-/// Rolls back an optimistic sidebar category collapse or rename when `PUT .../categories/:id` fails.
+/// Rolls back an optimistic sidebar category collapse, rename, or sort when
+/// `PUT .../categories/:id` fails.
 pub(super) fn apply_category_update_failed(
     state: &mut AppState,
     generation: u64,
     category_id: &str,
-    (rollback_collapsed, rollback_display_name): (Option<bool>, Option<String>),
+    (rollback_collapsed, rollback_display_name, rollback_sorting): (
+        Option<bool>,
+        Option<String>,
+        Option<CategorySorting>,
+    ),
     message: String,
 ) -> Vec<Effect> {
     if generation != state.workspace_generation {
@@ -222,6 +244,10 @@ pub(super) fn apply_category_update_failed(
         }
         if let Some(prev_name) = rollback_display_name {
             existing.display_name = prev_name;
+            changed = true;
+        }
+        if let Some(prev_sorting) = rollback_sorting {
+            existing.sorting = prev_sorting;
             changed = true;
         }
     }

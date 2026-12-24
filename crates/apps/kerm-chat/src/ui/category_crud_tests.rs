@@ -115,8 +115,8 @@ fn help_modal_shows_category_crud_bindings_and_fits_80x24_in_en_and_fr()
             state.open_overlay(Overlay::Help);
             let text = render_app_to_string(&state, 80, 24)?;
             assert!(
-                text.contains(expected_crud),
-                "missing category CRUD keys ({preset:?}, {locale}):\n{text}"
+                text.contains(expected_crud) && text.contains("s/R/u") && text.contains("/unreads"),
+                "missing category CRUD/ops keys ({preset:?}, {locale}):\n{text}"
             );
             if preset != KeymapPreset::Vscode {
                 assert!(

@@ -1,9 +1,6 @@
 //! Pure, UI-agnostic sidebar category mutation planners, preference helpers, and state updaters.
 
-use kerm_app::{
-    fuzzy::{FuzzyMatcher, FuzzyQuery},
-    sanitize_display_text,
-};
+use kerm_app::sanitize_display_text;
 use kerm_chat_api::models::{
     channel::{Channel, ChannelCategory, ChannelType, UpdateChannelCategoryRequest},
     user::UserPreference,
@@ -232,39 +229,7 @@ pub fn resolve_move_target<'a>(
     targets: &'a [MoveTarget],
     raw_query: &str,
 ) -> Option<&'a MoveTarget> {
-    let needle = raw_query.trim();
-    if needle.is_empty() {
-        return None;
-    }
-    let lower = needle.to_lowercase();
-    let alias_kind = match lower.as_str() {
-        "favorites" | "favorite" | "fav" => Some("favorites"),
-        "channels" | "channel" => Some("channels"),
-        "direct_messages" | "direct messages" | "dms" | "dm" => Some("direct_messages"),
-        _ => None,
-    };
-    if let Some(kind) = alias_kind
-        && let Some(target) = targets.iter().find(|t| t.kind == kind)
-    {
-        return Some(target);
-    }
-    if let Some(exact) = targets
-        .iter()
-        .find(|t| t.display_name.to_lowercase() == lower || t.kind.eq_ignore_ascii_case(needle))
-    {
-        return Some(exact);
-    }
-    let query = FuzzyQuery::new(needle);
-    let mut matcher = FuzzyMatcher::new();
-    targets
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, target)| {
-            let score = matcher.score_any(&[&target.display_name, &target.kind], &query)?;
-            Some(((score, std::cmp::Reverse(idx)), target))
-        })
-        .max_by_key(|(rank, _)| *rank)
-        .map(|(_, target)| target)
+    super::resolve::resolve_by_kind_and_name(targets, raw_query, |t| (&t.kind, &t.display_name))
 }
 
 /// Applies planned [`UpdateChannelCategoryRequest`]s optimistically to `categories` in place.

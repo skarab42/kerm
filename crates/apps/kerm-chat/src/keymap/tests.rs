@@ -1757,5 +1757,18 @@ fn sidebar_category_crud_bindings_match_all_presets() {
                 DispatchOutcome::Matched(ChatSidebarAction::DeleteCategory)
             );
         }
+        assert_eq!(
+            km.sidebar.dispatch(key(KeyCode::Char('s'))),
+            DispatchOutcome::Matched(ChatSidebarAction::SortCategory)
+        );
+        assert_eq!(
+            km.sidebar
+                .dispatch(KeyEvent::new(KeyCode::Char('R'), KeyModifiers::SHIFT)),
+            DispatchOutcome::Matched(ChatSidebarAction::MarkCategoryRead)
+        );
+        assert_eq!(
+            km.sidebar.dispatch(key(KeyCode::Char('u'))),
+            DispatchOutcome::Matched(ChatSidebarAction::ToggleUnreadsSection)
+        );
     }
 }

@@ -1,9 +1,13 @@
 //! Asynchronous serialized sidebar category CRUD, batch-update, and reorder task spawner.
 
-use kerm_chat_api::{ChatClient, Subdomain, models::channel::ChannelCategory};
+use kerm_chat_api::{
+    ChatClient, Subdomain,
+    models::channel::{CategorySorting, ChannelCategory},
+};
 use kerm_chat_core::loader::{
     LoadError, LoadErrorKind, LoadErrorReason, create_channel_category, delete_channel_category,
-    update_channel_categories, update_channel_category, update_channel_category_order,
+    set_show_unread_section, update_channel_categories, update_channel_category,
+    update_channel_category_order,
 };
 use rust_i18n::t;
 use uuid::Uuid;
@@ -13,7 +17,7 @@ use crate::action::{
     Action, WorkspaceAction,
     params::{
         CategoriesUpdateParams, CategoryOrderUpdateParams, CategoryUpdateParams,
-        CreateCategoryParams, DeleteCategoryParams,
+        CreateCategoryParams, DeleteCategoryParams, SetShowUnreadSectionParams,
     },
 };
 
@@ -26,6 +30,7 @@ pub(super) enum CategoryTask {
     UpdateOne(CategoryUpdateParams),
     UpdateMany(CategoriesUpdateParams),
     Reorder(CategoryOrderUpdateParams),
+    SetShowUnreadSection(SetShowUnreadSectionParams),
 }
 
 impl CategoryTask {
@@ -36,6 +41,7 @@ impl CategoryTask {
             Self::UpdateOne(p) => (p.subdomain.clone(), p.team_id),
             Self::UpdateMany(p) => (p.subdomain.clone(), p.team_id),
             Self::Reorder(p) => (p.subdomain.clone(), p.team_id),
+            Self::SetShowUnreadSection(p) => (p.subdomain.clone(), p.team_id),
         }
     }
 }
@@ -53,9 +59,15 @@ enum CategoryRollback {
         category_id: String,
         rollback_collapsed: Option<bool>,
         rollback_display_name: Option<String>,
+        rollback_sorting: Option<CategorySorting>,
     },
+    Sidebar(SidebarRollback),
+}
+
+enum SidebarRollback {
     Categories(Vec<ChannelCategory>),
     Order(Vec<String>),
+    ShowUnreadSection(bool),
 }
 
 /// Serializes category mutations (`POST .../categories`, `PUT .../categories/:id`,
@@ -96,14 +108,11 @@ fn rollback_to_action(
         CategoryRollback::Create {
             from_modal,
             quota_limit,
-        } => {
-            let formatted = format_create_error(err, quota_limit, message);
-            WorkspaceAction::CategoryCreateFailed {
-                generation,
-                from_modal,
-                message: formatted,
-            }
-        }
+        } => WorkspaceAction::CategoryCreateFailed {
+            generation,
+            from_modal,
+            message: format_create_error(err, quota_limit, message),
+        },
         CategoryRollback::Delete {
             rollback_categories,
             rollback_order,
@@ -117,25 +126,44 @@ fn rollback_to_action(
             category_id,
             rollback_collapsed,
             rollback_display_name,
+            rollback_sorting,
         } => WorkspaceAction::CategoryUpdateFailed {
             generation,
             category_id,
             rollback_collapsed,
             rollback_display_name,
+            rollback_sorting,
             message,
         },
-        CategoryRollback::Categories(rollback_categories) => {
+        CategoryRollback::Sidebar(rb) => rollback_sidebar_action(generation, rb, message),
+    }
+}
+
+fn rollback_sidebar_action(
+    generation: u64,
+    rollback: SidebarRollback,
+    message: String,
+) -> WorkspaceAction {
+    match rollback {
+        SidebarRollback::Categories(rollback_categories) => {
             WorkspaceAction::CategoriesUpdateFailed {
                 generation,
                 rollback_categories,
                 message,
             }
         }
-        CategoryRollback::Order(rollback_order) => WorkspaceAction::CategoryOrderUpdateFailed {
+        SidebarRollback::Order(rollback_order) => WorkspaceAction::CategoryOrderUpdateFailed {
             generation,
             rollback_order,
             message,
         },
+        SidebarRollback::ShowUnreadSection(previous) => {
+            WorkspaceAction::ShowUnreadSectionUpdateFailed {
+                generation,
+                previous,
+                message,
+            }
+        }
     }
 }
 
@@ -158,15 +186,10 @@ async fn run_category_task(
         CategoryTask::Delete(p) => run_category_delete(api, p).await,
         CategoryTask::UpdateOne(p) => run_category_update_one(api, p).await,
         CategoryTask::UpdateMany(p) => {
+            let rb = CategoryRollback::Sidebar(SidebarRollback::Categories(p.rollback_categories));
             let categories = update_channel_categories(api, &p.subdomain, p.team_id, &p.categories)
                 .await
-                .map_err(|err| {
-                    (
-                        p.generation,
-                        err,
-                        CategoryRollback::Categories(p.rollback_categories),
-                    )
-                })?;
+                .map_err(|err| (p.generation, err, rb))?;
             Ok(WorkspaceAction::CategoriesUpdated {
                 generation: p.generation,
                 categories,
@@ -174,12 +197,23 @@ async fn run_category_task(
             })
         }
         CategoryTask::Reorder(p) => {
+            let rb = CategoryRollback::Sidebar(SidebarRollback::Order(p.rollback_order));
             let order = update_channel_category_order(api, &p.subdomain, p.team_id, &p.order)
                 .await
-                .map_err(|err| (p.generation, err, CategoryRollback::Order(p.rollback_order)))?;
+                .map_err(|err| (p.generation, err, rb))?;
             Ok(WorkspaceAction::CategoryOrderUpdated {
                 generation: p.generation,
                 order,
+            })
+        }
+        CategoryTask::SetShowUnreadSection(p) => {
+            let rb = CategoryRollback::Sidebar(SidebarRollback::ShowUnreadSection(p.previous));
+            set_show_unread_section(api, &p.subdomain, p.user_id, p.enabled)
+                .await
+                .map_err(|err| (p.generation, err, rb))?;
+            Ok(WorkspaceAction::ShowUnreadSectionUpdated {
+                generation: p.generation,
+                enabled: p.enabled,
             })
         }
     }
@@ -235,6 +269,7 @@ async fn run_category_update_one(
                     category_id,
                     rollback_collapsed: p.rollback_collapsed,
                     rollback_display_name: p.rollback_display_name,
+                    rollback_sorting: p.rollback_sorting,
                 },
             )
         })?;

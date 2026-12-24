@@ -6,6 +6,9 @@ mod broadcast_confirm_tests;
 mod category_crud;
 #[cfg(test)]
 mod category_crud_tests;
+mod category_ops;
+#[cfg(test)]
+mod category_ops_tests;
 mod channel_notify;
 mod composer;
 #[cfg(test)]

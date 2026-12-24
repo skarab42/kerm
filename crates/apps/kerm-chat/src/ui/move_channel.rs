@@ -21,6 +21,56 @@ use crate::{
 
 const MODAL_WIDTH: u16 = 52;
 
+/// Shared layout spec for a centered simple list picker modal (`Move to…`, `Sort category`).
+pub(super) struct SimplePickerModalSpec<'a> {
+    pub width: u16,
+    pub height: u16,
+    pub title: &'a str,
+    pub selected: usize,
+    pub len: usize,
+    pub confirm_label: &'a str,
+}
+
+/// Renders a centered rounded simple list picker modal with windowed rows and confirm/cancel footer.
+pub(super) fn render_simple_picker_modal(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    spec: &SimplePickerModalSpec<'_>,
+    build_lines: impl FnOnce(std::ops::Range<usize>, usize) -> Vec<Line<'static>>,
+) {
+    let frame_areas = render_modal_frame(
+        frame,
+        area,
+        (spec.width, spec.height),
+        spec.title,
+        &state.theme,
+    );
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Min(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+        ])
+        .split(frame_areas.inner);
+    let (start, end) = list_window(spec.selected, spec.len, usize::from(chunks[0].height));
+    state.layout.set(crate::state::LayoutRegions {
+        overlay_modal: frame_areas.outer,
+        overlay_list: chunks[0],
+        overlay_list_offset: start,
+        ..state.layout.get()
+    });
+    let lines = build_lines(start..end, usize::from(chunks[0].width));
+    frame.render_widget(Paragraph::new(lines), chunks[0]);
+    render_modal_footer(
+        frame,
+        chunks[2],
+        &[("↵", spec.confirm_label), ("Esc", &t!("switcher.cancel"))],
+        state,
+    );
+}
+
 /// Renders the `Move to…` category picker modal centered over `area`.
 pub(super) fn render(
     frame: &mut Frame<'_>,
@@ -29,51 +79,21 @@ pub(super) fn render(
     modal: &MoveChannelModalState,
 ) {
     let rows = modal.targets.len().clamp(1, 10);
-    let modal_height = u16::try_from(rows.saturating_add(6)).unwrap_or(10);
     let title = modal_title(&modal.channel_label, area.width);
-    let frame_areas = render_modal_frame(
+    let confirm = t!("move_channel.confirm");
+    render_simple_picker_modal(
         frame,
         area,
-        (MODAL_WIDTH, modal_height),
-        &title,
-        &state.theme,
-    );
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Min(1),    // target category list
-            Constraint::Length(1), // breathing space
-            Constraint::Length(1), // footer hint
-        ])
-        .split(frame_areas.inner);
-
-    let (start, end) = list_window(
-        modal.selected,
-        modal.targets.len(),
-        usize::from(chunks[0].height),
-    );
-    state.layout.set(crate::state::LayoutRegions {
-        overlay_modal: frame_areas.outer,
-        overlay_list: chunks[0],
-        overlay_list_offset: start,
-        ..state.layout.get()
-    });
-
-    let lines = build_target_lines(
-        modal,
-        start..end,
-        usize::from(chunks[0].width),
-        &state.theme,
-    );
-    frame.render_widget(Paragraph::new(lines), chunks[0]);
-    render_modal_footer(
-        frame,
-        chunks[2],
-        &[
-            ("↵", &t!("move_channel.confirm")),
-            ("Esc", &t!("switcher.cancel")),
-        ],
         state,
+        &SimplePickerModalSpec {
+            width: MODAL_WIDTH,
+            height: u16::try_from(rows.saturating_add(6)).unwrap_or(10),
+            title: &title,
+            selected: modal.selected,
+            len: modal.targets.len(),
+            confirm_label: &confirm,
+        },
+        |window, width| build_target_lines(modal, window, width, &state.theme),
     );
 }
 
@@ -97,11 +117,16 @@ fn build_target_lines(
         .collect()
 }
 
+/// Truncates a modal title to fit within `modal_width.min(area_width)` minus border/padding.
+pub(super) fn truncated_modal_title(raw_title: &str, modal_width: u16, area_width: u16) -> String {
+    let budget = usize::from(modal_width.min(area_width)).saturating_sub(6);
+    truncate_to_width(raw_title, budget)
+}
+
 fn modal_title(channel_label: &str, area_width: u16) -> String {
     let channel_name = sanitize_terminal_text(channel_label);
-    let raw_title = t!("move_channel.title", channel = channel_name.as_str()).into_owned();
-    let title_budget = usize::from(MODAL_WIDTH.min(area_width)).saturating_sub(6);
-    truncate_to_width(&raw_title, title_budget)
+    let raw_title = t!("move_channel.title", channel = channel_name.as_str());
+    truncated_modal_title(&raw_title, MODAL_WIDTH, area_width)
 }
 
 fn target_row_line(

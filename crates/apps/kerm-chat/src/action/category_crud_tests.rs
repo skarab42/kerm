@@ -231,17 +231,16 @@ fn rename_category_optimistically_updates_rolls_back_and_confirms() {
             category_id: "cat_ops".to_owned(),
             rollback_collapsed: None,
             rollback_display_name: Some("Ops".to_owned()),
+            rollback_sorting: None,
             message: "Server error".to_owned(),
         }),
     );
-    assert_eq!(
-        state
-            .categories
-            .iter()
-            .find(|c| c.id == "cat_ops")
-            .map(|c| c.display_name.as_str()),
-        Some("Ops")
-    );
+    let ops_name = state
+        .categories
+        .iter()
+        .find(|c| c.id == "cat_ops")
+        .map(|c| c.display_name.as_str());
+    assert_eq!(ops_name, Some("Ops"));
     assert!(
         matches!(&state.banner, Some(b) if b.kind == BannerKind::Error && b.text == "Server error")
     );

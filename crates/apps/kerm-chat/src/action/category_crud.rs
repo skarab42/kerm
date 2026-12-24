@@ -285,6 +285,7 @@ fn commit_category_rename(
             category: request,
             rollback_collapsed: None,
             rollback_display_name: Some(previous_name),
+            rollback_sorting: None,
             origin: CategoryUpdateOrigin::Rename,
         },
     ))]

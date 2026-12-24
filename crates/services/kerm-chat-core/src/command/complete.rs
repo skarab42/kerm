@@ -1,5 +1,7 @@
 //! Domain chat slash-command argument completion built on `kerm-app`'s fuzzy engine.
 
+mod category;
+
 use std::cmp::Reverse;
 
 pub use kerm_app::SlashCompletion;
@@ -9,6 +11,7 @@ use kerm_app::{
 };
 use kerm_chat_api::models::user::PresenceState;
 
+use self::category::complete_category_arg;
 use super::{
     COMMAND_SPECS, ServerCommand,
     server::{collides_with_local, is_hidden_from_autocomplete},
@@ -167,6 +170,9 @@ pub fn complete_domain_arg(
         "/mute" | "/unmute" => complete_mute_arg(cmd, arg, ctx),
         "/fav" | "/favorite" => complete_fav_arg(cmd, arg, ctx),
         "/category" => complete_category_arg(arg, ctx),
+        "/unreads" => complete_from_list(["on", "off"].into_iter(), arg, "", |v| {
+            format!("/unreads {v}")
+        }),
         "/attach" | "/upload" => crate::attachments::complete_attach_candidates(cmd, arg),
         _ => complete_server_command_hint(cmd, arg, ctx.server_commands),
     }
@@ -234,68 +240,6 @@ fn complete_fav_arg(cmd: &str, arg: &str, ctx: &CompletionContext<'_>) -> Vec<Sl
         arg.trim_start_matches(['#', '@']),
         "",
         |v| format!("{cmd} {v}"),
-    )
-}
-
-fn complete_category_arg(arg: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
-    if strip_keyword_prefix(arg, "create").is_some() {
-        return Vec::new();
-    }
-    if let Some(rest) = strip_keyword_prefix(arg, "rename") {
-        return complete_category_rename_arg(rest, ctx);
-    }
-    if let Some(rest) = strip_keyword_prefix(arg, "delete") {
-        return complete_from_list(ctx.categories.iter().map(String::as_str), rest, "", |v| {
-            format!("/category delete {v}")
-        });
-    }
-    if let Some(rest) = strip_keyword_prefix(arg, "move") {
-        return complete_category_move_arg(rest, ctx);
-    }
-    if arg.contains(char::is_whitespace) {
-        return Vec::new();
-    }
-    complete_from_list(
-        ["create", "rename", "delete", "move"].into_iter(),
-        arg,
-        "",
-        |v| format!("/category {v}"),
-    )
-}
-
-fn complete_category_rename_arg(rest: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
-    if rest.contains(char::is_whitespace) {
-        return Vec::new();
-    }
-    let needle = rest.trim_start_matches(['"', '\'']);
-    complete_from_list(ctx.categories.iter().map(String::as_str), needle, "", |v| {
-        if v.contains(char::is_whitespace) {
-            format!("/category rename \"{v}\" ")
-        } else {
-            format!("/category rename {v} ")
-        }
-    })
-}
-
-fn complete_category_move_arg(rest: &str, ctx: &CompletionContext<'_>) -> Vec<SlashCompletion> {
-    if let Some((ch_token, cat_query)) = rest.split_once(char::is_whitespace) {
-        return complete_from_list(
-            ["favorites", "channels", "direct_messages"]
-                .into_iter()
-                .chain(ctx.categories.iter().map(String::as_str)),
-            cat_query.trim_start(),
-            "",
-            |v| format!("/category move {ch_token} {v}"),
-        );
-    }
-    complete_from_list(
-        ctx.channels
-            .iter()
-            .chain(ctx.dm_users.iter())
-            .map(String::as_str),
-        rest.trim_start_matches(['#', '@']),
-        "",
-        |v| format!("/category move {v}"),
     )
 }
 
@@ -596,6 +540,8 @@ mod tests {
                 "/category rename",
                 "/category delete",
                 "/category move",
+                "/category sort",
+                "/category read",
             ]
         );
         assert_eq!(complete_slash("/category create New", &ctx), Vec::new());
@@ -620,5 +566,41 @@ mod tests {
             del.first().map(|c| c.insert.as_str()),
             Some("/category delete Project Alpha")
         );
+    }
+
+    #[test]
+    fn category_sort_read_and_unreads_completion_work() {
+        let ctx = CompletionContext {
+            channels: &["general".to_owned()],
+            dm_users: &[],
+            categories: &["Ops".to_owned(), "Project Alpha".to_owned()],
+            workspaces: &[],
+            server_commands: &[],
+        };
+        for (input, expected) in [
+            ("/category sort proj", "/category sort \"Project Alpha\" "),
+            (
+                "/category sort \"Project Alpha\" rec",
+                "/category sort \"Project Alpha\" recent",
+            ),
+            (
+                "/category sort channels alp",
+                "/category sort channels alpha",
+            ),
+            ("/category read unr", "/category read unreads"),
+            ("/category read op", "/category read Ops"),
+        ] {
+            assert_eq!(
+                complete_slash(input, &ctx)
+                    .first()
+                    .map(|c| c.insert.as_str()),
+                Some(expected)
+            );
+        }
+        let unreads: Vec<String> = complete_slash("/unreads ", &ctx)
+            .into_iter()
+            .map(|c| c.insert)
+            .collect();
+        assert_eq!(unreads, vec!["/unreads on", "/unreads off"]);
     }
 }

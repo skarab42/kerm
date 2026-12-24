@@ -37,6 +37,17 @@ pub enum ParsedInput {
     UnknownCommand(String),
 }
 
+/// Parsed argument for `/unreads [on|off]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnreadsArg {
+    /// No argument: toggle the top `UNREADS` section.
+    Toggle,
+    /// Explicit `on`/`off` (`true`/`false`/`1`/`0`) value.
+    Set(bool),
+    /// Unrecognized non-empty argument: display usage error.
+    Usage,
+}
+
 /// Supported UI-agnostic domain chat slash commands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SlashCommand {
@@ -59,8 +70,10 @@ pub enum SlashCommand {
     Unmute(Option<String>),
     /// `/fav [channel]` (alias `/favorite`) — toggle favorite status on the active or named channel.
     Favorite(Option<String>),
-    /// `/category <subcommand> ...` — manage sidebar categories (e.g. `move <channel> <category>`).
+    /// `/category <subcommand> ...` — manage sidebar categories (`create`, `rename`, `delete`, `move`, `sort`, `read`).
     Category(CategoryCommand),
+    /// `/unreads [on|off]` — toggle or set the optional top `UNREADS` sidebar section.
+    Unreads(UnreadsArg),
     /// `/search [query]` — open global workspace search (submitting `query` if provided).
     Search(Option<String>),
     /// `/saved` (alias `/flagged`) — open saved/flagged posts.
@@ -145,6 +158,7 @@ pub fn parse_input(raw: &str) -> ParsedInput {
                 "unmute" => SlashCommand::Unmute(opt_arg),
                 "fav" => SlashCommand::Favorite(opt_arg),
                 "category" => SlashCommand::Category(parse_category_args(args)),
+                "unreads" => SlashCommand::Unreads(parse_unreads_arg(args)),
                 "search" => SlashCommand::Search(opt_arg),
                 "saved" => SlashCommand::Saved,
                 "pin" => SlashCommand::Pin,
@@ -172,6 +186,15 @@ pub fn parse_input(raw: &str) -> ParsedInput {
 fn non_empty(input: &str) -> Option<String> {
     let trimmed = input.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+fn parse_unreads_arg(raw: &str) -> UnreadsArg {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" => UnreadsArg::Toggle,
+        "on" | "true" | "1" => UnreadsArg::Set(true),
+        "off" | "false" | "0" => UnreadsArg::Set(false),
+        _ => UnreadsArg::Usage,
+    }
 }
 
 fn parse_msg_args(args_raw: &str) -> SlashCommand {
@@ -375,5 +398,28 @@ mod tests {
         assert!(super::is_persistable_command(
             "/category move #general favorites"
         ));
+    }
+
+    #[test]
+    fn parses_unreads_command_and_marks_it_persistable() {
+        assert_eq!(
+            parse_input("/unreads"),
+            ParsedInput::Command(SlashCommand::Unreads(super::UnreadsArg::Toggle))
+        );
+        assert_eq!(
+            parse_input("/unreads on"),
+            ParsedInput::Command(SlashCommand::Unreads(super::UnreadsArg::Set(true)))
+        );
+        assert_eq!(
+            parse_input("  /UNREADS  OFF  "),
+            ParsedInput::Command(SlashCommand::Unreads(super::UnreadsArg::Set(false)))
+        );
+        assert_eq!(
+            parse_input("/unreads of"),
+            ParsedInput::Command(SlashCommand::Unreads(super::UnreadsArg::Usage))
+        );
+        assert!(super::is_persistable_command("/unreads"));
+        assert!(super::is_persistable_command("/unreads on"));
+        assert!(super::is_persistable_command("/unreads off"));
     }
 }

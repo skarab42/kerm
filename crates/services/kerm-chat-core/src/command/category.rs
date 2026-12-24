@@ -1,5 +1,7 @@
 //! Parsing for the `/category` sidebar category management slash command.
 
+use kerm_chat_api::models::channel::CategorySorting;
+
 use crate::sidebar::validate_category_name;
 
 /// Parsed subcommand for `/category <subcommand> ...`.
@@ -29,6 +31,18 @@ pub enum CategoryCommand {
         /// Target category query (standard alias or custom display name).
         category: String,
     },
+    /// `/category sort <category> <manual|alpha|recent>` — change a category's sort mode.
+    Sort {
+        /// Target category query (standard alias or custom display name; supports quotes).
+        target: String,
+        /// Requested sorting mode.
+        sorting: CategorySorting,
+    },
+    /// `/category read [category]` — mark all unread channels in a category/section as read.
+    Read {
+        /// Optional target section or category query (defaults to selected section / active category).
+        target: Option<String>,
+    },
     /// Missing or unrecognized subcommand/arguments; frontends should display usage help.
     Usage,
 }
@@ -37,10 +51,16 @@ pub enum CategoryCommand {
 #[must_use]
 pub fn parse_category_args(raw_args: &str) -> CategoryCommand {
     let trimmed = raw_args.trim();
+    if trimmed.eq_ignore_ascii_case("read") {
+        return CategoryCommand::Read { target: None };
+    }
     let Some((sub, rest)) = trimmed.split_once(char::is_whitespace) else {
         return CategoryCommand::Usage;
     };
     let rest = rest.trim();
+    if sub.eq_ignore_ascii_case("read") {
+        return parse_read_args(rest);
+    }
     if rest.is_empty() {
         return CategoryCommand::Usage;
     }
@@ -56,6 +76,9 @@ pub fn parse_category_args(raw_args: &str) -> CategoryCommand {
     if sub.eq_ignore_ascii_case("move") {
         return parse_move_args(rest);
     }
+    if sub.eq_ignore_ascii_case("sort") {
+        return parse_sort_args(rest);
+    }
     CategoryCommand::Usage
 }
 
@@ -67,21 +90,12 @@ fn parse_create_args(rest: &str) -> CategoryCommand {
 }
 
 fn parse_rename_args(rest: &str) -> CategoryCommand {
-    let Some((raw_target, raw_new)) = split_rename_pair(rest) else {
-        return CategoryCommand::Usage;
-    };
-    let target = raw_target.trim();
-    let new_raw = strip_matching_quotes(raw_new.trim());
-    let Some(new_name) = validate_category_name(new_raw) else {
-        return CategoryCommand::Usage;
-    };
-    if target.is_empty() {
-        return CategoryCommand::Usage;
-    }
-    CategoryCommand::Rename {
-        target: target.to_owned(),
-        new_name,
-    }
+    parse_target_and_value(rest, |raw_new| {
+        validate_category_name(strip_matching_quotes(raw_new.trim()))
+    })
+    .map_or(CategoryCommand::Usage, |(target, new_name)| {
+        CategoryCommand::Rename { target, new_name }
+    })
 }
 
 fn parse_delete_args(rest: &str) -> CategoryCommand {
@@ -108,16 +122,54 @@ fn parse_move_args(rest: &str) -> CategoryCommand {
     }
 }
 
-fn split_rename_pair(rest: &str) -> Option<(&str, &str)> {
+fn parse_sort_args(rest: &str) -> CategoryCommand {
+    parse_target_and_value(rest, |raw_mode| {
+        match raw_mode.trim().to_ascii_lowercase().as_str() {
+            "manual" | "default" => Some(CategorySorting::Manual),
+            "alpha" | "alphabetical" => Some(CategorySorting::Alphabetical),
+            "recent" | "recency" => Some(CategorySorting::Recent),
+            _ => None,
+        }
+    })
+    .map_or(CategoryCommand::Usage, |(target, sorting)| {
+        CategoryCommand::Sort { target, sorting }
+    })
+}
+
+fn parse_read_args(rest: &str) -> CategoryCommand {
+    let target = strip_matching_quotes(rest).trim();
+    CategoryCommand::Read {
+        target: (!target.is_empty()).then(|| target.to_owned()),
+    }
+}
+
+fn parse_target_and_value<T>(
+    rest: &str,
+    parse_rhs: impl FnOnce(&str) -> Option<T>,
+) -> Option<(String, T)> {
+    let (raw_target, rhs) = split_quoted_target_pair(rest, false)?;
+    let target = raw_target.trim();
+    if target.is_empty() {
+        return None;
+    }
+    Some((target.to_owned(), parse_rhs(rhs)?))
+}
+
+pub(super) fn split_quoted_target_pair(rest: &str, keep_quotes: bool) -> Option<(&str, &str)> {
     let first = rest.chars().next()?;
     if first == '"' || first == '\'' {
         let after_open = &rest[first.len_utf8()..];
         let close_idx = after_open.find(first)?;
-        let target = &after_open[..close_idx];
-        let tail = &after_open[close_idx + first.len_utf8()..];
+        let token_end = first.len_utf8() + close_idx + first.len_utf8();
+        let tail = &rest[token_end..];
         if !tail.starts_with(char::is_whitespace) {
             return None;
         }
+        let target = if keep_quotes {
+            &rest[..token_end]
+        } else {
+            &after_open[..close_idx]
+        };
         return Some((target, tail.trim_start()));
     }
     let (target, tail) = rest.split_once(char::is_whitespace)?;
@@ -138,6 +190,8 @@ fn strip_matching_quotes(s: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use kerm_chat_api::models::channel::CategorySorting;
+
     use super::{CategoryCommand, parse_category_args};
 
     #[test]
@@ -256,6 +310,11 @@ mod tests {
             "move",
             "move #general",
             "move #general   ",
+            "sort",
+            "sort Ops",
+            "sort Ops unknown",
+            r#"sort "" alpha"#,
+            r#"sort "Ops & Alerts""#,
             "unknown a b",
         ] {
             assert_eq!(
@@ -264,5 +323,68 @@ mod tests {
                 "raw={raw:?}"
             );
         }
+    }
+
+    #[test]
+    fn parses_category_sort_subcommand() {
+        for (raw, target, sorting) in [
+            (
+                "sort channels alpha",
+                "channels",
+                CategorySorting::Alphabetical,
+            ),
+            (
+                r#"SORT "Ops & Alerts" recency"#,
+                "Ops & Alerts",
+                CategorySorting::Recent,
+            ),
+            (
+                "sort 'Project Alpha' default",
+                "Project Alpha",
+                CategorySorting::Manual,
+            ),
+            (
+                "sort favorites manual",
+                "favorites",
+                CategorySorting::Manual,
+            ),
+            (
+                "sort dms alphabetical",
+                "dms",
+                CategorySorting::Alphabetical,
+            ),
+        ] {
+            assert_eq!(
+                parse_category_args(raw),
+                CategoryCommand::Sort {
+                    target: target.to_owned(),
+                    sorting,
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn parses_category_read_subcommand() {
+        assert_eq!(
+            parse_category_args("read"),
+            CategoryCommand::Read { target: None }
+        );
+        assert_eq!(
+            parse_category_args("  READ  "),
+            CategoryCommand::Read { target: None }
+        );
+        assert_eq!(
+            parse_category_args("read channels"),
+            CategoryCommand::Read {
+                target: Some("channels".to_owned()),
+            }
+        );
+        assert_eq!(
+            parse_category_args(r#"read "Ops & Alerts""#),
+            CategoryCommand::Read {
+                target: Some("Ops & Alerts".to_owned()),
+            }
+        );
     }
 }

@@ -3,6 +3,7 @@
 mod appearance;
 mod broadcast_confirm;
 mod category_crud;
+mod category_ops;
 mod channel_notify;
 mod composer;
 mod dm_picker;
@@ -62,6 +63,7 @@ use uuid::Uuid;
 pub(crate) use self::{
     broadcast_confirm::{BroadcastConfirmState, BroadcastSendTarget, PendingBroadcastSend},
     category_crud::{CategoryDeleteConfirmState, CategoryInputModalState, CategoryInputMode},
+    category_ops::{CategoryMarkReadConfirmState, CategorySortModalState},
     channel_notify::ChannelNotifyState,
     dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey, DraftStore},

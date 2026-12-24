@@ -16,7 +16,7 @@ use crate::{
 const HELP_CMD_OVERRIDES: &[(&str, &str, Option<&str>)] = &[
     (
         "join",
-        "/join | /ws | /fav | /category",
+        "/join | /ws | /fav | /category | /unreads",
         Some("help_modal.cmd_join_ws"),
     ),
     ("msg", "/msg | /me | /meet", Some("help_modal.cmd_msg_me")),
@@ -100,9 +100,10 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
         &help_switcher_key_parts(km),
         "help_modal.key_switcher",
     );
-    push_help_group(
+    push_help_group_sep(
         &mut rows,
         &help_sidebar_category_key_parts(km),
+        "·",
         "help_modal.key_sidebar_categories",
     );
     push_help_group(&mut rows, &help_focus_key_parts(km), "help_modal.key_focus");
@@ -163,7 +164,7 @@ fn help_switcher_key_parts(km: &ChatKeymap) -> [Option<String>; 3] {
     ]
 }
 
-fn help_sidebar_category_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
+fn help_sidebar_category_key_parts(km: &ChatKeymap) -> [Option<String>; 5] {
     [
         join_slash(&[
             km.sidebar.primary_key(ChatSidebarAction::Mute),
@@ -178,6 +179,12 @@ fn help_sidebar_category_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
             km.sidebar.primary_key(ChatSidebarAction::CreateCategory),
             km.sidebar.primary_key(ChatSidebarAction::RenameCategory),
             km.sidebar.primary_key(ChatSidebarAction::DeleteCategory),
+        ]),
+        join_slash(&[
+            km.sidebar.primary_key(ChatSidebarAction::SortCategory),
+            km.sidebar.primary_key(ChatSidebarAction::MarkCategoryRead),
+            km.sidebar
+                .primary_key(ChatSidebarAction::ToggleUnreadsSection),
         ]),
         pair_key(
             km.sidebar.primary_key(ChatSidebarAction::ReorderCategoryUp),
@@ -281,6 +288,7 @@ fn help_command_rows() -> Vec<(String, String)> {
                     | "unmute"
                     | "fav"
                     | "category"
+                    | "unreads"
                     | "saved"
                     | "pin"
                     | "pins"

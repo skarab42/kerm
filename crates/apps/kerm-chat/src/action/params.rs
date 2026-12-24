@@ -1,9 +1,6 @@
 //! Parameter payload structs carried by TEA effect variants.
 
-use kerm_chat_api::{
-    PostPageCursor, Subdomain,
-    models::channel::{UpdateChannelCategoryRequest, UpdateChannelNotifyPropsRequest},
-};
+use kerm_chat_api::{PostPageCursor, Subdomain, models::channel::UpdateChannelNotifyPropsRequest};
 use kerm_chat_core::{domain::ThreadsFilter, drafts::DraftClearPolicy};
 use uuid::Uuid;
 
@@ -17,7 +14,8 @@ mod scheduled;
 pub(crate) use self::{
     category::{
         CategoriesUpdateOrigin, CategoriesUpdateParams, CategoryOrderUpdateParams,
-        CreateCategoryParams, DeleteCategoryParams,
+        CategoryUpdateOrigin, CategoryUpdateParams, CreateCategoryParams, DeleteCategoryParams,
+        MarkChannelsReadParams, SetShowUnreadSectionParams,
     },
     command::ExecuteCommandParams,
     dm::{CreateDirectChannelParams, SearchMentionUsersParams, SearchUsersParams},
@@ -218,36 +216,6 @@ pub(crate) struct ChannelNotifyPropsParams {
     pub(crate) request: UpdateChannelNotifyPropsRequest,
     /// Origin used to choose the confirmation banner and modal close behavior.
     pub(crate) origin: ChannelNotifyOrigin,
-}
-
-/// Distinguishes why a sidebar category update was initiated.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CategoryUpdateOrigin {
-    /// User toggled or set mute via `m` or `/mute` / `/unmute`.
-    Mute,
-    /// User toggled, folded, or auto-expanded a collapsible category section.
-    Collapse,
-    /// User renamed a custom category via `r`/`F2` or `/category rename`.
-    Rename,
-}
-
-/// Parameters for updating a sidebar category's `collapsed`, `muted`, or `display_name` state.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct CategoryUpdateParams {
-    /// Workspace generation fencing counter.
-    pub(crate) generation: u64,
-    /// Target workspace subdomain.
-    pub(crate) subdomain: Subdomain,
-    /// Active team ID.
-    pub(crate) team_id: Uuid,
-    /// Updated category payload.
-    pub(crate) category: UpdateChannelCategoryRequest,
-    /// Previous `collapsed` value to restore on failure (`Some` only for optimistic collapse).
-    pub(crate) rollback_collapsed: Option<bool>,
-    /// Previous `display_name` to restore on failure (`Some` only for optimistic rename).
-    pub(crate) rollback_display_name: Option<String>,
-    /// Origin used to decide whether a confirmation banner is shown.
-    pub(crate) origin: CategoryUpdateOrigin,
 }
 
 /// Parameters for upserting a server-synced channel or thread draft.

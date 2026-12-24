@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use kerm_chat_api::models::{
-    channel::{ChannelCategory, UpdateChannelNotifyPropsRequest},
+    channel::{CategorySorting, ChannelCategory, UpdateChannelNotifyPropsRequest},
     command::CommandResponse,
     conference::Conference,
     draft::Draft,
@@ -114,6 +114,7 @@ pub(crate) enum WorkspaceAction {
         category_id: String,
         rollback_collapsed: Option<bool>,
         rollback_display_name: Option<String>,
+        rollback_sorting: Option<CategorySorting>,
         message: String,
     },
     CategoryDeleted {
@@ -144,6 +145,24 @@ pub(crate) enum WorkspaceAction {
     CategoryOrderUpdateFailed {
         generation: u64,
         rollback_order: Vec<String>,
+        message: String,
+    },
+    ChannelsMarkedRead {
+        generation: u64,
+        category_title: String,
+        channel_ids: Vec<Uuid>,
+    },
+    ChannelsMarkReadFailed {
+        generation: u64,
+        message: String,
+    },
+    ShowUnreadSectionUpdated {
+        generation: u64,
+        enabled: bool,
+    },
+    ShowUnreadSectionUpdateFailed {
+        generation: u64,
+        previous: bool,
         message: String,
     },
     CommandExecuted {

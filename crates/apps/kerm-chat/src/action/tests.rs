@@ -72,7 +72,7 @@ fn thread_composer_text(state: &AppState) -> Option<String> {
         .map(|t| t.composer.lines().join("\n"))
 }
 
-fn seeded_chat_state() -> Result<(AppState, Uuid, Uuid, Uuid), serde_json::Error> {
+pub(super) fn seeded_chat_state() -> Result<(AppState, Uuid, Uuid, Uuid), serde_json::Error> {
     let mut state = AppState::new(ThemePreset::Charm);
     let srv_a: Server = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440000","name":"acme","display_name":"Acme Corp","team_id":"550e8400-e29b-41d4-a716-446655440000"}"#,
@@ -6188,6 +6188,7 @@ fn server_collapsed_category_renders_collapsed_and_rolls_back_on_put_failure()
             category_id: "cat_ch".to_owned(),
             rollback_collapsed: Some(true),
             rollback_display_name: None,
+            rollback_sorting: None,
             message: "network error".to_owned(),
         })
     };
@@ -6220,6 +6221,7 @@ fn category_update_failure_does_not_clobber_concurrent_field()
             category_id: "custom_1".to_owned(),
             rollback_collapsed: None,
             rollback_display_name: None,
+            rollback_sorting: None,
             message: "mute failed".to_owned(),
         }),
     );
@@ -6233,6 +6235,7 @@ fn category_update_failure_does_not_clobber_concurrent_field()
             category_id: "custom_1".to_owned(),
             rollback_collapsed: Some(false),
             rollback_display_name: None,
+            rollback_sorting: None,
             message: "collapse failed".to_owned(),
         }),
     );

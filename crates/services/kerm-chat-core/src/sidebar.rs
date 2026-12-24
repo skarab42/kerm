@@ -3,6 +3,7 @@
 pub mod manage;
 pub mod mute;
 pub mod pagination;
+pub mod resolve;
 pub mod sections;
 
 use std::{
@@ -38,6 +39,7 @@ pub use self::{
         first_newly_revealed_row, push_sidebar_sections, required_section_limit_for_channel,
         section_visible_limit, visible_channel_rows_in_section,
     },
+    resolve::{resolve_category_by_query, resolve_section_by_query},
     sections::{
         CUSTOM_SECTION_PREFIX, CategoryCollapseChange, ChannelSection, SECTION_CHANNELS,
         SECTION_DIRECT_MESSAGES, SECTION_FAVORITES, SECTION_MUTED, SECTION_UNREADS,
