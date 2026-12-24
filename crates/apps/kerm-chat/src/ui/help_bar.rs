@@ -1,24 +1,26 @@
 //! Responsive key-hint help bar and modal footer builder driven by the active [`ChatKeymap`].
 
 mod message_hints;
+mod sidebar_hints;
 
 pub(crate) use kerm_tui::build_help_bar_line;
 use kerm_tui::{CommonGlobalAction, build_responsive_help_bar, modal_footer_esc_rect};
 use ratatui::{Frame, layout::Rect, widgets::Paragraph};
 use rust_i18n::t;
 
-use self::message_hints::{selected_message_help_entries, selected_post_for_help};
+use self::{
+    message_hints::{selected_message_help_entries, selected_post_for_help},
+    sidebar_hints::{sidebar_drop_priority, sidebar_help_entries},
+};
 use crate::{
-    keymap::{
-        ChatComposerAction, ChatGlobalAction, ChatKeymap, ChatMessagesAction, ChatSidebarAction,
-    },
-    state::{AppState, DraftsTab, FocusPane, SidebarMuteTarget},
+    keymap::{ChatComposerAction, ChatGlobalAction, ChatKeymap, ChatMessagesAction},
+    state::{AppState, DraftsTab, FocusPane},
 };
 
 /// Renders the bottom help bar, adapting spacing and optional items to `area.width`.
 pub(super) fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let entries = help_bar_entries(state);
-    let drop_keys = global_drop_priority(&state.keymap);
+    let drop_keys = help_bar_drop_priority(state);
     let drop_refs: Vec<&str> = drop_keys.iter().map(String::as_str).collect();
     let bindings: Vec<(&str, &str)> = entries
         .iter()
@@ -28,8 +30,9 @@ pub(super) fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppStat
     frame.render_widget(Paragraph::new(line), area);
 }
 
-fn global_drop_priority(km: &ChatKeymap) -> Vec<String> {
-    [
+fn help_bar_drop_priority(state: &AppState) -> Vec<String> {
+    let km = &state.keymap;
+    let mut keys: Vec<String> = [
         km.composer.primary_key(ChatComposerAction::ScheduleMessage),
         km.common.global.primary_key(CommonGlobalAction::FocusNext),
         km.common.global.primary_key(CommonGlobalAction::Quit),
@@ -38,7 +41,11 @@ fn global_drop_priority(km: &ChatKeymap) -> Vec<String> {
     ]
     .into_iter()
     .flatten()
-    .collect()
+    .collect();
+    if state.focus == FocusPane::Sidebar {
+        keys.extend(sidebar_drop_priority(km));
+    }
+    keys
 }
 
 fn help_bar_entries(state: &AppState) -> Vec<(String, String)> {
@@ -113,45 +120,6 @@ fn composer_help_entries(km: &ChatKeymap, in_thread: bool) -> Vec<(String, Strin
             km.common.global.primary_key(CommonGlobalAction::Dismiss),
             "help.close",
         );
-    }
-    items
-}
-
-fn sidebar_help_entries(state: &AppState) -> Vec<(String, String)> {
-    let km = &state.keymap;
-    let mut items = Vec::new();
-    push_key(
-        &mut items,
-        pair_key(
-            km.sidebar.primary_key(ChatSidebarAction::MoveUp),
-            km.sidebar.primary_key(ChatSidebarAction::MoveDown),
-        ),
-        "help.nav",
-    );
-    push_key(
-        &mut items,
-        km.sidebar.primary_key(ChatSidebarAction::Confirm),
-        "help.open",
-    );
-    push_key(
-        &mut items,
-        km.sidebar.primary_key(ChatSidebarAction::FocusComposer),
-        "help.write",
-    );
-    if let Some(muted) = selected_sidebar_mute_state(state) {
-        push_key(
-            &mut items,
-            km.sidebar.primary_key(ChatSidebarAction::Mute),
-            if muted { "help.unmute" } else { "help.mute" },
-        );
-        if state.selected_channel_id().is_some() {
-            push_key(
-                &mut items,
-                km.sidebar
-                    .primary_key(ChatSidebarAction::ChannelNotifications),
-                "help.notify",
-            );
-        }
     }
     items
 }
@@ -251,15 +219,6 @@ fn thread_idle_help_entries(km: &ChatKeymap) -> Vec<(String, String)> {
         "help.close",
     );
     items
-}
-
-fn selected_sidebar_mute_state(state: &AppState) -> Option<bool> {
-    state
-        .selected_sidebar_mute_target()
-        .map(|target| match target {
-            SidebarMuteTarget::Channel { muted, .. }
-            | SidebarMuteTarget::Category { muted, .. } => muted,
-        })
 }
 
 fn push_key(items: &mut Vec<(String, String)>, key: Option<String>, i18n_key: &str) {

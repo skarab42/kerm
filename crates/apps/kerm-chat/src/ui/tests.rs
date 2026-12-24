@@ -3726,3 +3726,248 @@ fn overlay_banner_leaves_no_stray_workspace_remnants_behind_small_modal()
     );
     Ok(())
 }
+
+fn build_numbered_channel_and_member(
+    idx: u128,
+    msg_root: u64,
+    muted: bool,
+) -> Result<(Channel, kerm_chat_api::models::channel::ChannelMember), serde_json::Error> {
+    let id = Uuid::from_u128(idx);
+    let ch: Channel = serde_json::from_value(serde_json::json!({
+        "id": id, "team_id": Uuid::from_u128(100), "type": "O",
+        "display_name": format!("chan-{idx:02}"), "name": format!("chan-{idx:02}"),
+        "total_msg_count": 5, "total_msg_count_root": 5,
+    }))?;
+    let notify = if muted {
+        serde_json::json!({ "mark_unread": "mention" })
+    } else {
+        serde_json::json!({})
+    };
+    let member = serde_json::from_value(serde_json::json!({
+        "channel_id": id, "user_id": Uuid::from_u128(99),
+        "msg_count": msg_root, "msg_count_root": msg_root, "notify_props": notify,
+    }))?;
+    Ok((ch, member))
+}
+
+fn setup_contextual_sidebar_state() -> Result<AppState, Box<dyn std::error::Error>> {
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
+    state.load_status = LoadStatus::Ready;
+    state.focus = FocusPane::Sidebar;
+    state.show_unread_section = true;
+
+    for i in 1..=20_u128 {
+        let (ch, member) =
+            build_numbered_channel_and_member(i, if i == 1 { 2 } else { 5 }, i == 3)?;
+        state.members.insert(ch.id, member);
+        state.channels.push(ch);
+    }
+    let regular_ids: Vec<Uuid> = state.channels[4..].iter().map(|c| c.id).collect();
+    state.categories = serde_json::from_value(serde_json::json!([
+        {"id": "fav-1", "type": "favorites", "display_name": "Favorites", "channel_ids": [Uuid::from_u128(2)], "muted": false},
+        {"id": "cat-ops", "type": "custom", "display_name": "Ops", "channel_ids": [Uuid::from_u128(4)], "muted": false},
+        {"id": "ch-1", "type": "channels", "display_name": "Channels", "channel_ids": regular_ids, "muted": false}
+    ]))?;
+    state.category_order = vec!["fav-1".to_owned(), "cat-ops".to_owned(), "ch-1".to_owned()];
+    let _ = state.drafts.upsert_local_at(
+        Uuid::from_u128(4),
+        None,
+        "wip".to_owned(),
+        1_700_000_000_000,
+    );
+    state.rebuild_sidebar();
+    Ok(state)
+}
+
+fn find_sidebar_row(
+    state: &AppState,
+    pred: impl Fn(&crate::state::SidebarRow) -> bool,
+    label: &str,
+) -> Result<usize, Box<dyn std::error::Error>> {
+    state
+        .sidebar_rows
+        .iter()
+        .position(pred)
+        .ok_or_else(|| format!("missing {label} row").into())
+}
+
+fn assert_help_line_contains(
+    state: &mut AppState,
+    row_idx: usize,
+    size: (u16, u16),
+    expected: &[&str],
+) -> Result<String, Box<dyn std::error::Error>> {
+    state.selected_row = row_idx;
+    let out = render_to_string(state, size.0, size.1)?;
+    let line = out.lines().last().unwrap_or_default().to_owned();
+    for needle in expected {
+        assert!(
+            line.contains(needle),
+            "missing '{needle}' on row {row_idx} at {}x{}:\n{line}",
+            size.0,
+            size.1
+        );
+    }
+    Ok(line)
+}
+
+fn contextual_sidebar_rows(state: &AppState) -> Result<[usize; 6], Box<dyn std::error::Error>> {
+    use crate::state::SidebarRow;
+    Ok([
+        find_sidebar_row(
+            state,
+            |r| matches!(r, SidebarRow::Channel(e) if e.channel.id == Uuid::from_u128(4)),
+            "regular channel",
+        )?,
+        find_sidebar_row(
+            state,
+            |r| matches!(r, SidebarRow::Channel(e) if e.channel.id == Uuid::from_u128(2)),
+            "favorited channel",
+        )?,
+        find_sidebar_row(
+            state,
+            |r| matches!(r, SidebarRow::Header(h) if h.id == "cat:cat-ops"),
+            "custom category",
+        )?,
+        find_sidebar_row(
+            state,
+            |r| matches!(r, SidebarRow::Header(h) if h.id == "channels"),
+            "standard category",
+        )?,
+        find_sidebar_row(
+            state,
+            |r| matches!(r, SidebarRow::Header(h) if h.id == "unreads"),
+            "unreads section",
+        )?,
+        find_sidebar_row(
+            state,
+            |r| matches!(r, SidebarRow::ShowMore { .. }),
+            "ShowMore",
+        )?,
+    ])
+}
+
+#[test]
+fn sidebar_contextual_help_bar_renders_channel_and_category_hints_at_120x36()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = setup_contextual_sidebar_state()?;
+    let [regular, fav, custom, std_cat, ..] = contextual_sidebar_rows(&state)?;
+
+    let cases: &[(usize, &[&str])] = &[
+        (
+            regular,
+            &[
+                "↵ Open", "M Move", "f Fav", "m Mute", "n Notify", "i Write", "/? Help",
+            ],
+        ),
+        (fav, &["f Unfav"]),
+        (
+            custom,
+            &[
+                "↵ Toggle",
+                "r Rename",
+                "s Sort",
+                "m Mute",
+                "d Delete",
+                "i Write",
+            ],
+        ),
+        (
+            std_cat,
+            &["↵ Toggle", "s Sort", "R Read", "c New", "i Write"],
+        ),
+    ];
+    for &(row, expected) in cases {
+        assert_help_line_contains(&mut state, row, (120, 36), expected)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn sidebar_contextual_help_bar_renders_virtual_and_utility_hints_at_120x36()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::state::SidebarRow;
+
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = setup_contextual_sidebar_state()?;
+    let [.., virt, show_more] = contextual_sidebar_rows(&state)?;
+
+    assert_help_line_contains(
+        &mut state,
+        virt,
+        (120, 36),
+        &["↵ Toggle", "R Read", "u Unreads", "i Write"],
+    )?;
+    for (label, row) in [
+        (
+            "ThreadsView",
+            find_sidebar_row(&state, |r| matches!(r, SidebarRow::ThreadsView), "Threads")?,
+        ),
+        (
+            "DraftsView",
+            find_sidebar_row(&state, |r| matches!(r, SidebarRow::DraftsView), "Drafts")?,
+        ),
+    ] {
+        let line = assert_help_line_contains(&mut state, row, (120, 36), &["↵ Open", "i Write"])?;
+        assert!(
+            !line.contains("M Move"),
+            "unexpected 'M Move' on {label}:\n{line}"
+        );
+    }
+    assert_help_line_contains(&mut state, show_more, (120, 36), &["↵ Expand", "i Write"])?;
+    Ok(())
+}
+
+#[test]
+fn sidebar_contextual_help_bar_fits_80x24_in_en_and_fr_without_clipping()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut state = setup_contextual_sidebar_state()?;
+    state.categories[1].muted = true;
+    state.rebuild_sidebar();
+    let [_, fav, custom, std_cat, virt, show_more] = contextual_sidebar_rows(&state)?;
+    let rows = [fav, custom, std_cat, virt, show_more];
+
+    let en: [&[&str]; 5] = [
+        &["↑/↓ Navigate", "↵ Open", "M Move", "m Mute", "/? Help"],
+        &[
+            "↑/↓ Navigate",
+            "↵ Toggle",
+            "r Rename",
+            "s Sort",
+            "m Unmute",
+            "/? Help",
+        ],
+        &["↑/↓ Navigate", "↵ Toggle", "s Sort", "R Read", "/? Help"],
+        &["↑/↓ Navigate", "↵ Toggle", "R Read", "u Unreads", "/? Help"],
+        &["↑/↓ Navigate", "↵ Expand", "/? Help"],
+    ];
+    let fr: [&[&str]; 5] = [
+        &[
+            "↑/↓ Naviguer",
+            "↵ Ouvrir",
+            "M Déplacer",
+            "m Muet",
+            "/? Aide",
+        ],
+        &[
+            "↑/↓ Naviguer",
+            "↵ Basculer",
+            "r Renommer",
+            "s Trier",
+            "m Réactiver",
+            "/? Aide",
+        ],
+        &["↑/↓ Naviguer", "↵ Basculer", "s Trier", "R Lu", "/? Aide"],
+        &["↑/↓ Naviguer", "↵ Basculer", "R Lu", "u Non lus", "/? Aide"],
+        &["↑/↓ Naviguer", "↵ Déplier", "/? Aide"],
+    ];
+    for (locale, expected_per_row) in [("en", en), ("fr", fr)] {
+        let _guard = crate::i18n::TestLocaleGuard::set(locale);
+        for (row_idx, expected) in rows.into_iter().zip(expected_per_row) {
+            assert_help_line_contains(&mut state, row_idx, (80, 24), expected)?;
+        }
+    }
+    Ok(())
+}

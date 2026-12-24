@@ -1,5 +1,6 @@
 //! Sidebar channel partitioning, sorting, custom categories, mute checks, and `/mute` resolution.
 
+pub mod context;
 pub mod manage;
 pub mod mute;
 pub mod pagination;
@@ -21,6 +22,10 @@ use kerm_chat_api::models::{
 use uuid::Uuid;
 
 pub use self::{
+    context::{
+        SidebarMenuAction, SidebarRowContext, available_sidebar_actions,
+        resolve_sidebar_row_context,
+    },
     manage::{
         CategoryRollbackPatch, FavoriteTogglePlan, MoveTarget, SHOW_UNREAD_SECTION_PREF,
         SIDEBAR_SETTINGS_CATEGORY, SingleCategoryMutation, apply_category_rollback,
@@ -29,8 +34,8 @@ pub use self::{
         apply_confirmed_category_delete, apply_confirmed_category_order,
         apply_optimistic_categories_update, apply_optimistic_category_rename,
         apply_optimistic_category_sort, build_show_unread_section_pref, category_quota_reached,
-        eligible_move_targets, parse_show_unread_section_pref, plan_favorite_toggle,
-        plan_move_channel, plan_reorder_category, resolve_move_target,
+        eligible_move_targets, is_channel_favorited, parse_show_unread_section_pref,
+        plan_favorite_toggle, plan_move_channel, plan_reorder_category, resolve_move_target,
         unread_channel_ids_in_section, validate_category_name,
     },
     mute::{
