@@ -87,6 +87,9 @@ mod search_tests;
 mod server_cmd;
 #[cfg(test)]
 mod server_cmd_tests;
+mod sidebar_actions;
+#[cfg(test)]
+mod sidebar_actions_tests;
 mod sidebar_input;
 mod status_cmd;
 mod switcher;

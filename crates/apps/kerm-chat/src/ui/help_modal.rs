@@ -167,6 +167,7 @@ fn help_switcher_key_parts(km: &ChatKeymap) -> [Option<String>; 3] {
 fn help_sidebar_category_key_parts(km: &ChatKeymap) -> [Option<String>; 5] {
     [
         join_slash(&[
+            km.sidebar.primary_key(ChatSidebarAction::OpenActions),
             km.sidebar.primary_key(ChatSidebarAction::Mute),
             km.sidebar
                 .primary_key(ChatSidebarAction::ChannelNotifications),

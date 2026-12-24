@@ -200,6 +200,7 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `jump_top`, `jump_bo
 | `sort_category` | `s` | `s` | `s` | Open sort mode picker (`Manual`/`Alphabetical`/`Recent`) for selected category |
 | `mark_category_read` | `R` | `R` | `R` | Mark all unread channels in selected category/section as read (with confirmation) |
 | `toggle_unreads_section` | `u` | `u` | `u` | Toggle the optional top `UNREADS` sidebar section |
+| `open_actions` | `a` | `a` | `a` | Open the contextual Actions menu for the selected sidebar row |
 | `search_local` | *(unbound)* | `/` | *(unbound)* | Open Search & Saved modal from sidebar |
 | `focus_composer` | `i` | `i` | `i` | Jump directly to the active message composer |
 | `open_help` | `?` | `?` | `?` | Open the keybindings & commands help modal |

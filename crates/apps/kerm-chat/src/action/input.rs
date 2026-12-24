@@ -84,6 +84,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         | Overlay::NotifySettings(_)
         | Overlay::ChannelNotify(_)
         | Overlay::MoveChannel(_)
+        | Overlay::SidebarActions(_)
         | Overlay::CategoryDeleteConfirm(_)
         | Overlay::CategorySort(_)
         | Overlay::CategoryMarkReadConfirm(_)

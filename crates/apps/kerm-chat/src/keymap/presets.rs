@@ -72,6 +72,7 @@ const SIDEBAR_SHARED: &[(ChatSidebarAction, &[&str])] = &[
     (ChatSidebarAction::SortCategory, &["s"]),
     (ChatSidebarAction::MarkCategoryRead, &["R"]),
     (ChatSidebarAction::ToggleUnreadsSection, &["u"]),
+    (ChatSidebarAction::OpenActions, &["a"]),
     (ChatSidebarAction::FocusComposer, &["i"]),
     (ChatSidebarAction::OpenHelp, &["?"]),
 ];

@@ -12,7 +12,7 @@ use rust_i18n::t;
 
 use super::{
     delete_confirm::{TextConfirmModalSpec, render_text_confirm_modal},
-    move_channel::{SimplePickerModalSpec, render_simple_picker_modal, truncated_modal_title},
+    move_channel::{SimplePickerModalSpec, render_simple_picker_items, truncated_modal_title},
     sidebar::truncate_to_width,
 };
 use crate::{
@@ -33,41 +33,23 @@ pub(super) fn render_sort_modal(
     let rows = CategorySortModalState::OPTIONS.len();
     let title = sort_modal_title(&modal.title, area.width);
     let confirm = t!("category_ops.sort_confirm");
-    render_simple_picker_modal(
+    let spec = SimplePickerModalSpec {
+        width: SORT_MODAL_WIDTH,
+        height: u16::try_from(rows.saturating_add(6)).unwrap_or(9),
+        title: &title,
+        selected: modal.selected,
+        len: rows,
+        confirm_label: &confirm,
+    };
+    render_simple_picker_items(
         frame,
         area,
         state,
-        &SimplePickerModalSpec {
-            width: SORT_MODAL_WIDTH,
-            height: u16::try_from(rows.saturating_add(6)).unwrap_or(9),
-            title: &title,
-            selected: modal.selected,
-            len: rows,
-            confirm_label: &confirm,
+        (&spec, &CategorySortModalState::OPTIONS),
+        |&mode, selected, width| {
+            sort_option_line(mode, selected, mode == modal.current, width, &state.theme)
         },
-        |window, width| build_sort_option_lines(modal, window, width, &state.theme),
     );
-}
-
-fn build_sort_option_lines(
-    modal: &CategorySortModalState,
-    window: std::ops::Range<usize>,
-    width: usize,
-    theme: &Theme,
-) -> Vec<Line<'static>> {
-    CategorySortModalState::OPTIONS[window.clone()]
-        .iter()
-        .enumerate()
-        .map(|(rel_idx, &mode)| {
-            sort_option_line(
-                mode,
-                window.start + rel_idx == modal.selected,
-                mode == modal.current,
-                width,
-                theme,
-            )
-        })
-        .collect()
 }
 
 fn sort_modal_title(category_title: &str, area_width: u16) -> String {

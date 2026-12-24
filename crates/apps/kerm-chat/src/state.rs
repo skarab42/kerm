@@ -27,6 +27,7 @@ pub(crate) mod render_cache;
 mod schedule_modal;
 mod search;
 mod sidebar;
+mod sidebar_actions;
 mod sidebar_sections;
 mod stream;
 mod thread;
@@ -86,6 +87,7 @@ pub(crate) use self::{
     reminders_modal::RemindersModalState,
     render_cache::{MediaPreviewTextCache, MessageRenderCache, PostMarkdownCache},
     schedule_modal::{ScheduleModalFocus, ScheduleModalMode, ScheduleModalState, ScheduleSource},
+    sidebar_actions::SidebarActionsModalState,
     sidebar_sections::{CategoryCollapseChange, dm_peer_id, effective_mention_count},
     stream::MessageStreamState,
     thread::{InFlightThreadReply, LoadedThreadPage, ThreadState},

@@ -32,6 +32,7 @@ use crate::{
         reminders_modal::open_selected_reminder,
         schedule_modal::confirm_schedule_modal,
         search::{jump_to_selected_search_post, move_search_selection},
+        sidebar_actions::{confirm_sidebar_actions_picker, move_sidebar_actions_picker},
     },
     state::{AppState, Overlay, ScheduleModalFocus, filtered_reactions_for_post},
 };
@@ -104,6 +105,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) {
         Overlay::NotifySettings(_) => move_notify_settings(state, dir),
         Overlay::ChannelNotify(_) => move_channel_notify(state, dir),
         Overlay::MoveChannel(_) => move_channel_picker(state, dir),
+        Overlay::SidebarActions(_) => move_sidebar_actions_picker(state, dir),
         Overlay::CategorySort(_) => move_category_sort_picker(state, dir),
         Overlay::DmPicker(_) => move_dm_picker_selection(state, dir),
         Overlay::ScheduleModal(ref mut modal) => {
@@ -156,6 +158,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         Overlay::NotifySettings(_) => Some(crate::state::NotifySettingsState::ITEM_COUNT),
         Overlay::ChannelNotify(_) => Some(crate::state::ChannelNotifyState::ROW_COUNT),
         Overlay::MoveChannel(modal) => Some(modal.targets.len()),
+        Overlay::SidebarActions(modal) => Some(modal.actions.len()),
         Overlay::CategorySort(_) => Some(crate::state::CategorySortModalState::OPTIONS.len()),
         Overlay::DmPicker(picker) => Some(state.dm_picker_candidates(picker).len()),
         Overlay::ScheduleModal(modal) => Some(modal.presets.len()),
@@ -246,6 +249,10 @@ fn activate_secondary_overlay_row(state: &mut AppState, idx: usize) -> Vec<Effec
         Overlay::MoveChannel(modal) => {
             modal.selected = idx;
             confirm_move_channel_picker(state)
+        }
+        Overlay::SidebarActions(modal) => {
+            modal.selected = idx;
+            confirm_sidebar_actions_picker(state)
         }
         Overlay::CategorySort(modal) => {
             modal.selected = idx;

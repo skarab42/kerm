@@ -21,6 +21,7 @@ use super::{
     focus::{focus_contextual_composer, focus_messages_pane},
     mute::{category_collapse_effects, toggle_selected_sidebar_mute},
     search::open_search_modal,
+    sidebar_actions::open_sidebar_actions_modal,
     threads_view::open_threads_view,
     workspace::open_selected_channel,
 };
@@ -60,6 +61,19 @@ pub(super) fn handle_sidebar_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
                 toggle_selected_header(state)
             }
         }
+        ChatSidebarAction::Confirm => handle_sidebar_enter(state),
+        ChatSidebarAction::SearchLocal => open_search_modal(state, None),
+        ChatSidebarAction::FocusComposer => focus_contextual_composer(state),
+        ChatSidebarAction::OpenHelp => {
+            state.open_overlay(Overlay::Help);
+            Vec::new()
+        }
+        other => dispatch_sidebar_manage_action(state, other),
+    }
+}
+
+fn dispatch_sidebar_manage_action(state: &mut AppState, action: ChatSidebarAction) -> Vec<Effect> {
+    match action {
         ChatSidebarAction::Mute => toggle_selected_sidebar_mute(state),
         ChatSidebarAction::ChannelNotifications => open_selected_sidebar_channel_notify(state),
         ChatSidebarAction::Favorite => toggle_selected_sidebar_favorite(state),
@@ -72,13 +86,18 @@ pub(super) fn handle_sidebar_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
         ChatSidebarAction::SortCategory => open_sort_selected_category_modal(state),
         ChatSidebarAction::MarkCategoryRead => open_mark_selected_category_read(state),
         ChatSidebarAction::ToggleUnreadsSection => toggle_unreads_section(state, None),
-        ChatSidebarAction::Confirm => handle_sidebar_enter(state),
-        ChatSidebarAction::SearchLocal => open_search_modal(state, None),
-        ChatSidebarAction::FocusComposer => focus_contextual_composer(state),
-        ChatSidebarAction::OpenHelp => {
-            state.open_overlay(Overlay::Help);
-            Vec::new()
-        }
+        ChatSidebarAction::OpenActions => open_sidebar_actions_modal(state),
+        ChatSidebarAction::MoveUp
+        | ChatSidebarAction::MoveDown
+        | ChatSidebarAction::MoveLeft
+        | ChatSidebarAction::MoveRight
+        | ChatSidebarAction::JumpTop
+        | ChatSidebarAction::JumpBottom
+        | ChatSidebarAction::ToggleSection
+        | ChatSidebarAction::Confirm
+        | ChatSidebarAction::SearchLocal
+        | ChatSidebarAction::FocusComposer
+        | ChatSidebarAction::OpenHelp => Vec::new(),
     }
 }
 

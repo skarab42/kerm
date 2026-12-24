@@ -89,6 +89,14 @@ pub struct FavoriteTogglePlan {
     pub updates: Vec<UpdateChannelCategoryRequest>,
 }
 
+/// Returns `true` when `channel_id` belongs to the workspace's `"favorites"` sidebar category.
+#[must_use]
+pub fn is_channel_favorited(channel_id: Uuid, categories: &[ChannelCategory]) -> bool {
+    categories
+        .iter()
+        .any(|c| c.kind == "favorites" && c.channel_ids.contains(&channel_id))
+}
+
 /// Plans the category updates needed to toggle `channel`'s favorite status.
 ///
 /// Moves `channel` into `"favorites"` if not currently favorited; otherwise moves it back to
@@ -100,9 +108,7 @@ pub fn plan_favorite_toggle(
     user_id: Uuid,
     team_id: Uuid,
 ) -> Option<FavoriteTogglePlan> {
-    let in_favorites = categories
-        .iter()
-        .any(|c| c.kind == "favorites" && c.channel_ids.contains(&channel.id));
+    let in_favorites = is_channel_favorited(channel.id, categories);
     let target_kind = if in_favorites {
         if matches!(channel.kind, ChannelType::Direct | ChannelType::Group) {
             "direct_messages"

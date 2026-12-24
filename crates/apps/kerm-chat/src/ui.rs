@@ -62,6 +62,9 @@ mod reminders_modal_tests;
 mod schedule_modal;
 mod search_modal;
 mod sidebar;
+mod sidebar_actions;
+#[cfg(test)]
+mod sidebar_actions_tests;
 mod sidebar_rows;
 mod status_picker;
 mod stream;
