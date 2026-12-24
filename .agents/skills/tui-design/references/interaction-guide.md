@@ -21,7 +21,7 @@ These should work consistently across all TUIs:
 | `Shift+Tab` | Move focus to previous element |
 | `Enter` | Activate / Confirm / Submit |
 | `/` | Search / Filter (vim convention) |
-| `Ctrl+P` | Command palette (if supported) |
+| `Ctrl+K` / `Ctrl+P` | Command palette / Quick switcher |
 
 ### Navigation (Vim-style, strongly recommended)
 
@@ -155,8 +155,9 @@ Most real apps combine these: a sidebar with tabs in the content area, where eac
 ### Text Input
 
 - Show a clear input field with a label or placeholder
-- Cursor must be visible and blinking (if terminal supports it)
-- Support standard editing: arrow keys, Home/End, Ctrl+A/E, Ctrl+W (delete word), Ctrl+U (delete line)
+- Cursor must be visible (use a steady non-blinking cursor when `NO_MOTION` / `REDUCED_MOTION` is set)
+- Support standard editing: arrow keys, Home/End, Ctrl+A/E, Ctrl+W (delete word), Ctrl+U (delete line), and `Ctrl+J` fallback newline alongside `Shift+Enter`
+- Support `$EDITOR` handoff via `TerminalSession::suspend()` / `resume()` for long-form composition
 - Show validation errors below the field, not as popups
 
 ### Selection / Dropdown
@@ -176,18 +177,34 @@ Most real apps combine these: a sidebar with tabs in the content area, where eac
 ### Confirmation Dialogs
 
 ```
-┌─────────────────────────────────────┐
-│  Delete this record?                │
-│                                     │
-│  This action cannot be undone.      │
-│                                     │
-│       [Cancel]    [Delete]          │
-└─────────────────────────────────────┘
+  ┃  Delete this record?
+  ┃
+  ┃  This action cannot be undone.
+  ┃
+  ┃  Esc Cancel    Enter Delete
 ```
+*(Frameless `surface_elevated` card with `theme.error` left bar `┃`; fall back to a thin border only in transparent/`NO_COLOR` mode.)*
 
 - Destructive action default should be "Cancel" (not the destructive option)
 - Tab between choices, Enter to confirm
 - Destructive option should be visually distinct (red accent, different emphasis)
+
+### Mouse vs Native Selection & Focus Safety
+
+- **Native text selection**: Mouse capture intercepts terminal drag-selection. Always document `Shift+drag` (or `Option+drag` on iTerm2) and consider a toggle (`mouse_capture` off) for copy-heavy workflows.
+- **Transient state reset**: Clear active drag, hover, or pressed-button state on `Event::FocusLost` (Mode 1004), `Event::Resize`, and `Esc`.
+- **Notification suppression**: Track terminal focus via Mode 1004 (`FocusIn`/`FocusOut`) and suppress desktop/OSC notifications while the terminal is focused on the active channel.
+
+### Chat & Streaming TUI Patterns
+
+- **Pause on Scroll**: Never force-scroll to the bottom when a new message arrives while the user is scrolled up; show a `↓ N new` indicator instead.
+- **Clear Navigation vs Composition boundary**: Make it unmistakable whether keypresses navigate (`j`/`k`, `q`) or insert text into the composer (heavy accented focus divider `━`, visible cursor, contextual help bar).
+
+### Modern Discoverability Patterns
+
+- **Contextual `which-key` popups** (Helix style): After a prefix key, display available follow-up keys without leaving context.
+- **Jump-mode** (Posting style): Single-key jump labels overlaid on visible panels/actions for rapid keyboard navigation.
+- **Scoped Undo** (Lazygit style): Offer a brief `[u] undo` toast after reversible destructive/batch actions.
 
 ---
 

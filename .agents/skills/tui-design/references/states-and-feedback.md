@@ -28,16 +28,14 @@ An empty state is not a blank screen. It is a designed experience that guides th
 ### Visual Pattern
 
 ```
-┌─────────────────────────────────────────────────┐
-│                                                 │
-│                                                 │
-│             No records found                    │
-│                                                 │
-│       Press `n` to create your first record,    │
-│       or `/` to search existing records.        │
-│                                                 │
-│                                                 │
-└─────────────────────────────────────────────────┘
+
+
+             No records found
+
+       Press `n` to create your first record,
+       or `/` to search existing records.
+
+
 ```
 
 ### Variations
@@ -92,7 +90,7 @@ An empty state is not a blank screen. It is a designed experience that guides th
   Loading records... ⠋
 ```
 
-Use a braille spinner that animates: `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`
+Use a braille spinner that animates: `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏` — and when `NO_MOTION` / `REDUCED_MOTION` is set (non-empty), render a static indicator (`Loading records...`) without arming animation ticks (keeps 0% CPU idle and respects vestibular/screen-reader accessibility).
 
 ### Skeleton Loading
 
@@ -113,6 +111,12 @@ Skeleton loading feels faster than spinners because the user sees structure form
 ```
   Syncing records... ████████████░░░░ 68% (342 of 500)
 ```
+
+For long transfers (uploads, downloads, updates), mirror progress to the host terminal tab/taskbar via `OSC 9;4;<state>;<pct>` and **always reset `OSC 9;4;0` on completion, error, suspend, or exit**.
+
+### Alternate Screen vs Inline Viewport (Dense Streaming)
+
+For chat apps and dense live streams, prefer **Alternate Screen + Synchronized Output (`CSI ? 2026 h/l`)** over rendering into native terminal scrollback (which causes flicker, viewport jumps, and memory blowup in long sessions). Compensate for bypassing native `Cmd+F` by providing fast in-app search (`/` / `Ctrl+F`) and **Pause on Scroll** (`↓ N new`).
 
 ### Inline Loading
 
@@ -157,13 +161,11 @@ Show in status bar or toast. Auto-retry. Don't block the UI.
 
 ```
   Name
-  ┌─────────────────────────────────────────────┐
-  │ record-42                                   │
-  └─────────────────────────────────────────────┘
-  Names cannot contain hyphens
+  ┃ record-42█
+  ✗ Names cannot contain hyphens
 ```
 
-Show below the relevant field. Focus the field. Clear error when user edits.
+Show below the relevant field (tint left bar `┃` with `theme.error`). Focus the field. Clear error when user edits.
 
 **Not Found**
 
@@ -183,17 +185,15 @@ Show below the relevant field. Focus the field. Clear error when user edits.
   Press `Esc` to go back.
 ```
 
-**Critical Error (full screen)**
+**Critical Error (centered elevated card)**
 
 ```
-  ┌─────────────────────────────────────────┐
-  │  Critical Error                         │
-  │                                         │
-  │  Unable to connect to the database.     │
-  │  Last successful connection: 5 min ago. │
-  │                                         │
-  │  [r] Retry    [q] Quit                  │
-  └─────────────────────────────────────────┘
+  ┃  Critical Error
+  ┃
+  ┃  Unable to connect to the database.
+  ┃  Last successful connection: 5 min ago.
+  ┃
+  ┃  r Retry    q Quit
 ```
 
 ### Error Recovery Patterns
@@ -251,10 +251,10 @@ States that reflect user engagement.
 ### Focused
 
 ```
-  ┌─▸ Active Item ◄───────────────────────┐
+  ┃  ▸ Active Item
 ```
 
-Focused element is visually distinct (reverse video, accent color, border change).
+Focused element is visually distinct (heavy accented left bar `┃` / `━`, reverse video, or elevated surface tint).
 
 ### Selected / Checked
 
@@ -269,22 +269,16 @@ Focused element is visually distinct (reverse video, accent color, border change
 
 ### Hover (mouse)
 
-```
-  ┌─ Hovered Item ────────────────────────┐
-```
-
-Subtle highlight on mouse hover. Should not be the only interaction indicator — keyboard focus must also be visible.
+Subtle `surface_panel` / `surface_elevated` highlight on mouse hover. Should not be the only interaction indicator — keyboard focus must also be visible.
 
 ### Editing
 
 ```
   Name
-  ┌────────────────────────────────────────┐
-  │ my-record█                             │
-  └────────────────────────────────────────┘
+  ┃ my-record█
 ```
 
-Visible cursor. Clear boundary. Validation feedback.
+Visible cursor on `surface_input` with `theme.accent` left bar `┃` and inline validation feedback below.
 
 ### Disabled / Unavailable
 
@@ -298,13 +292,12 @@ Dim or grayed out. Show why it's disabled or what precondition is needed.
 
 ```
   Item A
-  ┌─ Item B ──────────────┐  ← being moved
-  │  Drop here            │
-  └───────────────────────┘
+  ┃ ▸ Item B   (moving)
+  ─────────────── drop target ───────────────
   Item C
 ```
 
-Show drop target clearly. Use line indicators for insertion point.
+Show drop target clearly with an accented insertion line (`━` / `─`).
 
 ---
 

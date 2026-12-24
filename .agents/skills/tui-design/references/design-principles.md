@@ -89,35 +89,21 @@ Col  5   10   15   20   25   30   35   40   45   50
 
 ---
 
-## 4. Borders and Containers
+## 4. Frameless Surfaces, Left-Accent Bars & Minimal Dividers
 
-### When to Use Borders
+Modern TUIs (OpenCode, Charm Crush, Claude Code) favor **frameless, surface-driven** layouts over 4-sided ASCII/Unicode boxes (`┌───┐` / `╭───╮`). Full-perimeter boxes add visual noise and eat 2 columns + 2 rows per container.
 
-- To group related elements into a named panel
-- To separate distinct functional areas (sidebar vs content)
-- To frame a modal or overlay
+### Primary Separation Techniques (Prefer in Order)
 
-### When NOT to Use Borders
+1. **Whitespace & strict grid alignment** — The cleanest separator when zones already have distinct content rhythms.
+2. **Tonal surface elevation** — Subtle neutral background steps (`surface_base` → `surface_panel` → `surface_elevated` → `surface_input`) paired with `px=2, py=1` padding let sidebars, composers, and floating modals float cleanly with **zero border lines**.
+3. **Left-accent bars (`┃` or `▎`)** — A single 1-cell vertical stripe on the leading edge signals active composer focus, quoted messages, selected cards, or call banners without boxing all 4 sides.
+4. **Hairline single dividers (`─` / `│`)** — Muted 1-cell dividers only where tonal contrast alone is insufficient (or in transparent `Color::Reset` mode).
 
-- Around every individual element
-- When whitespace alone creates sufficient separation
-- Around the entire screen (the terminal edge is the border)
+### When a 4-Sided Border Is Still Justified
 
-### Border Styles
-
-- **Rounded** — Friendly, modern. Good for primary panels.
-- **Square** — Technical, precise. Good for data tables.
-- **Thick** — Emphasis on a focused element (modal, important panel).
-- **None** — For content that flows freely or uses spacing for separation.
-
-Pick one style and use it consistently. Mixing border styles looks chaotic.
-
-### Border Alternatives
-
-- Horizontal lines (`─`) to separate sections within a panel
-- Subtle color differences between panel backgrounds
-- Indentation to show hierarchy without borders
-- Whitespace alone (the most elegant option when it works)
+- Floating modals/overlays **only when running on a transparent (`Color::Reset`) or `NO_COLOR` theme** where no elevated surface background can separate the modal from the content behind it.
+- Never nest boxes inside boxes, and never draw an outer frame around the entire terminal viewport (the terminal window is already the frame).
 
 ---
 
@@ -218,12 +204,12 @@ Many apps combine these: a sidebar with a header and footer, where the content a
 
 Terminals resize. Your TUI must handle it.
 
-### Strategies
+### Strategies — "Shed, Don't Squish"
 
-- **Define minimum size** — Below a certain size, show a message instead of a broken UI.
+- **Shed secondary panels first** — Under narrow widths (`< 60` cols, or `80×24` when a thread/detail pane opens), hide or collapse the sidebar/rail rather than squeezing every column into unreadable 1-character stubs (`C…`).
+- **Define minimum size** — Below a certain size, show a clear message instead of a broken UI.
 - **Flexible panels** — Some panels have fixed width (sidebar), others take remaining space.
-- **Progressive disclosure** — Show less detail at small sizes, more at large sizes.
-- **Collapse** — Collapse sidebar into a menu at narrow widths. Collapse secondary panels.
+- **Progressive disclosure** — Show less detail at small sizes, more at large sizes (e.g. responsive keycap help bar dropping lowest-priority hints first).
 
 ### Breakpoints
 
@@ -237,7 +223,17 @@ Terminals resize. Your TUI must handle it.
 
 ---
 
-## 8. Aesthetic Taste
+## 8. Speed Is the UI
+
+Perceived responsiveness is part of visual design (popularized by Yazi and modern Rust TUIs):
+
+- **0% CPU at idle** — Event-driven loop (`EventStream` + `needs_redraw`), arming tick timers only when an animation is actively running.
+- **Zero sync I/O on the render/input path** — Offload network, disk, and OS clipboard calls to async tasks / `spawn_blocking`.
+- **Cache expensive layout work** — Memoize Markdown parsing, `syntect` syntax highlighting, and line wrapping keyed by content + viewport width.
+
+---
+
+## 9. Aesthetic Taste
 
 ### What Makes a TUI Look Premium
 

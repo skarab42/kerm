@@ -33,13 +33,18 @@ supported, `~` partial/version-dependent, `✗` not supported.
 |---|---|---|---|---|---|---|---|---|
 | Truecolor (24-bit) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ (3.2+) | ✓ |
 | 256 colors | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Kitty keyboard protocol | ✓ | ✓ | ✓ (opt-in) | ✗ | ✗ | ~ | pass-through | ✓ |
+| Kitty keyboard protocol | ✓ | ✓ | ✓ (opt-in) | ✓ (0.13+) | ✗ | ✓ | pass-through | ✓ |
 | Mouse (SGR 1006) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | via `mouse on` | ✓ |
-| Bracketed paste | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | pass-through | ✓ |
+| Focus events (Mode 1004) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `focus-events on` | ✓ |
+| Bracketed paste (Mode 2004) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | pass-through | ✓ |
+| Synchronized output (Mode 2026) | ✓ | ✓ | ✓ | ✓ | ✓ (3.5+) | ✓ (1.22+) | pass-through | ~ |
+| Unicode Core (Mode 2027) | ✓ | ✓ | ~ | ✗ | ~ | ~ | ~ | ~ |
+| Light/Dark reporting (Mode 2031) | ✓ | ✓ | ✓ | ✗ | ✓ | ~ | ~ | ~ |
 | OSC 8 hyperlinks | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | `allow-passthrough` | ✓ (0.30+) |
-| OSC 52 clipboard | ✓ | ✓ | ✓ | ✗ | ✓ | ~ | `allow-passthrough` | ~ |
-| Synchronized output (2026) | ✓ | ✓ | ✓ | ✗ | ✓ (3.5+) | ✓ (1.22+) | pass-through | ~ |
-| Kitty graphics protocol | ✓ | ~ | ~ | ✗ | ✗ (imgcat instead) | ✗ | pass-through | ~ |
+| OSC 9;4 progress bar | ✗ | ✓ | ✓ | ✗ | ✓ | ✓ | pass-through | ~ |
+| OSC 52 clipboard | ✓ | ✓ | ✓ | ✓ (write default) | ✓ | ~ | `allow-passthrough` | ~ |
+| Desktop notifications (OSC 99/777/9) | ✓ (99) | ✓ (777) | ✓ (777) | ✗ | ✓ (9) | ~ | DCS passthrough | ~ |
+| Kitty graphics protocol | ✓ | ✓ | ~ | ✗ | ✗ (imgcat instead) | ✗ | pass-through | ~ |
 | BiDi / RTL text | ✓ | ✓ | ✓ | ✗ | ✓ | ✓ | emulator decides | emulator decides |
 | Emoji (ZWJ, flags) | ✓ | ✓ | ✓ | ~ | ✓ | ✓ | emulator decides | emulator decides |
 
@@ -48,9 +53,15 @@ Notes:
 - **tmux/zellij render nothing themselves** — text is re-rendered by the
   emulator behind them. Color, BiDi, and emoji quality depend on that
   emulator; passthrough controls which escape sequences reach it.
-- **OSC 8/52 in tmux** require `set -g allow-passthrough on`.
-- **Alacritty** deliberately omits OSC 52 and the kitty keyboard protocol;
-  don't make clipboard paste or disambiguation features depend on them.
+- **tmux DCS passthrough**: OSC 8/52/99/777/9 inside tmux require
+  `set -g allow-passthrough on` and wrapping the payload in
+  `\x1bPtmux;...\x1b\\` (doubling every inner `\x1b`).
+- **Alacritty** (0.13+ / 0.15+) supports Kitty keyboard protocol, Mode 2026
+  synchronized output, and OSC 52 clipboard writes by default (`terminal.osc52`).
+- **Warp & Unix mouse capture**: never enable `?1003h` (any-motion) blindly on
+  Unix (`crossterm::EnableMouseCapture` enables `?1003h`, flooding Warp with
+  pixel-motion events). Emit `\x1b[?1000h\x1b[?1006h` on Unix and reserve
+  `EnableMouseCapture` for Windows ConPTY.
 
 ---
 
@@ -63,8 +74,12 @@ For each optional feature, the graceful-degradation chain:
 | Truecolor | `COLORTERM=truecolor`/`24bit`, `TERM` ends `-direct` | 256 → 16 → mono. Respect `NO_COLOR` |
 | Mouse | Try SGR mode; if no `MouseEvent`s arrive, app must remain fully keyboard-operable | Keyboard only; status hint "mouse unsupported" |
 | Hyperlinks | No reliable probe; emit OSC 8 anyway | Print the URL as plain text (always do this in fallback mode) |
-| Clipboard write | Emit OSC 52 only when emulator known to support it | Show the text and tell the user to copy; `xclip`/`pbcopy` as optional bridge |
+| Clipboard write | Local: try OS clipboard (`arboard`) first, fall back to OSC 52 on failure. Remote (`SSH_TTY`/`SSH_CONNECTION`): route to OSC 52 (with `tmux` DCS passthrough). Never double-write blindly or show `"Copied"` on an unchecked OSC 52 write when `arboard` failed | Show error notice or plain text for manual copy |
 | Synchronized output | Wrap frames in `\x1b[?2026h/l` unconditionally | Harmless no-op on terminals without it |
+| Unicode Core (2027) | Enable `\x1b[?2027h` at startup, disable on teardown | Falls back to terminal's default width table |
+| Light/Dark (2031) | Enable `\x1b[?2031h` + query `\x1b[?996n` → `CSI ? 997 ; 1\|2 n` | Keep configured preset or `--theme` flag |
+| Progress bar (OSC 9;4) | Emit `OSC 9;4;<state>;<pct>` during transfers; **always reset `OSC 9;4;0` on exit/suspend** | Harmless no-op on terminals without it |
+| Notifications | Prefer `OSC 99` (Kitty, with `i=` dedup) → `OSC 777` (Ghostty/WezTerm/VTE) → `OSC 9` (iTerm2/Warp/SSH) → `NativeOs` (off-thread) / `BEL` | Silent or in-app banner |
 | Kitty keyboard | Probe via `\x1b[?u`; or just parse both legacy and kitty forms | Legacy key parsing loses Shift+Enter and some disambiguation |
 | BiDi | Cannot probe; render logical text always | If emulator lacks BiDi, Arabic shows LTR — document this |
 | Alternate screen | Universal baseline — always safe | n/a |
@@ -91,7 +106,8 @@ Rules:
 | `KITTY_WINDOW_ID` / `GHOSTTY_RESOURCES_DIR` | kitty / Ghostty |
 | `VTE_VERSION` | VTE-based emulator (GNOME Terminal and friends) |
 | `SSH_TTY` | Remote session — the remote terminfo entry may be missing; keep fallbacks |
-| `NO_COLOR` | User policy: no color at all (bold/reverse emphasis still fine) |
+| `NO_COLOR` | Present **and non-empty** (`no-color.org`): disable all colors (bold/reverse emphasis still fine) |
+| `NO_MOTION` / `REDUCED_MOTION` | Present and non-empty: disable animated spinners/tickers and blinking cursors |
 | `CLICOLOR` / `CLICOLOR_FORCE` | BSD-style color opt-out / opt-in |
 
 ### Color tier ladder
@@ -103,7 +119,7 @@ tier is the one implementations skip and users notice. Consult `TMUX` and
 
 ```text
 0. inside a multiplexer?  TMUX set, or TERM_PROGRAM = tmux (ZELLIJ likewise)
-1. NO_COLOR set                                         → mono (bold/reverse emphasis)
+1. **NO_COLOR set and non-empty**                       → mono (bold/reverse emphasis)
 2. COLORTERM ∈ {truecolor, 24bit}, or TERM ends -direct → truecolor (24-bit)
    inside tmux: only a forwarded COLORTERM grants truecolor — a bare
    tmux*/screen* TERM never implies 24-bit, and -direct is not passed
@@ -138,10 +154,15 @@ Three families exist, and key *identity* differs between them:
    F1. Ambiguities: `Ctrl+I` = Tab, `Esc` alone is indistinguishable from
    the start of a sequence (needs a timeout), no Shift+Enter.
 2. **Kitty keyboard protocol** (`\x1b[>1u` progressive enhancement) —
-   disambiguates modifiers, Esc, and release events. Supported by Kitty,
-   Ghostty, WezTerm (opt-in), foot, contour; *not* Alacritty/iTerm2.
-3. **Windows VT sequences** — largely ANSI-compatible subset handled by
-   Windows Terminal and ConHost.
+   disambiguates modifiers (`Shift+Enter`, `Ctrl+I` vs `Tab`), `Esc`, and
+   press/repeat/release events. Supported by Kitty, Ghostty, WezTerm (opt-in),
+   Alacritty (0.13+), Windows Terminal, foot, contour.
+3. **Windows ConPTY / Win32 console** — emits `KeyEventKind::Press`, `Repeat`,
+   and `Release`. Always filter with
+   `matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat)` (filtering
+   `Press` only breaks key auto-repeat on held arrows/Backspace). Normalize
+   `AltGr` (`CONTROL | ALT` on `KeyCode::Char(_)`) so European keyboards
+   (AZERTY/QWERTZ) can type `@`, `\`, `{`, `}`, `[`, `]`, `|`, `~`.
 
 Consequences for the agent:
 
@@ -161,10 +182,15 @@ Consequences for the agent:
 
 ## 5. Mouse, Paste, and Payload Protocols
 
-- **Mouse**: enable SGR encoding (`\x1b[?1006h`) + the motion mode you need
-  (`1000` press/release, `1002` drag, `1003` all motion). Always disable on
-  exit. Under tmux, `set -g mouse on` is required for events to be
-  delivered at all.
+- **Mouse (SGR 1006 vs X10)**:
+  - In **SGR 1006** (`CSI < Cb ; Cx ; Cy M|m`), press/motion ends with uppercase
+    `M` and release ends with lowercase `m` while `Cb` preserves the button
+    index (`0` left, `1` middle, `2` right). (`button == 3` is legacy X10 only.)
+  - On Unix, enable `\x1b[?1000h\x1b[?1006h` (avoid `?1003h` any-motion).
+  - Always disable mouse, focus (`?1004l`), paste (`?2004l`), Kitty keyboard,
+    and `OSC 9;4;0` **before** `LeaveAlternateScreen` and `disable_raw_mode`
+    (teardown order bug leaks raw `[<...` sequences into the shell).
+  - Under tmux, `set -g mouse on` is required for mouse events to arrive.
 - **Bracketed paste** (`\x1b[?2004h`): paste arrives wrapped in
   `\x1b[200~ … \x1b[201~`. Without it, a paste looks like a flood of
   keystrokes — including `q`, `Enter`, and your action keys. Always enable

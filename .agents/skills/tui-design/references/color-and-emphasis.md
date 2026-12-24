@@ -48,10 +48,23 @@ The best TUIs start in monochrome and add color only where it earns its place. C
 ### Bad Uses (color is noise)
 
 - Coloring every label differently
-- Using color for entire blocks of text (hard to read)
-- Background colors on large areas (reduces contrast)
-- More than 3-4 colors visible at once
+- Using bright/saturated color for entire blocks of text (hard to read)
+- Saturated or garish background fills on large areas (reduces contrast — *neutral* tonal surface elevation is good; neon fills are not)
+- More than 3-4 accent/semantic colors visible at once
 - Color as the only indicator (not accessible to color-blind users)
+
+### Surface Elevation Scale (Frameless Curated Themes)
+
+For curated dark and light themes (OpenCode / Crush style), replace 4-sided borders with 3–4 calibrated neutral surface steps (avoid pure `#000000` and pure `#ffffff`):
+
+| Token | Role | Dark Example | Light Example |
+|-------|------|--------------|---------------|
+| `surface_base` | Main reading canvas | `#0d0f14` | `#fafafa` |
+| `surface_panel` | Sidebar, status strip, secondary panes | `#141720` | `#f1f3f7` |
+| `surface_input` | Active composer / filter bar (with left `┃`) | `#181c27` | `#ebeff5` |
+| `surface_elevated` | Floating modals, quick switcher, cards | `#1c202d` | `#ffffff` |
+
+In **transparent (`Color::Reset`)** or **`NO_COLOR`** mode, omit painted surfaces and fall back to whitespace, left-accent bars (`┃`), and a minimal border on floating modals.
 
 ---
 
@@ -98,7 +111,7 @@ Use Unicode symbols to supplement color:
 
 ### Color Support Levels
 
-1. **No color** — `NO_COLOR` env var set or `TERM=dumb`. Use emphasis only (bold, dim).
+1. **No color** — `NO_COLOR` env var **present and non-empty** (`no-color.org`) or `TERM=dumb`. Use emphasis only (bold, dim, reverse, symbols).
 2. **16 colors** — Standard ANSI. Most compatible. Use named colors.
 3. **256 colors** — Extended palette. Good balance of compatibility and options.
 4. **Truecolor (24-bit)** — Modern terminals. Best appearance, least compatible.
@@ -125,16 +138,22 @@ Use Unicode symbols to supplement color:
   96 Bright Cyan           97 Bright White
 ```
 
-### Recommended Mapping (Dark Terminal)
+### Recommended Mapping (Adaptive / Dark Terminal)
 
 ```
-  Base:     White (37) or Bright White (97)
-  Muted:    Bright Black (90) — appears as gray
-  Accent:   Cyan (36) or Bright Cyan (96)
-  Success:  Green (32) or Bright Green (92)
-  Warning:  Yellow (33) or Bright Yellow (93)
-  Error:    Red (31) or Bright Red (91)
+  Base:     Color::Reset (inherits terminal fg — never hardcode White/Black)
+  Muted:    Bright Black (90) or semantic muted RGB (≥ 4.5:1 on intended bg)
+  Accent:   Cyan (36) or semantic accent RGB (≥ 4.5:1 for text, ≥ 3:1 for borders)
+  Success:  Green (32) or semantic green RGB
+  Warning:  Yellow (33) or semantic amber/yellow RGB
+  Error:    Red (31) or semantic red RGB
 ```
+
+### WCAG 2.1 / 2.2 Contrast Thresholds
+
+- **Normal text (primary & secondary):** **≥ 4.5:1** (WCAG AA); aim for **≥ 7.0:1** (AAA) on primary body text.
+- **UI components, focus rules, badges, and dim tertiary hints:** **≥ 3.0:1** (never invisible on light terminals).
+- **Verify mechanically:** Run `tui-pilot snapshot --json --bg dark` and `--bg light` (plus `kerm_app::theme::contrast::wcag_contrast_ratio` unit tests) to catch pastel-on-light contrast failures early.
 
 ---
 
@@ -156,7 +175,7 @@ Use Unicode symbols to supplement color:
 
 ### Adapting
 
-Best practice: query the terminal for its color scheme if possible, or provide a `--theme=light|dark` flag. At minimum, ensure your UI is functional (not broken) in both modes.
+Best practice: support **Mode 2031** (`CSI ? 2031 h/l` → `CSI ? 997 ; 1|2 n`) for live terminal light/dark reporting where available, provide balanced dark and light presets (`--theme` / `/theme`), and use `Color::Reset` for base text. Always verify both dark and light backgrounds with `tui-pilot`.
 
 ---
 
@@ -188,16 +207,16 @@ Best practice: query the terminal for its color scheme if possible, or provide a
 
 ### Modal
 
-- Border: accent color or base
+- Surface: `surface_elevated` + generous padding (`px=2, py=1`) + left-accent bar `┃` (thin rounded border only in transparent/`NO_COLOR` fallback)
 - Title: bold
-- Destructive action: red accent
+- Destructive action: red accent (`┃` tinted `theme.error`)
 - Safe action: base or accent
 
 ### Form Inputs
 
 - Label: base color, bold
-- Input field: base color with border
-- Active input: accent border
+- Input field: `surface_input` background + muted left bar `▎`
+- Active input: `surface_input` + `theme.accent` heavy left bar `┃`
 - Error text: red, below the field
 - Placeholder: muted
 
@@ -214,8 +233,8 @@ Best practice: query the terminal for its color scheme if possible, or provide a
 
 - Rainbow status bars or headers
 - Different colors for every table row
-- Background colors on entire panels (hard to read, clashes with terminal theme)
+- Saturated or low-contrast background colors on panels (use calibrated neutral `surface_*` steps on curated themes, or `Color::Reset` in transparent mode)
 - Red for non-error items (user will associate red with failure)
-- More than 4 colors in any single screen
+- More than 4 semantic/accent colors in any single screen
 - Color as the sole differentiator between states (not accessible)
-- Assuming the user's terminal background color
+- Assuming the user's terminal background color without checking both dark and light modes

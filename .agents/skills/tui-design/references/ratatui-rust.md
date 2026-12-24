@@ -56,49 +56,77 @@ myapp/
 
 ---
 
-## Event Loop
+## Event Loop & Terminal Lifecycle (Ratatui 0.30 + `kerm-tui`)
+
+In `kerm`, never hand-roll raw-mode setup/teardown or `poll(100ms)` loops. Use `kerm_tui::TerminalSession` (built on Ratatui 0.30's `try_init()` / `restore()`, with a UI-thread-scoped panic hook, `CSI ? 2026 h/l` synchronized frames, `CSI ? 1004` focus events, `CSI ? 2004` bracketed paste, and Unix `?1000h ?1006h` mouse capture without `?1003h` any-motion spam):
 
 ```rust
-// main.rs
-use crossterm::event::{self, Event};
-use ratatui::prelude::*;
-use std::io;
+// Runtime sketch (see crates/ui/kerm-tui/src/terminal.rs and crates/apps/kerm-chat/src/runtime.rs)
+use crossterm::event::{Event, EventStream, KeyEventKind};
+use futures_util::StreamExt;
+use kerm_tui::TerminalSession;
 
-fn main() -> Result<(), io::Error> {
-    // Setup terminal
-    crossterm::execute!(io::stdout(), crossterm::terminal::EnterAlternateScreen)?;
-    crossterm::terminal::enable_raw_mode()?;
-    let backend = CrosstermBackend::new(io::stdout());
-    let mut terminal = Terminal::new(backend)?;
+async fn run_tui(mut session: TerminalSession, mut state: AppState) -> color_eyre::Result<()> {
+    let mut events = EventStream::new();
+    let mut needs_redraw = true;
 
-    // App state
-    let mut app = App::new();
-
-    // Event loop
     loop {
-        terminal.draw(|f| ui::draw(f, &app))?;
+        if needs_redraw {
+            session.draw_synchronized(|frame| ui::draw(frame, &state))?;
+            needs_redraw = false;
+        }
 
-        if event::poll(std::time::Duration::from_millis(100))? {
-            if let Event::Key(key) = event::read()? {
-                if app.handle_key(key).should_quit() {
-                    break;
+        // 0% CPU idle: only arm a tick timer when an animation/spinner actually needs it
+        let tick = async {
+            if state.needs_tick() {
+                tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            } else {
+                std::future::pending::<()>().await;
+            }
+        };
+
+        tokio::select! {
+            maybe_ev = events.next() => match maybe_ev {
+                Some(Ok(Event::Key(key))) if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) => {
+                    // Normalize Windows AltGr (CONTROL | ALT on Char) before dispatch
+                    needs_redraw |= state.handle_key(key);
                 }
+                Some(Ok(Event::Resize(w, h))) => {
+                    state.resize(w, h);
+                    needs_redraw = true;
+                }
+                Some(Ok(Event::FocusLost)) => {
+                    state.clear_transient_mouse_state();
+                    needs_redraw = true;
+                }
+                Some(Err(err)) => return Err(err.into()),
+                None => break,
+                _ => {}
+            },
+            () = tick => {
+                state.advance_tick();
+                needs_redraw = true;
             }
         }
-    }
 
-    // Restore terminal — full checklist, in order. draw() hides the cursor
-    // every frame, so restore must Show it back (or the cursor stays
-    // invisible after exit).
-    crossterm::execute!(
-        io::stdout(),
-        crossterm::terminal::LeaveAlternateScreen,
-        crossterm::cursor::Show
-    )?;
-    crossterm::terminal::disable_raw_mode()?;
+        if state.should_quit {
+            break;
+        }
+    }
     Ok(())
 }
 ```
+
+### Strict Teardown Order (Post-Mortem Rule)
+
+Always disable terminal modes **before** leaving alternate screen and disabling raw mode—otherwise buffered mouse/focus sequences (`[<...`) leak into the user's shell prompt:
+
+1. Reset progress/title (`OSC 9;4;0`, `OSC 0`), pop Kitty keyboard flags (if enabled)
+2. Disable mouse (`?1006l ?1000l`), focus (`?1004l`), bracketed paste (`?2004l`)
+3. `cursor::Show` (`draw()` hides the cursor every frame)
+4. `LeaveAlternateScreen` → `disable_raw_mode()`
+
+Also coalesce mouse wheel bursts per frame (e.g., cap at 6 steps/frame as in `kerm_tui::terminal::events`) so trackpad inertia never causes scroll lag.
 
 ---
 
@@ -170,45 +198,14 @@ impl App {
 
 ## Theme and Styling
 
+Never hardcode `Color::White` or `Color::DarkGray` for base text, and never reconstruct `Theme` on every frame. Store a resolved `kerm_tui::Theme` in app state (built via `Theme::resolve(preset, Theme::env_no_color())` with `Color::Reset` for adaptive base text) and pass `&Theme` into `draw(...)`:
+
 ```rust
-// theme.rs
-use ratatui::style::{Color, Modifier, Style};
-
-pub struct Theme {
-    pub base: Style,
-    pub muted: Style,
-    pub accent: Style,
-    pub bold: Style,
-    pub error: Style,
-    pub success: Style,
-    pub warning: Style,
-    pub border: Style,
-    pub active_border: Style,
-    pub highlight: Style,
-    pub header: Style,
-}
-
-impl Theme {
-    pub fn new() -> Self {
-        Self {
-            base: Style::default().fg(Color::White),
-            muted: Style::default().fg(Color::DarkGray),
-            accent: Style::default().fg(Color::Cyan),
-            bold: Style::default().add_modifier(Modifier::BOLD),
-            error: Style::default().fg(Color::Red),
-            success: Style::default().fg(Color::Green),
-            warning: Style::default().fg(Color::Yellow),
-            border: Style::default().fg(Color::DarkGray),
-            active_border: Style::default().fg(Color::Cyan),
-            highlight: Style::default()
-                .bg(Color::DarkGray)
-                .add_modifier(Modifier::BOLD),
-            header: Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        }
-    }
-}
+// Semantic tokens (see crates/ui/kerm-tui/src/theme.rs)
+// - theme.text: Color::Reset (adapts to dark/light terminal background)
+// - theme.text_muted: secondary metadata (WCAG AA >= 4.5:1 on intended bg)
+// - theme.accent / theme.accent_secondary: focus rules, keycaps, active signals
+// - theme.error / theme.status_*: semantic state indicators (paired with symbols)
 
 // Spacing constants
 pub const PADDING_XS: u16 = 1;
@@ -231,9 +228,7 @@ use ratatui::prelude::*;
 use crate::app::App;
 use crate::theme::Theme;
 
-pub fn draw(f: &mut Frame, app: &App) {
-    let theme = Theme::new();
-
+pub fn draw(f: &mut Frame, app: &App, theme: &Theme) {
     // Handle minimum size
     if app.width < MIN_WIDTH || app.height < MIN_HEIGHT {
         let msg = format!(
@@ -257,9 +252,9 @@ pub fn draw(f: &mut Frame, app: &App) {
         ])
         .split(f.area());
 
-    draw_header(f, chunks[0], app, &theme);
-    draw_content(f, chunks[1], app, &theme);
-    draw_status_bar(f, chunks[2], app, &theme);
+    draw_header(f, chunks[0], app, theme);
+    draw_content(f, chunks[1], app, theme);
+    draw_status_bar(f, chunks[2], app, theme);
 }
 
 fn draw_content(f: &mut Frame, area: Rect, app: &App, theme: &Theme) {
@@ -319,40 +314,7 @@ fn draw_status_bar(f: &mut Frame, area: Rect, app: &App, theme: &Theme) {
 
 ## Async Events
 
-Use tokio for async operations:
-
-```rust
-// event.rs
-use crossterm::event::{Event, KeyEvent};
-use tokio::sync::mpsc;
-
-pub enum AppEvent {
-    Key(KeyEvent),
-    Resize(u16, u16),
-    RecordsLoaded(Vec<Record>),
-    LoadError(String),
-    Tick,
-}
-
-pub async fn event_listener(tx: mpsc::UnboundedSender<AppEvent>) -> std::io::Result<()> {
-    loop {
-        // Poll crossterm events
-        if crossterm::event::poll(Duration::from_millis(100))? {
-            let event = match crossterm::event::read()? {
-                Event::Key(key) => Some(AppEvent::Key(key)),
-                Event::Resize(w, h) => Some(AppEvent::Resize(w, h)),
-                _ => None,
-            };
-            if let Some(app_event) = event
-                && tx.send(app_event).is_err()
-            {
-                break;
-            }
-        }
-    }
-    Ok(())
-}
-```
+Never call blocking `crossterm::event::poll(...)` inside an `async fn`—it stalls the Tokio worker thread and burns CPU at idle. Always use `crossterm::event::EventStream` (with the `event-stream` feature) multiplexed with `tokio::select!` against app/network channels, and offload blocking work (e.g., OS clipboard, file I/O) to `tokio::task::spawn_blocking`.
 
 ---
 
@@ -479,27 +441,19 @@ impl Action {
 
 ## Dependencies
 
-```bash
-cargo add ratatui crossterm
-cargo add tokio --features full          # only if you need async I/O
-cargo add unicode-width                  # display width (usually already a transitive dep)
-```
+In `kerm`, always declare minimal explicit features in workspace `Cargo.toml` (never `tokio --features full`):
 
-- **Runtime**: `ratatui` + a backend (`crossterm` is the default; termion
-  and termwiz exist). Add `unicode-width` only if you call it directly.
-- **Optional**: `ratatui-widgets`, `ratatui-textarea`, `tui-tree-widget`,
-  `ratatui-image` (kitty graphics). Add only when used.
-- **Dev**: `cargo fmt`, `cargo clippy -- -D warnings`, `cargo test`.
+- **Core TUI**: `ratatui` 0.30, `crossterm` 0.29 (`features = ["event-stream"]`), `kerm-tui`.
+- **Async**: `tokio` with explicit features only (`fs`, `macros`, `net`, `rt`, `rt-multi-thread`, `sync`, `time`).
+- **Optional**: `ratatui-textarea`, `tui-markdown`, `unicode-segmentation`, `unicode-width`.
+- **Dev / Gates**: `cargo fmt`, `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`, `cargo xtask check`, `cargo nextest run --workspace --locked`, `cargo deny check`.
 
 ## Unicode Notes
 
-- Ratatui measures width via `unicode-width`; `Line`/`Span` handle it
-  internally. Don't hand-roll padding/truncation.
-- No BiDi/RTL: text renders in logical order — see
-  `references/unicode-and-text.md`.
+- Ratatui measures width via `unicode-width`; `Line`/`Span` handle it internally. Use `kerm_tui::text::{truncate_to_width, sanitize_terminal_text, sanitize_multiline_text}`—never hand-roll truncation or render unsanitized remote text.
+- No BiDi/RTL shaping in Ratatui: text renders in logical order — see `references/unicode-and-text.md`.
 
 ## Testing Notes
 
-- `ratatui::backend::TestBackend` renders to an in-memory buffer:
-  `terminal.backend().assert_buffer(&expected)` — deterministic snapshot
-  tests with no TTY.
+- **Deterministic unit/layout tests**: `ratatui::backend::TestBackend` renders to an in-memory buffer with no TTY — always include `80×24` regression tests for new screens and modals.
+- **Live PTY visual & WCAG inspection**: use `tui-pilot` (`cargo build -p xtask --features tui-pilot --bin tui-pilot`) to drive the real binary, capture PNG screenshots, test live resizes, and audit WCAG 2.1 contrast ratios across dark and light backgrounds — see `references/live-inspection.md`.

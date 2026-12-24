@@ -21,11 +21,13 @@ or does any column math, truncation, padding, or centering.
 "🇮🇶"      bytes=8  chars=2  width=2   (regional indicators)
 ```
 
-- **Bytes** — `len()` in Go, `str::len()` in Rust, `len(s.encode())` in Python.
-- **Characters** — Go `[]rune`, Rust `.chars()`, Python `str` itself,
-  JS `[...s]` (code points; grapheme clusters still differ).
+- **Bytes** — `str::len()` in Rust.
+- **Characters** — `.chars()` (Unicode scalar values; grapheme clusters still differ).
 - **Display width** — what matters for layout. One grapheme cluster is the
   visual unit; terminals advance the cursor by its width in *cells*.
+  On terminals supporting **Mode 2027** (`CSI ? 2027 h/l`, Unicode Core),
+  grapheme cluster width aligns directly with `unicode-segmentation` /
+  `unicode-width`.
 
 Rules of thumb (Unicode East Asian Width + emoji conventions):
 
@@ -48,8 +50,10 @@ layouts whose correctness depends on emoji rendering.
 
 ## 2. The Rules
 
-1. **Store text unmodified.** Never strip or replace combining marks, ZWJ,
-   or variation selectors "to be safe" — that corrupts the data.
+1. **Store legitimate Unicode unmodified; sanitize untrusted input at render.**
+   Never strip legitimate combining marks, ZWJ emojis, or accents from stored
+   data—but **always** sanitize untrusted remote strings before rendering or
+   logging (see §5 Security below).
 2. **Measure with a display-width function, not `len()`.** Every layout
    decision — column widths, padding, truncation, centering, cursor
    position — uses display width.
@@ -123,7 +127,24 @@ Both end at the same cell — that is the whole point of width-aware padding.
 
 ---
 
-## 5. Required Tests
+## 5. Security: ANSI, OSC & BiDi Injection (CVEs 2025–2026)
+
+Recent real-world vulnerabilities (`CVE-2026-45803` GitHub CLI, `CVE-2025-58160`
+`tracing-subscriber`, `CVE-2026-158802` `less -R`, `CVE-2026-73036` Bash-it)
+demonstrate that unsanitized remote text can inject terminal escape sequences,
+spoof UI chrome, overwrite clipboard/title via OSC, or disguise filenames via
+BiDi override characters (`U+202E` RLO, `U+202D` LRO, `U+202C` PDF).
+
+- **Mandatory in `kerm`:** Pass every untrusted remote string (messages,
+  usernames, channel names, file names, URLs, notification payloads) through
+  `kerm_tui::text::sanitize_terminal_text` or `sanitize_multiline_text` before
+  rendering or emitting OSC sequences.
+- Never rely on naive regex stripping—use the state-machine sanitizer that
+  strips `ESC`/CSI/OSC, C0/C1 control codes, and BiDi/zero-width hazards.
+
+---
+
+## 6. Required Tests
 
 Unicode behavior is testable — add cases like these to the unit suite:
 
