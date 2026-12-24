@@ -48,10 +48,23 @@ The best TUIs start in monochrome and add color only where it earns its place. C
 ### Bad Uses (color is noise)
 
 - Coloring every label differently
-- Using color for entire blocks of text (hard to read)
-- Background colors on large areas (reduces contrast)
-- More than 3-4 colors visible at once
+- Using bright/saturated color for entire blocks of text (hard to read)
+- Saturated or garish background fills on large areas (reduces contrast — *neutral* tonal surface elevation is good; neon fills are not)
+- More than 3-4 accent/semantic colors visible at once
 - Color as the only indicator (not accessible to color-blind users)
+
+### Surface Elevation Scale (Frameless Curated Themes)
+
+For curated dark and light themes (OpenCode / Crush style), replace 4-sided borders with 3–4 calibrated neutral surface steps (avoid pure `#000000` and pure `#ffffff`):
+
+| Token | Role | Dark Example | Light Example |
+|-------|------|--------------|---------------|
+| `surface_base` | Main reading canvas | `#0d0f14` | `#fafafa` |
+| `surface_panel` | Sidebar, status strip, secondary panes | `#141720` | `#f1f3f7` |
+| `surface_input` | Active composer / filter bar (with left `┃`) | `#181c27` | `#ebeff5` |
+| `surface_elevated` | Floating modals, quick switcher, cards | `#1c202d` | `#ffffff` |
+
+In **transparent (`Color::Reset`)** or **`NO_COLOR`** mode, omit painted surfaces and fall back to whitespace, left-accent bars (`┃`), and a minimal border on floating modals.
 
 ---
 
@@ -194,16 +207,16 @@ Best practice: support **Mode 2031** (`CSI ? 2031 h/l` → `CSI ? 997 ; 1|2 n`) 
 
 ### Modal
 
-- Border: accent color or base
+- Surface: `surface_elevated` + generous padding (`px=2, py=1`) + left-accent bar `┃` (thin rounded border only in transparent/`NO_COLOR` fallback)
 - Title: bold
-- Destructive action: red accent
+- Destructive action: red accent (`┃` tinted `theme.error`)
 - Safe action: base or accent
 
 ### Form Inputs
 
 - Label: base color, bold
-- Input field: base color with border
-- Active input: accent border
+- Input field: `surface_input` background + muted left bar `▎`
+- Active input: `surface_input` + `theme.accent` heavy left bar `┃`
 - Error text: red, below the field
 - Placeholder: muted
 
@@ -220,8 +233,8 @@ Best practice: support **Mode 2031** (`CSI ? 2031 h/l` → `CSI ? 997 ; 1|2 n`) 
 
 - Rainbow status bars or headers
 - Different colors for every table row
-- Background colors on entire panels (hard to read, clashes with terminal theme)
+- Saturated or low-contrast background colors on panels (use calibrated neutral `surface_*` steps on curated themes, or `Color::Reset` in transparent mode)
 - Red for non-error items (user will associate red with failure)
-- More than 4 colors in any single screen
+- More than 4 semantic/accent colors in any single screen
 - Color as the sole differentiator between states (not accessible)
-- Assuming the user's terminal background color
+- Assuming the user's terminal background color without checking both dark and light modes

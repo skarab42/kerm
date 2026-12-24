@@ -177,14 +177,13 @@ Most real apps combine these: a sidebar with tabs in the content area, where eac
 ### Confirmation Dialogs
 
 ```
-┌─────────────────────────────────────┐
-│  Delete this record?                │
-│                                     │
-│  This action cannot be undone.      │
-│                                     │
-│       [Cancel]    [Delete]          │
-└─────────────────────────────────────┘
+  ┃  Delete this record?
+  ┃
+  ┃  This action cannot be undone.
+  ┃
+  ┃  Esc Cancel    Enter Delete
 ```
+*(Frameless `surface_elevated` card with `theme.error` left bar `┃`; fall back to a thin border only in transparent/`NO_COLOR` mode.)*
 
 - Destructive action default should be "Cancel" (not the destructive option)
 - Tab between choices, Enter to confirm

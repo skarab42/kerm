@@ -9,7 +9,7 @@ Use this checklist when reviewing TUI code or evaluating a TUI design. Score eac
 - [ ] **Visual hierarchy is clear** — The most important content is visually prominent; secondary info is subdued
 - [ ] **Spacing is generous and consistent** — No cramped elements; spacing scale is uniform
 - [ ] **Alignment is precise** — Text, columns, and panels align on a grid
-- [ ] **Borders are used intentionally** — Not on every element; used for grouping, not decoration
+- [ ] **Frameless surfaces & left-accent bars preferred over boxes** — Tonal surface shifts, whitespace, and left-accent bars (`┃`/`▎`) used instead of 4-sided `┌───┐` boxes (borders reserved for transparent/`NO_COLOR` modal fallback)
 - [ ] **Color is restrained and purposeful** — Under 4 colors visible; each color communicates meaning
 - [ ] **Text emphasis is clear** — Bold for important, dim for secondary; not everything bold or nothing bold
 - [ ] **No visual noise** — Every element earns its place; no decorative clutter
@@ -124,7 +124,7 @@ Use this checklist when reviewing TUI code or evaluating a TUI design. Score eac
 **Common issues:**
 
 - Long text overflows table cells without truncation
-- Form inputs have no visual boundary
+- Form inputs lack a clear surface tint or left-accent cue (`┃`/`▎`)
 - Modals allow tabbing to background content
 - No visible cursor in active text input
 

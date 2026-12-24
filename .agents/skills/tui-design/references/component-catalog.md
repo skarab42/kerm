@@ -48,29 +48,27 @@ The workhorse component for data-heavy TUIs.
 
 ## 2. Sidebar / Navigation Panel
 
-### Visual Pattern
+### Visual Pattern (Frameless Tonal Surface)
 
 ```
-┌──────────┐
-│ PROJECT  │
-│          │
-│ > Home   │
-│   Files  │
-│   Logs   │
-│          │
-│ SYSTEM   │
-│          │
-│   Config │
-│   About  │
-└──────────┘
+  PROJECT                │
+                         │
+  ▸ Home                 │   Main content area...
+    Files                │
+    Logs                 │
+                         │
+  SYSTEM                 │
+                         │
+    Config               │
+    About                │
 ```
 
 ### Design Notes
 
-- Active item: bold + accent color + indicator (`>`, `▸`, or `●`)
-- Section headers: uppercase, dim, with spacing above
-- Fixed width (18-24 chars typical), content gets the rest
-- Collapsible: at narrow widths, hide and show via key toggle
+- Prefer a subtle `surface_panel` background (or a single muted right hairline `│` in transparent mode) over a 4-sided box
+- Active item: bold + accent color + indicator (`▸` or `●`)
+- Section headers: uppercase, dim, with blank-line breathing room above
+- Fixed width (20-26 chars typical), collapsible under narrow widths ("Shed, Don't Squish")
 
 ### Interaction
 
@@ -114,27 +112,24 @@ or with sections:
 
 ## 4. Modal / Dialog
 
-### Visual Pattern
+### Visual Pattern (Frameless Elevated Surface)
 
 ```
-                ┌──────────────────────────────────┐
-                │  Delete Record                   │
-                │                                  │
-                │  Are you sure you want to delete │
-                │  "config.yaml"? This cannot be   │
-                │  undone.                         │
-                │                                  │
-                │       [Cancel]   [Delete]        │
-                └──────────────────────────────────┘
+                ┃  Delete Record
+                ┃
+                ┃  Are you sure you want to delete
+                ┃  "config.yaml"? This cannot be undone.
+                ┃
+                ┃  Esc Cancel    Enter Delete
 ```
+*(Rendered on `surface_elevated` with `px=2, py=1` padding and a left accent/danger bar `┃`; fall back to a thin rounded border only in transparent `Color::Reset` / `NO_COLOR` mode.)*
 
 ### Design Notes
 
-- Centered, with clear visual boundary (border)
-- Title at top, message body, actions at bottom
+- Centered on an elevated tonal surface (`surface_elevated`) with generous internal padding — no 4-sided box needed when a surface background is painted
+- Left-accent bar (`┃`) tinted with `theme.accent` (or `theme.error` for destructive dialogs)
 - Destructive actions: red accent, non-default focus
-- Dim or blur background content
-- Focus trapped within modal
+- Dim background content; focus trapped within modal
 
 ### Interaction
 
@@ -147,39 +142,32 @@ or with sections:
 
 ## 5. Form / Input Group
 
-### Visual Pattern
+### Visual Pattern (Frameless Surface + Left Accent)
 
 ```
   Create New Record
-  ─────────────────
 
   Name
-  ┌─────────────────────────────────────────────┐
-  │ my-record-name                              │
-  └─────────────────────────────────────────────┘
+  ┃ my-record-name█
 
   Type
-  ┌─────────────────────────────────────────────┐
-  │ ▾ Configuration                             │
-  └─────────────────────────────────────────────┘
+  ▎ ▾ Configuration
 
   Description (optional)
-  ┌─────────────────────────────────────────────┐
-  │ A brief description of this record...       │
-  └─────────────────────────────────────────────┘
+  ▎ A brief description of this record...
 
   Enabled  [x]
 
-         [Cancel]              [Create]
+  Esc Cancel    Enter Create
 ```
+*(Each input field sits on `surface_input` with `px=1` padding; the focused field uses a bold `theme.accent` left bar `┃`, unfocused fields use a muted `▎`.)*
 
 ### Design Notes
 
 - Label above the input, not beside it (better for narrow terminals)
-- Clear visual boundary around inputs
+- Surface tint + left-accent bar replaces heavy 4-sided input boxes (saves 2 vertical rows per field)
 - Required vs optional indicated in label
-- Validation errors appear below the field
-- Submit/Cancel at the bottom, right-aligned
+- Validation errors appear immediately below the field in `theme.error`
 - Cursor visible in active input field
 
 ### Interaction
@@ -249,36 +237,31 @@ or with sections:
 
 ## 8. Split Pane
 
-### Visual Pattern (Horizontal Split)
+### Visual Pattern (Frameless Horizontal Split)
 
 ```
-┌─────────────────────────────────────────────┐
-│  Top Pane                                   │
-│  Logs output scrolling here...              │
-│                                             │
-├─────────────────────────────────────────────┤
-│  Bottom Pane                                │
-│  Detail view for selected log entry         │
-└─────────────────────────────────────────────┘
+  Top Pane
+  Logs output scrolling here...
+
+  ─────────────────────────────────────────────
+
+  Bottom Pane
+  Detail view for selected log entry
 ```
 
-### Visual Pattern (Vertical Split)
+### Visual Pattern (Frameless Vertical Split)
 
 ```
-┌──────────────────────┬──────────────────────┐
-│ Left Pane            │ Right Pane           │
-│                      │                      │
-│ File tree            │ File content         │
-│                      │                      │
-└──────────────────────┴──────────────────────┘
+  Left Pane               │  Right Pane
+                          │
+  File tree               │  File content
 ```
 
 ### Design Notes
 
-- Divider should be a single character line (─ or │) or thin double line
-- Resizable divider (drag or key combo) is a nice-to-have
-- Minimum pane size enforced — don't let one pane collapse to zero
-- Focus cycles between panes with Tab or dedicated keys
+- Prefer tonal surface separation (`surface_panel` vs `surface_base`) or a single muted hairline (`─` / `│`) over 4-sided boxes
+- Minimum pane size enforced — shed secondary panes under narrow widths instead of squishing
+- Focus cycles between panes with `Tab` or dedicated keys (signal active pane with a heavy accented rule `━` / `┃`)
 
 ---
 
@@ -391,27 +374,26 @@ or
 
 ## 14. Detail Panel
 
-### Visual Pattern
+### Visual Pattern (Frameless Surface / Left-Accent Card)
 
 ```
-  ┌─ Record: config.yaml ──────────────────────┐
-  │                                            │
-  │  Status      modified                      │
-  │  Size        2.4 KB                        │
-  │  Modified    2 hours ago                   │
-  │  Created     3 days ago                    │
-  │  Encoding    UTF-8                         │
-  │                                            │
-  │  [e] Edit    [d] Delete    [Esc] Back      │
-  └────────────────────────────────────────────┘
+  ┃  Record: config.yaml
+  ┃
+  ┃  Status      modified
+  ┃  Size        2.4 KB
+  ┃  Modified    2 hours ago
+  ┃  Created     3 days ago
+  ┃  Encoding    UTF-8
+  ┃
+  ┃  e Edit    d Delete    Esc Back
 ```
 
 ### Design Notes
 
-- Key-value pairs, left-aligned labels, aligned values
-- Actions at the bottom with key hints
+- Key-value pairs, left-aligned labels, aligned values on `surface_panel` (or separated by a left hairline `│` / accent `┃`)
+- Actions at the bottom with clean key hints (no heavy brackets)
 - Scrollable if content overflows
-- Show in a side panel (master-detail) or as a full-screen drill-down
+- Show in a side panel (master-detail) or as a full-screen drill-down (shed under narrow widths)
 
 ---
 
@@ -419,25 +401,25 @@ or
 
 Fast keyboard-first jump to channels, DMs, commands, or actions (`Ctrl+K` / `Ctrl+P`).
 
-### Visual Pattern
+### Visual Pattern (Frameless Elevated Card)
 
 ```
-  ╭─ Quick Switcher ─────────────────────────────────╮
-  │  ❯ general                                       │
-  │  ──────────────────────────────────────────────  │
-  │  ▸ # general                              (3)    │
-  │    # general-ops                                 │
-  │    @ alice                                       │
-  │                                                  │
-  │  [↑/↓] Navigate   [↵] Open   [Esc] Cancel        │
-  ╰──────────────────────────────────────────────────╯
+  ┃  Quick Switcher
+  ┃
+  ┃  ❯ general█
+  ┃  ──────────────────────────────────────────────
+  ┃  ▸ # general                              (3)
+  ┃    # general-ops
+  ┃    @ alice
+  ┃
+  ┃  ↑/↓ Navigate   ↵ Open   Esc Cancel
 ```
 
 ### Design Notes
 
-- Rounded centered modal (`Clear` + `BorderType::Rounded`) with immediate focus in the filter input
+- Centered elevated card (`Clear` + `surface_elevated` background + `px=2, py=1` padding + left-accent bar `┃`); fall back to thin `BorderType::Rounded` only on transparent/`NO_COLOR` themes
 - Fuzzy matching (`nucleo-matcher`) with match highlighting and unread/type badges
-- Footer lists only the 3 active modal actions (`↑/↓`, `↵`, `Esc`)
+- Footer lists only the 3 active modal actions without heavy `[brackets]` (`↑/↓`, `↵`, `Esc`)
 
 ---
 
@@ -454,10 +436,9 @@ For chat and live log streams where new entries arrive while the user reads hist
   bob    14:22
   Checks are green, merging now.
 
-                         ╭──────────────────╮
-                         │  ↓ 3 new msgs    │
-                         ╰──────────────────╯
+                           ↓ 3 new msgs
 ```
+*(Render the jump pill as a solid tinted badge `theme.accent` bg + `theme.badge_fg` with 1-cell horizontal padding — no box border needed.)*
 
 ### Design Notes
 
