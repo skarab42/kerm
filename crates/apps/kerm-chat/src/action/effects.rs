@@ -199,6 +199,7 @@ pub(crate) enum QueryEffect {
     },
     SearchPosts(SearchPostsParams),
     SearchFiles(SearchPostsParams),
+    SearchMentions(SearchPostsParams),
     LoadFlaggedPosts(FlaggedPostsParams),
     LoadPinnedPosts(LoadPinnedPostsParams),
     LoadReminders(LoadRemindersParams),

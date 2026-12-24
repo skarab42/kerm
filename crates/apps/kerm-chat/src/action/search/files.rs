@@ -4,7 +4,7 @@ use kerm_chat_api::models::post::FileInfo;
 use kerm_chat_core::search::FileTypeFilter;
 use rust_i18n::t;
 
-use super::{SEARCH_PREFETCH_THRESHOLD, build_search_params, prepare_search_submit};
+use super::{mentions::maybe_prefetch_filtered_page, prepare_search_submit};
 use crate::{
     action::{
         Effect, QueryEffect,
@@ -27,46 +27,6 @@ pub(super) fn submit_file_search_query(state: &mut AppState) -> Vec<Effect> {
     vec![Effect::Query(QueryEffect::SearchFiles(params))]
 }
 
-/// Prefetches the next page of file results when navigating near the bottom of visible files
-/// (or when a filter leaves `<= SEARCH_PREFETCH_THRESHOLD` visible items).
-pub(super) fn maybe_prefetch_next_files_page(state: &mut AppState) -> Vec<Effect> {
-    let should_prefetch = match &state.overlay {
-        Overlay::Search(modal)
-            if modal.tab == SearchTab::Files
-                && modal.file_search.pagination.has_more
-                && !modal.loading
-                && !modal.file_search.pagination.loading_more
-                && !modal.file_search.submitted_query.is_empty()
-                && !modal.file_search.files.is_empty() =>
-        {
-            let visible_len = modal.visible_files().len();
-            visible_len <= SEARCH_PREFETCH_THRESHOLD
-                || visible_len.saturating_sub(1).saturating_sub(modal.selected)
-                    <= SEARCH_PREFETCH_THRESHOLD
-        }
-        _ => false,
-    };
-    if !should_prefetch {
-        return Vec::new();
-    }
-    let request_id = state.next_search_request_id();
-    let (next_page, terms) = match &state.overlay {
-        Overlay::Search(modal) => (
-            modal.file_search.pagination.page.saturating_add(1),
-            modal.file_search.submitted_query.clone(),
-        ),
-        _ => return Vec::new(),
-    };
-    let Some(params) = build_search_params(state, request_id, terms, next_page) else {
-        return Vec::new();
-    };
-    if let Overlay::Search(modal) = &mut state.overlay {
-        modal.file_search.pagination.loading_more = true;
-        modal.file_search.request_id = request_id;
-    }
-    vec![Effect::Query(QueryEffect::SearchFiles(params))]
-}
-
 /// Sets the active [`FileTypeFilter`] on the Files tab, resetting selection and prefetching if sparse.
 pub(in crate::action) fn set_file_type_filter(
     state: &mut AppState,
@@ -80,7 +40,7 @@ pub(in crate::action) fn set_file_type_filter(
     }
     modal.file_search.filter = filter;
     modal.selected = 0;
-    maybe_prefetch_next_files_page(state)
+    maybe_prefetch_filtered_page(state, SearchTab::Files)
 }
 
 /// Cycles the active [`FileTypeFilter`] forward (`next == true`) or backward (`next == false`).

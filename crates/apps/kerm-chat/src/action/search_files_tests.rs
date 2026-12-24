@@ -187,17 +187,18 @@ fn tab_switch_between_messages_and_files_auto_searches_and_alt_1_2_3_jump()
         Overlay::Search(m) if !m.loading && m.file_search.files.len() == 1 && m.active_has_limitation()
     ));
 
-    let fx = reduce(&mut state, Action::Key(alt(KeyCode::Char('3'))));
+    let alt_tab = |state: &mut AppState, ch| reduce(state, Action::Key(alt(KeyCode::Char(ch))));
+    assert!(alt_tab(&mut state, '3').iter().any(|e| matches!(
+        e,
+        Effect::Query(QueryEffect::SearchMentions(p)) if p.is_or_search
+    )));
     assert!(
-        fx.iter()
+        alt_tab(&mut state, '4')
+            .iter()
             .any(|e| matches!(e, Effect::Query(QueryEffect::LoadFlaggedPosts(_))))
     );
-    assert_eq!(
-        reduce(&mut state, Action::Key(alt(KeyCode::Char('2')))),
-        Vec::new()
-    );
-    let fx = reduce(&mut state, Action::Key(alt(KeyCode::Char('1'))));
-    assert!(fx.iter().any(|e| matches!(
+    assert_eq!(alt_tab(&mut state, '2'), Vec::new());
+    assert!(alt_tab(&mut state, '1').iter().any(|e| matches!(
         e,
         Effect::Query(QueryEffect::SearchPosts(p)) if p.terms == "report"
     )));
@@ -458,7 +459,8 @@ fn mouse_click_on_search_tabs_filter_chips_and_file_row() -> Result<(), Box<dyn 
     regions.search_tabs = [
         Rect::new(4, 3, 10, 1),
         Rect::new(15, 3, 7, 1),
-        Rect::new(23, 3, 7, 1),
+        Rect::new(23, 3, 10, 1),
+        Rect::new(34, 3, 7, 1),
     ];
     regions.search_file_chips[4] = Rect::new(20, 5, 6, 1);
     regions.overlay_list = Rect::new(4, 7, 68, 10);

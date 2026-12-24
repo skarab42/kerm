@@ -139,16 +139,17 @@ fn build_tab_strip_line(
     area: Rect,
     active_tab: SearchTab,
     theme: &Theme,
-) -> (Line<'static>, [Rect; 3]) {
+) -> (Line<'static>, [Rect; 4]) {
     let active_style = theme.badge_style(theme.accent);
     let inactive_style = Style::default().fg(theme.text_muted);
     let labels = [
         format!(" {} ", t!("search.tab_search")),
         format!(" {} ", t!("search.tab_files")),
+        format!(" {} ", t!("search.tab_mentions")),
         format!(" {} ", t!("search.tab_saved")),
     ];
-    let mut spans = Vec::with_capacity(5);
-    let mut tab_rects = [Rect::default(); 3];
+    let mut spans = Vec::with_capacity(7);
+    let mut tab_rects = [Rect::default(); 4];
     let mut x = area.x;
     for (tab, label) in SearchTab::ALL.into_iter().zip(labels) {
         let idx = tab.index();
@@ -182,6 +183,15 @@ fn tab_count_label(state: &AppState, modal: &SearchModalState) -> Option<String>
             modal.visible_files().len(),
             modal.file_search.pagination.has_more,
         ),
+        SearchTab::Mentions => {
+            if !modal.mentions.loaded {
+                return None;
+            }
+            format_paginated_count(
+                state.filtered_mentions_posts(modal).len(),
+                modal.mentions.pagination.has_more,
+            )
+        }
         SearchTab::Saved => {
             if !modal.saved_loaded {
                 return None;
@@ -220,7 +230,10 @@ fn render_results_body(
         return;
     }
     if state.search_modal_visible_len(modal) == 0 {
-        let text = if modal.tab == SearchTab::Files && modal.file_search.pagination.loading_more {
+        let loading_more = (modal.tab == SearchTab::Files
+            && modal.file_search.pagination.loading_more)
+            || (modal.tab == SearchTab::Mentions && modal.mentions.pagination.loading_more);
+        let text = if loading_more {
             let spinner = spinner_glyph(state.spinner_frame);
             format!("  {spinner} {}", t!("search.loading_more"))
         } else {
@@ -272,6 +285,7 @@ fn results_status_footer(state: &AppState, modal: &SearchModalState) -> Option<S
     let loading_more = match modal.tab {
         SearchTab::Search => modal.pagination.loading_more,
         SearchTab::Files => modal.file_search.pagination.loading_more,
+        SearchTab::Mentions => modal.mentions.pagination.loading_more,
         SearchTab::Saved => false,
     };
     if loading_more {
@@ -288,6 +302,10 @@ fn empty_state_message(modal: &SearchModalState) -> String {
     match modal.tab {
         SearchTab::Search => empty_search_message(&modal.submitted_query),
         SearchTab::Files => empty_files_message(modal),
+        SearchTab::Mentions if modal.mentions.posts.is_empty() => {
+            t!("search.mentions_empty").into_owned()
+        }
+        SearchTab::Mentions => t!("search.mentions_no_match").into_owned(),
         SearchTab::Saved if modal.saved_posts.is_empty() => t!("search.saved_empty").into_owned(),
         SearchTab::Saved => t!("search.saved_no_match").into_owned(),
     }

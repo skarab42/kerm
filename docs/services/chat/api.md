@@ -129,7 +129,8 @@ All endpoints below target the **Workspace** host (`https://<subdomain>.kchat.in
 
 | Operation | Method & Path | Notes |
 | --- | --- | --- |
-| Search posts | `POST /api/v4/teams/:teamId/posts/search` | JSON body `{ terms, is_or_search: false, page, per_page }` → `PostList` (handles PHP `posts: []` and `has_limitation`). |
+| Search posts | `POST /api/v4/teams/:teamId/posts/search` | JSON body `{ terms, is_or_search, page, per_page, time_zone_offset? }` (`is_or_search: false` for Messages search, `true` for Recent Mentions) → `PostSearchResults` (`order`, `posts`, `matches`, `next_post_id`, `has_next`, `has_limitation`; handles PHP `posts: []` / `matches: []`). |
+| Search files | `POST /api/v4/teams/:teamId/files/search` | JSON body `{ terms, is_or_search, page, per_page, time_zone_offset? }` → `FileSearchResults` (`order`, `file_infos`, `next_file_info_id`, `has_limitation`; handles PHP `file_infos: []`). |
 | Batch users | `POST /api/v4/users/ids` | JSON body: `string[]` (team-scoped user UUIDs). |
 | List team users | `GET /api/v4/users?in_team=:teamId&page=<n>&per_page=<n>` | Lists workspace members → `Vec<User>`. |
 | Search users | `POST /api/v4/users/search` | JSON body `{ term, team_id, allow_inactive: false }` → `Vec<User>`. Live kChat returns HTTP `422` on an empty `term`; `ChatClient::search_users` short-circuits blank terms locally. |

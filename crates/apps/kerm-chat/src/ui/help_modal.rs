@@ -27,7 +27,7 @@ const HELP_CMD_OVERRIDES: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "search",
-        "/search | /saved | /reminders",
+        "/search|/mentions|/saved|/reminders",
         Some("help_modal.cmd_search_saved"),
     ),
     (
@@ -95,9 +95,10 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 
 fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
     let mut rows = Vec::new();
-    push_help_group(
+    push_help_group_sep(
         &mut rows,
         &help_switcher_key_parts(km),
+        "·",
         "help_modal.key_switcher",
     );
     push_help_group_sep(
@@ -155,7 +156,10 @@ fn help_direct_focus_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
 fn help_switcher_key_parts(km: &ChatKeymap) -> [Option<String>; 3] {
     [
         km.global.primary_key(ChatGlobalAction::QuickSwitcher),
-        km.global.primary_key(ChatGlobalAction::Search),
+        join_slash(&[
+            km.global.primary_key(ChatGlobalAction::Search),
+            km.global.primary_key(ChatGlobalAction::OpenMentions),
+        ]),
         join_slash(&[
             km.global.primary_key(ChatGlobalAction::OpenThreads),
             km.global.primary_key(ChatGlobalAction::OpenDrafts),
@@ -290,6 +294,7 @@ fn help_command_rows() -> Vec<(String, String)> {
                     | "fav"
                     | "category"
                     | "unreads"
+                    | "mentions"
                     | "saved"
                     | "pin"
                     | "pins"

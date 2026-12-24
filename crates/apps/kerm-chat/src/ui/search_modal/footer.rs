@@ -18,7 +18,8 @@ pub(super) fn render_footer(
     match modal.tab {
         SearchTab::Search => render_search_footer(frame, area, state, modal, has_completion),
         SearchTab::Files => render_files_footer(frame, area, state, modal, has_completion),
-        SearchTab::Saved => render_saved_footer(frame, area, state),
+        SearchTab::Mentions => render_post_list_footer(frame, area, state, false),
+        SearchTab::Saved => render_post_list_footer(frame, area, state, true),
     }
 }
 
@@ -95,7 +96,7 @@ fn render_files_footer(
     render_modal_footer(frame, area, &items, state);
 }
 
-fn render_saved_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+fn render_post_list_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, with_unsave: bool) {
     let (jump, select, switch, unsave, close) = (
         t!("search.action_jump"),
         t!("search.action_select"),
@@ -103,16 +104,14 @@ fn render_saved_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         t!("search.action_unsave"),
         t!("help_modal.close"),
     );
-    render_modal_footer(
-        frame,
-        area,
-        &[
-            ("↵", &jump),
-            ("↑/↓", &select),
-            ("Tab", &switch),
-            ("Ctrl+D", &unsave),
-            ("Esc", &close),
-        ],
-        state,
-    );
+    let mut items = vec![
+        ("↵", jump.as_ref()),
+        ("↑/↓", select.as_ref()),
+        ("Tab", switch.as_ref()),
+    ];
+    if with_unsave {
+        items.push(("Ctrl+D", unsave.as_ref()));
+    }
+    items.push(("Esc", close.as_ref()));
+    render_modal_footer(frame, area, &items, state);
 }

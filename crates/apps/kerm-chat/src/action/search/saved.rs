@@ -3,7 +3,9 @@
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::{active_team, submit_file_search_query, submit_search_query};
+use super::{
+    active_team, mentions::load_mentions_effect, submit_file_search_query, submit_search_query,
+};
 use crate::{
     action::{
         Effect, PostEffect, QueryEffect,
@@ -145,7 +147,10 @@ pub(in crate::action) fn switch_search_tab_to(
             (
                 m.tab,
                 m.loading,
-                m.loading || m.pagination.loading_more || m.file_search.pagination.loading_more,
+                m.loading
+                    || m.pagination.loading_more
+                    || m.file_search.pagination.loading_more
+                    || m.mentions.pagination.loading_more,
             )
         }
         _ => return Vec::new(),
@@ -156,10 +161,10 @@ pub(in crate::action) fn switch_search_tab_to(
         return Vec::new();
     };
     if let Some(id) = fence_id {
-        if previous == SearchTab::Files {
-            modal.file_search.request_id = id;
-        } else {
-            modal.request_id = id;
+        match previous {
+            SearchTab::Files => modal.file_search.request_id = id,
+            SearchTab::Mentions => modal.mentions.request_id = id,
+            SearchTab::Search | SearchTab::Saved => modal.request_id = id,
         }
     }
     if was_initial_loading {
@@ -176,6 +181,7 @@ pub(in crate::action) fn switch_search_tab_to(
     modal.loading = false;
     modal.pagination.loading_more = false;
     modal.file_search.pagination.loading_more = false;
+    modal.mentions.pagination.loading_more = false;
     modal.debounce_ticks = 0;
 
     enter_search_tab(state, previous, target)
@@ -187,21 +193,23 @@ fn enter_search_tab(state: &mut AppState, previous: SearchTab, target: SearchTab
     };
     let trimmed = m.query().trim().to_owned();
     let saved_loaded = m.saved_loaded;
+    let mentions_loaded = m.mentions.loaded;
     let same_query = match target {
         SearchTab::Search => trimmed == m.submitted_query,
         SearchTab::Files => trimmed == m.file_search.submitted_query,
-        SearchTab::Saved => true,
+        SearchTab::Mentions | SearchTab::Saved => true,
     };
     match target {
+        SearchTab::Mentions if !mentions_loaded => load_mentions_effect(state),
         SearchTab::Saved if !saved_loaded => load_saved_posts_effect(state),
         SearchTab::Search if !same_query => enter_messages_tab(state, previous, trimmed.is_empty()),
         SearchTab::Files if !same_query => enter_files_tab(state, trimmed.is_empty()),
-        SearchTab::Saved | SearchTab::Search | SearchTab::Files => Vec::new(),
+        SearchTab::Mentions | SearchTab::Saved | SearchTab::Search | SearchTab::Files => Vec::new(),
     }
 }
 
 fn enter_messages_tab(state: &mut AppState, previous: SearchTab, empty: bool) -> Vec<Effect> {
-    if empty || previous == SearchTab::Saved {
+    if empty || matches!(previous, SearchTab::Saved | SearchTab::Mentions) {
         let next_id = state.next_search_request_id();
         if let Overlay::Search(m) = &mut state.overlay {
             m.reset_search_results(next_id);

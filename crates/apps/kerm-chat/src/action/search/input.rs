@@ -92,7 +92,7 @@ fn handle_search_shortcut_key(state: &mut AppState, key: KeyEvent) -> Option<Vec
 
 fn handle_alt_search_key(state: &mut AppState, code: KeyCode) -> Option<Vec<Effect>> {
     match code {
-        KeyCode::Char(ch @ '1'..='3') => {
+        KeyCode::Char(ch @ '1'..='4') => {
             let tab = SearchTab::from_index(usize::from(ch as u8 - b'1'))?;
             Some(switch_search_tab_to(state, tab))
         }

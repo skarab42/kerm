@@ -284,6 +284,8 @@ pub(crate) struct SearchPostsParams {
     pub(crate) terms: String,
     /// Zero-based page index.
     pub(crate) page: u32,
+    /// Whether to combine terms with OR instead of AND (used by Recent Mentions).
+    pub(crate) is_or_search: bool,
     /// Optional client timezone offset in seconds from UTC (used by date operators).
     pub(crate) time_zone_offset: Option<i32>,
 }

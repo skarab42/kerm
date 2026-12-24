@@ -68,6 +68,7 @@ pub(super) fn dispatch_effects(
                     | QueryEffect::RefreshChannels { .. }
                     | QueryEffect::SearchPosts(_)
                     | QueryEffect::SearchFiles(_)
+                    | QueryEffect::SearchMentions(_)
                     | QueryEffect::LoadFlaggedPosts(_)
                     | QueryEffect::LoadPinnedPosts(_)
             )
@@ -240,9 +241,8 @@ fn dispatch_query_effect(
         | QueryEffect::RefreshConferences { .. }) => spawn_workspace_refresh(ctx, other, me_id),
         other @ (QueryEffect::SearchPosts(_)
         | QueryEffect::SearchFiles(_)
-        | QueryEffect::LoadFlaggedPosts(_)) => {
-            spawn_search_effect(ctx, other, known_users);
-        }
+        | QueryEffect::SearchMentions(_)
+        | QueryEffect::LoadFlaggedPosts(_)) => spawn_search_effect(ctx, other, known_users),
         QueryEffect::LoadPinnedPosts(p) => spawn_load_pinned_posts(ctx, p, known_users),
         QueryEffect::LoadReminders(p) => spawn_reminder_task(ctx, ReminderTask::Load(p)),
         other @ (QueryEffect::ListTeamUsers { .. }

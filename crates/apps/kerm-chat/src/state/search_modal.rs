@@ -1,4 +1,6 @@
-//! Global Search, Files & Saved modal state types.
+//! Global Search, Files, Mentions & Saved modal state types.
+
+mod tabs;
 
 use std::collections::BTreeMap;
 
@@ -7,7 +9,7 @@ use kerm_chat_api::models::{
     post::{FileInfo, Post},
     user::User,
 };
-use kerm_chat_core::search::{FileTypeFilter, SearchOperatorCompletion, complete_search_operator};
+use kerm_chat_core::search::{SearchOperatorCompletion, complete_search_operator};
 use kerm_tui::{
     ComposerStyle, InlineCycleState, Theme, configure_composer_textarea, new_composer_textarea,
 };
@@ -15,103 +17,15 @@ use ratatui_textarea::{CursorMove, TextArea};
 use rust_i18n::t;
 use uuid::Uuid;
 
+use self::tabs::slices_equal_by;
+pub(crate) use self::tabs::{
+    FileSearchState, MentionsSearchState, SearchLimitations, SearchPagination, SearchTab,
+};
+
 /// Number of 150ms UI ticks to wait after typing before issuing a live workspace search (300ms).
 pub(crate) const SEARCH_DEBOUNCE_TICKS: u8 = 2;
 
-/// Active tab inside the global Search & Saved modal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum SearchTab {
-    #[default]
-    Search,
-    Files,
-    Saved,
-}
-
-impl SearchTab {
-    /// All modal tabs in display order.
-    pub(crate) const ALL: [Self; 3] = [Self::Search, Self::Files, Self::Saved];
-
-    /// Cycles forward to the next tab (`Search -> Files -> Saved -> Search`).
-    #[must_use]
-    pub(crate) const fn next(self) -> Self {
-        Self::ALL[(self as usize + 1) % Self::ALL.len()]
-    }
-
-    /// Cycles backward to the previous tab (`Search -> Saved -> Files -> Search`).
-    #[must_use]
-    pub(crate) const fn prev(self) -> Self {
-        Self::ALL[(self as usize + Self::ALL.len() - 1) % Self::ALL.len()]
-    }
-
-    /// Zero-based index of this tab in [`Self::ALL`].
-    #[must_use]
-    pub(crate) const fn index(self) -> usize {
-        self as usize
-    }
-
-    /// Resolves a tab from its zero-based index in [`Self::ALL`].
-    #[must_use]
-    pub(crate) const fn from_index(index: usize) -> Option<Self> {
-        match index {
-            0 => Some(Self::Search),
-            1 => Some(Self::Files),
-            2 => Some(Self::Saved),
-            _ => None,
-        }
-    }
-}
-
-/// Per-tab kSuite plan-limitation flags for [`SearchModalState`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct SearchLimitations {
-    pub(crate) search: bool,
-    pub(crate) saved: bool,
-}
-
-/// Pagination state for paginated tabs inside [`SearchModalState`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) struct SearchPagination {
-    pub(crate) page: u32,
-    pub(crate) has_more: bool,
-    pub(crate) loading_more: bool,
-}
-
-impl SearchPagination {
-    /// Resets pagination back to an unloaded first page.
-    pub(crate) const fn reset(&mut self) {
-        self.page = 0;
-        self.has_more = false;
-        self.loading_more = false;
-    }
-}
-
-/// State dedicated to the Files tab inside [`SearchModalState`].
-#[derive(Debug, Clone, Default)]
-pub(crate) struct FileSearchState {
-    pub(crate) files: Vec<FileInfo>,
-    pub(crate) filter: FileTypeFilter,
-    pub(crate) submitted_query: String,
-    pub(crate) pagination: SearchPagination,
-    pub(crate) has_limitation: bool,
-    pub(crate) request_id: u64,
-}
-
-impl PartialEq for FileSearchState {
-    fn eq(&self, other: &Self) -> bool {
-        self.filter == other.filter
-            && self.submitted_query == other.submitted_query
-            && self.pagination == other.pagination
-            && self.has_limitation == other.has_limitation
-            && self.request_id == other.request_id
-            && slices_equal_by(&self.files, &other.files, |a, b| {
-                a.id == b.id && a.name == b.name
-            })
-    }
-}
-
-impl Eq for FileSearchState {}
-
-/// Interactive state for the `Ctrl+F` / `/search` / `/saved` modal overlay.
+/// Interactive state for the `Ctrl+F` / `Ctrl+Shift+M` / `/search` / `/mentions` / `/saved` modal.
 #[derive(Debug, Clone)]
 pub(crate) struct SearchModalState {
     pub(crate) tab: SearchTab,
@@ -121,6 +35,7 @@ pub(crate) struct SearchModalState {
     pub(crate) matches: BTreeMap<Uuid, Vec<String>>,
     pub(crate) pagination: SearchPagination,
     pub(crate) file_search: FileSearchState,
+    pub(crate) mentions: MentionsSearchState,
     pub(crate) saved_posts: Vec<Post>,
     pub(crate) saved_loaded: bool,
     pub(crate) loading: bool,
@@ -139,6 +54,12 @@ impl SearchModalState {
         Self::new_with_tab(SearchTab::Search, query, theme)
     }
 
+    /// Creates a new modal opened on the Recent Mentions tab.
+    #[must_use]
+    pub(crate) fn open_mentions(theme: &Theme) -> Self {
+        Self::new_with_tab(SearchTab::Mentions, "", theme)
+    }
+
     /// Creates a new modal opened on the Saved (flagged posts) tab.
     #[must_use]
     pub(crate) fn open_saved(theme: &Theme) -> Self {
@@ -146,7 +67,7 @@ impl SearchModalState {
     }
 
     fn new_with_tab(tab: SearchTab, query: &str, theme: &Theme) -> Self {
-        let placeholder = tab_placeholder(tab);
+        let placeholder = t!(tab.placeholder_key()).into_owned();
         let mut input = new_composer_textarea(ComposerStyle::new(theme, &placeholder, true));
         let clean_query = crate::format::sanitize_terminal_text(query);
         if !clean_query.is_empty() {
@@ -161,6 +82,7 @@ impl SearchModalState {
             matches: BTreeMap::new(),
             pagination: SearchPagination::default(),
             file_search: FileSearchState::default(),
+            mentions: MentionsSearchState::default(),
             saved_posts: Vec::new(),
             saved_loaded: false,
             loading: false,
@@ -179,7 +101,7 @@ impl SearchModalState {
         self.input.lines().first().map_or("", String::as_str)
     }
 
-    /// Returns the loaded file results matching the active [`FileTypeFilter`].
+    /// Returns the loaded file results matching the active [`kerm_chat_core::search::FileTypeFilter`].
     #[must_use]
     pub(crate) fn visible_files(&self) -> Vec<&FileInfo> {
         self.file_search
@@ -192,7 +114,7 @@ impl SearchModalState {
     /// Returns the localized input placeholder for the currently active tab.
     #[must_use]
     pub(crate) fn placeholder(&self) -> String {
-        tab_placeholder(self.tab)
+        t!(self.tab.placeholder_key()).into_owned()
     }
 
     /// Resets any active operator completion cycle and dismissal flag.
@@ -223,6 +145,7 @@ impl SearchModalState {
         match self.tab {
             SearchTab::Search => self.limitations.search,
             SearchTab::Files => self.file_search.has_limitation,
+            SearchTab::Mentions => self.mentions.has_limitation,
             SearchTab::Saved => self.limitations.saved,
         }
     }
@@ -261,14 +184,6 @@ impl SearchModalState {
     }
 }
 
-fn tab_placeholder(tab: SearchTab) -> String {
-    match tab {
-        SearchTab::Search => t!("search.placeholder_search").into_owned(),
-        SearchTab::Files => t!("search.placeholder_files").into_owned(),
-        SearchTab::Saved => t!("search.placeholder_saved").into_owned(),
-    }
-}
-
 impl PartialEq for SearchModalState {
     fn eq(&self, other: &Self) -> bool {
         self.tab == other.tab
@@ -277,6 +192,7 @@ impl PartialEq for SearchModalState {
             && self.matches == other.matches
             && self.pagination == other.pagination
             && self.file_search == other.file_search
+            && self.mentions == other.mentions
             && self.saved_loaded == other.saved_loaded
             && self.loading == other.loading
             && self.debounce_ticks == other.debounce_ticks
@@ -295,10 +211,6 @@ impl PartialEq for SearchModalState {
 }
 
 impl Eq for SearchModalState {}
-
-fn slices_equal_by<T>(a: &[T], b: &[T], eq: impl Fn(&T, &T) -> bool) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(lhs, rhs)| eq(lhs, rhs))
-}
 
 impl super::AppState {
     /// Computes active search-operator autocomplete candidates for `modal` when on the

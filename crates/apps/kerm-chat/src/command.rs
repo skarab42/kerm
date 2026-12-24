@@ -124,6 +124,7 @@ fn domain_description_key(name: &str) -> &'static str {
         "category" => "help_modal.cmd_category",
         "unreads" => "help_modal.cmd_unreads",
         "search" => "help_modal.cmd_search",
+        "mentions" => "help_modal.cmd_mentions",
         "saved" => "help_modal.cmd_saved",
         "pin" => "help_modal.cmd_pin",
         "pins" => "help_modal.cmd_pins",

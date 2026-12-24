@@ -140,8 +140,9 @@ Typed directly in either the main channel composer or the thread reply composer 
 | `/fav [channel]` | Alias `/favorite`. Toggle Favorites status on the active channel (or open thread's parent channel) or a named channel/DM. |
 | `/category <subcommand> ...` | Manage server-synced sidebar categories: `create <name>`, `rename <old> <new>` (supports quoted multi-word names), `delete <name>`, `move <channel> <category>`, `sort <category> <default\|manual\|alpha\|recent>`, and `read [category]` (marks all unread channels in a section as read). |
 | `/unreads [on\|off]` | Toggle or explicitly set the optional top `UNREADS` sidebar section (`sidebar_settings / show_unread_section`). |
-| `/search [query]` | Open the Search & Saved modal on the `Search` tab (immediately submits `[query]` when provided). |
-| `/saved` | Alias `/flagged`. Open the Search & Saved modal on the `Saved` tab with live client-side fuzzy filtering. |
+| `/search [query]` | Open the 4-tab Search modal (`Messages`, `Files`, `Mentions`, `Saved`) on `Messages` (immediately submits `[query]` when provided). Supports `Alt+1..4` / `Tab` tab switching, inline operator autocomplete (`from:`, `in:`/`channel:`, `on:`/`before:`/`after:`, `ext:` with `Tab` cycle & `Esc` dismiss), matched-term highlighting, and infinite auto-paginated scrolling (`20`/page). On the `Files` tab, filter by type with `Alt+←/→` (`All`, `Docs`, `Sheets`, `Slides`, `Code`, `Images`, `Audio`, `Video`), preview with `Enter`, open externally with `Ctrl+O`, or jump to the parent post with `Ctrl+G`. |
+| `/mentions` | Open the Search modal on the `Mentions` tab (`Ctrl+Shift+M`), fetching paginated recent mentions via kChat OR-search (`mention_keys`, `@username`, `username`, and `first_name` when enabled) with matched-term highlighting and local client-side filtering. |
+| `/saved` | Alias `/flagged`. Open the Search modal on the `Saved` tab with live client-side fuzzy filtering (`Ctrl+D` unsaves). |
 | `/pin` | Pin or unpin the selected message in the active channel or open thread. |
 | `/pins` | Alias `/pinned`. Open the channel Pinned Posts modal (`Alt+p`) to jump to (`Enter`/`g`) or unpin (`P`/`d`/`Delete`) pinned messages. |
 | `/reminders` | Open the active message reminders modal to jump to reminded posts (`Enter`/`o`) or cancel reminders (`d`/`Delete`). |

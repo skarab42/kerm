@@ -255,6 +255,18 @@ pub(crate) enum SearchAction {
         request_id: u64,
         message: String,
     },
+    MentionsLoaded {
+        generation: u64,
+        request_id: u64,
+        page: u32,
+        results: Box<PostSearchResults>,
+        users: Vec<User>,
+    },
+    MentionsFailed {
+        generation: u64,
+        request_id: u64,
+        message: String,
+    },
     FlaggedLoaded {
         generation: u64,
         request_id: u64,

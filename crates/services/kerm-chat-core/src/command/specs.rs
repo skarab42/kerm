@@ -78,6 +78,13 @@ pub const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "",
     },
     CommandDef {
+        name: "mentions",
+        aliases: &[],
+        usage: "/mentions",
+        takes_arg: false,
+        description_key: "",
+    },
+    CommandDef {
         name: "saved",
         aliases: &["flagged"],
         usage: "/saved",

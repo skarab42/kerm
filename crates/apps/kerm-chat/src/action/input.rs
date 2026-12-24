@@ -25,7 +25,7 @@ use super::{
     overlays::handle_overlay_key,
     remind_picker::paste_remind_picker_input,
     schedule_modal::paste_schedule_modal_input,
-    search::{open_search_modal, paste_search_input},
+    search::{open_mentions_modal, open_search_modal, paste_search_input},
     sidebar_input::handle_sidebar_key,
     thread::{handle_thread_messages_dismiss, handle_thread_messages_key},
     thread_composer::{
@@ -211,6 +211,7 @@ fn apply_chat_global_action(state: &mut AppState, action: ChatGlobalAction) -> V
         }
         ChatGlobalAction::OpenDmPicker => open_dm_picker(state, None),
         ChatGlobalAction::Search => open_search_modal(state, None),
+        ChatGlobalAction::OpenMentions => open_mentions_modal(state),
         ChatGlobalAction::OpenThreads => open_threads_view(state, None),
         ChatGlobalAction::OpenDrafts => open_drafts_view(state, None),
         ChatGlobalAction::OpenPinned => super::pinned_modal::open_pinned_modal(state, None),

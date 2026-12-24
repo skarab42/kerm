@@ -137,7 +137,8 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 | --- | --- | --- | --- | --- |
 | `quick_switcher` | `Ctrl+K` | `Ctrl+K` | `Ctrl+P`, `Ctrl+K` | Open quick channel/DM/user switcher |
 | `open_dm_picker` | `Ctrl+Shift+K` | `Ctrl+Shift+K` | `Ctrl+Shift+K` | Open Direct Message user picker modal |
-| `search` | `Ctrl+F` | `Ctrl+F` | `Ctrl+F` | Open Search & Saved modal (`Tab` switches tabs, `Ctrl+D` unsaves on `Saved`) |
+| `search` | `Ctrl+F` | `Ctrl+F` | `Ctrl+F` | Open Search modal (`Messages`/`Files`/`Mentions`/`Saved`; `Alt+1..4` or `Tab` switches tabs, `Alt+←/→` filters files, `Ctrl+D` unsaves on `Saved`) |
+| `open_mentions` | `Ctrl+Shift+M` | `Ctrl+Shift+M` | `Ctrl+Shift+M` | Open Search modal on the Recent Mentions tab (`/mentions`) |
 | `open_threads` | `Ctrl+T` | `Ctrl+T` | `Ctrl+T` | Open the dedicated Threads view (`All` / `Unread`) |
 | `open_drafts` | `Alt+d` | `Alt+d` | `Alt+d` | Open the dedicated Drafts & Scheduled view (`Drafts` / `Scheduled`) |
 | `open_pinned` | `Alt+p` | `Alt+p` | `Alt+p` | Open the channel Pinned Posts modal (`/pins`, `/pinned`) |

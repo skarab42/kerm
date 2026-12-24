@@ -87,6 +87,8 @@ mod search_completion_tests;
 #[cfg(test)]
 mod search_files_tests;
 #[cfg(test)]
+mod search_mentions_tests;
+#[cfg(test)]
 mod search_tests;
 mod server_cmd;
 #[cfg(test)]

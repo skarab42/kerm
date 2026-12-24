@@ -85,13 +85,16 @@ fn append_result_item(
     let preview_text =
         truncate_to_width(&format_inline_text(&single_line), width.saturating_sub(4));
 
-    let terms = if modal.tab == SearchTab::Search {
-        extract_highlight_terms(
+    let terms = match modal.tab {
+        SearchTab::Search => extract_highlight_terms(
             &modal.submitted_query,
             modal.matches.get(&post.id).map(Vec::as_slice),
-        )
-    } else {
-        Vec::new()
+        ),
+        SearchTab::Mentions => extract_highlight_terms(
+            &modal.mentions.query,
+            modal.mentions.matches.get(&post.id).map(Vec::as_slice),
+        ),
+        SearchTab::Files | SearchTab::Saved => Vec::new(),
     };
 
     out.push(build_header_line(header_text, selected, theme));

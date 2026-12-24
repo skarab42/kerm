@@ -155,8 +155,12 @@ fn alt_number_switches_tabs_while_completion_is_active_and_saved_tab_disables_co
     press(&mut state, KeyCode::Char('2'), KeyModifiers::ALT);
     assert!(matches!(&state.overlay, Overlay::Search(m) if m.tab == SearchTab::Files));
 
-    // Alt+3 jumps to Saved tab where operator completion is inactive
+    // Alt+3 jumps to Mentions tab and Alt+4 jumps to Saved tab — operator completion is inactive on both
     press(&mut state, KeyCode::Char('3'), KeyModifiers::ALT);
+    assert!(matches!(&state.overlay, Overlay::Search(m) if m.tab == SearchTab::Mentions));
+    assert!(!has_completion(&state));
+
+    press(&mut state, KeyCode::Char('4'), KeyModifiers::ALT);
     assert!(matches!(&state.overlay, Overlay::Search(m) if m.tab == SearchTab::Saved));
     assert!(!has_completion(&state));
 

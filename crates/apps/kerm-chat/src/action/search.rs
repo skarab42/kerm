@@ -2,6 +2,8 @@
 
 mod files;
 mod input;
+mod mentions;
+mod reduce;
 mod saved;
 
 use kerm_tui::{local_utc_offset_seconds, wrap_index};
@@ -9,20 +11,23 @@ use rust_i18n::t;
 
 use self::{
     files::{
-        cycle_file_type_filter, jump_to_selected_search_file_post, maybe_prefetch_next_files_page,
-        open_selected_search_file, submit_file_search_query,
+        cycle_file_type_filter, jump_to_selected_search_file_post, open_selected_search_file,
+        submit_file_search_query,
     },
-    saved::{load_saved_posts_effect, unsave_selected_post},
+    mentions::maybe_prefetch_filtered_page,
+    saved::unsave_selected_post,
 };
 pub(super) use self::{
     files::{preview_selected_search_file, set_file_type_filter},
     input::{handle_search_modal_key, is_blocked_single_line_newline, paste_search_input},
+    mentions::open_mentions_modal,
+    reduce::reduce_search,
     saved::{
         open_saved_modal, refresh_flagged_posts_background, switch_search_tab_to,
         toggle_bookmark_selected_post,
     },
 };
-use super::{Effect, QueryEffect, SearchAction, jump::jump_to_post, params::SearchPostsParams};
+use super::{Effect, QueryEffect, jump::jump_to_post, params::SearchPostsParams};
 use crate::state::{AppState, Overlay, SearchModalState, SearchTab};
 
 /// Remaining rows from the bottom of search results that trigger automatic next-page prefetch.
@@ -101,7 +106,7 @@ pub(super) fn move_search_selection(state: &mut AppState, delta: isize) -> Vec<E
     }
     match tab {
         SearchTab::Search => maybe_prefetch_next_search_page(state),
-        SearchTab::Files => maybe_prefetch_next_files_page(state),
+        SearchTab::Files | SearchTab::Mentions => maybe_prefetch_filtered_page(state, tab),
         SearchTab::Saved => Vec::new(),
     }
 }
@@ -224,6 +229,7 @@ pub(super) fn build_search_params(
         team_id,
         terms,
         page,
+        is_or_search: false,
         time_zone_offset: Some(local_utc_offset_seconds()),
     })
 }
@@ -263,76 +269,4 @@ fn submit_search_query(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     };
     vec![Effect::Query(QueryEffect::SearchPosts(params))]
-}
-
-/// Applies async search, file-search, flagged-post load, and bookmark-toggle failure actions.
-pub(super) fn reduce_search(state: &mut AppState, action: SearchAction) -> Vec<Effect> {
-    match action {
-        SearchAction::SearchLoaded {
-            generation,
-            request_id,
-            page,
-            results,
-            users,
-        } => state.apply_search_loaded((generation, request_id), page, *results, users),
-        SearchAction::FilesLoaded {
-            generation,
-            request_id,
-            page,
-            results,
-            users,
-        } => state.apply_files_loaded((generation, request_id), page, *results, users),
-        SearchAction::FlaggedLoaded {
-            generation,
-            request_id,
-            posts,
-            users,
-            background,
-        } => state.apply_flagged_loaded((generation, request_id), &posts, users, background),
-        other => return reduce_search_outcome(state, other),
-    }
-    Vec::new()
-}
-
-fn reduce_search_outcome(state: &mut AppState, action: SearchAction) -> Vec<Effect> {
-    match action {
-        SearchAction::SearchFailed {
-            generation,
-            request_id,
-            message,
-        } => state.apply_search_failed(generation, request_id, message),
-        SearchAction::FilesFailed {
-            generation,
-            request_id,
-            message,
-        } => state.apply_files_failed(generation, request_id, message),
-        SearchAction::FlaggedFailed {
-            generation,
-            request_id,
-            message,
-            background,
-        } => state.apply_flagged_failed(generation, request_id, message, background),
-        SearchAction::SetFlaggedSucceeded {
-            generation,
-            request_id,
-            post_id,
-        } => {
-            if generation == state.workspace_generation {
-                state.bookmark_requests.complete(&post_id, request_id);
-            }
-        }
-        SearchAction::SetFlaggedFailed(generation, request_id, post_id, message) => {
-            if let Some(previous_flagged) =
-                state.apply_set_flagged_failed((generation, request_id), post_id, message)
-                && previous_flagged
-                && matches!(&state.overlay, Overlay::Search(m) if m.tab == SearchTab::Saved)
-            {
-                return load_saved_posts_effect(state);
-            }
-        }
-        SearchAction::SearchLoaded { .. }
-        | SearchAction::FilesLoaded { .. }
-        | SearchAction::FlaggedLoaded { .. } => {}
-    }
-    Vec::new()
 }
