@@ -2562,7 +2562,6 @@ dependencies = [
  "tokio",
  "toml",
  "tracing",
- "url",
  "uuid",
 ]
 
@@ -2604,6 +2603,7 @@ dependencies = [
  "tokio",
  "toml",
  "tracing",
+ "url",
  "uuid",
  "zune-jpeg",
  "zune-png",

@@ -5,6 +5,7 @@ pub mod command;
 pub mod config;
 pub mod domain;
 pub mod drafts;
+pub mod endpoints;
 pub mod loader;
 pub mod lookup;
 pub mod markdown;

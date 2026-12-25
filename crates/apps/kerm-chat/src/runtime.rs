@@ -55,7 +55,7 @@ use kerm_tui::{
 use tokio::sync::mpsc;
 use tracing::info;
 
-pub(crate) use self::endpoints::EndpointOverrides;
+pub(crate) use self::endpoints::{EndpointOverrides, parse_cli_endpoints};
 #[cfg(test)]
 use self::render_fix::collect_chat_line_tails;
 use self::{

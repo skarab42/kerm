@@ -1887,8 +1887,8 @@ async fn refresh_servers_and_conferences_dispatch_happy_path_actions()
 #[test]
 fn endpoint_overrides_skip_startup_whats_new_modal() -> Result<(), Box<dyn std::error::Error>> {
     for endpoints in [
-        super::EndpointOverrides::from_cli(Some("http://127.0.0.1:8080"), None)?,
-        super::EndpointOverrides::from_cli(None, Some("ws://127.0.0.1:8080/ws"))?,
+        super::EndpointOverrides::parse(Some("http://127.0.0.1:8080"), None)?,
+        super::EndpointOverrides::parse(None, Some("ws://127.0.0.1:8080/ws"))?,
     ] {
         let (_dir, store) = isolated_config_store()?;
         let state_path = kerm_tui::UiConfigStore::kerm_paths(&store).update_state_path();
@@ -2034,7 +2034,7 @@ async fn start_realtime_session_skips_pusher_when_api_override_lacks_ws_url()
     let url = Url::parse("http://127.0.0.1:8080")?;
     let (tx, _rx) = mpsc::channel(8);
     let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
-    ctx.endpoints = super::EndpointOverrides::from_cli(Some("http://127.0.0.1:8080"), None)?;
+    ctx.endpoints = super::EndpointOverrides::parse(Some("http://127.0.0.1:8080"), None)?;
 
     let sub = kerm_chat_rt::WorkspaceSubscription {
         subdomain: Subdomain::parse("demo")?,
