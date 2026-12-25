@@ -10,6 +10,13 @@ use nucleo_matcher::{
     pattern::{CaseMatching, Normalization, Pattern},
 };
 
+/// Normalizes a Unicode character by folding diacritics to its base character via
+/// `nucleo-matcher` (e.g. `'é'` -> `'e'`, `'Ç'` -> `'C'`).
+#[must_use]
+pub fn normalize_char(c: char) -> char {
+    nucleo_matcher::chars::normalize(c)
+}
+
 /// Pre-compiled multi-term fuzzy search query using smart case and Unicode normalization.
 ///
 /// Compile once per filter pass and reuse across all candidates via [`FuzzyMatcher`].
@@ -32,10 +39,7 @@ impl FuzzyQuery {
     /// `"René"`).
     #[must_use]
     pub fn new_normalized(query: &str) -> Self {
-        let normalized: String = query
-            .chars()
-            .map(nucleo_matcher::chars::normalize)
-            .collect();
+        let normalized: String = query.chars().map(normalize_char).collect();
         Self {
             pattern: Pattern::parse(&normalized, CaseMatching::Ignore, Normalization::Smart),
         }

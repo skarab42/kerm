@@ -1,6 +1,7 @@
 //! Headless, UI-agnostic, and locale-agnostic chat domain core for `kerm-chat`.
 
 pub mod attachments;
+pub mod channel_lifecycle;
 pub mod command;
 pub mod config;
 pub mod domain;

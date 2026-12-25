@@ -36,6 +36,7 @@ fn make_entry(id: u128, name: &str, label: &str) -> ChannelEntry {
             total_msg_count: 0,
             total_msg_count_root: 0,
             creator_id: None,
+            delete_at: 0,
         },
         unread: ChannelUnreadSummary::default(),
         label: label.to_owned(),

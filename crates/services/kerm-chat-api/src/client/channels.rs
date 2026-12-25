@@ -1,4 +1,7 @@
-//! Channel notification properties and sidebar category mutation endpoints on [`ChatClient`].
+//! Channel notification properties, lifecycle, and sidebar category mutation endpoints on
+//! [`ChatClient`].
+
+mod lifecycle;
 
 use std::collections::BTreeMap;
 

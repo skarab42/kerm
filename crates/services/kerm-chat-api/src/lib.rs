@@ -18,7 +18,9 @@ pub use models::{
     channel::{
         BatchUpdatedCategory, CategorySorting, ChannelAutoFollowThreads, ChannelIgnoreMentions,
         ChannelMarkUnread, ChannelNotifyLevel, ChannelNotifyProps, ChannelStats,
-        ChannelThreadNotify, CreateChannelCategoryRequest, UpdateChannelNotifyPropsRequest,
+        ChannelThreadNotify, CreateChannelCategoryRequest, CreateChannelRequest,
+        PatchChannelRequest, SearchChannelsRequest, UpdateChannelNotifyPropsRequest,
+        UpdateChannelPrivacyRequest,
     },
     command::{CommandResponse, CommandResponseType, CommandSuggestion, ExecuteCommandRequest},
     conference::{Conference, ConferenceJoin},

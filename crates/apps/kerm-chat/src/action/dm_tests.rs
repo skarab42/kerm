@@ -55,6 +55,7 @@ fn make_channel(id: u128, kind: ChannelType, name: &str, display_name: &str) -> 
         total_msg_count: 0,
         total_msg_count_root: 0,
         creator_id: None,
+        delete_at: 0,
     }
 }
 

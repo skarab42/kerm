@@ -215,6 +215,7 @@ fn make_channel_entry(id: u128, kind: ChannelType, slug: &str, display_name: &st
             total_msg_count: 0,
             total_msg_count_root: 0,
             creator_id: None,
+            delete_at: 0,
         },
         unread: ChannelUnreadSummary::default(),
         label: display_name.to_owned(),
