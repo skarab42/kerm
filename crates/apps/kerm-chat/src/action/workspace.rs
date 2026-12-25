@@ -12,9 +12,13 @@ use kerm_chat_api::{
         user::CustomStatus,
     },
 };
-use kerm_chat_core::{command::collides_with_local, loader::UnreadThreadsTotals};
+use kerm_chat_core::{
+    command::collides_with_local, loader::UnreadThreadsTotals, sidebar::HiddenConversations,
+};
 use kerm_chat_rt::{ConnectionState, WorkspaceSubscription};
-pub(super) use refresh::{apply_refresh_action, start_active_server_refresh};
+pub(super) use refresh::{
+    apply_refresh_action, fallback_from_removed_channel, start_active_server_refresh,
+};
 pub(super) use switching::{handle_workspace_switch, switch_to_workspace};
 use uuid::Uuid;
 
@@ -142,6 +146,7 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
     state.reminder_custom_date = snapshot.reminder_custom_date;
     state.sidebar_categories_limit = snapshot.sidebar_categories_limit;
     state.show_unread_section = snapshot.show_unread_section;
+    state.hidden_conversations = snapshot.hidden_conversations;
     state.max_post_size = snapshot.max_post_size;
     state.users = snapshot.users.into_iter().map(|u| (u.id, u)).collect();
     cache_authenticated_user(state);
@@ -208,6 +213,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.reminder_custom_date = true;
     state.sidebar_categories_limit = None;
     state.show_unread_section = false;
+    state.hidden_conversations = HiddenConversations::default();
     state.max_post_size = kerm_chat_core::DEFAULT_MAX_POST_SIZE;
     state.sidebar_unread_only = false;
     state.sidebar_rows.clear();
@@ -242,10 +248,15 @@ pub(super) fn maybe_emit_read_receipt(state: &mut AppState) -> Vec<Effect> {
     })]
 }
 
-/// Selects `channel_id` in the sidebar (auto-expanding its section if collapsed) and opens it.
+/// Selects `channel_id` in the sidebar (auto-unhiding hidden DMs/GMs and auto-expanding
+/// collapsed sections) and opens it.
 pub(super) fn open_channel_by_id(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
+    let mut effects = super::dm_visibility::auto_unhide_conversation(state, channel_id);
     let selection = state.select_channel_by_id(channel_id);
-    let mut effects = super::mute::category_collapse_effects(state, selection.expanded_category);
+    effects.extend(super::mute::category_collapse_effects(
+        state,
+        selection.expanded_category,
+    ));
     if selection.selected || state.has_channel_entry(channel_id) {
         effects.extend(open_channel(state, channel_id));
     }

@@ -213,13 +213,17 @@ fn dispatch_aux_query_effect(ctx: &mut RuntimeContext, effect: QueryEffect) {
     match effect {
         other @ (QueryEffect::ListTeamUsers { .. }
         | QueryEffect::SearchUsers(_)
-        | QueryEffect::CreateDirectChannel(_)) => spawn_dm_effect(ctx, other),
+        | QueryEffect::SearchGroupChannels(_)
+        | QueryEffect::CreateDirectChannel(_)
+        | QueryEffect::CreateGroupChannel(_)
+        | QueryEffect::SetConversationVisibility(_)) => spawn_dm_effect(ctx, other),
         QueryEffect::SearchMentionUsers(params) => spawn_mention_search(ctx, params),
         QueryEffect::CancelMentionSearch => cancel_mention_search(ctx),
         other @ (QueryEffect::BrowseChannels(_)
         | QueryEffect::CancelBrowseChannels
         | QueryEffect::LoadSwitcherPublicChannels(_)
-        | QueryEffect::CancelSwitcherChannelSearch) => {
+        | QueryEffect::CancelSwitcherChannelSearch
+        | QueryEffect::ConvertGroupMessage(_)) => {
             dispatch_channel_lifecycle_query(ctx, other);
         }
         _ => {}

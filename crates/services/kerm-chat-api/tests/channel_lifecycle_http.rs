@@ -12,8 +12,9 @@ use std::{
 };
 
 use kerm_chat_api::{
-    ApiError, BearerToken, ChatClient, CreateChannelRequest, HostResolver, PatchChannelRequest,
-    RetryPolicy, SearchChannelsRequest, Subdomain, models::channel::ChannelType,
+    ApiError, BearerToken, ChatClient, ConvertGroupMessageRequest, CreateChannelRequest,
+    HostResolver, PatchChannelRequest, RetryPolicy, SearchChannelsRequest, Subdomain,
+    models::channel::ChannelType,
 };
 use url::Url;
 use uuid::Uuid;
@@ -385,5 +386,133 @@ async fn channel_lifecycle_surfaces_forbidden_and_conflict_errors()
         err,
         Some(ApiError::HttpStatus { status: 409, .. })
     ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn create_group_channel_posts_user_ids_and_validates_bounds()
+-> Result<(), Box<dyn std::error::Error>> {
+    let ch_id = Uuid::from_u128(60);
+    let team_id = Uuid::from_u128(61);
+    let ids: Vec<Uuid> = (1..=8).map(Uuid::from_u128).collect();
+    let sub = Subdomain::parse("acme")?;
+    let body = sample_channel_json(ch_id, team_id, "G", "gm-hash", 0);
+
+    for slice in [&ids[..3], &ids[..8]] {
+        let (url, rx) = spawn_single_response_server(http_json_response("201 Created", &body))?;
+        let created = make_client(url)?.create_group_channel(&sub, slice).await?;
+        assert_eq!(created.id, ch_id);
+        assert_eq!(created.kind, ChannelType::Group);
+
+        let captured = rx.recv()?;
+        assert!(
+            captured
+                .request_line
+                .starts_with("POST /api/v4/channels/group ")
+        );
+        let sent: Vec<Uuid> = serde_json::from_str(&captured.body)?;
+        assert_eq!(sent, slice);
+    }
+
+    let (url, _rx) = spawn_single_response_server(http_json_response("200 OK", "{}"))?;
+    let client = make_client(url)?;
+    let too_many: Vec<Uuid> = (1..=9).map(Uuid::from_u128).collect();
+    let duplicate = [ids[0], ids[1], ids[0]];
+    for invalid in [&ids[..0], &ids[..2], &too_many[..], &duplicate[..]] {
+        let err = client.create_group_channel(&sub, invalid).await.err();
+        assert!(matches!(err, Some(ApiError::InvalidInput { .. })));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn search_group_channels_short_circuits_blank_and_decodes_both_shapes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let team_id = Uuid::from_u128(70);
+    let ch_id = Uuid::from_u128(71);
+    let sub = Subdomain::parse("acme")?;
+
+    // Blank query must not hit the network.
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    listener.set_nonblocking(true)?;
+    let unused_url = Url::parse(&format!("http://{}", listener.local_addr()?))?;
+    let blank_found = make_client(unused_url)?
+        .search_group_channels(&sub, "   ")
+        .await?;
+    assert_eq!(blank_found, Vec::new());
+    assert!(listener.accept().is_err());
+
+    let ch_json = sample_channel_json(ch_id, team_id, "G", "gm-hash", 0);
+    for response_body in [
+        format!("[{ch_json}]"),
+        format!(r#"{{"channels":[{ch_json}]}}"#),
+    ] {
+        let (url, rx) = spawn_single_response_server(http_json_response("200 OK", &response_body))?;
+        let found = make_client(url)?
+            .search_group_channels(&sub, "  alice  ")
+            .await?;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, ch_id);
+
+        let captured = rx.recv()?;
+        assert!(
+            captured
+                .request_line
+                .starts_with("POST /api/v4/channels/group/search ")
+        );
+        let sent: serde_json::Value = serde_json::from_str(&captured.body)?;
+        assert_eq!(sent, serde_json::json!({ "term": "alice" }));
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn convert_group_message_sends_query_param_and_body_and_validates_fields()
+-> Result<(), Box<dyn std::error::Error>> {
+    let ch_id = Uuid::from_u128(80);
+    let team_id = Uuid::from_u128(81);
+    let sub = Subdomain::parse("acme")?;
+    let ch_body = sample_channel_json(ch_id, team_id, "P", "project-alpha", 0);
+    let (url, rx) = spawn_single_response_server(http_json_response("200 OK", &ch_body))?;
+    let client = make_client(url)?;
+
+    let req = ConvertGroupMessageRequest {
+        channel_id: ch_id,
+        team_id,
+        display_name: "Project Alpha".to_owned(),
+        name: "project-alpha".to_owned(),
+    };
+    let converted = client
+        .convert_group_message_to_private_channel(&sub, &req)
+        .await?;
+    assert_eq!(converted.id, ch_id);
+    assert_eq!(converted.kind, ChannelType::Private);
+
+    let captured = rx.recv()?;
+    assert!(captured.request_line.starts_with(&format!(
+        "POST /api/v4/channels/{ch_id}/convert_to_channel?team_id={team_id} "
+    )));
+    let sent: serde_json::Value = serde_json::from_str(&captured.body)?;
+    assert_eq!(sent["channel_id"], ch_id.to_string());
+    assert_eq!(sent["team_id"], team_id.to_string());
+    assert_eq!(sent["display_name"], "Project Alpha");
+    assert_eq!(sent["name"], "project-alpha");
+
+    for bad in [
+        ConvertGroupMessageRequest {
+            display_name: "   ".to_owned(),
+            ..req.clone()
+        },
+        ConvertGroupMessageRequest {
+            name: String::new(),
+            ..req
+        },
+    ] {
+        let err = client
+            .convert_group_message_to_private_channel(&sub, &bad)
+            .await
+            .err();
+        assert!(matches!(err, Some(ApiError::InvalidInput { .. })));
+    }
     Ok(())
 }

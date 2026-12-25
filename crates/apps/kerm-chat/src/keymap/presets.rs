@@ -67,6 +67,7 @@ pub(super) fn build_global_defaults(preset: KeymapPreset) -> Keymap<ChatGlobalAc
 const SIDEBAR_SHARED: &[(ChatSidebarAction, &[&str])] = &[
     (ChatSidebarAction::Mute, &["m"]),
     (ChatSidebarAction::ChannelNotifications, &["n"]),
+    (ChatSidebarAction::CloseConversation, &["x"]),
     (ChatSidebarAction::Favorite, &["f"]),
     (ChatSidebarAction::MoveChannel, &["M"]),
     (ChatSidebarAction::CreateCategory, &["c"]),

@@ -108,6 +108,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::ChannelPrivacyConfirm(c) => {
             super::channel_confirm::render_privacy_confirm(frame, area, state, c);
         }
+        Overlay::ConvertGm(m) => super::channel_convert::render(frame, area, state, m),
         Overlay::ThemePicker(_) | Overlay::KeymapPicker(_) => {
             render_named_picker_overlay(frame, area, state);
         }

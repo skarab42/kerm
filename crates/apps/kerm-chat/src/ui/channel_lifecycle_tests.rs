@@ -8,7 +8,8 @@ use uuid::Uuid;
 
 use crate::{
     state::{
-        AppState, ChannelEditModalState, CreateChannelField, CreateChannelModalState, Overlay,
+        AppState, ChannelEditModalState, ConvertGmModalState, CreateChannelField,
+        CreateChannelModalState, Overlay,
     },
     test_helpers::render_app_to_string,
 };
@@ -262,6 +263,73 @@ fn browse_archived_modal_renders_restore_hint_at_80x24_and_120x36()
         assert!(
             text.contains("Restore"),
             "missing Restore hint at {w}x{h}:\n{text}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn convert_gm_modal_renders_live_slug_at_80x24_and_120x36() -> Result<(), std::convert::Infallible>
+{
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let gm_id = Uuid::from_u128(91);
+    let mut state = AppState::new(ThemePreset::default());
+
+    let mut modal = ConvertGmModalState::open(gm_id, "alice, \x1b[31mbob\x1b[0m".to_owned());
+    modal.display_name = "Platform Squad".to_owned();
+    state.open_overlay(Overlay::ConvertGm(Box::new(modal)));
+
+    for (w, h) in [(80, 24), (120, 36)] {
+        let text = render_app_to_string(&state, w, h)?;
+        assert!(!text.contains('\x1b'));
+        assert!(text.contains("Convert to Private Channel"), "{text}");
+        assert!(text.contains("alice, bob"), "{text}");
+        assert!(
+            text.contains("Platform Squad") && text.contains("platform-squad"),
+            "missing display name or live slug:\n{text}"
+        );
+        assert!(
+            text.contains("Convert") && text.contains("Cancel"),
+            "{text}"
+        );
+        let r = state.layout.get();
+        assert!(
+            r.overlay_modal.width > 0
+                && r.modal_confirm_btn.width > 0
+                && r.modal_cancel_btn.width > 0
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn convert_gm_modal_renders_error_and_submitting_at_80x24_and_120x36()
+-> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let gm_id = Uuid::from_u128(91);
+    let mut state = AppState::new(ThemePreset::default());
+
+    let mut err_modal = ConvertGmModalState::open(gm_id, "alice, bob".to_owned());
+    err_modal.error = Some("Channel display name cannot be empty.".to_owned());
+    state.open_overlay(Overlay::ConvertGm(Box::new(err_modal)));
+    for (w, h) in [(80, 24), (120, 36)] {
+        let text = render_app_to_string(&state, w, h)?;
+        assert!(
+            text.contains("Channel display name cannot be empty."),
+            "missing inline error at {w}x{h}:\n{text}"
+        );
+    }
+
+    let mut submitting = ConvertGmModalState::open(gm_id, "alice, bob".to_owned());
+    submitting.display_name = "Platform Squad".to_owned();
+    submitting.submitting = true;
+    state.open_overlay(Overlay::ConvertGm(Box::new(submitting)));
+    assert!(state.needs_tick());
+    for (w, h) in [(80, 24), (120, 36)] {
+        let text = render_app_to_string(&state, w, h)?;
+        assert!(
+            text.contains("Converting group message"),
+            "missing submitting spinner at {w}x{h}:\n{text}"
         );
     }
     Ok(())

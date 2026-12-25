@@ -21,7 +21,7 @@ use crate::{
         load_unread_threads_totals,
     },
     model::WorkspaceSnapshot,
-    sidebar::parse_show_unread_section_pref,
+    sidebar::{HiddenConversations, parse_hidden_conversations, parse_show_unread_section_pref},
     validation::DEFAULT_MAX_POST_SIZE,
 };
 
@@ -42,6 +42,7 @@ pub(super) struct WorkspaceExtras {
     pub(super) reminder_custom_date: bool,
     pub(super) sidebar_categories_limit: Option<u32>,
     pub(super) show_unread_section: bool,
+    pub(super) hidden_conversations: HiddenConversations,
     pub(super) max_post_size: usize,
     pub(super) active_conferences: Vec<Conference>,
 }
@@ -84,6 +85,7 @@ impl WorkspaceExtras {
             reminder_custom_date: self.reminder_custom_date,
             sidebar_categories_limit: self.sidebar_categories_limit,
             show_unread_section: self.show_unread_section,
+            hidden_conversations: self.hidden_conversations,
             max_post_size: self.max_post_size,
             active_conferences: self.active_conferences,
         }
@@ -108,7 +110,7 @@ pub(super) async fn load_workspace_extras(
         custom_emojis,
         server_commands,
         (reminder_custom_date, sidebar_categories_limit),
-        show_unread_section,
+        (show_unread_section, hidden_conversations),
         max_post_size,
         active_conferences,
     ) = tokio::join!(
@@ -123,7 +125,7 @@ pub(super) async fn load_workspace_extras(
         load_custom_emojis(api, sub),
         load_server_commands(api, sub, ctx.team_id, ctx.first_channel_id),
         load_cloud_limits_extras(api, sub),
-        load_show_unread_section_best_effort(api, sub),
+        load_sidebar_preferences_best_effort(api, sub),
         load_max_post_size(api, sub),
         best_effort_vec(sub, "active conferences", load_conferences(api, sub)),
     );
@@ -137,6 +139,7 @@ pub(super) async fn load_workspace_extras(
         reminder_custom_date,
         sidebar_categories_limit,
         show_unread_section,
+        hidden_conversations,
         max_post_size,
         active_conferences,
     }
@@ -240,15 +243,24 @@ pub(super) async fn load_cloud_limits_extras(
     }
 }
 
-pub(super) async fn load_show_unread_section_best_effort(
+pub(super) async fn load_sidebar_preferences_best_effort(
     api: &ChatClient,
     subdomain: &Subdomain,
-) -> bool {
+) -> (bool, HiddenConversations) {
     let fut = async {
         let prefs = api.list_my_preferences(subdomain).await?;
-        Ok(Some(parse_show_unread_section_pref(&prefs)))
+        Ok(Some((
+            parse_show_unread_section_pref(&prefs),
+            parse_hidden_conversations(&prefs),
+        )))
     };
-    best_effort_value(subdomain, "user preferences", false, fut).await
+    best_effort_value(
+        subdomain,
+        "user preferences",
+        (false, HiddenConversations::default()),
+        fut,
+    )
+    .await
 }
 
 pub(super) async fn load_max_post_size(api: &ChatClient, subdomain: &Subdomain) -> usize {

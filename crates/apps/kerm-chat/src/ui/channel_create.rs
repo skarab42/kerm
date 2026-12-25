@@ -46,6 +46,14 @@ pub(super) fn render(
 
     render_kind_radio(frame, chunks[0], state, modal);
     render_field_inputs(frame, &chunks, state, modal);
+    let slug_prefix = format!(" {} ", t!("channel_create.slug_label"));
+    let slug_empty = t!("channel_create.slug_empty");
+    render_slug_preview(
+        frame,
+        chunks[2],
+        state,
+        (&slug_prefix, &modal.display_name, &slug_empty),
+    );
 
     let submitting_label = t!("channel_create.submitting").into_owned();
     let nav_hint = t!("channel_create.nav_hint").into_owned();
@@ -142,8 +150,6 @@ fn render_field_inputs(
         theme,
     );
 
-    render_slug_hint(frame, chunks[2], state, &modal.display_name);
-
     let purpose_label = t!("channel_create.purpose_label").into_owned();
     let purpose_placeholder = t!("channel_create.purpose_placeholder").into_owned();
     render_input_box(
@@ -175,18 +181,23 @@ fn render_field_inputs(
     );
 }
 
-fn render_slug_hint(frame: &mut Frame<'_>, area: Rect, state: &AppState, display_name: &str) {
+pub(super) fn render_slug_preview(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    (prefix, display_name, empty_label): (&str, &str, &str),
+) {
     let theme = &state.theme;
     let derived = slugify_channel_name(display_name);
-    let prefix = format!(" {} ", t!("channel_create.slug_label"));
-    let budget = usize::from(area.width).saturating_sub(prefix.chars().count() + 1);
+    let prefix_w = Span::raw(prefix).width();
+    let budget = usize::from(area.width).saturating_sub(prefix_w);
     let slug_text = if derived.is_empty() {
-        t!("channel_create.slug_empty").into_owned()
+        truncate_to_width(empty_label, budget)
     } else {
         truncate_to_width(&sanitize_terminal_text(&derived), budget)
     };
     let line = Line::from(vec![
-        Span::styled(prefix, Style::default().fg(theme.text_muted)),
+        Span::styled(prefix.to_owned(), Style::default().fg(theme.text_muted)),
         Span::styled(
             slug_text,
             Style::default().fg(if derived.is_empty() {

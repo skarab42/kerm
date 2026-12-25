@@ -1,7 +1,7 @@
 //! State and candidate ranking for the `/msg` DM user picker and `Ctrl+K` New DM entries.
 
 use kerm_chat_api::models::{channel::Channel, user::User};
-pub(crate) use kerm_chat_core::lookup::{DmCandidate, SwitcherItem};
+pub(crate) use kerm_chat_core::lookup::{DmCandidate, DmPickerItem, SwitcherItem};
 use kerm_chat_core::{
     lookup,
     model::{is_deactivated_dm, is_self_dm},
@@ -11,14 +11,18 @@ use uuid::Uuid;
 
 use super::{AppState, ChannelEntry, Overlay};
 
-/// Interactive state for the `/msg` user search & DM creation modal.
-#[derive(Debug, Clone)]
+/// Interactive state for the `/msg` user & group message search modal.
+#[derive(Debug, Clone, Default)]
 pub(crate) struct DmPickerState {
     pub(crate) query: String,
     pub(crate) selected: usize,
     pub(crate) loading: bool,
+    pub(crate) group_loading: bool,
     pub(crate) request_id: u64,
     pub(crate) results: Vec<User>,
+    pub(crate) group_results: Vec<Channel>,
+    pub(crate) selected_peers: Vec<Uuid>,
+    pub(crate) limit_notice: Option<String>,
     pub(crate) pending_message: Option<String>,
 }
 
@@ -27,7 +31,10 @@ impl PartialEq for DmPickerState {
         self.query == other.query
             && self.selected == other.selected
             && self.loading == other.loading
+            && self.group_loading == other.group_loading
             && self.request_id == other.request_id
+            && self.selected_peers == other.selected_peers
+            && self.limit_notice == other.limit_notice
             && self.pending_message == other.pending_message
             && self.results.len() == other.results.len()
             && self
@@ -35,6 +42,12 @@ impl PartialEq for DmPickerState {
                 .iter()
                 .zip(&other.results)
                 .all(|(a, b)| a.id == b.id && a.username == b.username)
+            && self.group_results.len() == other.group_results.len()
+            && self
+                .group_results
+                .iter()
+                .zip(&other.group_results)
+                .all(|(a, b)| a.id == b.id && a.display_name == b.display_name)
     }
 }
 
@@ -50,7 +63,7 @@ impl AppState {
     /// Returns `true` when the `/msg` DM picker is open and waiting for a server response.
     #[must_use]
     pub(crate) fn is_dm_picker_loading(&self) -> bool {
-        matches!(&self.overlay, Overlay::DmPicker(picker) if picker.loading)
+        matches!(&self.overlay, Overlay::DmPicker(picker) if picker.loading || picker.group_loading)
     }
 
     /// Ensures `channel` exists in `self.channels` and rebuilds the sidebar immediately so
@@ -66,11 +79,12 @@ impl AppState {
         self.rebuild_sidebar();
     }
 
-    /// Returns the existing 1-on-1 DM channel UUID with `user_id`, if present in the sidebar.
+    /// Returns the existing 1-on-1 DM channel UUID with `user_id`, including hidden DMs still
+    /// present in `self.channels`.
     #[must_use]
     pub(crate) fn existing_dm_for_user(&self, user_id: Uuid) -> Option<Uuid> {
         let me_id = self.me.as_ref().map(|m| m.id);
-        lookup::existing_dm_for_user(&self.channel_entries, me_id, user_id)
+        lookup::existing_dm_in_channels(&self.channels, me_id, user_id)
     }
 
     /// Returns `true` when `user_id` matches the authenticated user.
@@ -141,21 +155,22 @@ impl AppState {
         lookup::find_exact_cached_user(&self.users, needle)
     }
 
-    /// Returns deduplicated, locally filtered, deterministically ranked DM picker candidates
-    /// merging `picker.results` and cached `self.users`.
+    /// Returns deduplicated, locally filtered, deterministically ranked DM/GM picker items
+    /// combining users and (when no peers are selected) active Group Messages.
     #[must_use]
-    pub(crate) fn dm_picker_candidates<'a>(
+    pub(crate) fn dm_picker_items<'a>(
         &'a self,
         picker: &'a DmPickerState,
-    ) -> Vec<DmCandidate<'a>> {
-        let me_id = self.me.as_ref().map(|m| m.id);
-        lookup::dm_picker_candidates(
-            &picker.results,
-            &self.users,
-            &self.channel_entries,
-            me_id,
-            &picker.query,
-        )
+    ) -> Vec<DmPickerItem<'a>> {
+        let ctx = lookup::DmPickerLookupContext {
+            remote_users: &picker.results,
+            cached_users: &self.users,
+            entries: &self.channel_entries,
+            remote_groups: &picker.group_results,
+            local_channels: &self.channels,
+            me_id: self.me.as_ref().map(|m| m.id),
+        };
+        lookup::dm_picker_items(&ctx, &picker.query, picker.selected_peers.is_empty())
     }
 
     /// Returns Quick Switcher items: joined channels/DMs first, then unjoined non-archived public

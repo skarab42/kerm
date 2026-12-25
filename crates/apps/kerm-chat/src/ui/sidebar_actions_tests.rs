@@ -225,6 +225,7 @@ fn sidebar_actions_modal_renders_lifecycle_entries_for_public_channel()
             muted: false,
         },
         false,
+        false,
     );
     let pub_state = state_with_actions_modal("general", public_actions, KeymapPreset::Default);
     for (w, h) in [(80, 24), (120, 36)] {
@@ -262,6 +263,7 @@ fn sidebar_actions_modal_renders_lifecycle_entries_for_private_and_dm()
             muted: false,
         },
         false,
+        false,
     );
     let priv_state = state_with_actions_modal("secret", private_actions, KeymapPreset::Default);
     let priv_text = render_app_to_string(&priv_state, 120, 36)?;
@@ -275,10 +277,48 @@ fn sidebar_actions_modal_renders_lifecycle_entries_for_private_and_dm()
             muted: false,
         },
         false,
+        false,
     );
     let dm_state = state_with_actions_modal("alice", dm_actions, KeymapPreset::Default);
     let dm_text = render_app_to_string(&dm_state, 80, 24)?;
     assert!(dm_text.contains("Browse channels…") && dm_text.contains("Create channel…"));
     assert!(!dm_text.contains("Rename channel…") && !dm_text.contains("Archive channel…"));
+    Ok(())
+}
+
+#[test]
+fn sidebar_actions_modal_renders_convert_gm_only_for_non_guest()
+-> Result<(), std::convert::Infallible> {
+    use kerm_chat_api::models::channel::ChannelType;
+    use kerm_chat_core::sidebar::{SidebarRowContext, available_sidebar_actions};
+
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let gm_ctx = SidebarRowContext::Channel {
+        id: uuid::Uuid::from_u128(4),
+        kind: ChannelType::Group,
+        favorited: false,
+        muted: false,
+    };
+
+    let member_actions = available_sidebar_actions(&gm_ctx, false, false);
+    let member_state =
+        state_with_actions_modal("alice, bob", member_actions, KeymapPreset::Default);
+    for (w, h) in [(80, 24), (120, 36)] {
+        let text = render_app_to_string(&member_state, w, h)?;
+        assert!(
+            text.contains("Convert to private channel…"),
+            "missing convert action for non-guest at {w}x{h}:\n{text}"
+        );
+    }
+
+    let guest_actions = available_sidebar_actions(&gm_ctx, false, true);
+    let guest_state = state_with_actions_modal("alice, bob", guest_actions, KeymapPreset::Default);
+    for (w, h) in [(80, 24), (120, 36)] {
+        let text = render_app_to_string(&guest_state, w, h)?;
+        assert!(
+            !text.contains("Convert to private channel…"),
+            "guest should not see convert action at {w}x{h}:\n{text}"
+        );
+    }
     Ok(())
 }

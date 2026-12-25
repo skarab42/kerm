@@ -48,8 +48,8 @@ pub enum UnreadsArg {
     Usage,
 }
 
-/// Parsed subcommand for `/channel <create|privacy|archive|unarchive>`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Parsed subcommand for `/channel <create|privacy|archive|unarchive|convert>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChannelCommand {
     /// `/channel create` — open the interactive Create Channel modal.
     Create,
@@ -59,6 +59,8 @@ pub enum ChannelCommand {
     Archive,
     /// `/channel unarchive` — open the channel browser on the Archived tab to restore a channel.
     Unarchive,
+    /// `/channel convert [name]` — convert the active group message into a private channel.
+    Convert(Option<String>),
     /// Missing or unrecognized subcommand: display usage error.
     Usage,
 }
@@ -66,11 +68,18 @@ pub enum ChannelCommand {
 /// Parses arguments following `/channel`.
 #[must_use]
 pub fn parse_channel_args(raw: &str) -> ChannelCommand {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "create" => ChannelCommand::Create,
-        "privacy" => ChannelCommand::Privacy,
-        "archive" => ChannelCommand::Archive,
-        "unarchive" => ChannelCommand::Unarchive,
+    let trimmed = raw.trim();
+    let (sub, rest) = trimmed
+        .find(char::is_whitespace)
+        .map_or((trimmed, ""), |idx| {
+            (&trimmed[..idx], trimmed[idx..].trim())
+        });
+    match sub.to_ascii_lowercase().as_str() {
+        "create" if rest.is_empty() => ChannelCommand::Create,
+        "privacy" if rest.is_empty() => ChannelCommand::Privacy,
+        "archive" if rest.is_empty() => ChannelCommand::Archive,
+        "unarchive" if rest.is_empty() => ChannelCommand::Unarchive,
+        "convert" => ChannelCommand::Convert(non_empty(rest)),
         _ => ChannelCommand::Usage,
     }
 }
@@ -82,7 +91,7 @@ pub enum SlashCommand {
     Join(Option<String>),
     /// `/browse` (alias `/channels`) — open the workspace channel browser modal.
     Browse,
-    /// `/channel <create|privacy|archive|unarchive>` — manage channels.
+    /// `/channel <create|privacy|archive|unarchive|convert>` — manage channels.
     Channel(ChannelCommand),
     /// `/rename [name]` — open the rename modal or rename the active channel directly.
     Rename(Option<String>),
@@ -103,6 +112,8 @@ pub enum SlashCommand {
         /// Optional initial DM text to send immediately.
         text: Option<String>,
     },
+    /// `/close` — hide/close the active direct or group message from the sidebar.
+    Close,
     /// `/meet [target|web|decline|cancel]` — start/join/manage a kMeet call from kerm-chat.
     Meet(Option<String>),
     /// `/me <action>` — send `_<action>_` in the active channel.
@@ -168,6 +179,7 @@ impl SlashCommand {
                 | Self::Rename(Some(_))
                 | Self::Header(Some(_))
                 | Self::Purpose(Some(_))
+                | Self::Channel(ChannelCommand::Convert(Some(_)))
         )
     }
 }
@@ -218,6 +230,7 @@ fn parse_canonical_command(canonical: &str, args: &str) -> Option<SlashCommand> 
         "unarchive" => SlashCommand::Unarchive(opt_arg),
         "privacy" => SlashCommand::Privacy,
         "msg" => parse_msg_args(args),
+        "close" => SlashCommand::Close,
         "meet" => SlashCommand::Meet(opt_arg),
         "me" => SlashCommand::Me(opt_arg),
         "mute" => SlashCommand::Mute(opt_arg),
@@ -612,6 +625,7 @@ mod tests {
             "/channel privacy",
             "/channel archive",
             "/channel unarchive",
+            "/channel convert",
             "/archive",
             "/unarchive",
             "/unarchive legacy",
@@ -619,5 +633,61 @@ mod tests {
         ] {
             assert!(super::is_persistable_command(cmd), "{cmd} should persist");
         }
+    }
+
+    #[test]
+    fn parses_channel_convert_subcommand_and_persistability() {
+        assert_eq!(
+            parse_input("/channel convert"),
+            ParsedInput::Command(SlashCommand::Channel(super::ChannelCommand::Convert(None)))
+        );
+        assert_eq!(
+            parse_input("  /CHANNEL   CONVERT  "),
+            ParsedInput::Command(SlashCommand::Channel(super::ChannelCommand::Convert(None)))
+        );
+        assert_eq!(
+            parse_input("/channel convert Platform Squad"),
+            ParsedInput::Command(SlashCommand::Channel(super::ChannelCommand::Convert(Some(
+                "Platform Squad".to_owned()
+            ))))
+        );
+        assert_eq!(
+            parse_input("/channel create extra"),
+            ParsedInput::Command(SlashCommand::Channel(super::ChannelCommand::Usage))
+        );
+        assert!(super::is_persistable_command("/channel convert"));
+        assert!(!super::is_persistable_command(
+            "/channel convert Secret Squad"
+        ));
+    }
+
+    #[test]
+    fn parses_and_completes_close_command_and_marks_it_persistable() {
+        assert_eq!(
+            parse_input("/close"),
+            ParsedInput::Command(SlashCommand::Close)
+        );
+        assert_eq!(
+            parse_input("  /CLOSE  "),
+            ParsedInput::Command(SlashCommand::Close)
+        );
+        assert!(super::is_persistable_command("/close"));
+
+        let ctx = super::CompletionContext {
+            channels: &[],
+            dm_users: &[],
+            categories: &[],
+            workspaces: &[],
+            server_commands: &[],
+        };
+        let completions = super::complete_slash("/clo", &ctx);
+        assert_eq!(
+            completions.first().map(|c| c.label.as_str()),
+            Some("/close")
+        );
+        assert_eq!(
+            completions.first().map(|c| c.insert.as_str()),
+            Some("/close")
+        );
     }
 }

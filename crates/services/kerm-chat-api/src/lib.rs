@@ -18,9 +18,9 @@ pub use models::{
     channel::{
         BatchUpdatedCategory, CategorySorting, ChannelAutoFollowThreads, ChannelIgnoreMentions,
         ChannelMarkUnread, ChannelNotifyLevel, ChannelNotifyProps, ChannelStats,
-        ChannelThreadNotify, CreateChannelCategoryRequest, CreateChannelRequest,
-        PatchChannelRequest, SearchChannelsRequest, UpdateChannelNotifyPropsRequest,
-        UpdateChannelPrivacyRequest,
+        ChannelThreadNotify, ConvertGroupMessageRequest, CreateChannelCategoryRequest,
+        CreateChannelRequest, PatchChannelRequest, SearchChannelsRequest,
+        UpdateChannelNotifyPropsRequest, UpdateChannelPrivacyRequest,
     },
     command::{CommandResponse, CommandResponseType, CommandSuggestion, ExecuteCommandRequest},
     conference::{Conference, ConferenceJoin},
@@ -35,4 +35,4 @@ pub use models::{
     user::UserPreference,
 };
 pub use url::Url;
-pub use validation::Subdomain;
+pub use validation::{MAX_GROUP_CHANNEL_USERS, MIN_GROUP_CHANNEL_USERS, Subdomain};

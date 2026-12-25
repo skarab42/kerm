@@ -116,6 +116,8 @@ fn action_label(action: SidebarMenuAction) -> String {
             currently_muted: false,
         } => "sidebar_actions.mute",
         SidebarMenuAction::ChannelNotifications => "sidebar_actions.channel_notifications",
+        SidebarMenuAction::CloseConversation => "sidebar_actions.close_conversation",
+        SidebarMenuAction::ConvertGroupToPrivate => "sidebar_actions.convert_group_to_private",
         SidebarMenuAction::BrowseChannels => "sidebar_actions.browse_channels",
         SidebarMenuAction::CreateChannel => "sidebar_actions.create_channel",
         SidebarMenuAction::RenameChannel => "sidebar_actions.rename_channel",
@@ -149,7 +151,9 @@ const fn sidebar_action_for_menu(action: SidebarMenuAction) -> Option<ChatSideba
         SidebarMenuAction::ToggleFavorite { .. } => Some(ChatSidebarAction::Favorite),
         SidebarMenuAction::ToggleMute { .. } => Some(ChatSidebarAction::Mute),
         SidebarMenuAction::ChannelNotifications => Some(ChatSidebarAction::ChannelNotifications),
-        SidebarMenuAction::BrowseChannels
+        SidebarMenuAction::CloseConversation => Some(ChatSidebarAction::CloseConversation),
+        SidebarMenuAction::ConvertGroupToPrivate
+        | SidebarMenuAction::BrowseChannels
         | SidebarMenuAction::CreateChannel
         | SidebarMenuAction::RenameChannel
         | SidebarMenuAction::EditChannelHeader

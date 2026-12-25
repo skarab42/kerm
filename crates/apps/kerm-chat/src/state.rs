@@ -53,7 +53,7 @@ use kerm_chat_api::models::{
 };
 use kerm_chat_core::{
     attachments::PendingAttachment, command::ServerCommand, config::NotificationConfig,
-    sync::InFlightTracker, typing::TypingTracker,
+    sidebar::HiddenConversations, sync::InFlightTracker, typing::TypingTracker,
 };
 use kerm_chat_rt::ConnectionState;
 use kerm_core::{AuthBackend, UpdateCheckFrequency};
@@ -71,10 +71,10 @@ pub(crate) use self::{
     category_ops::{CategoryMarkReadConfirmState, CategorySortModalState},
     channel_lifecycle::{
         ChannelArchiveConfirmState, ChannelEditModalState, ChannelPrivacyConfirmState,
-        CreateChannelField, CreateChannelModalState,
+        ConvertGmModalState, CreateChannelField, CreateChannelModalState,
     },
     channel_notify::ChannelNotifyState,
-    dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
+    dm_picker::{DmCandidate, DmPickerItem, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey, DraftStore},
     drafts_view::{DraftsTab, DraftsViewState, ScheduledPostEntry, ScheduledStore},
     move_channel::MoveChannelModalState,
@@ -183,6 +183,7 @@ pub(crate) struct AppState {
     pub(crate) muted_visibility: MutedVisibility,
     pub(crate) sidebar_unread_only: bool,
     pub(crate) show_unread_section: bool,
+    pub(crate) hidden_conversations: HiddenConversations,
     pub(crate) sidebar_rows: Vec<SidebarRow>,
     pub(crate) selected_row: usize,
     pub(crate) active_channel_id: Option<Uuid>,

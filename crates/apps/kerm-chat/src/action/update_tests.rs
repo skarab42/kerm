@@ -254,6 +254,7 @@ fn minimal_workspace_snapshot() -> Result<WorkspaceSnapshot, serde_json::Error> 
         reminder_custom_date: true,
         sidebar_categories_limit: None,
         show_unread_section: false,
+        hidden_conversations: kerm_chat_core::sidebar::HiddenConversations::default(),
         max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
         active_conferences: Vec::new(),
     })

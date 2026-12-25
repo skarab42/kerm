@@ -874,12 +874,8 @@ fn custom_common_global_dismiss_closes_all_overlays_and_reverts_theme_preview() 
         Overlay::NotifySettings(crate::state::NotifySettingsState::open(0)),
         Overlay::ChannelNotify(Box::new(sample_channel_notify_state())),
         Overlay::DmPicker(Box::new(crate::state::DmPickerState {
-            query: String::new(),
-            selected: 0,
-            loading: false,
             request_id: 1,
-            results: Vec::new(),
-            pending_message: None,
+            ..crate::state::DmPickerState::default()
         })),
         Overlay::ReactionPicker(crate::state::ReactionPickerState {
             post_id: Uuid::from_u128(3),
@@ -1492,6 +1488,7 @@ fn empty_workspace_snapshot(
         reminder_custom_date: true,
         sidebar_categories_limit: None,
         show_unread_section: false,
+        hidden_conversations: kerm_chat_core::sidebar::HiddenConversations::default(),
         max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
         active_conferences: Vec::new(),
     })

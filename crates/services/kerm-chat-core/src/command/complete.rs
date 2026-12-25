@@ -178,7 +178,7 @@ fn static_subcommands(cmd: &str) -> Option<&'static [&'static str]> {
     match cmd {
         "/threads" => Some(&["all", "unread"]),
         "/drafts" => Some(&["drafts", "scheduled"]),
-        "/channel" => Some(&["create", "privacy", "archive", "unarchive"]),
+        "/channel" => Some(&["create", "privacy", "archive", "unarchive", "convert"]),
         "/unreads" => Some(&["on", "off"]),
         _ => None,
     }
@@ -660,6 +660,7 @@ mod tests {
                 "/channel privacy",
                 "/channel archive",
                 "/channel unarchive",
+                "/channel convert",
             ]
         );
         for (input, expected) in [
@@ -667,6 +668,7 @@ mod tests {
             ("/channel pr", "/channel privacy"),
             ("/channel ar", "/channel archive"),
             ("/channel un", "/channel unarchive"),
+            ("/channel co", "/channel convert"),
             ("/arch", "/archive"),
             ("/unarch", "/unarchive "),
             ("/priv", "/privacy"),

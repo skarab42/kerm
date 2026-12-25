@@ -42,6 +42,7 @@ impl AppState {
             Overlay::ChannelNotify(modal) => modal.saving,
             Overlay::CreateChannel(modal) => modal.submitting,
             Overlay::ChannelEdit(modal) => modal.submitting,
+            Overlay::ConvertGm(modal) => modal.submitting,
             Overlay::CategoryInput(modal) => modal.submitting,
             Overlay::RemindPicker(modal) => modal.submitting,
             Overlay::RemindersModal(modal) => modal.is_busy(),

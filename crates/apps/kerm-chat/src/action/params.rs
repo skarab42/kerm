@@ -18,9 +18,12 @@ pub(crate) use self::{
         CategoryUpdateOrigin, CategoryUpdateParams, CreateCategoryParams, DeleteCategoryParams,
         MarkChannelsReadParams, SetShowUnreadSectionParams,
     },
-    channel_lifecycle::{BrowseChannelsParams, SwitcherChannelsParams},
+    channel_lifecycle::{BrowseChannelsParams, ConvertGroupMessageParams, SwitcherChannelsParams},
     command::ExecuteCommandParams,
-    dm::{CreateDirectChannelParams, SearchMentionUsersParams, SearchUsersParams},
+    dm::{
+        CreateDirectChannelParams, CreateGroupChannelParams, SearchGroupChannelsParams,
+        SearchMentionUsersParams, SearchUsersParams, SetConversationVisibilityParams,
+    },
     post_actions::{
         CopyKind, LoadPinnedPostsParams, MarkAllReadParams, MarkPostUnreadParams,
         SetPostPinnedParams,

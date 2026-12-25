@@ -1,9 +1,20 @@
 //! Effect parameter payloads for channel browsing, Quick Switcher public channel discovery,
-//! and channel membership join operations.
+//! channel membership join, and group message conversion operations.
 
-use kerm_chat_api::Subdomain;
+use kerm_chat_api::{ConvertGroupMessageRequest, Subdomain};
 use kerm_chat_core::channel_lifecycle::BrowseChannelFilter;
 use uuid::Uuid;
+
+/// Parameters for converting a group message into a private channel.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ConvertGroupMessageParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Validated conversion request payload.
+    pub(crate) request: ConvertGroupMessageRequest,
+}
 
 /// Parameters for fetching/searching workspace channels in the `/browse` modal.
 #[derive(Debug, PartialEq, Eq)]

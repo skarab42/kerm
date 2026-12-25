@@ -3,12 +3,18 @@
 use std::time::Duration;
 
 use kerm_chat_api::ChatClient;
-use kerm_chat_core::loader::{LoadError, create_direct_channel, list_team_users, search_users};
+use kerm_chat_core::loader::{
+    LoadError, create_direct_channel, create_group_channel, list_team_users, search_group_channels,
+    search_users, set_conversation_visibility,
+};
 
 use super::{RuntimeContext, load_error_to_action_with, send_action, unauthorized_action};
 use crate::action::{
     Action, DmAction, MentionSearchAction, QueryEffect,
-    params::{CreateDirectChannelParams, SearchMentionUsersParams, SearchUsersParams},
+    params::{
+        CreateDirectChannelParams, CreateGroupChannelParams, SearchGroupChannelsParams,
+        SearchMentionUsersParams, SearchUsersParams, SetConversationVisibilityParams,
+    },
 };
 
 /// Debounce interval before issuing a server-side `@mention` user search.
@@ -73,6 +79,9 @@ async fn execute_dm_query(
     env_display: &str,
     effect: QueryEffect,
 ) -> Option<Action> {
+    if let QueryEffect::SetConversationVisibility(p) = effect {
+        return Some(run_set_conversation_visibility(api, env_display, p).await);
+    }
     let (generation, request_id, result) = match effect {
         QueryEffect::ListTeamUsers {
             generation,
@@ -94,8 +103,16 @@ async fn execute_dm_query(
             Some(p.request_id),
             run_search_users(api, p).await,
         ),
+        QueryEffect::SearchGroupChannels(p) => (
+            p.generation,
+            Some(p.request_id),
+            run_search_group_channels(api, p).await,
+        ),
         QueryEffect::CreateDirectChannel(p) => {
             (p.generation, None, run_create_direct_channel(api, p).await)
+        }
+        QueryEffect::CreateGroupChannel(p) => {
+            (p.generation, None, run_create_group_channel(api, p).await)
         }
         _ => return None,
     };
@@ -128,5 +145,68 @@ async fn run_create_direct_channel(
         generation: p.generation,
         channel: Box::new(channel),
         pending_message: p.pending_message,
+    })
+}
+
+async fn run_search_group_channels(
+    api: &ChatClient,
+    p: SearchGroupChannelsParams,
+) -> Result<DmAction, LoadError> {
+    let channels = search_group_channels(api, &p.subdomain, &p.term).await?;
+    Ok(DmAction::GroupChannelsSearched {
+        generation: p.generation,
+        request_id: p.request_id,
+        channels,
+    })
+}
+
+async fn run_create_group_channel(
+    api: &ChatClient,
+    p: CreateGroupChannelParams,
+) -> Result<DmAction, LoadError> {
+    let channel = create_group_channel(api, &p.subdomain, &p.user_ids).await?;
+    Ok(DmAction::GroupChannelCreated {
+        generation: p.generation,
+        channel: Box::new(channel),
+        pending_message: p.pending_message,
+    })
+}
+
+async fn run_set_conversation_visibility(
+    api: &ChatClient,
+    env_display: &str,
+    p: SetConversationVisibilityParams,
+) -> Action {
+    let SetConversationVisibilityParams {
+        generation,
+        subdomain,
+        channel_id,
+        preference,
+        visible,
+        label,
+    } = p;
+    if let Err(err) = set_conversation_visibility(api, &subdomain, &preference).await {
+        return load_error_to_action_with(&err, env_display, generation, |message| {
+            visibility_failed(generation, channel_id, visible, message)
+        });
+    }
+    Action::Dm(DmAction::ConversationVisibilityUpdated {
+        generation,
+        visible,
+        label,
+    })
+}
+
+const fn visibility_failed(
+    generation: u64,
+    channel_id: uuid::Uuid,
+    visible: bool,
+    message: String,
+) -> Action {
+    Action::Dm(DmAction::ConversationVisibilityFailed {
+        generation,
+        channel_id,
+        visible,
+        message,
     })
 }

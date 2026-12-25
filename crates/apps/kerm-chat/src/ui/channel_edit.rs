@@ -75,7 +75,7 @@ pub(super) fn render(
         ])
         .split(inner);
 
-    render_target_line(frame, chunks[0], state, &modal.channel_label);
+    render_target_line(frame, chunks[0], state, "#", &modal.channel_label);
     kerm_tui::render_input_box(
         frame,
         chunks[1],
@@ -107,10 +107,16 @@ pub(super) fn render(
     );
 }
 
-fn render_target_line(frame: &mut Frame<'_>, area: Rect, state: &AppState, channel_label: &str) {
-    let safe_label = sanitize_terminal_text(channel_label);
+pub(super) fn render_target_line(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    prefix: &str,
+    label: &str,
+) {
+    let safe_label = sanitize_terminal_text(label);
     let target_text = kerm_tui::truncate_to_width(
-        &format!("#{safe_label}"),
+        &format!("{prefix}{safe_label}"),
         usize::from(area.width).saturating_sub(1),
     );
     frame.render_widget(

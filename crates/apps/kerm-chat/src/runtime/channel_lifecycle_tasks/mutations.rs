@@ -2,13 +2,15 @@
 //! and privacy conversion).
 
 use kerm_chat_core::loader::{
-    LoadError, archive_channel, create_channel, is_quota_or_forbidden_error, patch_channel,
-    restore_channel, update_channel_privacy,
+    LoadError, archive_channel, convert_group_message_to_private_channel, create_channel,
+    is_quota_or_forbidden_error, patch_channel, restore_channel, update_channel_privacy,
 };
 use uuid::Uuid;
 
 use super::super::{RuntimeContext, load_error_to_action_with};
-use crate::action::{Action, ChannelLifecycleAction, SessionEffect};
+use crate::action::{
+    Action, ChannelLifecycleAction, SessionEffect, params::ConvertGroupMessageParams,
+};
 
 /// Spawns channel lifecycle mutation requests (`POST /channels`, `PUT /patch`, `DELETE`,
 /// `POST /restore`, `PUT /privacy`).
@@ -133,6 +135,34 @@ fn spawn_archive_or_restore(ctx: &RuntimeContext, effect: SessionEffect) {
     }
 }
 
+/// Spawns `POST /api/v4/channels/:channelId/convert_to_channel?team_id=:teamId`.
+pub(in crate::runtime) fn spawn_convert_group_message(
+    ctx: &RuntimeContext,
+    params: ConvertGroupMessageParams,
+) {
+    let ConvertGroupMessageParams {
+        generation,
+        subdomain,
+        request,
+    } = params;
+    ctx.spawn_api_action(move |api, env_display| async move {
+        Some(
+            match convert_group_message_to_private_channel(&api, &subdomain, &request).await {
+                Ok(channel) => Action::ChannelLifecycle(ChannelLifecycleAction::GroupConverted {
+                    generation,
+                    channel: Box::new(channel),
+                }),
+                Err(err) => map_mutation_err(
+                    &err,
+                    &env_display,
+                    generation,
+                    MutationFailureKind::ConvertGroup(is_quota_or_forbidden_error(&err)),
+                ),
+            },
+        )
+    });
+}
+
 #[derive(Clone, Copy)]
 enum MutationFailureKind {
     Create(bool),
@@ -140,6 +170,7 @@ enum MutationFailureKind {
     Archive,
     Restore,
     Privacy(bool),
+    ConvertGroup(bool),
 }
 
 fn map_mutation_err(
@@ -173,6 +204,13 @@ fn map_mutation_err(
                 message,
                 is_quota,
             },
+            MutationFailureKind::ConvertGroup(is_quota) => {
+                ChannelLifecycleAction::GroupConvertFailed {
+                    generation,
+                    message,
+                    is_quota,
+                }
+            }
         })
     })
 }

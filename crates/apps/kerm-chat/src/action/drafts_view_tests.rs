@@ -1,12 +1,12 @@
 //! Unit tests for scheduled messages, schedule modal, `/schedule`, `/drafts`, and realtime refresh.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{
     channel::Channel, scheduled::ScheduledPost, server::Server, user::CurrentUser,
 };
-use kerm_chat_core::{loader::UnreadThreadsTotals, scheduled::ScheduledPostEntry};
+use kerm_chat_core::scheduled::ScheduledPostEntry;
 use kerm_chat_rt::{EventScope, RealtimeEvent};
 use kerm_tui::ThemePreset;
 use uuid::Uuid;
@@ -37,26 +37,8 @@ fn seeded_state() -> Result<(AppState, Uuid, Uuid), Box<dyn std::error::Error>> 
     }))?;
     let mut state = AppState::new(ThemePreset::Charm);
     let snapshot = WorkspaceSnapshot {
-        servers: vec![server],
-        active_server_idx: 0,
-        me,
         channels: vec![channel],
-        members: Vec::new(),
-        categories: Vec::new(),
-        category_order: Vec::new(),
-        users: Vec::new(),
-        statuses: HashMap::new(),
-        unread_threads_totals: UnreadThreadsTotals::default(),
-        drafts: Vec::new(),
-        scheduled_posts: Vec::new(),
-        flagged_post_ids: HashSet::new(),
-        custom_emojis: Vec::new(),
-        server_commands: Vec::new(),
-        reminder_custom_date: true,
-        sidebar_categories_limit: None,
-        show_unread_section: false,
-        max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
-        active_conferences: Vec::new(),
+        ..WorkspaceSnapshot::minimal(vec![server], me)
     };
     let generation = state.workspace_generation;
     let _ = reduce(

@@ -8,7 +8,7 @@ use kerm_chat_core::channel_lifecycle::{
 };
 use rust_i18n::t;
 
-use super::emit_patch_channel;
+use super::{convert_gm::confirm_convert_gm, emit_patch_channel};
 use crate::{
     action::{Effect, SessionEffect},
     state::{AppState, CreateChannelField, Overlay},
@@ -114,31 +114,45 @@ pub(in crate::action) fn confirm_create_channel(state: &mut AppState) -> Vec<Eff
     })]
 }
 
-/// Handles keyboard input while [`Overlay::ChannelEdit`] is open.
-pub(in crate::action) fn handle_channel_edit_key(
+fn single_line_modal_fields_mut(
+    overlay: &mut Overlay,
+) -> Option<(bool, &mut String, &mut Option<String>)> {
+    match overlay {
+        Overlay::ChannelEdit(m) => Some((m.submitting, &mut m.input, &mut m.error)),
+        Overlay::ConvertGm(m) => Some((m.submitting, &mut m.display_name, &mut m.error)),
+        _ => None,
+    }
+}
+
+/// Handles keyboard input while [`Overlay::ChannelEdit`] or [`Overlay::ConvertGm`] is open.
+pub(in crate::action) fn handle_channel_single_line_modal_key(
     state: &mut AppState,
     key: KeyEvent,
 ) -> Vec<Effect> {
-    let Overlay::ChannelEdit(modal) = &mut state.overlay else {
+    let is_convert = matches!(state.overlay, Overlay::ConvertGm(_));
+    let Some((submitting, input, error)) = single_line_modal_fields_mut(&mut state.overlay) else {
         return Vec::new();
     };
-    if modal.submitting {
+    if submitting {
         return Vec::new();
     }
     if key.code == KeyCode::Enter && key.modifiers == KeyModifiers::NONE {
-        return confirm_channel_edit(state);
+        return if is_convert {
+            confirm_convert_gm(state)
+        } else {
+            confirm_channel_edit(state)
+        };
     }
-    apply_line_modal_key(&mut modal.input, &mut modal.error, key);
+    apply_line_modal_key(input, error, key);
     Vec::new()
 }
 
-/// Handles bracketed paste while [`Overlay::ChannelEdit`] is open.
-pub(in crate::action) fn paste_channel_edit_input(state: &mut AppState, text: &str) {
-    let Overlay::ChannelEdit(m) = &mut state.overlay else {
-        return;
-    };
-    if !m.submitting {
-        apply_line_modal_paste(&mut m.input, &mut m.error, text);
+/// Handles bracketed paste while [`Overlay::ChannelEdit`] or [`Overlay::ConvertGm`] is open.
+pub(in crate::action) fn paste_channel_single_line_modal_input(state: &mut AppState, text: &str) {
+    if let Some((submitting, input, error)) = single_line_modal_fields_mut(&mut state.overlay)
+        && !submitting
+    {
+        apply_line_modal_paste(input, error, text);
     }
 }
 
@@ -189,6 +203,47 @@ pub(in crate::action) fn apply_line_modal_paste(
     if input.len() != before {
         *error = None;
     }
+}
+
+/// Target modal for quota/permission failure routing in [`apply_modal_quota_failure`].
+#[derive(Clone, Copy)]
+pub(super) enum QuotaModalTarget {
+    CreateChannel,
+    ConvertGm,
+}
+
+/// Reduces [`super::ChannelLifecycleAction::CreateFailed`] and
+/// [`super::ChannelLifecycleAction::GroupConvertFailed`], mutating only the matching open modal.
+pub(super) fn apply_modal_quota_failure(
+    state: &mut AppState,
+    generation: u64,
+    message: String,
+    is_quota: bool,
+    target: QuotaModalTarget,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
+    let display = if is_quota {
+        match target {
+            QuotaModalTarget::CreateChannel => t!("channel_create.quota_or_forbidden").into_owned(),
+            QuotaModalTarget::ConvertGm => t!("channel_convert.quota_or_forbidden").into_owned(),
+        }
+    } else {
+        message
+    };
+    match (target, &mut state.overlay) {
+        (QuotaModalTarget::CreateChannel, Overlay::CreateChannel(modal)) => {
+            modal.submitting = false;
+            modal.error = Some(display);
+        }
+        (QuotaModalTarget::ConvertGm, Overlay::ConvertGm(modal)) => {
+            modal.submitting = false;
+            modal.error = Some(display);
+        }
+        _ => state.set_error(display),
+    }
+    Vec::new()
 }
 
 /// Maps a locale-agnostic [`ChannelValidationError`] to a localized user-facing string.

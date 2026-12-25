@@ -6,10 +6,11 @@ use uuid::Uuid;
 use super::{
     BrowseChannelFilter, CHANNEL_DISPLAY_NAME_MAX_LEN, CHANNEL_HEADER_MAX_LEN,
     CHANNEL_NAME_MAX_LEN, CHANNEL_PURPOSE_MAX_LEN, ChannelEditField, ChannelValidationError,
-    CreateChannelDraft, build_create_channel_request, build_patch_channel_request,
-    filter_browsed_channels, filtered_unjoined_public_channels, is_lifecycle_manageable_channel,
-    slugify_channel_name, toggled_channel_privacy, validate_channel_display_name,
-    validate_channel_header, validate_channel_purpose, validate_channel_slug,
+    CreateChannelDraft, build_convert_gm_request, build_create_channel_request,
+    build_patch_channel_request, filter_browsed_channels, filtered_unjoined_public_channels,
+    is_lifecycle_manageable_channel, slugify_channel_name, toggled_channel_privacy,
+    validate_channel_display_name, validate_channel_header, validate_channel_purpose,
+    validate_channel_slug,
 };
 
 fn make_channel(id: u128, kind: ChannelType, name: &str, display_name: &str) -> Channel {
@@ -416,5 +417,39 @@ fn build_create_channel_request_rejects_invalid_fields() {
         Err(ChannelValidationError::HeaderTooLong {
             max: CHANNEL_HEADER_MAX_LEN,
         })
+    );
+}
+
+#[test]
+fn build_convert_gm_request_validates_and_slugifies_display_name() {
+    let channel_id = Uuid::from_u128(10);
+    let team_id = Uuid::from_u128(20);
+
+    assert_eq!(
+        build_convert_gm_request(channel_id, team_id, "  Café & Équipe 42  "),
+        Ok(kerm_chat_api::models::channel::ConvertGroupMessageRequest {
+            channel_id,
+            team_id,
+            display_name: "Café & Équipe 42".to_owned(),
+            name: "cafe-equipe-42".to_owned(),
+        })
+    );
+    assert_eq!(
+        build_convert_gm_request(channel_id, team_id, "   "),
+        Err(ChannelValidationError::EmptyDisplayName)
+    );
+    assert_eq!(
+        build_convert_gm_request(
+            channel_id,
+            team_id,
+            &"x".repeat(CHANNEL_DISPLAY_NAME_MAX_LEN + 1),
+        ),
+        Err(ChannelValidationError::DisplayNameTooLong {
+            max: CHANNEL_DISPLAY_NAME_MAX_LEN,
+        })
+    );
+    assert_eq!(
+        build_convert_gm_request(channel_id, team_id, "!!!"),
+        Err(ChannelValidationError::EmptySlug)
     );
 }

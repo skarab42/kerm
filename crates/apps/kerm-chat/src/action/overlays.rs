@@ -17,7 +17,8 @@ use super::{
         confirm_category_sort_picker, confirm_mark_category_read, move_category_sort_picker,
     },
     channel_manage::{
-        confirm_channel_lifecycle_modal, handle_channel_edit_key, handle_create_channel_key,
+        confirm_channel_lifecycle_modal, handle_channel_single_line_modal_key,
+        handle_create_channel_key,
     },
     channel_notify::handle_channel_notify_key,
     dm::handle_dm_picker_key,
@@ -128,7 +129,9 @@ pub(super) fn handle_overlay_key(
         }
         Overlay::BrowseChannels(_) => handle_browse_channels_key(state, key),
         Overlay::CreateChannel(_) => handle_create_channel_key(state, key),
-        Overlay::ChannelEdit(_) => handle_channel_edit_key(state, key),
+        Overlay::ChannelEdit(_) | Overlay::ConvertGm(_) => {
+            handle_channel_single_line_modal_key(state, key)
+        }
         Overlay::ThemePicker(_) => handle_theme_picker_key(state, key, common_outcome),
         Overlay::KeymapPicker(_) => handle_keymap_picker_key(state, key, common_outcome),
         Overlay::StatusPicker(_) => handle_status_picker_key(state, key, common_outcome),

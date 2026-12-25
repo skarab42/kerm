@@ -48,6 +48,7 @@ pub(crate) enum Overlay {
     ChannelEdit(Box<super::ChannelEditModalState>),
     ChannelArchiveConfirm(Box<super::ChannelArchiveConfirmState>),
     ChannelPrivacyConfirm(Box<super::ChannelPrivacyConfirmState>),
+    ConvertGm(Box<super::ConvertGmModalState>),
     ThemePicker(ThemePickerState),
     KeymapPicker(KeymapPickerState),
     StatusPicker(StatusPickerState),

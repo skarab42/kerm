@@ -15,7 +15,12 @@ use super::{
 use crate::state::{AppState, BrowseChannelsModalState, FocusPane, Overlay};
 
 /// Dismisses the active overlay and cancels any in-flight debounced browse/switcher search.
+///
+/// Refuses to dismiss [`Overlay::ConvertGm`] while a conversion request is submitting.
 pub(super) fn dismiss_overlay_with_cancel(state: &mut AppState) -> Vec<Effect> {
+    if matches!(&state.overlay, Overlay::ConvertGm(m) if m.submitting) {
+        return Vec::new();
+    }
     let cancel = match &state.overlay {
         Overlay::BrowseChannels(_) => Some(Effect::Query(QueryEffect::CancelBrowseChannels)),
         Overlay::QuickSwitcher(_) => Some(Effect::Query(QueryEffect::CancelSwitcherChannelSearch)),

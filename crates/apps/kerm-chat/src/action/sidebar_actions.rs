@@ -1,6 +1,7 @@
 //! Contextual sidebar Actions modal lifecycle, keyboard navigation, and direct dispatch (`a`).
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use kerm_chat_api::models::user::CurrentUser;
 use kerm_chat_core::{
     channel_lifecycle::ChannelEditField,
     sidebar::{SidebarMenuAction, available_sidebar_actions, resolve_sidebar_row_context},
@@ -24,9 +25,11 @@ use super::{
         open_sort_selected_category_modal, toggle_unreads_section,
     },
     channel_manage::{
-        open_archive_confirm_for_id, open_edit_channel_modal_for_id, open_privacy_confirm_for_id,
+        open_archive_confirm_for_id, open_convert_gm_modal_for_id, open_edit_channel_modal_for_id,
+        open_privacy_confirm_for_id,
     },
     channel_notify::open_selected_sidebar_channel_notify,
+    dm_visibility::close_selected_sidebar_conversation,
     mute::{channel_display_label, toggle_selected_sidebar_mute},
     post_items_picker::dispatch_simple_list_picker,
 };
@@ -45,7 +48,8 @@ pub(super) fn open_sidebar_actions_modal(state: &mut AppState) -> Vec<Effect> {
     else {
         return Vec::new();
     };
-    let actions = available_sidebar_actions(&ctx, state.show_unread_section);
+    let is_guest = state.me.as_ref().is_some_and(CurrentUser::is_guest);
+    let actions = available_sidebar_actions(&ctx, state.show_unread_section, is_guest);
     if actions.is_empty() {
         return Vec::new();
     }
@@ -131,6 +135,9 @@ fn dispatch_sidebar_menu_action(state: &mut AppState, action: SidebarMenuAction)
         SidebarMenuAction::ToggleFavorite { .. } => toggle_selected_sidebar_favorite(state),
         SidebarMenuAction::ToggleMute { .. } => toggle_selected_sidebar_mute(state),
         SidebarMenuAction::ChannelNotifications => open_selected_sidebar_channel_notify(state),
+        SidebarMenuAction::CloseConversation => close_selected_sidebar_conversation(state),
+        SidebarMenuAction::ConvertGroupToPrivate => selected_sidebar_channel_id(state)
+            .map_or_else(Vec::new, |id| open_convert_gm_modal_for_id(state, id)),
         SidebarMenuAction::BrowseChannels => open_browse_channels(state),
         SidebarMenuAction::CreateChannel => {
             state.open_overlay(Overlay::CreateChannel(Box::default()));

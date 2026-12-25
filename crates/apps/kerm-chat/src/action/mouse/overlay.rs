@@ -19,10 +19,11 @@ use crate::{
             confirm_category_sort_picker, confirm_mark_category_read, move_category_sort_picker,
         },
         channel_manage::{
-            confirm_channel_edit, confirm_channel_lifecycle_modal, confirm_create_channel,
+            confirm_channel_edit, confirm_channel_lifecycle_modal, confirm_convert_gm,
+            confirm_create_channel,
         },
         channel_notify::{click_channel_notify_row, move_channel_notify},
-        dm::{confirm_dm_picker, move_dm_picker_selection},
+        dm::{click_dm_picker_row, move_dm_picker_selection},
         mark_all_read::confirm_mark_all_read,
         media::{scroll_media_preview, scroll_media_preview_x},
         messages_input::HORIZONTAL_SCROLL_STEP,
@@ -96,6 +97,7 @@ fn confirm_overlay_modal_button(state: &mut AppState) -> Vec<Effect> {
         Overlay::CategoryInput(_) => confirm_category_input(state),
         Overlay::CreateChannel(_) => confirm_create_channel(state),
         Overlay::ChannelEdit(_) => confirm_channel_edit(state),
+        Overlay::ConvertGm(_) => confirm_convert_gm(state),
         Overlay::ChannelArchiveConfirm(_) | Overlay::ChannelPrivacyConfirm(_) => {
             confirm_channel_lifecycle_modal(state)
         }
@@ -171,7 +173,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         Overlay::MoveChannel(modal) => Some(modal.targets.len()),
         Overlay::SidebarActions(modal) => Some(modal.actions.len()),
         Overlay::CategorySort(_) => Some(crate::state::CategorySortModalState::OPTIONS.len()),
-        Overlay::DmPicker(picker) => Some(state.dm_picker_candidates(picker).len()),
+        Overlay::DmPicker(picker) => Some(state.dm_picker_items(picker).len()),
         Overlay::ScheduleModal(modal) => Some(modal.presets.len()),
         Overlay::RemindPicker(_) => Some(ReminderPreset::ALL.len()),
         Overlay::RemindersModal(modal) => (!modal.loading).then_some(modal.entries.len()),
@@ -183,6 +185,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         | Overlay::CategoryInput(_)
         | Overlay::CreateChannel(_)
         | Overlay::ChannelEdit(_)
+        | Overlay::ConvertGm(_)
         | Overlay::ChannelArchiveConfirm(_)
         | Overlay::ChannelPrivacyConfirm(_)
         | Overlay::CategoryDeleteConfirm(_)
@@ -270,10 +273,7 @@ fn activate_secondary_overlay_row(state: &mut AppState, idx: usize) -> Vec<Effec
             modal.selected = idx;
             confirm_category_sort_picker(state)
         }
-        Overlay::DmPicker(picker) => {
-            picker.selected = idx;
-            confirm_dm_picker(state)
-        }
+        Overlay::DmPicker(_) => click_dm_picker_row(state, idx),
         Overlay::ScheduleModal(modal) => {
             modal.focus = ScheduleModalFocus::Presets;
             modal.selected_preset = idx;

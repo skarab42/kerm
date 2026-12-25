@@ -5,7 +5,10 @@ use std::{
     collections::{HashMap, HashSet},
 };
 
-use kerm_chat_core::{config::NotificationConfig, sync::InFlightTracker, typing::TypingTracker};
+use kerm_chat_core::{
+    config::NotificationConfig, sidebar::HiddenConversations, sync::InFlightTracker,
+    typing::TypingTracker,
+};
 use kerm_chat_rt::ConnectionState;
 use kerm_core::{AuthBackend, UpdateCheckFrequency};
 use kerm_tui::{
@@ -113,6 +116,7 @@ impl AppState {
             muted_visibility: MutedVisibility::Collapsed,
             sidebar_unread_only: false,
             show_unread_section: false,
+            hidden_conversations: HiddenConversations::default(),
             sidebar_rows: Vec::new(),
             selected_row: 0,
             active_channel_id: None,

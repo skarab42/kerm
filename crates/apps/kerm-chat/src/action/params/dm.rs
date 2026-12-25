@@ -1,6 +1,6 @@
 //! Parameter payloads for DM user search and direct-channel creation effects.
 
-use kerm_chat_api::Subdomain;
+use kerm_chat_api::{Subdomain, models::user::UserPreference};
 use uuid::Uuid;
 
 /// Parameters for searching workspace users (`POST /api/v4/users/search`).
@@ -48,4 +48,47 @@ pub(crate) struct CreateDirectChannelParams {
     pub(crate) target_user_id: Uuid,
     /// Optional message to send immediately once the DM opens.
     pub(crate) pending_message: Option<String>,
+}
+
+/// Parameters for searching group message channels (`POST /api/v4/channels/group/search`).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SearchGroupChannelsParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Request fencing ID.
+    pub(crate) request_id: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Search term.
+    pub(crate) term: String,
+}
+
+/// Parameters for creating or retrieving a group message channel (`POST /api/v4/channels/group`).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct CreateGroupChannelParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Ordered, deduplicated participant user IDs (`[me_id, peers...]`).
+    pub(crate) user_ids: Vec<Uuid>,
+    /// Optional message to send immediately once the GM opens.
+    pub(crate) pending_message: Option<String>,
+}
+
+/// Parameters for updating DM or Group Message sidebar visibility via user preferences.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SetConversationVisibilityParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Target DM or Group Message channel ID.
+    pub(crate) channel_id: Uuid,
+    /// User preference payload (`direct_channel_show` or `group_channel_show`).
+    pub(crate) preference: UserPreference,
+    /// `true` when showing/reopening; `false` when hiding/closing.
+    pub(crate) visible: bool,
+    /// Optional display label used for the confirmation banner when hiding.
+    pub(crate) label: Option<String>,
 }

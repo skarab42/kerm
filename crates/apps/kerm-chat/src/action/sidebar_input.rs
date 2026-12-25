@@ -17,6 +17,7 @@ use super::{
         open_mark_selected_category_read, open_sort_selected_category_modal, toggle_unreads_section,
     },
     channel_notify::open_selected_sidebar_channel_notify,
+    dm_visibility::close_selected_sidebar_conversation,
     drafts_view::open_drafts_view,
     focus::{focus_contextual_composer, focus_messages_pane},
     mute::{category_collapse_effects, toggle_selected_sidebar_mute},
@@ -76,6 +77,7 @@ fn dispatch_sidebar_manage_action(state: &mut AppState, action: ChatSidebarActio
     match action {
         ChatSidebarAction::Mute => toggle_selected_sidebar_mute(state),
         ChatSidebarAction::ChannelNotifications => open_selected_sidebar_channel_notify(state),
+        ChatSidebarAction::CloseConversation => close_selected_sidebar_conversation(state),
         ChatSidebarAction::Favorite => toggle_selected_sidebar_favorite(state),
         ChatSidebarAction::MoveChannel => open_selected_sidebar_move_channel(state),
         ChatSidebarAction::ReorderCategoryUp => reorder_selected_sidebar_category(state, -1),

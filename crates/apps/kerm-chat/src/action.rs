@@ -31,6 +31,9 @@ mod composer_submit;
 mod dm;
 #[cfg(test)]
 mod dm_tests;
+mod dm_visibility;
+#[cfg(test)]
+mod dm_visibility_tests;
 mod drafts;
 mod drafts_view;
 #[cfg(test)]
@@ -41,6 +44,8 @@ mod ephemeral_tests;
 mod focus;
 #[cfg(test)]
 mod focus_tests;
+#[cfg(test)]
+mod gm_picker_tests;
 #[cfg(test)]
 mod inline_complete_tests;
 mod input;

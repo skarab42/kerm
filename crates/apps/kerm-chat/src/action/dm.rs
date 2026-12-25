@@ -1,16 +1,18 @@
-//! Direct-message user search, `/msg` command flow, and DM picker modal handlers.
+//! Direct-message user search, `/msg` command flow, and DM/GM picker reducer handlers.
 
-use crossterm::event::KeyEvent;
+mod picker;
+
 use kerm_chat_api::models::{channel::Channel, user::User};
-use kerm_tui::{handle_filterable_picker_key, wrap_index};
 use rust_i18n::t;
 use uuid::Uuid;
 
+pub(super) use self::picker::{
+    click_dm_picker_row, handle_dm_picker_key, move_dm_picker_selection, paste_dm_picker_input,
+};
 use super::{
     DmAction, DraftClearPolicy, Effect, PostEffect, QueryEffect,
     composer_submit::ensure_post_length_within_limit,
-    overlays::apply_filterable_picker_outcome,
-    params::{CreateDirectChannelParams, SearchUsersParams},
+    params::{CreateDirectChannelParams, SearchGroupChannelsParams, SearchUsersParams},
     workspace::open_channel_by_id,
 };
 use crate::state::{AppState, DmPickerState, FocusPane, Overlay};
@@ -61,18 +63,30 @@ fn search_users_effect(
     }))]
 }
 
+fn search_group_channels_effect(state: &AppState, request_id: u64, term: String) -> Vec<Effect> {
+    let Some((subdomain, _)) = active_server_target(state) else {
+        return Vec::new();
+    };
+    vec![Effect::Query(QueryEffect::SearchGroupChannels(
+        SearchGroupChannelsParams {
+            generation: state.workspace_generation,
+            request_id,
+            subdomain,
+            term,
+        },
+    ))]
+}
+
 pub(super) fn open_dm_picker(state: &mut AppState, pending_message: Option<String>) -> Vec<Effect> {
     let Some((subdomain, team_id)) = active_server_target(state) else {
         return Vec::new();
     };
     let request_id = state.next_dm_search_request_id();
     state.open_overlay(Overlay::DmPicker(Box::new(DmPickerState {
-        query: String::new(),
-        selected: 0,
         loading: true,
         request_id,
-        results: Vec::new(),
         pending_message,
+        ..DmPickerState::default()
     })));
     vec![Effect::Query(QueryEffect::ListTeamUsers {
         generation: state.workspace_generation,
@@ -80,81 +94,6 @@ pub(super) fn open_dm_picker(state: &mut AppState, pending_message: Option<Strin
         team_id,
         request_id,
     })]
-}
-
-/// Handles bracketed paste while [`Overlay::DmPicker`] is open.
-pub(super) fn paste_dm_picker_input(state: &mut AppState, text: &str) -> Vec<Effect> {
-    let Overlay::DmPicker(picker) = &mut state.overlay else {
-        return Vec::new();
-    };
-    kerm_tui::apply_line_paste(&mut picker.query, text, true);
-    handle_dm_query_changed(state)
-}
-
-/// Handles keyboard input while [`Overlay::DmPicker`] is open.
-pub(super) fn handle_dm_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let Overlay::DmPicker(picker) = &mut state.overlay else {
-        return Vec::new();
-    };
-    let action = handle_filterable_picker_key(&mut state.keymap.common, &mut picker.query, key);
-    apply_filterable_picker_outcome(
-        state,
-        action,
-        confirm_dm_picker,
-        move_dm_picker_selection,
-        handle_dm_query_changed,
-    )
-}
-
-fn handle_dm_query_changed(state: &mut AppState) -> Vec<Effect> {
-    let request_id = state.next_dm_search_request_id();
-    let query = {
-        let Overlay::DmPicker(picker) = &mut state.overlay else {
-            return Vec::new();
-        };
-        picker.selected = 0;
-        picker.request_id = request_id;
-        let trimmed = picker.query.trim().trim_start_matches('@').to_owned();
-        if trimmed.is_empty() {
-            picker.loading = false;
-            return Vec::new();
-        }
-        picker.loading = true;
-        trimmed
-    };
-    search_users_effect(state, request_id, query, false, None)
-}
-
-/// Moves the highlighted row inside [`Overlay::DmPicker`] by `delta` with wrap-around.
-pub(super) fn move_dm_picker_selection(state: &mut AppState, delta: isize) {
-    let (count, selected) = match &state.overlay {
-        Overlay::DmPicker(picker) => (state.dm_picker_candidates(picker).len(), picker.selected),
-        _ => return,
-    };
-    if let (Overlay::DmPicker(picker), Some(idx)) =
-        (&mut state.overlay, wrap_index(selected, delta, count))
-    {
-        picker.selected = idx;
-    }
-}
-
-/// Confirms the highlighted candidate in [`Overlay::DmPicker`], opening or creating the DM.
-pub(super) fn confirm_dm_picker(state: &mut AppState) -> Vec<Effect> {
-    let chosen_user_id = match &state.overlay {
-        Overlay::DmPicker(picker) => {
-            let candidates = state.dm_picker_candidates(picker);
-            let idx = picker.selected.min(candidates.len().saturating_sub(1));
-            candidates.get(idx).map(|c| c.user.id)
-        }
-        _ => return Vec::new(),
-    };
-    let Some(user_id) = chosen_user_id else {
-        return Vec::new();
-    };
-    let Overlay::DmPicker(picker) = state.take_overlay() else {
-        return Vec::new();
-    };
-    create_dm_with_user(state, user_id, picker.pending_message)
 }
 
 /// Dispatches `POST /api/v4/channels/direct` to create or retrieve the DM with `target_user_id`.
@@ -188,10 +127,7 @@ pub(super) fn reduce_dm(state: &mut AppState, action: DmAction) -> Vec<Effect> {
             request_id,
             users,
         } => {
-            if generation == state.workspace_generation {
-                state.insert_users(users.clone());
-                apply_picker_users(state, request_id, users, false);
-            }
+            apply_team_users_loaded(state, generation, request_id, users);
             Vec::new()
         }
         DmAction::UsersSearched {
@@ -201,30 +137,58 @@ pub(super) fn reduce_dm(state: &mut AppState, action: DmAction) -> Vec<Effect> {
             users,
             direct_command,
             pending_message,
-        } => {
-            if generation != state.workspace_generation {
-                return Vec::new();
-            }
-            state.insert_users(users.clone());
-            if direct_command {
-                if request_id != state.dm_search_request_id {
-                    return Vec::new();
-                }
-                handle_direct_command_search(state, &query, users, pending_message)
-            } else {
-                apply_picker_users(state, request_id, users, true);
-                Vec::new()
-            }
-        }
+        } => apply_users_searched(
+            state,
+            (generation, request_id, direct_command),
+            (&query, users),
+            pending_message,
+        ),
         DmAction::DirectChannelCreated {
             generation,
             channel,
             pending_message,
+        }
+        | DmAction::GroupChannelCreated {
+            generation,
+            channel,
+            pending_message,
         } => apply_direct_channel_created(state, generation, *channel, pending_message),
+        DmAction::GroupChannelsSearched {
+            generation,
+            request_id,
+            channels,
+        } => {
+            apply_picker_groups(state, generation, request_id, channels);
+            Vec::new()
+        }
+        vis @ (DmAction::ConversationVisibilityUpdated { .. }
+        | DmAction::ConversationVisibilityFailed { .. }) => {
+            super::dm_visibility::reduce_dm_visibility(state, vis)
+        }
         DmAction::Failed(generation, request_id, message) => {
             apply_dm_failed(state, generation, request_id, message)
         }
     }
+}
+
+fn apply_users_searched(
+    state: &mut AppState,
+    (generation, request_id, direct_command): (u64, u64, bool),
+    (query, users): (&str, Vec<User>),
+    pending_message: Option<String>,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
+    state.insert_users(users.clone());
+    if direct_command {
+        if request_id != state.dm_search_request_id {
+            return Vec::new();
+        }
+        return handle_direct_command_search(state, query, users, pending_message);
+    }
+    apply_picker_users(state, request_id, users, true);
+    Vec::new()
 }
 
 fn apply_picker_users(
@@ -241,6 +205,33 @@ fn apply_picker_users(
         if reset_selected {
             picker.selected = 0;
         }
+    }
+}
+
+fn apply_team_users_loaded(
+    state: &mut AppState,
+    generation: u64,
+    request_id: u64,
+    users: Vec<User>,
+) {
+    if generation == state.workspace_generation {
+        state.insert_users(users.clone());
+        apply_picker_users(state, request_id, users, false);
+    }
+}
+
+fn apply_picker_groups(
+    state: &mut AppState,
+    generation: u64,
+    request_id: u64,
+    channels: Vec<Channel>,
+) {
+    if generation == state.workspace_generation
+        && let Overlay::DmPicker(picker) = &mut state.overlay
+        && picker.request_id == request_id
+    {
+        picker.group_results = channels;
+        picker.group_loading = false;
     }
 }
 
@@ -265,11 +256,10 @@ fn handle_direct_command_search(
         let request_id = state.next_dm_search_request_id();
         state.open_overlay(Overlay::DmPicker(Box::new(DmPickerState {
             query: needle.to_owned(),
-            selected: 0,
-            loading: false,
             request_id,
             results: filtered,
             pending_message,
+            ..DmPickerState::default()
         })));
         return Vec::new();
     }
@@ -315,6 +305,7 @@ fn apply_dm_failed(
             return Vec::new();
         }
         picker.loading = false;
+        picker.group_loading = false;
     }
     state.set_error(message);
     Vec::new()

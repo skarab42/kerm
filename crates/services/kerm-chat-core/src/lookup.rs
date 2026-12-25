@@ -1,5 +1,6 @@
 //! Fuzzy lookup for channels, DMs, custom categories, workspaces, users, saved posts, and status args.
 
+mod gm;
 mod saved;
 #[cfg(test)]
 mod tests;
@@ -16,6 +17,10 @@ use kerm_chat_api::models::{
 use uuid::Uuid;
 
 pub use self::{
+    gm::{
+        DmPickerItem, DmPickerLookupContext, ToggleGmPeerOutcome, build_gm_participant_ids,
+        dm_picker_items, toggle_gm_peer,
+    },
     saved::{
         SavedPostLookupContext, apply_pinned_post_edit, channel_display_label,
         channel_display_target, filtered_saved_posts, ordered_pinned_posts,
@@ -23,7 +28,7 @@ pub use self::{
     },
     users::{
         DmCandidate, SwitcherItem, dm_map_by_peer, dm_picker_candidates, existing_dm_for_user,
-        filtered_switcher_items, find_exact_cached_user,
+        existing_dm_in_channels, filtered_switcher_items, find_exact_cached_user,
     },
 };
 use crate::{domain::ChannelEntry, model::dm_peer_id};

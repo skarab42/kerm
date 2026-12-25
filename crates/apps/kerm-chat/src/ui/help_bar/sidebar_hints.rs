@@ -1,5 +1,6 @@
 //! Contextual help-bar key hints and drop priorities for the sidebar pane.
 
+use kerm_chat_api::models::channel::ChannelType;
 use kerm_chat_core::sidebar::{SidebarRowContext, resolve_sidebar_row_context};
 
 use super::{pair_key, push_key};
@@ -37,6 +38,7 @@ pub(super) fn sidebar_help_entries(state: &AppState) -> Vec<(String, String)> {
 pub(super) fn sidebar_drop_priority(km: &ChatKeymap) -> Vec<String> {
     [
         ChatSidebarAction::FocusComposer,
+        ChatSidebarAction::CloseConversation,
         ChatSidebarAction::ChannelNotifications,
         ChatSidebarAction::Favorite,
         ChatSidebarAction::DeleteCategory,
@@ -60,24 +62,39 @@ fn push_context_hints(
     }
 }
 
+fn channel_hint_pairs(
+    kind: ChannelType,
+    favorited: bool,
+    muted: bool,
+) -> Vec<(ChatSidebarAction, &'static str)> {
+    let mut pairs = vec![
+        (ChatSidebarAction::Confirm, "help.open"),
+        (ChatSidebarAction::MoveChannel, "help.move_channel"),
+        (
+            ChatSidebarAction::Favorite,
+            if favorited { "help.unfav" } else { "help.fav" },
+        ),
+        (
+            ChatSidebarAction::Mute,
+            if muted { "help.unmute" } else { "help.mute" },
+        ),
+        (ChatSidebarAction::ChannelNotifications, "help.notify"),
+    ];
+    if matches!(kind, ChannelType::Direct | ChannelType::Group) {
+        pairs.push((ChatSidebarAction::CloseConversation, "help.close"));
+    }
+    pairs.push((ChatSidebarAction::OpenActions, "help.actions"));
+    pairs
+}
+
 fn context_hint_pairs(ctx: Option<&SidebarRowContext>) -> Vec<(ChatSidebarAction, &'static str)> {
     match ctx {
         Some(SidebarRowContext::Channel {
-            favorited, muted, ..
-        }) => vec![
-            (ChatSidebarAction::Confirm, "help.open"),
-            (ChatSidebarAction::MoveChannel, "help.move_channel"),
-            (
-                ChatSidebarAction::Favorite,
-                if *favorited { "help.unfav" } else { "help.fav" },
-            ),
-            (
-                ChatSidebarAction::Mute,
-                if *muted { "help.unmute" } else { "help.mute" },
-            ),
-            (ChatSidebarAction::ChannelNotifications, "help.notify"),
-            (ChatSidebarAction::OpenActions, "help.actions"),
-        ],
+            kind,
+            favorited,
+            muted,
+            ..
+        }) => channel_hint_pairs(*kind, *favorited, *muted),
         Some(SidebarRowContext::CustomCategory { muted, .. }) => vec![
             (ChatSidebarAction::Confirm, "help.toggle"),
             (ChatSidebarAction::RenameCategory, "help.rename"),

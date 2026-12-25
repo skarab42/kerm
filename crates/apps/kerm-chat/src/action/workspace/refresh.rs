@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::{ChannelCatalog, apply_channel_catalog, decode_custom_status, open_channel_by_id};
 use crate::{
     action::{Effect, QueryEffect, SessionEffect, WorkspaceAction, notify},
-    state::AppState,
+    state::{AppState, FocusPane},
 };
 
 pub(crate) fn start_active_server_refresh(
@@ -142,6 +142,40 @@ fn promote_joined_preview_channel(state: &mut AppState) -> Vec<Effect> {
         })];
     }
     Vec::new()
+}
+
+/// Closes any open thread belonging to `channel_id` and, if `channel_id` is currently active,
+/// switches to the first remaining visible channel (or clears active channel state if none remain).
+pub(in crate::action) fn fallback_from_removed_channel(
+    state: &mut AppState,
+    channel_id: Uuid,
+) -> Vec<Effect> {
+    if state
+        .thread
+        .as_deref()
+        .is_some_and(|t| t.session.channel_id == channel_id)
+    {
+        state.thread = None;
+        if matches!(
+            state.focus,
+            FocusPane::ThreadMessages | FocusPane::ThreadComposer
+        ) {
+            state.focus = FocusPane::Composer;
+        }
+    }
+
+    if state.active_channel_id != Some(channel_id) {
+        return Vec::new();
+    }
+    if let Some(fallback_id) = state.channel_entries.first().map(|e| e.channel.id) {
+        open_channel_by_id(state, fallback_id)
+    } else {
+        state.active_channel_id = None;
+        state.reset_active_channel_state();
+        state.sync_composer_placeholder();
+        state.sync_composer_focus();
+        Vec::new()
+    }
 }
 
 fn fallback_if_active_channel_removed(state: &mut AppState) -> Vec<Effect> {

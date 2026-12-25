@@ -3,6 +3,9 @@
 //! commands, lifecycle action definitions, and async result reducers.
 
 mod archive_privacy;
+mod convert_gm;
+#[cfg(test)]
+mod convert_gm_tests;
 mod modal;
 
 use kerm_chat_api::models::channel::Channel;
@@ -21,10 +24,11 @@ pub(super) use self::{
         cmd_archive, cmd_privacy, confirm_channel_lifecycle_modal, open_archive_confirm_for_id,
         open_privacy_confirm_for_id,
     },
+    convert_gm::{confirm_convert_gm, open_convert_gm_modal_for_id},
     modal::{
         apply_line_modal_key, apply_line_modal_paste, confirm_channel_edit, confirm_create_channel,
-        handle_channel_edit_key, handle_create_channel_key, paste_channel_edit_input,
-        paste_create_channel_input,
+        handle_channel_single_line_modal_key, handle_create_channel_key,
+        paste_channel_single_line_modal_input, paste_create_channel_input,
     },
 };
 use super::{
@@ -110,9 +114,18 @@ pub(crate) enum ChannelLifecycleAction {
         message: String,
         is_quota: bool,
     },
+    GroupConverted {
+        generation: u64,
+        channel: Box<Channel>,
+    },
+    GroupConvertFailed {
+        generation: u64,
+        message: String,
+        is_quota: bool,
+    },
 }
 
-/// Executes `/channel <create|privacy|archive|unarchive>`.
+/// Executes `/channel <create|privacy|archive|unarchive|convert>`.
 pub(super) fn cmd_channel(
     state: &mut AppState,
     target: ComposerTarget,
@@ -128,6 +141,7 @@ pub(super) fn cmd_channel(
         ChannelCommand::Unarchive => {
             open_browse_channels_with(state, BrowseChannelFilter::Archived, None)
         }
+        ChannelCommand::Convert(name) => convert_gm::cmd_convert_gm(state, target, name),
         ChannelCommand::Usage => {
             state.set_error(t!("cmd.channel_usage").into_owned());
             Vec::new()
@@ -197,7 +211,13 @@ pub(super) fn reduce_channel_manage_lifecycle(
             generation,
             message,
             is_quota,
-        } => apply_channel_create_failed(state, generation, message, is_quota),
+        } => modal::apply_modal_quota_failure(
+            state,
+            generation,
+            message,
+            is_quota,
+            modal::QuotaModalTarget::CreateChannel,
+        ),
         ChannelLifecycleAction::Patched {
             generation,
             channel,
@@ -208,6 +228,21 @@ pub(super) fn reduce_channel_manage_lifecycle(
             channel_id,
             message,
         } => apply_channel_patch_failed(state, generation, channel_id, message),
+        ChannelLifecycleAction::GroupConverted {
+            generation,
+            channel,
+        } => convert_gm::apply_group_converted(state, generation, *channel),
+        ChannelLifecycleAction::GroupConvertFailed {
+            generation,
+            message,
+            is_quota,
+        } => modal::apply_modal_quota_failure(
+            state,
+            generation,
+            message,
+            is_quota,
+            modal::QuotaModalTarget::ConvertGm,
+        ),
         other => archive_privacy::reduce_archive_privacy_lifecycle(state, other),
     }
 }
@@ -227,30 +262,6 @@ fn apply_channel_created(state: &mut AppState, generation: u64, channel: Channel
         channel,
         t!("channel_create.created_notice", name = safe_name.as_str()).into_owned(),
     )
-}
-
-/// Reduces [`ChannelLifecycleAction::CreateFailed`].
-fn apply_channel_create_failed(
-    state: &mut AppState,
-    generation: u64,
-    message: String,
-    is_quota: bool,
-) -> Vec<Effect> {
-    if generation != state.workspace_generation {
-        return Vec::new();
-    }
-    let display = if is_quota {
-        t!("channel_create.quota_or_forbidden").into_owned()
-    } else {
-        message
-    };
-    if let Overlay::CreateChannel(modal) = &mut state.overlay {
-        modal.submitting = false;
-        modal.error = Some(display);
-    } else {
-        state.set_error(display);
-    }
-    Vec::new()
 }
 
 /// Reduces [`ChannelLifecycleAction::Patched`].
