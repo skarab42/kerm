@@ -4,7 +4,9 @@ use std::{pin::Pin, time::Duration};
 
 use kerm_chat_api::{ChatClient, Subdomain};
 use kerm_chat_core::{
-    attachments::{ImageDecodeError, MAX_TEXT_PREVIEW_BYTES, decode_image_frames},
+    attachments::{
+        ImageDecodeError, MAX_TEXT_PREVIEW_BYTES, decode_image_frames, decode_text_preview_bytes,
+    },
     loader::{
         ExternalImageClient, ExternalImageError, LoadError, MAX_EXTERNAL_IMAGE_BYTES,
         download_file, download_file_prefix,
@@ -108,6 +110,7 @@ async fn load_preview_content(
     match source {
         PreviewSource::Attachment {
             file_id,
+            declared_size,
             is_text,
             is_markdown,
             ..
@@ -123,11 +126,18 @@ async fn load_preview_content(
                 download_file(api, subdomain, &file_id).await?
             };
             if is_text {
+                let decoded = decode_text_preview_bytes(&bytes, declared_size, None);
+                if decoded.is_binary {
+                    return Ok(MediaPreviewContent::Error(
+                        t!("media.preview_binary").into_owned(),
+                    ));
+                }
                 return Ok(MediaPreviewContent::Text {
-                    raw: String::from_utf8_lossy(&bytes).into_owned(),
+                    raw: decoded.text,
                     scroll: 0,
                     scroll_x: 0,
                     is_markdown,
+                    truncated: decoded.truncated,
                 });
             }
             Ok(decode_preview_image(bytes).await)

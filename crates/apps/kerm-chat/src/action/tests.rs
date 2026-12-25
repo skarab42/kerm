@@ -2735,6 +2735,7 @@ fn open_text_media_preview(
             scroll: 0,
             scroll_x: 0,
             is_markdown: false,
+            truncated: false,
         },
         open_file: Some(("f1".to_owned(), title.to_owned())),
         open_url: None,

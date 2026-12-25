@@ -107,6 +107,14 @@ pub struct PendingAttachment {
     pub size: u64,
 }
 
+/// Returns a privacy-safe basename for structured logging (never a full local path).
+pub(crate) fn log_filename(path: &Path) -> &str {
+    match path.file_name().and_then(std::ffi::OsStr::to_str) {
+        Some(name) if !name.is_empty() => name,
+        _ => "<unnamed>",
+    }
+}
+
 impl PendingAttachment {
     /// Validates a local file path and constructs a [`PendingAttachment`].
     ///
@@ -116,11 +124,7 @@ impl PendingAttachment {
     /// is a directory, is empty, or exceeds [`MAX_ATTACHMENT_BYTES`].
     pub fn from_path(path: PathBuf) -> Result<Self, AttachmentError> {
         let meta = std::fs::metadata(&path).map_err(|err| {
-            let filename = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .filter(|name| !name.is_empty())
-                .unwrap_or("<unnamed>");
+            let filename = log_filename(&path);
             if err.kind() == std::io::ErrorKind::NotFound {
                 tracing::debug!(%filename, error = %err, "attachment file not found");
             } else {

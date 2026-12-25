@@ -121,27 +121,28 @@ fn render_subtitle(
     preview: &MediaPreviewState,
 ) {
     let mut parts = Vec::new();
-    if let MediaPreviewContent::Image {
-        frames,
-        frame_idx,
-        width,
-        height,
-    } = &preview.content
-    {
-        parts.push(format!("{width}×{height}"));
-        if state.graphics_protocol.is_hd() {
-            parts.push(state.graphics_protocol.display_label().to_owned());
+    match &preview.content {
+        MediaPreviewContent::Image {
+            frames,
+            frame_idx,
+            width,
+            height,
+        } => {
+            parts.push(format!("{width}×{height}"));
+            if state.graphics_protocol.is_hd() {
+                parts.push(state.graphics_protocol.display_label().to_owned());
+            }
+            if frames.len() > 1 {
+                let current = frame_idx + 1;
+                let total = frames.len();
+                parts
+                    .push(t!("media.preview_frame", current = current, total = total).into_owned());
+            }
         }
-        if frames.len() > 1 {
-            parts.push(
-                t!(
-                    "media.preview_frame",
-                    current = frame_idx + 1,
-                    total = frames.len()
-                )
-                .into_owned(),
-            );
-        }
+        MediaPreviewContent::Text {
+            truncated: true, ..
+        } => parts.push(t!("media.preview_truncated").into_owned()),
+        _ => {}
     }
     let total_width = usize::from(area.width);
     if !preview.subtitle.is_empty() {

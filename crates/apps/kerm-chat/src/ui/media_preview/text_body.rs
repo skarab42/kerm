@@ -39,6 +39,7 @@ pub(super) fn render_text_body(
         scroll,
         scroll_x,
         is_markdown,
+        ..
     } = &preview.content
     else {
         return;

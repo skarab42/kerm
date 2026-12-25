@@ -897,6 +897,7 @@ fn text_media_preview_preserves_newlines_and_strips_ansi() -> Result<(), Box<dyn
             scroll: 0,
             scroll_x: 0,
             is_markdown: false,
+            truncated: false,
         },
         open_file: None,
         open_url: None,
@@ -1219,6 +1220,7 @@ fn text_media_preview_clamps_scroll_after_page_down() -> Result<(), Box<dyn std:
             scroll: 0,
             scroll_x: 0,
             is_markdown: false,
+            truncated: false,
         },
         open_file: None,
         open_url: None,
@@ -1332,6 +1334,7 @@ fn media_preview_footer_shows_copy_hint_only_for_text_previews()
         scroll: 0,
         scroll_x: 0,
         is_markdown: false,
+        truncated: false,
     };
 
     let _guard = crate::i18n::TestLocaleGuard::set("en");
@@ -1396,6 +1399,7 @@ fn media_preview_footer_fits_wide_text_gallery_without_clipping_esc()
                     scroll: 0,
                     scroll_x: 0,
                     is_markdown: false,
+                    truncated: false,
                 },
                 open_file: Some(("f1".to_owned(), "wide.rs".to_owned())),
                 open_url: None,
@@ -2970,6 +2974,7 @@ fn monochrome_markdown_warning_alert_in_markdown_preview_uses_default_fg()
             scroll: 0,
             scroll_x: 0,
             is_markdown: true,
+            truncated: false,
         },
         open_file: None,
         open_url: None,
@@ -3636,7 +3641,46 @@ fn text_preview_content(raw: &str) -> crate::state::MediaPreviewContent {
         scroll: 0,
         scroll_x: 0,
         is_markdown: false,
+        truncated: false,
     }
+}
+
+#[test]
+fn media_preview_subtitle_shows_truncated_notice_when_text_is_truncated()
+-> Result<(), Box<dyn std::error::Error>> {
+    use rust_i18n::t;
+
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.load_status = LoadStatus::Ready;
+    state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
+        request_id: 22,
+        subdomain: kerm_chat_api::Subdomain::parse("acme")?,
+        gallery: Vec::new(),
+        gallery_index: 0,
+        title: "large.log".to_owned(),
+        subtitle: "128 KB".to_owned(),
+        content: crate::state::MediaPreviewContent::Text {
+            raw: "truncated log content".to_owned(),
+            scroll: 0,
+            scroll_x: 0,
+            is_markdown: false,
+            truncated: true,
+        },
+        open_file: Some(("f2".to_owned(), "large.log".to_owned())),
+        open_url: None,
+        text_cache: crate::state::MediaPreviewTextCache::default(),
+    }));
+
+    let rendered = render_to_string(&state, 80, 24)?;
+    let expected = t!("media.preview_truncated");
+    assert!(
+        rendered.contains(expected.as_ref()),
+        "expected subtitle to contain {:?}:\n{rendered}",
+        expected.as_ref()
+    );
+    assert!(rendered.contains("128 KB"));
+    Ok(())
 }
 
 #[test]

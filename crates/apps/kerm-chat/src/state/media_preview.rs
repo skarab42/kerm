@@ -11,6 +11,7 @@ pub(crate) enum PreviewSource {
     Attachment {
         file_id: String,
         filename: String,
+        declared_size: Option<u64>,
         is_text: bool,
         is_markdown: bool,
     },
@@ -33,6 +34,7 @@ pub(crate) enum MediaPreviewContent {
         scroll: u16,
         scroll_x: u16,
         is_markdown: bool,
+        truncated: bool,
     },
     Error(String),
 }

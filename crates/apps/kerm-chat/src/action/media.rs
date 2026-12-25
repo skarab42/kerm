@@ -96,6 +96,7 @@ fn build_preview_item_spec(item: &PreviewItem) -> PreviewItemSpec {
                 source: PreviewSource::Attachment {
                     file_id: file.id.clone(),
                     filename: file.name.clone(),
+                    declared_size: file.size,
                     is_text,
                     is_markdown,
                 },
