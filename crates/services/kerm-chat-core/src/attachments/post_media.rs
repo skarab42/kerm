@@ -32,7 +32,7 @@ pub enum PreviewItem {
 #[derive(Debug, Clone, PartialEq)]
 pub enum OpenableItem {
     /// Attached kChat file downloadable via the authenticated files API.
-    File(FileInfo),
+    File(Box<FileInfo>),
     /// Validated `http(s)://` URL extracted from embeds, message text, or webhook attachments.
     Link {
         /// Optional display label (e.g. `OpenGraph` title or webhook attachment summary).
@@ -110,6 +110,7 @@ pub fn extract_openable_items(post: &Post) -> Vec<OpenableItem> {
     let mut items: Vec<OpenableItem> = post_files(post)
         .iter()
         .cloned()
+        .map(Box::new)
         .map(OpenableItem::File)
         .collect();
     let mut seen_urls = HashSet::new();

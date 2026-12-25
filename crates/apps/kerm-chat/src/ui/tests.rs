@@ -1463,8 +1463,8 @@ fn sample_picker_fixtures() -> Result<PickerFixtures, serde_json::Error> {
     Ok(PickerFixtures {
         bob,
         mixed: vec![
-            PostPickerItem::File(file_img),
-            PostPickerItem::File(file_doc),
+            PostPickerItem::File(Box::new(file_img)),
+            PostPickerItem::File(Box::new(file_doc)),
             PostPickerItem::Link {
                 label: Some("Rust Release Notes".to_owned()),
                 url: "https://blog.rust-lang.org/releases".to_owned(),

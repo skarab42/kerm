@@ -14,7 +14,7 @@ pub(crate) enum PostItemAction {
 /// Selectable entry inside the post items picker modal.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum PostPickerItem {
-    File(FileInfo),
+    File(Box<FileInfo>),
     Link { label: Option<String>, url: String },
     Permalink(PermalinkTarget),
 }

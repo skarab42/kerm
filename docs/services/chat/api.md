@@ -118,7 +118,7 @@ All endpoints below target the **Workspace** host (`https://<subdomain>.kchat.in
 | Flag / unflag post | `PUT /api/v4/users/me/preferences` / `POST /api/v4/users/me/preferences/delete` | `[{ user_id, category: "flagged_post", name: "<postId>", value: "true" }]` → `{ status: "OK" }`. |
 | Pin / unpin post | `POST /api/v4/posts/:postId/pin` / `POST /api/v4/posts/:postId/unpin` | Pins or unpins `postId` in its channel; returns `{ status: "OK" }`. |
 | Channel pinned posts | `GET /api/v4/channels/:channelId/pinned` | Lists pinned posts in `channelId` → `PostList` (handles PHP `posts: []`). |
-| Upload file | `POST /api/v4/files` | `multipart/form-data` (`channel_id`, `files`) → `{ file_infos: [FileInfo], client_ids }` (100 MB workspace max). |
+| Upload file | `POST /api/v4/files` | `multipart/form-data` (`channel_id`, `files`) → `{ file_infos: [FileInfo], client_ids }` (100 MB workspace max; image `FileInfo` records include optional `width` and `height` in pixels). |
 | Download file | `GET /api/v4/files/:fileId` | Returns raw binary file bytes (`HTTP 200`, no redirect) with `Authorization: Bearer`. |
 
 ### 4.3 Drafts, Scheduled Posts & Reminders
@@ -152,6 +152,7 @@ All endpoints below target the **Workspace** host (`https://<subdomain>.kchat.in
 | Clear custom status | `DELETE /api/v4/users/me/status/custom` | Returns `{ status: "OK" }`. |
 | User preferences | `GET /api/v4/users/me/preferences` / `PUT /api/v4/users/me/preferences` | Lists or upserts `UserPreference[]` (e.g. `sidebar_settings / show_unread_section`, `flagged_post`, `direct_channel_show` with `name = <peerUserId>`, `group_channel_show` with `name = <channelId>`, value `"true"`/`"false"`). |
 | Custom emojis | `GET /api/v4/emoji?page=<n>&per_page=200` | Workspace custom emoji definitions. |
+| Custom emoji image | `GET /api/v4/emoji/:emojiId/image` | Raw image bytes for a workspace custom emoji (`Authorization: Bearer`). |
 
 ### 4.5 Conferences & Slash Commands
 

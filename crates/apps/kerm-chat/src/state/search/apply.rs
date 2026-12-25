@@ -1,6 +1,6 @@
 //! Async search, mentions, file-search, and flagged-post result reducers on [`super::AppState`].
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use kerm_chat_api::{
     FileSearchResults, PostSearchResults,
@@ -9,7 +9,10 @@ use kerm_chat_api::{
         user::User,
     },
 };
-use kerm_chat_core::{loader::SEARCH_PAGE_SIZE, lookup::ordered_posts_from_list};
+use kerm_chat_core::{
+    lookup::ordered_posts_from_list,
+    search::{merge_file_search_page, merge_post_search_page},
+};
 use uuid::Uuid;
 
 use crate::state::{
@@ -24,41 +27,19 @@ struct PostPageTarget<'a> {
     selected: &'a mut usize,
 }
 
-fn apply_post_search_page(
-    target: &mut PostPageTarget<'_>,
-    page: u32,
-    mut results: PostSearchResults,
-) {
-    let raw_order_len = results.order.len();
-    let has_next_flag = results.has_next || results.next_post_id.is_some();
-    let mut page_matches = std::mem::take(&mut results.matches);
-    let post_list = results.into_post_list();
-    let incoming = ordered_posts_from_list(&post_list);
-
-    let mut existing: HashSet<Uuid> = if page == 0 {
-        target.posts.clear();
-        target.matches.clear();
+fn apply_post_search_page(target: &mut PostPageTarget<'_>, page: u32, results: PostSearchResults) {
+    if page == 0 {
         *target.selected = 0;
-        *target.has_limitation = post_list.has_limitation;
-        HashSet::with_capacity(incoming.len())
-    } else {
-        *target.has_limitation |= post_list.has_limitation;
-        target.posts.iter().map(|p| p.id).collect()
-    };
-    let mut appended = 0;
-    for post in incoming {
-        if existing.insert(post.id) {
-            if let Some(terms) = page_matches.remove(&post.id) {
-                target.matches.insert(post.id, terms);
-            }
-            target.posts.push(post);
-            appended += 1;
-        }
     }
-
+    let outcome = merge_post_search_page(
+        target.posts,
+        target.matches,
+        target.has_limitation,
+        page,
+        results,
+    );
     target.pagination.page = page;
-    target.pagination.has_more =
-        appended > 0 && (has_next_flag || raw_order_len >= usize::from(SEARCH_PAGE_SIZE));
+    target.pagination.has_more = outcome.has_more;
     target.pagination.loading_more = false;
 }
 
@@ -143,7 +124,7 @@ impl AppState {
         &mut self,
         (generation, request_id): (u64, u64),
         page: u32,
-        mut results: FileSearchResults,
+        results: FileSearchResults,
         users: Vec<User>,
     ) {
         if generation != self.workspace_generation {
@@ -154,37 +135,17 @@ impl AppState {
             && modal.tab == SearchTab::Files
             && modal.file_search.request_id == request_id
         {
-            let raw_order_len = results.order.len();
-            let has_next_cursor = results.next_file_info_id.is_some();
-
-            let mut existing: HashSet<String> = if page == 0 {
-                modal.file_search.files.clear();
+            if page == 0 {
                 modal.selected = 0;
-                modal.file_search.has_limitation = results.has_limitation;
-                HashSet::with_capacity(raw_order_len)
-            } else {
-                modal.file_search.has_limitation |= results.has_limitation;
-                modal
-                    .file_search
-                    .files
-                    .iter()
-                    .map(|f| f.id.clone())
-                    .collect()
-            };
-
-            let mut appended = 0;
-            for file_id in results.order {
-                if let Some(file) = results.file_infos.remove(&file_id)
-                    && existing.insert(file.id.clone())
-                {
-                    modal.file_search.files.push(file);
-                    appended += 1;
-                }
             }
-
+            let outcome = merge_file_search_page(
+                &mut modal.file_search.files,
+                &mut modal.file_search.has_limitation,
+                page,
+                results,
+            );
             modal.file_search.pagination.page = page;
-            modal.file_search.pagination.has_more =
-                appended > 0 && (has_next_cursor || raw_order_len >= usize::from(SEARCH_PAGE_SIZE));
+            modal.file_search.pagination.has_more = outcome.has_more;
             modal.loading = false;
             modal.file_search.pagination.loading_more = false;
             let visible_len = modal.visible_files().len();

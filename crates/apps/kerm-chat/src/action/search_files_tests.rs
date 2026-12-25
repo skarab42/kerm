@@ -43,6 +43,8 @@ fn make_file(
         size: Some(4096),
         mime_type: mime.map(str::to_owned),
         has_preview_image: false,
+        width: None,
+        height: None,
         duration: None,
         transcript: None,
         post_id,

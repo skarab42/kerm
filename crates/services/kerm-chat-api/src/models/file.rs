@@ -51,6 +51,12 @@ pub struct FileInfo {
     /// Whether a raster preview image exists.
     #[serde(default, deserialize_with = "null_or_default")]
     pub has_preview_image: bool,
+    /// Image width in pixels, if reported by kChat.
+    #[serde(default)]
+    pub width: Option<u32>,
+    /// Image height in pixels, if reported by kChat.
+    #[serde(default)]
+    pub height: Option<u32>,
     /// Audio/video duration in seconds, if reported by kChat.
     #[serde(default, deserialize_with = "optional_non_negative_f64")]
     pub duration: Option<f64>,
@@ -80,4 +86,40 @@ pub struct FileUploadResponse {
     /// Client-supplied IDs echoed back by the server.
     #[serde(default, deserialize_with = "null_or_default")]
     pub client_ids: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::FileInfo;
+
+    #[test]
+    fn file_info_deserializes_optional_image_dimensions() -> Result<(), serde_json::Error> {
+        let with_dims: FileInfo = serde_json::from_value(json!({
+            "id": "img-1",
+            "name": "photo.png",
+            "width": 1920,
+            "height": 1080
+        }))?;
+        assert_eq!(with_dims.width, Some(1920));
+        assert_eq!(with_dims.height, Some(1080));
+
+        let omitted: FileInfo = serde_json::from_value(json!({
+            "id": "doc-1",
+            "name": "report.pdf"
+        }))?;
+        assert_eq!(omitted.width, None);
+        assert_eq!(omitted.height, None);
+
+        let nulls: FileInfo = serde_json::from_value(json!({
+            "id": "doc-2",
+            "name": "notes.txt",
+            "width": null,
+            "height": null
+        }))?;
+        assert_eq!(nulls.width, None);
+        assert_eq!(nulls.height, None);
+        Ok(())
+    }
 }

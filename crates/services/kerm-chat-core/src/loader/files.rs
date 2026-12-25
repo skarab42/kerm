@@ -155,12 +155,12 @@ async fn read_bounded_local_file(
     filename: &str,
 ) -> Result<Vec<u8>, LoadError> {
     let meta = tokio::fs::metadata(path).await.map_err(|err| {
-        error!(path = %path.display(), error = %err, "failed to stat local attachment");
+        error!(%filename, error = %err, "failed to stat local attachment");
         LoadError::other(LoadErrorReason::AttachmentUploadFailed(filename.to_owned()))
     })?;
     validate_size(meta.len())?;
     tokio::fs::read(path).await.map_err(|err| {
-        error!(path = %path.display(), error = %err, "failed to read local attachment");
+        error!(%filename, error = %err, "failed to read local attachment");
         LoadError::other(LoadErrorReason::AttachmentUploadFailed(filename.to_owned()))
     })
 }

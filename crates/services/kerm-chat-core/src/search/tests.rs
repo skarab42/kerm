@@ -1,15 +1,23 @@
+use std::collections::BTreeMap;
+
 use jiff::civil::date;
-use kerm_chat_api::models::{
-    channel::Channel,
-    post::FileInfo,
-    user::{CurrentUser, User},
+use kerm_chat_api::{
+    FileSearchResults, PostSearchResults,
+    models::{
+        channel::Channel,
+        post::{FileInfo, Post},
+        user::{CurrentUser, User},
+    },
 };
 use serde_json::json;
 use uuid::Uuid;
 
 use super::{
-    FileTypeFilter, build_recent_mentions_query, complete_search_operator, extract_highlight_terms,
+    FileSearchPageOutcome, FileTypeFilter, PostSearchPageOutcome, build_recent_mentions_query,
+    complete_search_operator, extract_highlight_terms, merge_file_search_page,
+    merge_post_search_page,
 };
+use crate::loader::SEARCH_PAGE_SIZE;
 
 fn sample_file(name: &str, extension: Option<&str>, mime_type: Option<&str>) -> FileInfo {
     FileInfo {
@@ -19,6 +27,8 @@ fn sample_file(name: &str, extension: Option<&str>, mime_type: Option<&str>) -> 
         size: Some(1024),
         mime_type: mime_type.map(str::to_owned),
         has_preview_image: false,
+        width: None,
+        height: None,
         duration: None,
         transcript: None,
         post_id: None,
@@ -245,4 +255,220 @@ fn complete_search_operator_handles_dates_and_extensions() {
     let ext_inserts: Vec<String> =
         ext_match.map_or_default(|c| c.candidates.into_iter().map(|item| item.insert).collect());
     assert_eq!(ext_inserts, vec!["ext:pdf ", "ext:png ", "ext:pptx "]);
+}
+
+fn sample_post(id: u128, message: &str) -> Result<Post, serde_json::Error> {
+    serde_json::from_value(json!({
+        "id": Uuid::from_u128(id),
+        "channel_id": Uuid::from_u128(100),
+        "user_id": Uuid::from_u128(200),
+        "message": message,
+        "create_at": 1_700_000_000_000_u64
+    }))
+}
+
+fn sample_file_with_id(id: &str, name: &str) -> FileInfo {
+    let mut file = sample_file(name, None, None);
+    file.id = id.to_owned();
+    file
+}
+
+fn make_post_page(
+    items: Vec<Post>,
+    matches: BTreeMap<Uuid, Vec<String>>,
+    has_next: bool,
+    next_post_id: Option<Uuid>,
+    has_limitation: bool,
+) -> PostSearchResults {
+    let order = items.iter().map(|p| p.id).collect();
+    let posts: BTreeMap<Uuid, Post> = items.into_iter().map(|p| (p.id, p)).collect();
+    PostSearchResults {
+        order,
+        posts,
+        matches,
+        next_post_id,
+        prev_post_id: None,
+        has_next,
+        has_limitation,
+    }
+}
+
+fn make_file_page(
+    items: Vec<FileInfo>,
+    next_file_info_id: Option<&str>,
+    has_limitation: bool,
+) -> FileSearchResults {
+    let order = items.iter().map(|f| f.id.clone()).collect();
+    let file_infos: BTreeMap<String, FileInfo> =
+        items.into_iter().map(|f| (f.id.clone(), f)).collect();
+    FileSearchResults {
+        order,
+        file_infos,
+        next_file_info_id: next_file_info_id.map(str::to_owned),
+        prev_file_info_id: None,
+        has_limitation,
+    }
+}
+
+#[test]
+fn merge_post_search_page_resets_on_page_zero() -> Result<(), serde_json::Error> {
+    let p1 = sample_post(1, "first")?;
+    let p2 = sample_post(2, "second")?;
+    let mut posts = vec![sample_post(99, "stale")?];
+    let mut matches = BTreeMap::from([(Uuid::from_u128(99), vec!["stale".to_owned()])]);
+    let mut has_limitation = true;
+
+    let page0 = make_post_page(
+        vec![p1.clone(), p2.clone()],
+        BTreeMap::from([(p1.id, vec!["first".to_owned()])]),
+        true,
+        None,
+        false,
+    );
+    let out0 = merge_post_search_page(&mut posts, &mut matches, &mut has_limitation, 0, page0);
+    assert_eq!(out0.appended, 2);
+    assert!(out0.has_more);
+    let ids: Vec<Uuid> = posts.iter().map(|p| p.id).collect();
+    assert_eq!(ids, vec![p1.id, p2.id]);
+    assert_eq!(matches.get(&p1.id), Some(&vec!["first".to_owned()]));
+    assert!(!matches.contains_key(&Uuid::from_u128(99)));
+    assert!(!has_limitation);
+    Ok(())
+}
+
+#[test]
+fn merge_post_search_page_appends_dedups_and_accumulates_limitation()
+-> Result<(), serde_json::Error> {
+    let p1 = sample_post(1, "first")?;
+    let p2 = sample_post(2, "second")?;
+    let p3 = sample_post(3, "third")?;
+    let mut posts = vec![p1.clone(), p2.clone()];
+    let mut matches = BTreeMap::from([(p1.id, vec!["first".to_owned()])]);
+    let mut has_limitation = false;
+
+    let page1 = make_post_page(
+        vec![p2.clone(), p3.clone()],
+        BTreeMap::from([
+            (p2.id, vec!["ignored".to_owned()]),
+            (p3.id, vec!["third".to_owned()]),
+        ]),
+        false,
+        Some(Uuid::from_u128(4)),
+        true,
+    );
+    let out1 = merge_post_search_page(&mut posts, &mut matches, &mut has_limitation, 1, page1);
+    assert_eq!(out1.appended, 1);
+    assert!(out1.has_more);
+    let ids: Vec<Uuid> = posts.iter().map(|p| p.id).collect();
+    assert_eq!(ids, vec![p1.id, p2.id, p3.id]);
+    assert!(!matches.contains_key(&p2.id));
+    assert_eq!(matches.get(&p3.id), Some(&vec!["third".to_owned()]));
+    assert!(has_limitation);
+    Ok(())
+}
+
+#[test]
+fn merge_post_search_page_has_more_edge_cases() -> Result<(), serde_json::Error> {
+    let p1 = sample_post(1, "first")?;
+    let mut posts = vec![p1.clone()];
+    let mut matches = BTreeMap::new();
+    let mut has_limitation = true;
+
+    // Duplicate-only page forces has_more = false even when has_next is true,
+    // and preserves OR-accumulated has_limitation.
+    let dup_page = make_post_page(vec![p1], BTreeMap::new(), true, None, false);
+    assert_eq!(
+        merge_post_search_page(&mut posts, &mut matches, &mut has_limitation, 1, dup_page),
+        PostSearchPageOutcome {
+            appended: 0,
+            has_more: false
+        }
+    );
+    assert!(has_limitation);
+
+    // Full page of SEARCH_PAGE_SIZE items yields has_more = true even without explicit flags.
+    let full_items: Vec<Post> = (10..10 + u128::from(SEARCH_PAGE_SIZE))
+        .map(|i| sample_post(i, "msg"))
+        .collect::<Result<_, _>>()?;
+    let full_page = make_post_page(full_items, BTreeMap::new(), false, None, false);
+    assert_eq!(
+        merge_post_search_page(&mut posts, &mut matches, &mut has_limitation, 0, full_page),
+        PostSearchPageOutcome {
+            appended: usize::from(SEARCH_PAGE_SIZE),
+            has_more: true
+        }
+    );
+    Ok(())
+}
+
+#[test]
+fn merge_file_search_page_resets_appends_and_dedups() {
+    let f1 = sample_file_with_id("f1", "one.txt");
+    let f2 = sample_file_with_id("f2", "two.txt");
+    let f3 = sample_file_with_id("f3", "three.txt");
+
+    let mut files = vec![sample_file_with_id("stale", "stale.txt")];
+    let mut has_limitation = true;
+
+    let page0 = make_file_page(vec![f1, f2.clone()], Some("f3"), false);
+    let out0 = merge_file_search_page(&mut files, &mut has_limitation, 0, page0);
+    assert_eq!(
+        out0,
+        FileSearchPageOutcome {
+            appended: 2,
+            has_more: true
+        }
+    );
+    assert_eq!(
+        files.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(),
+        vec!["f1", "f2"]
+    );
+    assert!(!has_limitation);
+
+    // Page 1 deduplicates f2, appends f3, OR-accumulates has_limitation.
+    let page1 = make_file_page(vec![f2, f3], None, true);
+    let out1 = merge_file_search_page(&mut files, &mut has_limitation, 1, page1);
+    assert_eq!(
+        out1,
+        FileSearchPageOutcome {
+            appended: 1,
+            has_more: false
+        }
+    );
+    assert_eq!(
+        files.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(),
+        vec!["f1", "f2", "f3"]
+    );
+    assert!(has_limitation);
+}
+
+#[test]
+fn merge_file_search_page_has_more_edge_cases() {
+    let f1 = sample_file_with_id("f1", "one.txt");
+    let mut files = vec![f1.clone()];
+    let mut has_limitation = true;
+
+    // Duplicate-only page forces has_more = false even with next_file_info_id set.
+    let dup_page = make_file_page(vec![f1], Some("f2"), false);
+    assert_eq!(
+        merge_file_search_page(&mut files, &mut has_limitation, 1, dup_page),
+        FileSearchPageOutcome {
+            appended: 0,
+            has_more: false
+        }
+    );
+    assert!(has_limitation);
+
+    // Full page of SEARCH_PAGE_SIZE items yields has_more = true without next_file_info_id.
+    let full_items: Vec<FileInfo> = (0..usize::from(SEARCH_PAGE_SIZE))
+        .map(|i| sample_file_with_id(&format!("full-{i}"), "f.txt"))
+        .collect();
+    let full_page = make_file_page(full_items, None, false);
+    assert_eq!(
+        merge_file_search_page(&mut files, &mut has_limitation, 0, full_page),
+        FileSearchPageOutcome {
+            appended: usize::from(SEARCH_PAGE_SIZE),
+            has_more: true
+        }
+    );
 }

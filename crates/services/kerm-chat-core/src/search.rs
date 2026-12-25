@@ -3,6 +3,7 @@
 
 mod completion;
 mod file_filter;
+mod pagination;
 #[cfg(test)]
 mod tests;
 
@@ -14,6 +15,10 @@ use serde_json::Value;
 pub use self::{
     completion::{SearchOperatorCompletion, complete_search_operator},
     file_filter::FileTypeFilter,
+    pagination::{
+        FileSearchPageOutcome, PostSearchPageOutcome, merge_file_search_page,
+        merge_post_search_page,
+    },
 };
 
 /// Known kChat search operator prefixes (lowercase, including trailing colon).

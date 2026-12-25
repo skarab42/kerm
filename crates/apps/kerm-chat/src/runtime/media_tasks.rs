@@ -4,7 +4,7 @@ use std::{pin::Pin, time::Duration};
 
 use kerm_chat_api::{ChatClient, Subdomain};
 use kerm_chat_core::{
-    attachments::{ImageDecodeError, decode_image_frames},
+    attachments::{ImageDecodeError, MAX_TEXT_PREVIEW_BYTES, decode_image_frames},
     loader::{
         ExternalImageClient, ExternalImageError, LoadError, MAX_EXTERNAL_IMAGE_BYTES,
         download_file, download_file_prefix,
@@ -66,9 +66,6 @@ impl PreviewFrameTimer {
         }
     }
 }
-
-/// Maximum bytes decoded for in-TUI text/Markdown preview (64 `KiB`).
-const MAX_TEXT_PREVIEW_BYTES: usize = 64 * 1024;
 
 pub(super) fn spawn_load_media_preview(
     ctx: &RuntimeContext,

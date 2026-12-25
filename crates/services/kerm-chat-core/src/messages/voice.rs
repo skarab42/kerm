@@ -181,6 +181,8 @@ mod tests {
             size: Some(12_345),
             mime_type: Some("audio/ogg".to_owned()),
             has_preview_image: false,
+            width: None,
+            height: None,
             duration,
             transcript,
             post_id: None,

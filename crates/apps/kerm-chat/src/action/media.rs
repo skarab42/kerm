@@ -209,7 +209,12 @@ pub(super) fn save_selected_media(state: &mut AppState, in_thread: bool) -> Vec<
         many => {
             state.open_overlay(Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
                 action: PostItemAction::Save,
-                items: many.iter().cloned().map(PostPickerItem::File).collect(),
+                items: many
+                    .iter()
+                    .cloned()
+                    .map(Box::new)
+                    .map(PostPickerItem::File)
+                    .collect(),
                 selected: 0,
             })));
             Vec::new()
