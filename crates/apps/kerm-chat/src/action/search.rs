@@ -18,7 +18,7 @@ use self::{
     saved::unsave_selected_post,
 };
 pub(super) use self::{
-    files::{preview_selected_search_file, set_file_type_filter},
+    files::{jump_to_file_post, preview_selected_search_file, set_file_type_filter},
     input::{handle_search_modal_key, is_blocked_single_line_newline, paste_search_input},
     mentions::open_mentions_modal,
     reduce::reduce_search,

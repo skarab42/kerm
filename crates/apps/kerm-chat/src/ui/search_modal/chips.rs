@@ -15,7 +15,7 @@ use crate::state::AppState;
 const ELLIPSIS_WIDTH: usize = 2;
 
 /// Returns the localized chip label for a [`FileTypeFilter`].
-pub(super) fn filter_label(filter: FileTypeFilter) -> String {
+pub(in crate::ui) fn filter_label(filter: FileTypeFilter) -> String {
     match filter {
         FileTypeFilter::All => t!("search.filter_all"),
         FileTypeFilter::Documents => t!("search.filter_docs"),
@@ -30,15 +30,15 @@ pub(super) fn filter_label(filter: FileTypeFilter) -> String {
 }
 
 /// Renders the horizontal file-type filter chips, windowing around `active` with `…` indicators
-/// when all chips do not fit on one line, and records clickable rects in `LayoutRegions`.
-pub(super) fn render_file_filter_chips(
+/// when all chips do not fit on one line, and returns their clickable [`Rect`]s.
+pub(in crate::ui) fn render_file_filter_chips_rects(
     frame: &mut Frame<'_>,
     area: Rect,
-    state: &AppState,
+    theme: &kerm_tui::Theme,
     active: FileTypeFilter,
-) {
+) -> [Rect; 8] {
     if area.width == 0 || area.height == 0 {
-        return;
+        return [Rect::default(); 8];
     }
     let labels: Vec<String> = FileTypeFilter::ALL
         .iter()
@@ -53,14 +53,23 @@ pub(super) fn render_file_filter_chips(
         .position(|&f| f == active)
         .unwrap_or(0);
     let window = chip_window(&widths, active_idx, usize::from(area.width));
-    let (line, chip_rects) =
-        build_chip_line(area, &labels, &widths, (window, active_idx), &state.theme);
+    let (line, chip_rects) = build_chip_line(area, &labels, &widths, (window, active_idx), theme);
+    frame.render_widget(Paragraph::new(line), area);
+    chip_rects
+}
 
+/// Renders the horizontal file-type filter chips and records clickable rects in
+/// `LayoutRegions::search_file_chips`.
+pub(super) fn render_file_filter_chips(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    active: FileTypeFilter,
+) {
+    let chip_rects = render_file_filter_chips_rects(frame, area, &state.theme, active);
     let mut regions = state.layout.get();
     regions.search_file_chips = chip_rects;
     state.layout.set(regions);
-
-    frame.render_widget(Paragraph::new(line), area);
 }
 
 fn build_chip_line(

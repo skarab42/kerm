@@ -3,16 +3,22 @@
 use std::collections::HashSet;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
-use kerm_chat_api::models::{
-    channel::{
-        Channel, ChannelCategory, ChannelGroup, ChannelMember, ChannelStats, ChannelType,
-        PendingGuestInvite,
+use kerm_chat_api::{
+    FileSearchResults,
+    models::{
+        channel::{
+            Channel, ChannelCategory, ChannelGroup, ChannelMember, ChannelStats, ChannelType,
+            PendingGuestInvite,
+        },
+        post::FileInfo,
+        server::Server,
+        user::{CurrentUser, User},
     },
-    server::Server,
-    user::{CurrentUser, User},
 };
 use kerm_chat_core::{
     channel_info::{ChannelInfoSnapshot, ChannelInfoTab, ChannelMemberEntry},
+    loader::SEARCH_PAGE_SIZE,
+    search::FileTypeFilter,
     sidebar::SidebarMenuAction,
 };
 use kerm_chat_rt::{
@@ -25,7 +31,7 @@ use uuid::Uuid;
 use crate::{
     action::{
         Action, ChannelInfoAction, ChannelInfoEffect, ChannelInfoFailureKind, ChannelInfoOrigin,
-        Effect, MediaEffect, PostEffect, params::CopyKind, reduce,
+        Effect, MediaEffect, PostEffect, QueryEffect, params::CopyKind, reduce,
     },
     keymap::{ChatGlobalAction, ChatKeymap},
     state::{
@@ -746,4 +752,294 @@ fn mouse_click_switches_tabs_and_closes_outside_modal() -> Result<(), std::conve
     let _ = reduce(&mut state, left_click(0, 0));
     assert_eq!(state.overlay, Overlay::None);
     Ok(())
+}
+
+pub(crate) fn make_test_file(
+    id: &str,
+    name: &str,
+    extension: &str,
+    mime_type: &str,
+    post_id: Option<Uuid>,
+) -> FileInfo {
+    serde_json::from_value(json!({
+        "id": id,
+        "name": name,
+        "extension": extension,
+        "mime_type": mime_type,
+        "size": 4096,
+        "user_id": Uuid::from_u128(99),
+        "channel_id": Uuid::from_u128(10),
+        "post_id": post_id,
+        "create_at": 1_710_000_000_000_i64,
+    }))
+    .unwrap_or_else(|err| unreachable!("valid file fixture: {err}"))
+}
+
+fn make_file_results(files: Vec<FileInfo>, has_limitation: bool) -> FileSearchResults {
+    let order = files.iter().map(|f| f.id.clone()).collect();
+    let file_infos = files.into_iter().map(|f| (f.id.clone(), f)).collect();
+    FileSearchResults {
+        order,
+        file_infos,
+        next_file_info_id: None,
+        prev_file_info_id: None,
+        has_limitation,
+    }
+}
+
+fn find_files_request_id(effects: &[Effect]) -> u64 {
+    effects
+        .iter()
+        .find_map(|e| match e {
+            Effect::ChannelInfo(ChannelInfoEffect::LoadFilesPage(p)) => Some(p.request_id),
+            _ => None,
+        })
+        .unwrap_or_else(|| unreachable!("expected LoadFilesPage effect"))
+}
+
+fn deliver_files_page(
+    state: &mut AppState,
+    request_id: u64,
+    page: u32,
+    files: Vec<FileInfo>,
+    has_limitation: bool,
+) {
+    let origin = ChannelInfoOrigin {
+        generation: state.workspace_generation,
+        channel_id: Uuid::from_u128(10),
+    };
+    let _ = reduce(
+        state,
+        Action::ChannelInfo(ChannelInfoAction::FilesPageLoaded {
+            origin,
+            request_id,
+            page,
+            results: Box::new(make_file_results(files, has_limitation)),
+            users: Vec::new(),
+        }),
+    );
+}
+
+#[test]
+fn files_tab_lazy_loads_and_filter_switch_reloads() {
+    let mut state = setup_channel_info_state("system_user", "O");
+    open_with_snapshot(&mut state, ChannelInfoTab::Info, false);
+
+    let effects = reduce(&mut state, Action::Key(alt(KeyCode::Char('3'))));
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::ChannelInfo(ChannelInfoEffect::LoadFilesPage(p))
+            if p.query == "in:general" && p.page == 0
+    )));
+    let req_all = find_files_request_id(&effects);
+    let file = make_test_file("f1", "spec.pdf", "pdf", "application/pdf", None);
+    deliver_files_page(&mut state, req_all, 0, vec![file], false);
+
+    // Switching away and back does not re-fetch once loaded.
+    let _ = reduce(&mut state, Action::Key(alt(KeyCode::Char('1'))));
+    assert_eq!(
+        reduce(&mut state, Action::Key(alt(KeyCode::Char('3')))).len(),
+        0
+    );
+
+    // Alt+Right switches filter to Documents and reloads page 0 with ext: clause.
+    let filter_effects = reduce(&mut state, Action::Key(alt(KeyCode::Right)));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelInfo(m) if m.files.filter == FileTypeFilter::Documents && m.files.loading
+    ));
+    assert!(filter_effects.iter().any(|e| matches!(
+        e,
+        Effect::ChannelInfo(ChannelInfoEffect::LoadFilesPage(p))
+            if p.query.starts_with("in:general ext:") && p.page == 0
+    )));
+
+    // Alt+Left cycles back to All and reloads in:general.
+    let prev_effects = reduce(&mut state, Action::Key(alt(KeyCode::Left)));
+    assert!(prev_effects.iter().any(|e| matches!(
+        e,
+        Effect::ChannelInfo(ChannelInfoEffect::LoadFilesPage(p))
+            if p.query == "in:general" && p.page == 0
+    )));
+}
+
+#[test]
+fn files_tab_pagination_merge_and_near_bottom_prefetch() {
+    let mut state = setup_channel_info_state("system_user", "O");
+    open_with_snapshot(&mut state, ChannelInfoTab::Info, false);
+
+    let req0 = find_files_request_id(&reduce(&mut state, Action::Key(alt(KeyCode::Char('3')))));
+    let page0: Vec<FileInfo> = (0..usize::from(SEARCH_PAGE_SIZE))
+        .map(|i| {
+            make_test_file(
+                &format!("f{i}"),
+                &format!("f{i}.txt"),
+                "txt",
+                "text/plain",
+                None,
+            )
+        })
+        .collect();
+    deliver_files_page(&mut state, req0, 0, page0, false);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelInfo(m)
+            if m.files.has_more && m.files.results.len() == usize::from(SEARCH_PAGE_SIZE)
+    ));
+
+    let req1 = (0..4)
+        .find_map(|_| {
+            reduce(&mut state, Action::Key(key(KeyCode::PageDown)))
+                .into_iter()
+                .find_map(|e| match e {
+                    Effect::ChannelInfo(ChannelInfoEffect::LoadFilesPage(p)) if p.page == 1 => {
+                        Some(p.request_id)
+                    }
+                    _ => None,
+                })
+        })
+        .unwrap_or_else(|| unreachable!("expected near-bottom page 1 prefetch"));
+
+    let page1 = vec![
+        make_test_file("f19", "f19.txt", "txt", "text/plain", None),
+        make_test_file("f20", "f20.txt", "txt", "text/plain", None),
+        make_test_file("f21", "f21.txt", "txt", "text/plain", None),
+    ];
+    deliver_files_page(&mut state, req1, 1, page1, true);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelInfo(m)
+            if !m.files.has_more
+                && !m.files.loading_more
+                && m.files.has_limitation
+                && m.files.results.len() == usize::from(SEARCH_PAGE_SIZE) + 2
+    ));
+}
+
+#[test]
+fn files_tab_rejects_stale_success_and_failure_without_toast() {
+    let mut state = setup_channel_info_state("system_user", "O");
+    let origin = ChannelInfoOrigin {
+        generation: state.workspace_generation,
+        channel_id: Uuid::from_u128(10),
+    };
+    open_with_snapshot(&mut state, ChannelInfoTab::Info, false);
+
+    let req1 = find_files_request_id(&reduce(&mut state, Action::Key(alt(KeyCode::Char('3')))));
+    let req2 = find_files_request_id(&reduce(&mut state, Action::Key(alt(KeyCode::Right))));
+    assert_ne!(req1, req2);
+
+    deliver_files_page(
+        &mut state,
+        req1,
+        0,
+        vec![make_test_file("s", "s.pdf", "pdf", "application/pdf", None)],
+        false,
+    );
+    let _ = reduce(
+        &mut state,
+        Action::ChannelInfo(ChannelInfoAction::Failed {
+            origin,
+            kind: ChannelInfoFailureKind::FilesPage { request_id: req1 },
+            message: "stale".to_owned(),
+        }),
+    );
+    assert!(state.banner.is_none());
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelInfo(m) if m.files.results.is_empty() && m.files.loading && m.files.error.is_none()
+    ));
+
+    let _ = reduce(
+        &mut state,
+        Action::ChannelInfo(ChannelInfoAction::Failed {
+            origin,
+            kind: ChannelInfoFailureKind::FilesPage { request_id: req2 },
+            message: "network error".to_owned(),
+        }),
+    );
+    assert!(state.banner.is_none());
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelInfo(m) if !m.files.loading && m.files.error.as_deref() == Some("network error")
+    ));
+}
+
+#[test]
+fn files_tab_load_more_failure_surfaces_toast_and_clears_loading() {
+    let mut state = setup_channel_info_state("system_user", "O");
+    let origin = ChannelInfoOrigin {
+        generation: state.workspace_generation,
+        channel_id: Uuid::from_u128(10),
+    };
+    open_with_snapshot(&mut state, ChannelInfoTab::Files, false);
+    if let Overlay::ChannelInfo(m) = &mut state.overlay {
+        m.files.results = vec![make_test_file("f1", "a.png", "png", "image/png", None)];
+        m.files.loading = false;
+        m.files.loading_more = true;
+        m.files.has_more = true;
+        m.files.request_id = 777;
+    }
+    let _ = reduce(
+        &mut state,
+        Action::ChannelInfo(ChannelInfoAction::Failed {
+            origin,
+            kind: ChannelInfoFailureKind::FilesPage { request_id: 777 },
+            message: "page 2 failed".to_owned(),
+        }),
+    );
+    assert!(state.banner.is_some());
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelInfo(m) if !m.files.loading_more && !m.files.has_more
+    ));
+}
+
+#[test]
+fn files_tab_actions_preview_open_save_and_jump_to_post() {
+    let mut state = setup_channel_info_state("system_user", "O");
+    let post_id = Uuid::from_u128(555);
+    let file = make_test_file("img-1", "diagram.png", "png", "image/png", Some(post_id));
+
+    let load_tab = |s: &mut AppState| {
+        open_with_snapshot(s, ChannelInfoTab::Info, false);
+        let req = find_files_request_id(&reduce(s, Action::Key(alt(KeyCode::Char('3')))));
+        deliver_files_page(s, req, 0, vec![file.clone()], false);
+    };
+
+    load_tab(&mut state);
+    let preview = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
+    assert!(matches!(state.overlay, Overlay::MediaPreview(_)));
+    assert!(
+        preview
+            .iter()
+            .any(|e| matches!(e, Effect::Media(MediaEffect::LoadPreview { .. })))
+    );
+
+    state.dismiss_overlay();
+    load_tab(&mut state);
+    let open = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL)),
+    );
+    assert!(open.iter().any(|e| matches!(
+        e,
+        Effect::Media(MediaEffect::DownloadAttachment(p)) if p.file_id == "img-1" && p.open_after
+    )));
+
+    let save = reduce(&mut state, Action::Key(key(KeyCode::Char('s'))));
+    assert!(save.iter().any(|e| matches!(
+        e,
+        Effect::Media(MediaEffect::DownloadAttachment(p)) if p.file_id == "img-1" && !p.open_after
+    )));
+
+    let jump = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL)),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    assert!(jump.iter().any(|e| matches!(
+        e,
+        Effect::Query(QueryEffect::LoadPostForJump { post_id: pid, .. }) if *pid == post_id
+    )));
 }

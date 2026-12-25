@@ -42,7 +42,7 @@ use super::{
     transfer_tasks::{dispatch_media_effect, spawn_send_message_with_attachments},
 };
 use crate::{
-    action::{Effect, PostEffect, QueryEffect, SessionEffect},
+    action::{ChannelInfoEffect, Effect, PostEffect, QueryEffect, SessionEffect},
     state::AppState,
 };
 
@@ -70,7 +70,7 @@ pub(super) fn dispatch_effects(
                     | QueryEffect::SearchMentions(_)
                     | QueryEffect::LoadFlaggedPosts(_)
                     | QueryEffect::LoadPinnedPosts(_)
-            )
+            ) | Effect::ChannelInfo(ChannelInfoEffect::LoadFilesPage(_))
         )
     });
     let me_id = state.me.as_ref().map(|m| m.id);
@@ -98,7 +98,7 @@ fn dispatch_one_effect(
         Effect::Status(effect) => dispatch_status_effect(ctx, effect),
         Effect::Media(effect) => dispatch_media_effect(ctx, effect),
         Effect::Meet(effect) => spawn_meet_effect(ctx, effect),
-        Effect::ChannelInfo(effect) => spawn_channel_info_effect(ctx, effect),
+        Effect::ChannelInfo(effect) => spawn_channel_info_effect(ctx, effect, known_users),
     }
 }
 

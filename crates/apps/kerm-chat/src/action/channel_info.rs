@@ -1,5 +1,6 @@
 //! TEA lifecycle, tick debounce, and mouse handlers for the Channel Info & Members panel.
 
+mod files;
 mod input;
 mod members;
 mod mutations;
@@ -7,14 +8,15 @@ mod reduce;
 mod types;
 
 use kerm_chat_api::models::user::CurrentUser;
-use kerm_chat_core::channel_info::ChannelInfoTab;
+use kerm_chat_core::{channel_info::ChannelInfoTab, search::FileTypeFilter};
 use ratatui::layout::Position;
 use rust_i18n::t;
 use uuid::Uuid;
 
+use self::files::{click_files_row, ensure_channel_files_loaded, set_channel_file_filter};
 pub(crate) use self::types::{
-    ChannelInfoAction, ChannelInfoEffect, ChannelInfoFailureKind, ChannelInfoOrigin,
-    ChannelInfoTarget,
+    ChannelFilesLoadParams, ChannelInfoAction, ChannelInfoEffect, ChannelInfoFailureKind,
+    ChannelInfoOrigin, ChannelInfoTarget,
 };
 pub(super) use self::{
     input::{handle_channel_info_key, paste_channel_info_input},
@@ -52,7 +54,9 @@ pub(super) fn open_channel_info_modal(
     state.open_overlay(Overlay::ChannelInfo(Box::new(ChannelInfoModalState::open(
         channel_id, tab,
     ))));
-    vec![effect]
+    let mut effects = vec![effect];
+    effects.extend(ensure_channel_files_loaded(state));
+    effects
 }
 
 /// Refreshes [`Overlay::ChannelInfo`] in place if it is currently open (e.g., on Pusher event or reconnect).
@@ -134,37 +138,58 @@ pub(super) fn dispatch_add_member_search(
     )]
 }
 
-/// Handles mouse clicks on Channel Info tab headers and filter input.
+/// Handles mouse clicks on Channel Info tab headers, filter input, and file-type chips.
 pub(super) fn handle_channel_info_chrome_click(
     state: &mut AppState,
     regions: &LayoutRegions,
     pos: Position,
 ) -> Option<Vec<Effect>> {
-    let Overlay::ChannelInfo(modal) = &mut state.overlay else {
-        return None;
+    let (active_tab, has_confirm, has_add_member) = match &state.overlay {
+        Overlay::ChannelInfo(modal) => (
+            modal.active_tab,
+            modal.pending_confirm.is_some(),
+            modal.add_member.is_some(),
+        ),
+        _ => return None,
     };
-    if modal.pending_confirm.is_some() {
+    if has_confirm {
         return Some(Vec::new());
     }
-    if regions.channel_info_tabs[0].contains(pos) {
-        modal.set_tab(ChannelInfoTab::Info);
-        return Some(Vec::new());
+    for (&tab, rect) in ChannelInfoTab::ALL
+        .iter()
+        .zip(regions.channel_info_tabs.iter())
+    {
+        if rect.contains(pos) {
+            if let Overlay::ChannelInfo(modal) = &mut state.overlay {
+                modal.set_tab(tab);
+            }
+            return Some(ensure_channel_files_loaded(state));
+        }
     }
-    if regions.channel_info_tabs[1].contains(pos) {
-        modal.set_tab(ChannelInfoTab::Members);
-        return Some(Vec::new());
-    }
-    if modal.active_tab == ChannelInfoTab::Members
-        && modal.add_member.is_none()
+    if active_tab == ChannelInfoTab::Members
+        && !has_add_member
         && regions.channel_info_filter.contains(pos)
     {
-        modal.filter_focused = true;
+        if let Overlay::ChannelInfo(modal) = &mut state.overlay {
+            modal.filter_focused = true;
+        }
         return Some(Vec::new());
+    }
+    if active_tab == ChannelInfoTab::Files {
+        for (&filter, rect) in FileTypeFilter::ALL
+            .iter()
+            .zip(regions.channel_info_file_chips.iter())
+        {
+            if rect.contains(pos) {
+                return Some(set_channel_file_filter(state, filter));
+            }
+        }
     }
     None
 }
 
-/// Handles mouse clicks inside the Channel Info list body (Info quick actions, Add Member, or Members rows).
+/// Handles mouse clicks inside the Channel Info list body (Info quick actions, Add Member,
+/// Members rows, or Files rows).
 pub(super) fn handle_channel_info_list_click(
     state: &mut AppState,
     regions: &LayoutRegions,
@@ -174,7 +199,6 @@ pub(super) fn handle_channel_info_list_click(
         return Vec::new();
     }
     let rel_y = usize::from(pos.y.saturating_sub(regions.overlay_list.y));
-    let visual_idx = regions.overlay_list_offset.saturating_add(rel_y);
     let (tab, in_add_mode, has_confirm) = match &state.overlay {
         Overlay::ChannelInfo(modal) => (
             modal.active_tab,
@@ -186,10 +210,15 @@ pub(super) fn handle_channel_info_list_click(
     if has_confirm {
         return Vec::new();
     }
+    let visual_idx = regions.overlay_list_offset.saturating_add(rel_y);
     match tab {
-        ChannelInfoTab::Info | ChannelInfoTab::Files => activate_quick_action(state, visual_idx),
+        ChannelInfoTab::Info => activate_quick_action(state, visual_idx),
         ChannelInfoTab::Members if in_add_mode => execute_add_member_candidate(state, visual_idx),
         ChannelInfoTab::Members => click_members_row(state, visual_idx),
+        ChannelInfoTab::Files => {
+            let file_idx = regions.overlay_list_offset.saturating_add(rel_y / 2);
+            click_files_row(state, file_idx)
+        }
     }
 }
 

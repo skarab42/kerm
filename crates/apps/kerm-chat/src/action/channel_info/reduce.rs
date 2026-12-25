@@ -8,7 +8,10 @@ use kerm_chat_core::channel_info::{ChannelInfoSnapshot, ChannelMemberEntry};
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::{ChannelInfoAction, ChannelInfoFailureKind, ChannelInfoOrigin};
+use super::{
+    ChannelInfoAction, ChannelInfoFailureKind, ChannelInfoOrigin,
+    files::{apply_files_page_failed, apply_files_page_loaded},
+};
 use crate::{
     action::Effect,
     format::sanitize_terminal_text,
@@ -37,6 +40,13 @@ pub(in crate::action) fn reduce_channel_info(
             request_id,
             users,
         } => apply_add_member_candidates(state, origin, request_id, users),
+        A::FilesPageLoaded {
+            origin,
+            request_id,
+            page,
+            results,
+            users,
+        } => apply_files_page_loaded(state, origin, (request_id, page), *results, users),
         A::MemberAdded {
             origin,
             member,
@@ -48,25 +58,21 @@ pub(in crate::action) fn reduce_channel_info(
             label,
         } => apply_member_change(state, origin, MemberChange::Remove(user_id, label)),
         A::MemberAdminUpdated {
-            origin,
-            user_id,
-            is_admin,
-            label,
-        } => apply_member_change(
-            state,
-            origin,
-            MemberChange::SetAdmin(user_id, is_admin, label),
-        ),
+            origin: o,
+            user_id: u,
+            is_admin: a,
+            label: l,
+        } => apply_member_change(state, o, MemberChange::SetAdmin(u, a, l)),
         A::PendingGuestCancelled {
-            origin,
-            invite_id,
-            email,
-        } => apply_member_change(state, origin, MemberChange::CancelGuest(invite_id, email)),
+            origin: o,
+            invite_id: i,
+            email: e,
+        } => apply_member_change(state, o, MemberChange::CancelGuest(i, e)),
         A::Failed {
-            origin,
-            kind,
-            message,
-        } => apply_channel_info_failed(state, origin, kind, message),
+            origin: o,
+            kind: k,
+            message: m,
+        } => apply_channel_info_failed(state, o, k, m),
     }
 }
 
@@ -272,11 +278,22 @@ fn apply_channel_info_failed(
     if modal.channel_id != origin.channel_id {
         return Vec::new();
     }
-    let should_toast = match kind {
+    if apply_modal_failure(modal, kind, &message) {
+        state.set_error(message);
+    }
+    Vec::new()
+}
+
+fn apply_modal_failure(
+    modal: &mut ChannelInfoModalState,
+    kind: ChannelInfoFailureKind,
+    message: &str,
+) -> bool {
+    match kind {
         ChannelInfoFailureKind::Snapshot => {
             modal.loading = false;
             if modal.snapshot.is_none() {
-                modal.error = Some(message.clone());
+                modal.error = Some(message.to_owned());
                 false
             } else {
                 true
@@ -296,12 +313,11 @@ fn apply_channel_info_failed(
                 false
             }
         }
+        ChannelInfoFailureKind::FilesPage { request_id } => {
+            apply_files_page_failed(modal, request_id, message)
+        }
         ChannelInfoFailureKind::Mutation => true,
-    };
-    if should_toast {
-        state.set_error(message);
     }
-    Vec::new()
 }
 
 fn clamp_members_selection(

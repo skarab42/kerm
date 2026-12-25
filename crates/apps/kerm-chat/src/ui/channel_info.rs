@@ -1,5 +1,6 @@
 //! Centered tabbed Channel Info & Members modal overlay (`Ctrl+Alt+I`, `/info`, `/members`).
 
+mod files_tab;
 mod info_tab;
 mod members_rows;
 mod members_tab;
@@ -16,14 +17,16 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use self::{info_tab::render_info_tab, members_tab::render_members_tab};
+use self::{
+    files_tab::render_files_tab, info_tab::render_info_tab, members_tab::render_members_tab,
+};
 use super::{move_channel::truncated_modal_title, render_modal_footer};
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, ChannelInfoConfirm, ChannelInfoModalState, channel_kind_glyph},
 };
 
-const MODAL_MAX_WIDTH: u16 = 80;
+const MODAL_MAX_WIDTH: u16 = 90;
 const MODAL_MAX_HEIGHT: u16 = 26;
 
 /// Renders [`Overlay::ChannelInfo`](crate::state::Overlay::ChannelInfo) centered over `area`.
@@ -55,10 +58,9 @@ pub(super) fn render(
     render_horizontal_divider(frame, chunks[1], &state.theme, false);
 
     match modal.active_tab {
-        ChannelInfoTab::Info | ChannelInfoTab::Files => {
-            render_info_tab(frame, chunks[2], state, modal);
-        }
+        ChannelInfoTab::Info => render_info_tab(frame, chunks[2], state, modal),
         ChannelInfoTab::Members => render_members_tab(frame, chunks[2], state, modal),
+        ChannelInfoTab::Files => render_files_tab(frame, chunks[2], state, modal),
     }
 
     if let Some(confirm) = &modal.pending_confirm {
@@ -72,8 +74,9 @@ fn reset_modal_regions(state: &AppState, outer: Rect) {
     regions.overlay_modal = outer;
     regions.overlay_list = Rect::default();
     regions.overlay_list_offset = 0;
-    regions.channel_info_tabs = [Rect::default(); 2];
+    regions.channel_info_tabs = [Rect::default(); 3];
     regions.channel_info_filter = Rect::default();
+    regions.channel_info_file_chips = [Rect::default(); 8];
     regions.modal_confirm_btn = Rect::default();
     regions.modal_cancel_btn = Rect::default();
     state.layout.set(regions);
@@ -121,45 +124,61 @@ fn render_tab_bar(
     if area.width == 0 || area.height == 0 {
         return;
     }
-    let info_label = format!(" {} ", t!("channel_info.tab_info"));
-    let members_label = modal.snapshot.as_ref().map_or_else(
-        || format!(" {} ", t!("channel_info.tab_members")),
-        |snap| {
-            format!(
-                " {} ",
-                t!(
-                    "channel_info.tab_members_count",
-                    count = snap.stats.member_count
-                )
-            )
-        },
-    );
-    record_tab_rects(state, area, &info_label, &members_label);
+    let labels = [
+        format!(" {} ", t!("channel_info.tab_info")),
+        counted_tab_label(
+            modal.snapshot.as_ref().map(|s| s.stats.member_count),
+            "channel_info.tab_members",
+            "channel_info.tab_members_count",
+        ),
+        counted_tab_label(
+            modal.snapshot.as_ref().map(|s| s.stats.files_count),
+            "channel_info.tab_files",
+            "channel_info.tab_files_count",
+        ),
+    ];
+    record_tab_rects(state, area, &labels);
 
     let active = state.theme.badge_style(state.theme.accent);
     let inactive = Style::default().fg(state.theme.text_muted);
-    let is_members = modal.active_tab == ChannelInfoTab::Members;
-    let line = Line::from(vec![
-        Span::styled(info_label, if is_members { inactive } else { active }),
-        Span::raw(" "),
-        Span::styled(members_label, if is_members { active } else { inactive }),
-    ]);
-    frame.render_widget(Paragraph::new(line), area);
+    let mut spans = Vec::with_capacity(5);
+    for (idx, (&tab, label)) in ChannelInfoTab::ALL.iter().zip(labels).enumerate() {
+        if idx > 0 {
+            spans.push(Span::raw(" "));
+        }
+        let style = if modal.active_tab == tab {
+            active
+        } else {
+            inactive
+        };
+        spans.push(Span::styled(label, style));
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-fn record_tab_rects(state: &AppState, area: Rect, info_label: &str, members_label: &str) {
-    let info_w = u16::try_from(Span::raw(info_label).width()).unwrap_or(u16::MAX);
-    let members_w = u16::try_from(Span::raw(members_label).width()).unwrap_or(u16::MAX);
-    let info_rect = Rect::new(area.x, area.y, info_w.min(area.width), 1);
-    let members_x = area.x.saturating_add(info_w).saturating_add(1);
-    let members_clamped = members_w.min(area.right().saturating_sub(members_x));
-    let members_rect = if members_clamped > 0 {
-        Rect::new(members_x, area.y, members_clamped, 1)
-    } else {
-        Rect::default()
-    };
+fn counted_tab_label(count: Option<u64>, plain_key: &str, count_key: &str) -> String {
+    count.map_or_else(
+        || format!(" {} ", t!(plain_key)),
+        |n| format!(" {} ", t!(count_key, count = n)),
+    )
+}
+
+fn record_tab_rects(state: &AppState, area: Rect, labels: &[String; 3]) {
+    let mut rects = [Rect::default(); 3];
+    let mut x = area.x;
+    for (idx, label) in labels.iter().enumerate() {
+        if idx > 0 {
+            x = x.saturating_add(1);
+        }
+        let w = u16::try_from(Span::raw(label.as_str()).width()).unwrap_or(u16::MAX);
+        let clamped = w.min(area.right().saturating_sub(x));
+        if clamped > 0 {
+            rects[idx] = Rect::new(x, area.y, clamped, 1);
+        }
+        x = x.saturating_add(w);
+    }
     let mut regions = state.layout.get();
-    regions.channel_info_tabs = [info_rect, members_rect];
+    regions.channel_info_tabs = rects;
     state.layout.set(regions);
 }
 
@@ -210,15 +229,24 @@ fn render_footer(
             ("↵", "channel_info.footer_add"),
             ("Esc", "channel_info.footer_back"),
         ]
-    } else if modal.active_tab != ChannelInfoTab::Members {
-        &[
-            ("Tab", "channel_info.footer_tab"),
-            ("↑/↓", "help.nav"),
-            ("↵", "sidebar_actions.confirm"),
-            ("Esc", "help_modal.close"),
-        ]
     } else {
-        members_footer_entries(state, modal)
+        match modal.active_tab {
+            ChannelInfoTab::Info => &[
+                ("Tab", "channel_info.footer_tab"),
+                ("↑/↓", "help.nav"),
+                ("↵", "sidebar_actions.confirm"),
+                ("Esc", "help_modal.close"),
+            ],
+            ChannelInfoTab::Members => members_footer_entries(state, modal),
+            ChannelInfoTab::Files => &[
+                ("Alt+←/→", "channel_info.footer_filter"),
+                ("↵", "search.action_preview"),
+                ("Ctrl+O", "search.action_open"),
+                ("s", "channel_info.footer_save"),
+                ("Ctrl+G", "search.action_post"),
+                ("Esc", "help_modal.close"),
+            ],
+        }
     };
     let owned: Vec<(&str, String)> = entries
         .iter()

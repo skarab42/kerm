@@ -1,11 +1,15 @@
 //! State types and display-row projection for the Channel Info & Members modal (`Ctrl+Alt+I`).
 
+mod files;
+
 use kerm_chat_api::models::{
     channel::{ChannelGroup, ChannelType, PendingGuestInvite},
     user::User,
 };
 use kerm_chat_core::channel_info::{ChannelInfoSnapshot, ChannelInfoTab, ChannelMemberEntry};
 use uuid::Uuid;
+
+pub(crate) use self::files::ChannelInfoFilesState;
 
 /// Number of UI ticks (~250ms) to debounce Add Member user searches.
 pub(crate) const ADD_MEMBER_DEBOUNCE_TICKS: u8 = 2;
@@ -209,6 +213,7 @@ pub(crate) struct ChannelInfoModalState {
     pub(crate) filter_focused: bool,
     pub(crate) add_member: Option<AddMemberPickerState>,
     pub(crate) pending_confirm: Option<ChannelInfoConfirm>,
+    pub(crate) files: ChannelInfoFilesState,
 }
 
 impl PartialEq for ChannelInfoModalState {
@@ -225,6 +230,7 @@ impl PartialEq for ChannelInfoModalState {
             && self.filter_focused == other.filter_focused
             && self.add_member == other.add_member
             && self.pending_confirm == other.pending_confirm
+            && self.files == other.files
             && self.snapshot.as_ref().map(|s| {
                 (
                     s.channel_id,
@@ -248,14 +254,10 @@ impl PartialEq for ChannelInfoModalState {
 impl ChannelInfoModalState {
     /// Creates a new modal state for `channel_id` starting on `active_tab`.
     #[must_use]
-    pub(crate) const fn open(channel_id: Uuid, active_tab: ChannelInfoTab) -> Self {
-        let normalized_tab = match active_tab {
-            ChannelInfoTab::Members => ChannelInfoTab::Members,
-            ChannelInfoTab::Info | ChannelInfoTab::Files => ChannelInfoTab::Info,
-        };
+    pub(crate) fn open(channel_id: Uuid, active_tab: ChannelInfoTab) -> Self {
         Self {
             channel_id,
-            active_tab: normalized_tab,
+            active_tab,
             loading: true,
             loading_more: false,
             mutating: false,
@@ -267,6 +269,7 @@ impl ChannelInfoModalState {
             filter_focused: false,
             add_member: None,
             pending_confirm: None,
+            files: ChannelInfoFilesState::default(),
         }
     }
 
@@ -276,31 +279,29 @@ impl ChannelInfoModalState {
         self.loading
             || self.loading_more
             || self.mutating
+            || self.files.is_busy()
             || self
                 .add_member
                 .as_ref()
                 .is_some_and(|add| add.loading || add.debounce_ticks > 0)
     }
 
-    /// Switches between `Info` and `Members` tabs (Slice 3 tab strip).
+    /// Switches to `tab` (`Info`, `Members`, or `Files`), clearing transient sub-modes.
     pub(crate) fn set_tab(&mut self, tab: ChannelInfoTab) {
-        let normalized = match tab {
-            ChannelInfoTab::Members => ChannelInfoTab::Members,
-            ChannelInfoTab::Info | ChannelInfoTab::Files => ChannelInfoTab::Info,
-        };
-        if self.active_tab != normalized {
-            self.active_tab = normalized;
+        if self.active_tab != tab {
+            self.active_tab = tab;
             self.filter_focused = false;
             self.add_member = None;
             self.pending_confirm = None;
         }
     }
 
-    /// Toggles between `Info` and `Members` tabs.
-    pub(crate) fn toggle_tab(&mut self) {
-        let next = match self.active_tab {
-            ChannelInfoTab::Info | ChannelInfoTab::Files => ChannelInfoTab::Members,
-            ChannelInfoTab::Members => ChannelInfoTab::Info,
+    /// Cycles across `Info` -> `Members` -> `Files` (forward or backward).
+    pub(crate) fn cycle_tab(&mut self, forward: bool) {
+        let next = if forward {
+            self.active_tab.next()
+        } else {
+            self.active_tab.prev()
         };
         self.set_tab(next);
     }

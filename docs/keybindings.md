@@ -142,6 +142,7 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 | `open_threads` | `Ctrl+T` | `Ctrl+T` | `Ctrl+T` | Open the dedicated Threads view (`All` / `Unread`) |
 | `open_drafts` | `Alt+d` | `Alt+d` | `Alt+d` | Open the dedicated Drafts & Scheduled view (`Drafts` / `Scheduled`) |
 | `open_pinned` | `Alt+p` | `Alt+p` | `Alt+p` | Open the channel Pinned Posts modal (`/pins`, `/pinned`) |
+| `toggle_channel_info` | `Ctrl+Alt+I`, `Alt+i` | `Ctrl+Alt+I`, `Alt+i` | `Ctrl+Alt+I`, `Alt+i` | Toggle the Channel Info & Members modal (`Info`/`Members`/`Files`; `/info`, `/members`) |
 | `toggle_help` | `Ctrl+/`, `F1` | `Ctrl+/`, `F1` | `F1`, `Ctrl+/` | Toggle the keybindings & commands help modal |
 | `prev_channel` | `Alt+Up` | `Alt+k`, `Alt+Up` | `Alt+Up` | Switch to previous channel in sidebar |
 | `next_channel` | `Alt+Down` | `Alt+j`, `Alt+Down` | `Alt+Down` | Switch to next channel in sidebar |

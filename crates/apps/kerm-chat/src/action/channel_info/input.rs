@@ -5,6 +5,10 @@ use kerm_chat_core::channel_info::ChannelInfoTab;
 use kerm_tui::{CommonNavAction, DispatchOutcome, ListPickerAction, handle_filterable_picker_key};
 
 use super::{
+    files::{
+        cycle_channel_file_filter, ensure_channel_files_loaded, jump_to_selected_channel_file_post,
+        open_selected_channel_file, preview_selected_channel_file, save_selected_channel_file,
+    },
     members::{
         SelectedMemberTarget, activate_quick_action, load_next_members_page,
         move_channel_info_selection, selected_member_row_action,
@@ -80,26 +84,58 @@ pub(in crate::action) fn handle_channel_info_key(
         return effects;
     }
     match tab {
-        ChannelInfoTab::Info | ChannelInfoTab::Files => handle_info_tab_key(state, key),
+        ChannelInfoTab::Info => handle_info_tab_key(state, key),
         ChannelInfoTab::Members => handle_members_tab_key(state, key),
+        ChannelInfoTab::Files => handle_files_tab_key(state, key),
     }
 }
 
 fn handle_tab_switch_key(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effect>> {
-    let target = match (key.code, key.modifiers) {
-        (KeyCode::Tab | KeyCode::BackTab | KeyCode::Left | KeyCode::Right, KeyModifiers::NONE)
-        | (KeyCode::BackTab, KeyModifiers::SHIFT) => None,
-        (KeyCode::Char('1'), KeyModifiers::ALT) => Some(ChannelInfoTab::Info),
-        (KeyCode::Char('2'), KeyModifiers::ALT) => Some(ChannelInfoTab::Members),
+    enum TabSwitch {
+        Direct(ChannelInfoTab),
+        Cycle(bool),
+    }
+    let switch = match (key.code, key.modifiers) {
+        (KeyCode::Tab | KeyCode::Right, KeyModifiers::NONE) => TabSwitch::Cycle(true),
+        (KeyCode::BackTab | KeyCode::Left, KeyModifiers::NONE)
+        | (KeyCode::BackTab, KeyModifiers::SHIFT) => TabSwitch::Cycle(false),
+        (KeyCode::Char('1'), KeyModifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Info),
+        (KeyCode::Char('2'), KeyModifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Members),
+        (KeyCode::Char('3'), KeyModifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Files),
         _ => return None,
     };
     if let Overlay::ChannelInfo(modal) = &mut state.overlay {
-        match target {
-            Some(tab) => modal.set_tab(tab),
-            None => modal.toggle_tab(),
+        match switch {
+            TabSwitch::Direct(tab) => modal.set_tab(tab),
+            TabSwitch::Cycle(forward) => modal.cycle_tab(forward),
         }
     }
-    Some(Vec::new())
+    Some(ensure_channel_files_loaded(state))
+}
+
+fn handle_files_tab_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    if key.code == KeyCode::Esc {
+        state.dismiss_overlay();
+        return Vec::new();
+    }
+    if key.modifiers == KeyModifiers::ALT {
+        match key.code {
+            KeyCode::Left => return cycle_channel_file_filter(state, false),
+            KeyCode::Right => return cycle_channel_file_filter(state, true),
+            _ => {}
+        }
+    }
+    if key.modifiers == KeyModifiers::CONTROL {
+        match key.code {
+            KeyCode::Char('o' | 'O') => return open_selected_channel_file(state),
+            KeyCode::Char('g' | 'G') => return jump_to_selected_channel_file_post(state),
+            _ => {}
+        }
+    }
+    if key.modifiers == KeyModifiers::NONE && matches!(key.code, KeyCode::Char('s')) {
+        return save_selected_channel_file(state);
+    }
+    dispatch_tab_nav(state, key, preview_selected_channel_file)
 }
 
 fn handle_info_tab_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {

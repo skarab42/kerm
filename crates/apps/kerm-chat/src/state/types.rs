@@ -87,8 +87,9 @@ pub(crate) struct LayoutRegions {
     pub(crate) search_file_chips: [Rect; 8],
     pub(crate) browse_filter_chips: [Rect; 4],
     pub(crate) browse_hide_joined_toggle: Rect,
-    pub(crate) channel_info_tabs: [Rect; 2],
+    pub(crate) channel_info_tabs: [Rect; 3],
     pub(crate) channel_info_filter: Rect,
+    pub(crate) channel_info_file_chips: [Rect; 8],
 }
 
 /// Visual line range (`start_line..end_line`) of a single rendered post in the wrapped stream.

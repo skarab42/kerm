@@ -1,7 +1,7 @@
 //! TEA effect and action types for the Channel Info & Members panel (`Ctrl+Alt+I`).
 
 use kerm_chat_api::{
-    Subdomain,
+    FileSearchResults, Subdomain,
     models::{
         channel::{ChannelMember, ChannelType},
         user::User,
@@ -35,6 +35,17 @@ pub(crate) struct ChannelInfoTarget {
 pub(crate) struct ChannelInfoOrigin {
     pub(crate) generation: u64,
     pub(crate) channel_id: Uuid,
+}
+
+/// Parameters for [`ChannelInfoEffect::LoadFilesPage`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ChannelFilesLoadParams {
+    pub(crate) target: ChannelInfoTarget,
+    pub(crate) request_id: u64,
+    pub(crate) team_id: Uuid,
+    pub(crate) query: String,
+    pub(crate) page: u32,
+    pub(crate) time_zone_offset: Option<i32>,
 }
 
 /// Asynchronous API effects for the Channel Info & Members panel.
@@ -76,6 +87,7 @@ pub(crate) enum ChannelInfoEffect {
         invite_id: String,
         email: String,
     },
+    LoadFilesPage(ChannelFilesLoadParams),
 }
 
 /// Failure category for [`ChannelInfoAction::Failed`].
@@ -84,6 +96,7 @@ pub(crate) enum ChannelInfoFailureKind {
     Snapshot,
     MembersPage,
     AddMemberSearch { request_id: u64 },
+    FilesPage { request_id: u64 },
     Mutation,
 }
 
@@ -103,6 +116,13 @@ pub(crate) enum ChannelInfoAction {
     AddMemberCandidatesLoaded {
         origin: ChannelInfoOrigin,
         request_id: u64,
+        users: Vec<User>,
+    },
+    FilesPageLoaded {
+        origin: ChannelInfoOrigin,
+        request_id: u64,
+        page: u32,
+        results: Box<FileSearchResults>,
         users: Vec<User>,
     },
     MemberAdded {

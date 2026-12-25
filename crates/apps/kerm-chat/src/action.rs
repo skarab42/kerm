@@ -136,8 +136,8 @@ mod workspace;
 pub(crate) use self::{
     broadcast_confirm::format_broadcast_mentions,
     channel_info::{
-        ChannelInfoAction, ChannelInfoEffect, ChannelInfoFailureKind, ChannelInfoOrigin,
-        ChannelInfoTarget,
+        ChannelFilesLoadParams, ChannelInfoAction, ChannelInfoEffect, ChannelInfoFailureKind,
+        ChannelInfoOrigin, ChannelInfoTarget,
     },
     channel_manage::ChannelLifecycleAction,
     drafts::{DraftClearPolicy, DraftDeleteFailure, flush_active_drafts},

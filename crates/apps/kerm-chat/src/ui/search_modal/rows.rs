@@ -133,7 +133,7 @@ fn build_preview_line(
     Line::from(spans)
 }
 
-fn append_file_item(
+pub(in crate::ui) fn append_file_item(
     out: &mut Vec<Line<'static>>,
     file: &FileInfo,
     (selected, width): (bool, usize),

@@ -9,7 +9,7 @@ use kerm_tui::wrap_index;
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::{ChannelInfoEffect, ChannelInfoTarget};
+use super::{ChannelInfoEffect, ChannelInfoTarget, files::move_files_selection};
 use crate::{
     action::{
         Effect, MediaEffect, category_manage::toggle_channel_favorite,
@@ -67,7 +67,7 @@ pub(in crate::action) fn move_channel_info_selection(
         _ => return Vec::new(),
     };
     match tab {
-        ChannelInfoTab::Info | ChannelInfoTab::Files => {
+        ChannelInfoTab::Info => {
             if let Overlay::ChannelInfo(modal) = &mut state.overlay
                 && let Some(next) = wrap_index(
                     modal.info_selected,
@@ -79,6 +79,7 @@ pub(in crate::action) fn move_channel_info_selection(
             }
             Vec::new()
         }
+        ChannelInfoTab::Files => move_files_selection(state, delta),
         ChannelInfoTab::Members if in_add_mode => {
             if let Overlay::ChannelInfo(modal) = &mut state.overlay
                 && let Some(add) = &mut modal.add_member

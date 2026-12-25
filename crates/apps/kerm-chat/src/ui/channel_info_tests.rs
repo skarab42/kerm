@@ -1,12 +1,12 @@
 //! Deterministic `TestBackend` UI rendering tests for the Channel Info & Members modal.
 
 use kerm_chat_api::models::user::PresenceState;
-use kerm_chat_core::channel_info::ChannelInfoTab;
+use kerm_chat_core::{channel_info::ChannelInfoTab, search::FileTypeFilter};
 use uuid::Uuid;
 
 use crate::{
     action::channel_info_tests::{
-        make_test_user, sample_channel_info_snapshot, setup_channel_info_state,
+        make_test_file, make_test_user, sample_channel_info_snapshot, setup_channel_info_state,
     },
     state::{AddMemberPickerState, AppState, ChannelInfoConfirm, ChannelInfoModalState, Overlay},
     test_helpers::render_app_to_string,
@@ -39,6 +39,7 @@ fn info_tab_renders_metadata_stats_and_quick_actions_at_120x36_and_80x24()
             "# General · Channel Info",
             "Info",
             "Members (3)",
+            "Files (5)",
             "TOPIC",
             "Ship weekly releases",
             "PURPOSE",
@@ -62,6 +63,7 @@ fn info_tab_renders_metadata_stats_and_quick_actions_at_120x36_and_80x24()
         assert!(regions.overlay_modal.width > 0);
         assert!(regions.channel_info_tabs[0].width > 0);
         assert!(regions.channel_info_tabs[1].width > 0);
+        assert!(regions.channel_info_tabs[2].width > 0);
         assert!(regions.overlay_list.height >= 4);
     }
     Ok(())
@@ -155,5 +157,87 @@ fn loading_and_french_locale_render_cleanly() -> Result<(), std::convert::Infall
     ] {
         assert!(text.contains(needle), "missing {needle:?} in fr:\n{text}");
     }
+    Ok(())
+}
+
+#[test]
+fn files_tab_renders_chips_rows_and_limitation_at_120x36_and_80x24()
+-> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = fixture_state(ChannelInfoTab::Files);
+    if let Overlay::ChannelInfo(modal) = &mut state.overlay {
+        modal.files.loaded = true;
+        modal.files.has_limitation = true;
+        modal.files.results = vec![
+            make_test_file(
+                "f1",
+                "roadmap.pdf",
+                "pdf",
+                "application/pdf",
+                Some(Uuid::from_u128(501)),
+            ),
+            make_test_file("f2", "diagram.png", "png", "image/png", None),
+        ];
+    }
+    for (w, h) in [(120, 36), (80, 24)] {
+        let text = render_app_to_string(&state, w, h)?;
+        for needle in [
+            "Files (5)",
+            "All",
+            "Docs",
+            "roadmap.pdf",
+            "[PDF]",
+            "diagram.png",
+            "[PNG]",
+            "History limited by kSuite plan",
+            "Preview",
+            "Open",
+            "Save",
+        ] {
+            assert!(
+                text.contains(needle),
+                "missing {needle:?} in Files tab at {w}x{h}:\n{text}"
+            );
+        }
+        if w >= 120 {
+            assert!(
+                text.contains("Post"),
+                "missing Post hint at {w}x{h}:\n{text}"
+            );
+        }
+        let regions = state.layout.get();
+        assert!(regions.channel_info_file_chips[0].width > 0);
+        assert!(regions.overlay_list.height >= 2);
+    }
+    Ok(())
+}
+
+#[test]
+fn files_tab_renders_loading_empty_and_error_states() -> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = fixture_state(ChannelInfoTab::Files);
+    if let Overlay::ChannelInfo(modal) = &mut state.overlay {
+        modal.files.loading = true;
+    }
+    assert!(render_app_to_string(&state, 80, 24)?.contains("Loading channel files…"));
+
+    if let Overlay::ChannelInfo(modal) = &mut state.overlay {
+        modal.files.loading = false;
+        modal.files.loaded = true;
+        modal.files.filter = FileTypeFilter::All;
+    }
+    assert!(render_app_to_string(&state, 80, 24)?.contains("No files shared in this channel yet."));
+
+    if let Overlay::ChannelInfo(modal) = &mut state.overlay {
+        modal.files.filter = FileTypeFilter::Images;
+    }
+    assert!(
+        render_app_to_string(&state, 80, 24)?.contains("No Images files found in this channel.")
+    );
+
+    if let Overlay::ChannelInfo(modal) = &mut state.overlay {
+        modal.files.error = Some("Server timeout".to_owned());
+    }
+    assert!(render_app_to_string(&state, 80, 24)?.contains("Server timeout"));
     Ok(())
 }
