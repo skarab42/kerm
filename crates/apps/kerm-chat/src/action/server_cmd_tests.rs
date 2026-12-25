@@ -99,6 +99,7 @@ fn workspace_load_filters_tui_colliding_server_commands() -> Result<(), serde_js
         flagged_post_ids: HashSet::new(),
         custom_emojis: Vec::new(),
         server_commands: vec![
+            srv_cmd("giphy", "[query]"),
             srv_cmd("header", "[text]"),
             srv_cmd("theme", ""),
             srv_cmd("keymap", ""),
@@ -123,7 +124,7 @@ fn workspace_load_filters_tui_colliding_server_commands() -> Result<(), serde_js
         .iter()
         .map(|c| c.name.as_str())
         .collect();
-    assert_eq!(names, vec!["header"]);
+    assert_eq!(names, vec!["giphy"]);
     Ok(())
 }
 
@@ -136,7 +137,7 @@ fn submission_routes_server_and_local_quick_commands() -> Result<(), serde_json:
         .ok_or_else(|| serde_json::Error::io(std::io::Error::other("missing server")))?;
     let me_id = state.me.as_ref().map_or_default(|m| m.id);
 
-    let effects = type_and_enter(&mut state, "/header New topic");
+    let effects = type_and_enter(&mut state, "/giphy cats");
     assert_eq!(
         effects,
         vec![Effect::Post(PostEffect::ExecuteCommand(
@@ -146,8 +147,8 @@ fn submission_routes_server_and_local_quick_commands() -> Result<(), serde_json:
                 team_id,
                 channel_id: gen_id,
                 root_id: None,
-                command: "/header New topic".to_owned(),
-                command_name: "/header".to_owned(),
+                command: "/giphy cats".to_owned(),
+                command_name: "/giphy".to_owned(),
             },
         ))]
     );

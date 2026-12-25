@@ -1,5 +1,7 @@
-//! Asynchronous kChat API loaders for channel notification properties, sidebar categories, and
-//! batch read-state mutations.
+//! Asynchronous kChat API loaders for channel notification properties, lifecycle mutations,
+//! sidebar categories, and batch read-state mutations.
+
+mod lifecycle;
 
 use kerm_chat_api::{
     ChatClient, Subdomain,
@@ -11,13 +13,17 @@ use kerm_chat_api::{
 use tracing::info;
 use uuid::Uuid;
 
+pub use self::lifecycle::{
+    archive_channel, create_channel, join_channel, list_public_team_channels, patch_channel,
+    restore_channel, search_channels, update_channel_privacy,
+};
 use super::{LoadError, LoadErrorKind, LoadErrorReason, errors::call_api, log_and_format_error};
 use crate::sidebar::{build_show_unread_section_pref, parse_show_unread_section_pref};
 
-/// Returns `true` when `err` indicates that creating a custom sidebar category was rejected
-/// due to workspace plan quota or permissions (`HTTP 403` / `HTTP 409`).
+/// Returns `true` when `err` indicates that a mutation was rejected due to workspace plan quota
+/// or insufficient permissions (`HTTP 403` / `HTTP 409`).
 #[must_use]
-pub const fn is_category_create_quota_error(err: &LoadError) -> bool {
+pub const fn is_quota_or_forbidden_error(err: &LoadError) -> bool {
     matches!(err.kind, LoadErrorKind::Forbidden)
         || matches!(
             err.reason,
@@ -231,28 +237,28 @@ pub async fn load_channel_stats(
 
 #[cfg(test)]
 mod tests {
-    use super::is_category_create_quota_error;
+    use super::is_quota_or_forbidden_error;
     use crate::loader::{LoadError, LoadErrorKind, LoadErrorReason};
 
     #[test]
-    fn is_category_create_quota_error_matches_forbidden_and_conflict() {
-        assert!(is_category_create_quota_error(&LoadError::new(
+    fn is_quota_or_forbidden_error_matches_forbidden_and_conflict() {
+        assert!(is_quota_or_forbidden_error(&LoadError::new(
             LoadErrorKind::Forbidden,
             LoadErrorReason::Forbidden(None),
         )));
-        assert!(is_category_create_quota_error(&LoadError::other(
+        assert!(is_quota_or_forbidden_error(&LoadError::other(
             LoadErrorReason::Forbidden(Some("quota".to_owned())),
         )));
-        assert!(is_category_create_quota_error(&LoadError::other(
+        assert!(is_quota_or_forbidden_error(&LoadError::other(
             LoadErrorReason::Conflict(Some("limit reached".to_owned())),
         )));
-        assert!(!is_category_create_quota_error(&LoadError::unauthorized(
+        assert!(!is_quota_or_forbidden_error(&LoadError::unauthorized(
             LoadErrorReason::TokenExpired(None),
         )));
-        assert!(!is_category_create_quota_error(&LoadError::other(
+        assert!(!is_quota_or_forbidden_error(&LoadError::other(
             LoadErrorReason::Network,
         )));
-        assert!(!is_category_create_quota_error(&LoadError::other(
+        assert!(!is_quota_or_forbidden_error(&LoadError::other(
             LoadErrorReason::RateLimited,
         )));
     }

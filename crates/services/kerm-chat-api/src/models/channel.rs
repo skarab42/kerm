@@ -1,18 +1,24 @@
 //! Channel, membership, sidebar category, and unread calculation models.
 
 mod category;
+mod lifecycle;
 mod notify_props;
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+pub(crate) use self::lifecycle::SearchChannelsResponse;
 pub use self::{
     category::{
         BatchUpdatedCategory, CategorySorting, ChannelCategoriesResponse, ChannelCategory,
         CreateChannelCategoryRequest, UpdateChannelCategoryRequest,
+    },
+    lifecycle::{
+        CreateChannelRequest, PatchChannelRequest, SearchChannelsRequest,
+        UpdateChannelPrivacyRequest,
     },
     notify_props::{
         ChannelAutoFollowThreads, ChannelIgnoreMentions, ChannelMarkUnread, ChannelNotifyLevel,
@@ -22,7 +28,7 @@ pub use self::{
 use crate::quirks::{empty_array_or_map, null_or_default, optional_uuid};
 
 /// Mattermost/kChat channel kind (`O`, `P`, `D`, `G`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ChannelType {
     /// Public open channel (`"O"`).
     #[serde(rename = "O")]
@@ -39,7 +45,7 @@ pub enum ChannelType {
 }
 
 /// Channel metadata returned by `GET /api/v4/users/me/teams/:teamId/channels`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Channel {
     /// Channel UUID.
     pub id: Uuid,
@@ -74,6 +80,17 @@ pub struct Channel {
     /// Optional creator user UUID.
     #[serde(default, deserialize_with = "optional_uuid")]
     pub creator_id: Option<Uuid>,
+    /// Timestamp (ms) when the channel was archived/soft-deleted (`0` when active).
+    #[serde(default, deserialize_with = "null_or_default")]
+    pub delete_at: u64,
+}
+
+impl Channel {
+    /// Returns `true` when the channel has been archived (`delete_at > 0`).
+    #[must_use]
+    pub const fn is_archived(&self) -> bool {
+        self.delete_at > 0
+    }
 }
 
 /// Per-channel membership snapshot returned by `GET /api/v4/users/me/teams/:teamId/channels/members`.

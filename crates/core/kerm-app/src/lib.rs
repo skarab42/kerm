@@ -37,7 +37,7 @@ pub use emoji::{
     EmojiSearchRank, compare_emoji_rank, format_inline_text, format_multiline_text,
     match_standard_emoji, replace_shortcodes, resolve_shortcode_glyph,
 };
-pub use fuzzy::{FuzzyMatcher, FuzzyQuery};
+pub use fuzzy::{FuzzyMatcher, FuzzyQuery, normalize_char};
 pub use history::InputHistory;
 pub use i18n::{
     FALLBACK_LOCALE, LocaleGuard, SUPPORTED_LOCALES, detect_locale, extract_toml_keys,

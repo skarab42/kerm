@@ -123,13 +123,14 @@ impl AppState {
     }
 
     /// Returns `true` when the main (`in_thread = false`) or thread (`in_thread = true`) composer
-    /// targets a deactivated 1-on-1 DM and must reject outgoing messages.
+    /// targets a deactivated 1-on-1 DM or an unjoined public channel preview and must reject
+    /// outgoing messages.
     #[must_use]
     pub(crate) fn is_composer_read_only(&self, in_thread: bool) -> bool {
         if in_thread {
-            self.is_thread_deactivated_dm()
+            self.is_thread_previewing() || self.is_thread_deactivated_dm()
         } else {
-            self.is_active_channel_deactivated_dm()
+            self.is_previewing_channel() || self.is_active_channel_deactivated_dm()
         }
     }
 
@@ -157,11 +158,21 @@ impl AppState {
         )
     }
 
-    /// Returns Quick Switcher items: all matching channels/DMs first, followed by matching
-    /// cached workspace users who do not yet have an open DM in the sidebar.
+    /// Returns Quick Switcher items: joined channels/DMs first, then unjoined non-archived public
+    /// channels, then cached workspace users without an existing DM.
     #[must_use]
-    pub(crate) fn filtered_switcher_items(&self, raw_query: &str) -> Vec<SwitcherItem<'_>> {
+    pub(crate) fn filtered_switcher_items<'a>(
+        &'a self,
+        raw_query: &str,
+        unjoined_channels: &'a [Channel],
+    ) -> Vec<SwitcherItem<'a>> {
         let me_id = self.me.as_ref().map(|m| m.id);
-        lookup::filtered_switcher_items(&self.channel_entries, &self.users, me_id, raw_query)
+        lookup::filtered_switcher_items(
+            &self.channel_entries,
+            unjoined_channels,
+            &self.users,
+            me_id,
+            raw_query,
+        )
     }
 }

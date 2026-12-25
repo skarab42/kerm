@@ -11,7 +11,10 @@ pub(super) use super::messages_input::maybe_prefetch_older_posts;
 use super::{
     Effect, SessionEffect,
     attach::attach_local_path,
+    browse_channels::handle_browse_query_changed,
     category_crud::paste_category_input,
+    channel_manage::{paste_channel_edit_input, paste_create_channel_input},
+    channel_preview::{exit_channel_preview, guard_preview_mutation},
     composer_input::handle_composer_key,
     dm::{open_dm_picker, paste_dm_picker_input},
     drafts::{close_thread_with_draft_sync, flush_active_drafts, sync_channel_draft},
@@ -27,6 +30,7 @@ use super::{
     schedule_modal::paste_schedule_modal_input,
     search::{open_mentions_modal, open_search_modal, paste_search_input},
     sidebar_input::handle_sidebar_key,
+    switcher::{open_quick_switcher, trigger_switcher_query_search},
     thread::{handle_thread_messages_dismiss, handle_thread_messages_key},
     thread_composer::{
         handle_thread_composer_escape, handle_thread_composer_key, handle_thread_paste,
@@ -36,10 +40,7 @@ use super::{
 };
 use crate::{
     keymap::ChatGlobalAction,
-    state::{
-        AppState, CompletionVisibility, FocusPane, MutedVisibility, Overlay, QuickSwitcherState,
-        Screen,
-    },
+    state::{AppState, CompletionVisibility, FocusPane, MutedVisibility, Overlay, Screen},
 };
 
 pub(super) fn handle_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
@@ -59,7 +60,11 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
     match &mut state.overlay {
         Overlay::QuickSwitcher(sw) => {
             kerm_tui::apply_line_paste(&mut sw.query, text, true);
-            sw.selected = 0;
+            return trigger_switcher_query_search(state);
+        }
+        Overlay::BrowseChannels(modal) => {
+            kerm_tui::apply_line_paste(&mut modal.query, text, true);
+            return handle_browse_query_changed(state);
         }
         Overlay::ReactionPicker(rp) => {
             kerm_tui::apply_line_paste(&mut rp.query, text, true);
@@ -70,6 +75,8 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         Overlay::ScheduleModal(_) => paste_schedule_modal_input(state, text),
         Overlay::RemindPicker(_) => paste_remind_picker_input(state, text),
         Overlay::CategoryInput(_) => paste_category_input(state, text),
+        Overlay::CreateChannel(_) => paste_create_channel_input(state, text),
+        Overlay::ChannelEdit(_) => paste_channel_edit_input(state, text),
         Overlay::None => return handle_pane_paste(state, text),
         Overlay::Help
         | Overlay::ThemePicker(_)
@@ -86,6 +93,8 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         | Overlay::MoveChannel(_)
         | Overlay::SidebarActions(_)
         | Overlay::CategoryDeleteConfirm(_)
+        | Overlay::ChannelArchiveConfirm(_)
+        | Overlay::ChannelPrivacyConfirm(_)
         | Overlay::CategorySort(_)
         | Overlay::CategoryMarkReadConfirm(_)
         | Overlay::RemindersModal(_)
@@ -98,6 +107,13 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
 
 fn handle_pane_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
     state.reconcile_narrow_thread_focus();
+    let preview_blocked = match state.focus {
+        FocusPane::ThreadComposer | FocusPane::ThreadMessages => state.is_thread_previewing(),
+        _ => state.is_previewing_channel(),
+    };
+    if preview_blocked && guard_preview_mutation(state) {
+        return Vec::new();
+    }
     match state.focus {
         FocusPane::Composer => {
             if let Some(path) = parse_dropped_file_path(text) {
@@ -205,10 +221,7 @@ fn dispatch_chat_global(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effec
 fn apply_chat_global_action(state: &mut AppState, action: ChatGlobalAction) -> Vec<Effect> {
     state.keymap.reset_pending();
     match action {
-        ChatGlobalAction::QuickSwitcher => {
-            state.open_overlay(Overlay::QuickSwitcher(QuickSwitcherState::default()));
-            Vec::new()
-        }
+        ChatGlobalAction::QuickSwitcher => open_quick_switcher(state),
         ChatGlobalAction::OpenDmPicker => open_dm_picker(state, None),
         ChatGlobalAction::Search => open_search_modal(state, None),
         ChatGlobalAction::OpenMentions => open_mentions_modal(state),
@@ -325,6 +338,9 @@ fn handle_chat_escape(state: &mut AppState) -> Vec<Effect> {
     }
     if state.thread.is_some() {
         return close_thread_with_draft_sync(state);
+    }
+    if state.is_previewing_channel() {
+        return exit_channel_preview(state);
     }
     Vec::new()
 }

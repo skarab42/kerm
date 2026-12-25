@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::{
     DraftClearPolicy, Effect, PostEffect, SendAttachmentsParams,
     attach::{attach_local_path, clipboard_read_effect},
-    composer_input::begin_edit_latest_own_post,
+    composer_input::{begin_edit_latest_own_post, handle_preview_composer_key},
     composer_submit::submit_composer,
     drafts::{close_thread_with_draft_sync, sync_thread_draft},
     mention_search::{cancel_mention_search_effect, sync_mention_search_effect},
@@ -25,6 +25,9 @@ use crate::{
 
 /// Handles keyboard input when `FocusPane::ThreadComposer` is active.
 pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    if state.is_thread_previewing() {
+        return handle_preview_composer_key(state, key);
+    }
     match state.keymap.composer.dispatch(key) {
         DispatchOutcome::Matched(ChatComposerAction::ClearInput) => {
             state.clear_thread_composer();

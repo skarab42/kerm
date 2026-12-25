@@ -115,6 +115,14 @@ pub(crate) fn command_specs() -> &'static [CommandDef] {
 fn domain_description_key(name: &str) -> &'static str {
     match name {
         "join" => "help_modal.cmd_join",
+        "browse" => "help_modal.cmd_browse",
+        "channel" => "help_modal.cmd_channel",
+        "rename" => "help_modal.cmd_rename",
+        "header" => "help_modal.cmd_header",
+        "purpose" => "help_modal.cmd_purpose",
+        "archive" => "help_modal.cmd_archive",
+        "unarchive" => "help_modal.cmd_unarchive",
+        "privacy" => "help_modal.cmd_privacy",
         "msg" => "help_modal.cmd_msg",
         "meet" => "help_modal.cmd_meet",
         "me" => "help_modal.cmd_me",
@@ -343,8 +351,9 @@ mod tests {
             description: String::new(),
         };
         vec![
-            mk("header", "[text]"),
+            mk("giphy", "[query]"),
             mk("leave", ""),
+            mk("header", "[text]"),
             mk("mute", ""),
             mk("search", "[terms]"),
             mk("theme", ""),
@@ -366,17 +375,17 @@ mod tests {
         };
 
         assert_eq!(
-            complete_slash("/hea", &ctx).first(),
+            complete_slash("/gip", &ctx).first(),
             Some(
-                &super::SlashCompletion::new("/header", "/header ")
-                    .with_meta(Some("[text]".to_owned()), None)
+                &super::SlashCompletion::new("/giphy", "/giphy ")
+                    .with_meta(Some("[query]".to_owned()), None)
             )
         );
         assert_eq!(
             complete_slash("/leav", &ctx).first(),
             Some(&super::SlashCompletion::new("/leave", "/leave"))
         );
-        for cmd in ["/mute", "/search", "/theme"] {
+        for cmd in ["/header", "/mute", "/search", "/theme"] {
             let matches = complete_slash(cmd, &ctx);
             assert_eq!(matches.iter().filter(|c| c.label == cmd).count(), 1);
             assert_eq!(

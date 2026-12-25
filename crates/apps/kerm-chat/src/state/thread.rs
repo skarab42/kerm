@@ -74,8 +74,12 @@ impl AppState {
             completion_visibility: CompletionVisibility::Visible,
             inline_cycle: InlineCycleState::default(),
         }));
-        self.focus = FocusPane::ThreadComposer;
-        self.restore_thread_draft(channel_id, root_post_id);
+        if self.is_channel_previewed(channel_id) {
+            self.focus = FocusPane::ThreadMessages;
+        } else {
+            self.focus = FocusPane::ThreadComposer;
+            self.restore_thread_draft(channel_id, root_post_id);
+        }
         self.sync_composer_focus();
         request_id
     }

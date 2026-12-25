@@ -2,8 +2,10 @@
 
 mod appearance;
 mod broadcast_confirm;
+mod browse_channels;
 mod category_crud;
 mod category_ops;
+mod channel_lifecycle;
 mod channel_notify;
 mod composer;
 mod dm_picker;
@@ -64,8 +66,13 @@ use uuid::Uuid;
 
 pub(crate) use self::{
     broadcast_confirm::{BroadcastConfirmState, BroadcastSendTarget, PendingBroadcastSend},
+    browse_channels::BrowseChannelsModalState,
     category_crud::{CategoryDeleteConfirmState, CategoryInputModalState, CategoryInputMode},
     category_ops::{CategoryMarkReadConfirmState, CategorySortModalState},
+    channel_lifecycle::{
+        ChannelArchiveConfirmState, ChannelEditModalState, ChannelPrivacyConfirmState,
+        CreateChannelField, CreateChannelModalState,
+    },
     channel_notify::ChannelNotifyState,
     dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey, DraftStore},
@@ -79,7 +86,7 @@ pub(crate) use self::{
         DeleteConfirmState, KeymapPickerState, MarkAllReadConfirmState, MediaPreviewContent,
         MediaPreviewState, NotifySettingsState, Overlay, PreviewSource, QuickSwitcherState,
         ReactionPickerState, SearchModalState, SearchTab, StatusPickerState, ThemePickerState,
-        WorkspacePickerState,
+        WorkspacePickerState, clamp_list_index,
     },
     pinned_modal::PinnedModalState,
     post_items_picker::{PostItemAction, PostItemsPickerState, PostPickerItem},
@@ -179,6 +186,9 @@ pub(crate) struct AppState {
     pub(crate) sidebar_rows: Vec<SidebarRow>,
     pub(crate) selected_row: usize,
     pub(crate) active_channel_id: Option<Uuid>,
+    pub(crate) preview_channel: Option<Channel>,
+    pub(crate) preview_return_channel_id: Option<Uuid>,
+    pub(crate) joining_channel_id: Option<Uuid>,
     pub(crate) stream: MessageStreamState,
     pub(crate) posts_request_id: u64,
     pub(crate) older_posts_request_id: u64,
@@ -210,6 +220,8 @@ pub(crate) struct AppState {
     pub(crate) flagged_request_id: u64,
     pub(crate) pinned_modal_request_id: u64,
     pub(crate) dm_search_request_id: u64,
+    pub(crate) browse_channels_gen: u64,
+    pub(crate) switcher_channels_gen: u64,
     pub(crate) auth_backend: AuthBackend,
     pub(crate) help_scroll: u16,
 }

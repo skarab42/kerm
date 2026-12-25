@@ -30,7 +30,7 @@ pub(crate) struct DraftDeleteFailure {
 ///
 /// No-op while editing an existing channel post.
 pub(super) fn sync_channel_draft(state: &mut AppState) -> Vec<Effect> {
-    if state.is_editing_in(false) {
+    if state.is_editing_in(false) || state.is_previewing_channel() {
         return Vec::new();
     }
     let Some(channel_id) = state.active_channel_id else {
@@ -45,7 +45,7 @@ pub(super) fn sync_channel_draft(state: &mut AppState) -> Vec<Effect> {
 ///
 /// No-op while editing an existing thread post.
 pub(super) fn sync_thread_draft(state: &mut AppState) -> Vec<Effect> {
-    if state.is_editing_in(true) {
+    if state.is_editing_in(true) || state.is_thread_previewing() {
         return Vec::new();
     }
     let Some((channel_id, root_id, text)) = state.thread.as_deref().map(|t| {

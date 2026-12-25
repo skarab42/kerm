@@ -1,6 +1,7 @@
 //! Centered `Ctrl+K` Quick Switcher modal overlay rendering.
 
-use kerm_chat_api::models::user::User;
+use kerm_chat_api::models::{channel::Channel, user::User};
+use kerm_chat_core::channel_lifecycle::channel_display_name;
 use kerm_tui::{Theme, list_window};
 use ratatui::{
     Frame,
@@ -47,10 +48,19 @@ fn render_switcher_results(
     state: &AppState,
     sw: &QuickSwitcherState,
 ) {
-    let items = state.filtered_switcher_items(&sw.query);
+    let items = state.filtered_switcher_items(&sw.query, &sw.unjoined_channels);
     if items.is_empty() {
+        let text = if sw.loading_unjoined {
+            format!(
+                "  {} {}",
+                super::spinner_glyph(state.spinner_frame),
+                t!("switcher.loading")
+            )
+        } else {
+            format!("  {}", t!("switcher.empty"))
+        };
         let empty = Line::from(Span::styled(
-            format!("  {}", t!("switcher.empty")),
+            text,
             Style::default().fg(state.theme.text_muted),
         ));
         frame.render_widget(Paragraph::new(empty), area);
@@ -74,6 +84,9 @@ fn render_switcher_results(
                 SwitcherItem::Channel(entry) => {
                     switcher_row_line(state, entry, is_selected, width, &state.theme)
                 }
+                SwitcherItem::UnjoinedChannel(ch) => {
+                    switcher_unjoined_channel_row_line(ch, is_selected, width, &state.theme)
+                }
                 SwitcherItem::NewDm(user) => {
                     switcher_new_dm_row_line(state, user, is_selected, width, &state.theme)
                 }
@@ -81,6 +94,32 @@ fn render_switcher_results(
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn switcher_unjoined_channel_row_line(
+    channel: &Channel,
+    selected: bool,
+    width: usize,
+    theme: &Theme,
+) -> Line<'static> {
+    let marker = if selected { "▸ " } else { "  " };
+    let glyph = channel_kind_glyph(channel.kind);
+    let base_style = if selected {
+        theme.selection_style().add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(theme.text_muted)
+    };
+    let tag = format!("  {}", t!("switcher.join_channel"));
+    let reserved =
+        Span::raw(marker).width() + Span::raw(glyph).width() + 1 + Span::raw(&tag).width();
+    let label = truncate_to_width(
+        &sanitize_terminal_text(channel_display_name(channel)),
+        width.saturating_sub(reserved),
+    );
+    Line::from(vec![
+        Span::styled(format!("{marker}{glyph} {label}"), base_style),
+        Span::styled(tag, Style::default().fg(theme.accent_secondary)),
+    ])
 }
 
 fn switcher_new_dm_row_line(

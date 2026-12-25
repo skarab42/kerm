@@ -55,6 +55,7 @@ fn make_channel(id: u128, kind: ChannelType, name: &str, display_name: &str) -> 
         total_msg_count: 0,
         total_msg_count_root: 0,
         creator_id: None,
+        delete_at: 0,
     }
 }
 
@@ -267,7 +268,7 @@ fn slash_msg_and_quick_switcher_support_self_dm() {
 
     state.open_overlay(Overlay::QuickSwitcher(QuickSwitcherState {
         query: "me".to_owned(),
-        selected: 0,
+        ..QuickSwitcherState::default()
     }));
     let sw_effects = reduce(&mut state, key(KeyCode::Enter));
     assert!(matches!(
@@ -446,9 +447,9 @@ fn quick_switcher_lists_cached_users_as_new_dm_and_creates_channel_on_confirm() 
 
     state.open_overlay(Overlay::QuickSwitcher(QuickSwitcherState {
         query: "bob".to_owned(),
-        selected: 0,
+        ..QuickSwitcherState::default()
     }));
-    assert_eq!(state.filtered_switcher_items("bob").len(), 1);
+    assert_eq!(state.filtered_switcher_items("bob", &[]).len(), 1);
 
     let effects = reduce(&mut state, key(KeyCode::Enter));
     assert_eq!(state.overlay, Overlay::None);

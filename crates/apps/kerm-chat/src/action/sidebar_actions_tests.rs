@@ -198,6 +198,8 @@ fn open_actions_opens_contextual_modal_for_standard_and_virtual_sections()
         modal.actions,
         vec![
             SidebarMenuAction::MarkCategoryRead,
+            SidebarMenuAction::BrowseChannels,
+            SidebarMenuAction::CreateChannel,
             SidebarMenuAction::CreateCategory,
             SidebarMenuAction::ToggleUnreadsSection {
                 currently_enabled: true,
@@ -361,5 +363,104 @@ fn sidebar_actions_mouse_scroll_click_and_outside_dismiss() -> Result<(), Box<dy
         mouse_action(MouseEventKind::Down(MouseButton::Left), 0, 0),
     );
     assert_eq!(state.overlay, Overlay::None);
+    Ok(())
+}
+
+fn run_sidebar_action_on_channel(
+    state: &mut AppState,
+    target_id: Uuid,
+    wanted: SidebarMenuAction,
+) -> Vec<Effect> {
+    state.selected_row = find_row(
+        state,
+        |r| matches!(r, SidebarRow::Channel(e) if e.channel.id == target_id),
+    );
+    let _ = reduce(state, Action::Key(key(KeyCode::Char('a'))));
+    let idx = match &state.overlay {
+        Overlay::SidebarActions(m) => m
+            .actions
+            .iter()
+            .position(|a| *a == wanted)
+            .unwrap_or_else(|| unreachable!("missing action {wanted:?}")),
+        other => unreachable!("expected SidebarActions, got {other:?}"),
+    };
+    if let Overlay::SidebarActions(m) = &mut state.overlay {
+        m.selected = idx;
+    }
+    reduce(state, Action::Key(key(KeyCode::Enter)))
+}
+
+#[test]
+fn sidebar_actions_dispatches_channel_lifecycle_targeting_selected_non_active_channel()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::models::channel::ChannelType;
+    use kerm_chat_core::channel_lifecycle::ChannelEditField;
+
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = setup_state()?;
+    state.active_channel_id = Some(Uuid::from_u128(1));
+    let target_id = Uuid::from_u128(4);
+
+    for (action, field) in [
+        (
+            SidebarMenuAction::RenameChannel,
+            ChannelEditField::DisplayName,
+        ),
+        (
+            SidebarMenuAction::EditChannelHeader,
+            ChannelEditField::Header,
+        ),
+        (
+            SidebarMenuAction::EditChannelPurpose,
+            ChannelEditField::Purpose,
+        ),
+    ] {
+        let _ = run_sidebar_action_on_channel(&mut state, target_id, action);
+        assert!(matches!(
+            &state.overlay,
+            Overlay::ChannelEdit(m) if m.channel_id == target_id && m.field == field
+        ));
+        state.dismiss_overlay();
+    }
+
+    let _ = run_sidebar_action_on_channel(
+        &mut state,
+        target_id,
+        SidebarMenuAction::ConvertChannelPrivacy {
+            target: ChannelType::Private,
+        },
+    );
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelPrivacyConfirm(c) if c.channel_id == target_id
+    ));
+    state.dismiss_overlay();
+
+    let _ = run_sidebar_action_on_channel(&mut state, target_id, SidebarMenuAction::ArchiveChannel);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelArchiveConfirm(c) if c.channel_id == target_id
+    ));
+    Ok(())
+}
+
+#[test]
+fn sidebar_actions_dispatches_browse_and_create_channel() -> Result<(), Box<dyn std::error::Error>>
+{
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = setup_state()?;
+    let target_id = Uuid::from_u128(4);
+
+    let browse_fx =
+        run_sidebar_action_on_channel(&mut state, target_id, SidebarMenuAction::BrowseChannels);
+    assert!(matches!(state.overlay, Overlay::BrowseChannels(_)));
+    assert!(browse_fx.iter().any(|e| matches!(
+        e,
+        Effect::Query(crate::action::QueryEffect::BrowseChannels(_))
+    )));
+    state.dismiss_overlay();
+
+    let _ = run_sidebar_action_on_channel(&mut state, target_id, SidebarMenuAction::CreateChannel);
+    assert!(matches!(state.overlay, Overlay::CreateChannel(_)));
     Ok(())
 }

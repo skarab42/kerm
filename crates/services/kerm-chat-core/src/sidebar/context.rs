@@ -1,10 +1,13 @@
 //! UI-agnostic sidebar row context resolution and contextual action lists.
 
-use kerm_chat_api::models::channel::ChannelCategory;
+use kerm_chat_api::models::channel::{ChannelCategory, ChannelType};
 use uuid::Uuid;
 
 use super::{category_matches_section_id, is_channel_favorited, plan_reorder_category};
-use crate::domain::SidebarRow;
+use crate::{
+    channel_lifecycle::{is_lifecycle_manageable_channel, toggled_channel_privacy},
+    domain::SidebarRow,
+};
 
 /// Semantic context of the currently highlighted [`SidebarRow`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,6 +16,8 @@ pub enum SidebarRowContext {
     Channel {
         /// Channel identifier.
         id: Uuid,
+        /// Channel type (`Public`, `Private`, `Direct`, `Group`).
+        kind: ChannelType,
         /// `true` when the channel belongs to the `favorites` category.
         favorited: bool,
         /// `true` when the channel (or its parent category) is muted.
@@ -71,6 +76,23 @@ pub enum SidebarMenuAction {
     },
     /// Open per-channel notification preferences.
     ChannelNotifications,
+    /// Open the workspace channel browser modal (`/browse`).
+    BrowseChannels,
+    /// Open the Create Channel modal (`/channel create`).
+    CreateChannel,
+    /// Rename the selected public or private channel.
+    RenameChannel,
+    /// Edit the selected public or private channel's header/topic.
+    EditChannelHeader,
+    /// Edit the selected public or private channel's purpose.
+    EditChannelPurpose,
+    /// Convert the selected channel between public and private.
+    ConvertChannelPrivacy {
+        /// Target channel visibility (`Private` or `Public`).
+        target: ChannelType,
+    },
+    /// Archive the selected public or private channel.
+    ArchiveChannel,
     /// Rename the selected custom category.
     RenameCategory,
     /// Choose the sorting mode for the selected category.
@@ -106,6 +128,7 @@ pub fn resolve_sidebar_row_context(
     match row? {
         SidebarRow::Channel(entry) => Some(SidebarRowContext::Channel {
             id: entry.channel.id,
+            kind: entry.channel.kind,
             favorited: is_channel_favorited(entry.channel.id, categories),
             muted: entry.muted,
         }),
@@ -164,18 +187,11 @@ pub fn available_sidebar_actions(
 ) -> Vec<SidebarMenuAction> {
     match ctx {
         SidebarRowContext::Channel {
-            favorited, muted, ..
-        } => vec![
-            SidebarMenuAction::MoveChannel,
-            SidebarMenuAction::ToggleFavorite {
-                currently_favorited: *favorited,
-            },
-            SidebarMenuAction::ToggleMute {
-                currently_muted: *muted,
-            },
-            SidebarMenuAction::ChannelNotifications,
-            SidebarMenuAction::CreateCategory,
-        ],
+            kind,
+            favorited,
+            muted,
+            ..
+        } => channel_actions(*kind, *favorited, *muted),
         SidebarRowContext::CustomCategory {
             muted,
             can_move_up,
@@ -194,6 +210,8 @@ pub fn available_sidebar_actions(
         } => category_actions(None, *can_move_up, *can_move_down, show_unread_section),
         SidebarRowContext::VirtualSection { .. } => vec![
             SidebarMenuAction::MarkCategoryRead,
+            SidebarMenuAction::BrowseChannels,
+            SidebarMenuAction::CreateChannel,
             SidebarMenuAction::CreateCategory,
             SidebarMenuAction::ToggleUnreadsSection {
                 currently_enabled: show_unread_section,
@@ -205,13 +223,38 @@ pub fn available_sidebar_actions(
     }
 }
 
+fn channel_actions(kind: ChannelType, favorited: bool, muted: bool) -> Vec<SidebarMenuAction> {
+    let mut actions = Vec::with_capacity(12);
+    actions.push(SidebarMenuAction::MoveChannel);
+    actions.push(SidebarMenuAction::ToggleFavorite {
+        currently_favorited: favorited,
+    });
+    actions.push(SidebarMenuAction::ToggleMute {
+        currently_muted: muted,
+    });
+    actions.push(SidebarMenuAction::ChannelNotifications);
+    if is_lifecycle_manageable_channel(kind) {
+        actions.push(SidebarMenuAction::RenameChannel);
+        actions.push(SidebarMenuAction::EditChannelHeader);
+        actions.push(SidebarMenuAction::EditChannelPurpose);
+        if let Some(target) = toggled_channel_privacy(kind) {
+            actions.push(SidebarMenuAction::ConvertChannelPrivacy { target });
+        }
+        actions.push(SidebarMenuAction::ArchiveChannel);
+    }
+    actions.push(SidebarMenuAction::BrowseChannels);
+    actions.push(SidebarMenuAction::CreateChannel);
+    actions.push(SidebarMenuAction::CreateCategory);
+    actions
+}
+
 fn category_actions(
     custom_muted: Option<bool>,
     can_move_up: bool,
     can_move_down: bool,
     show_unread_section: bool,
 ) -> Vec<SidebarMenuAction> {
-    let mut actions = Vec::with_capacity(9);
+    let mut actions = Vec::with_capacity(11);
     if custom_muted.is_some() {
         actions.push(SidebarMenuAction::RenameCategory);
     }
@@ -229,6 +272,8 @@ fn category_actions(
     if custom_muted.is_some() {
         actions.push(SidebarMenuAction::DeleteCategory);
     }
+    actions.push(SidebarMenuAction::BrowseChannels);
+    actions.push(SidebarMenuAction::CreateChannel);
     actions.push(SidebarMenuAction::CreateCategory);
     actions.push(SidebarMenuAction::ToggleUnreadsSection {
         currently_enabled: show_unread_section,
@@ -326,6 +371,7 @@ mod tests {
             ),
             Some(SidebarRowContext::Channel {
                 id: fav_entry.channel.id,
+                kind: ChannelType::Public,
                 favorited: true,
                 muted: false,
             })
@@ -338,6 +384,7 @@ mod tests {
             ),
             Some(SidebarRowContext::Channel {
                 id: muted_entry.channel.id,
+                kind: ChannelType::Public,
                 favorited: false,
                 muted: true,
             })
@@ -436,13 +483,14 @@ mod tests {
 
     #[test]
     fn available_sidebar_actions_matches_channel_and_virtual_contexts() {
-        let ch_ctx = SidebarRowContext::Channel {
+        let public_ctx = SidebarRowContext::Channel {
             id: Uuid::from_u128(1),
+            kind: ChannelType::Public,
             favorited: true,
             muted: false,
         };
         assert_eq!(
-            available_sidebar_actions(&ch_ctx, false),
+            available_sidebar_actions(&public_ctx, false),
             vec![
                 SidebarMenuAction::MoveChannel,
                 SidebarMenuAction::ToggleFavorite {
@@ -452,10 +500,22 @@ mod tests {
                     currently_muted: false,
                 },
                 SidebarMenuAction::ChannelNotifications,
+                SidebarMenuAction::RenameChannel,
+                SidebarMenuAction::EditChannelHeader,
+                SidebarMenuAction::EditChannelPurpose,
+                SidebarMenuAction::ConvertChannelPrivacy {
+                    target: ChannelType::Private,
+                },
+                SidebarMenuAction::ArchiveChannel,
+                SidebarMenuAction::BrowseChannels,
+                SidebarMenuAction::CreateChannel,
                 SidebarMenuAction::CreateCategory,
             ]
         );
+    }
 
+    #[test]
+    fn available_sidebar_actions_handles_virtual_and_empty_rows() {
         let virt_ctx = SidebarRowContext::VirtualSection {
             section_id: SECTION_UNREADS.to_owned(),
         };
@@ -463,6 +523,8 @@ mod tests {
             available_sidebar_actions(&virt_ctx, true),
             vec![
                 SidebarMenuAction::MarkCategoryRead,
+                SidebarMenuAction::BrowseChannels,
+                SidebarMenuAction::CreateChannel,
                 SidebarMenuAction::CreateCategory,
                 SidebarMenuAction::ToggleUnreadsSection {
                     currently_enabled: true,
@@ -479,6 +541,44 @@ mod tests {
         ] {
             assert_eq!(available_sidebar_actions(&empty_ctx, false), Vec::new());
         }
+    }
+
+    #[test]
+    fn available_sidebar_actions_handles_private_and_dm_channels() {
+        let private_ctx = SidebarRowContext::Channel {
+            id: Uuid::from_u128(2),
+            kind: ChannelType::Private,
+            favorited: false,
+            muted: true,
+        };
+        assert!(available_sidebar_actions(&private_ctx, false).contains(
+            &SidebarMenuAction::ConvertChannelPrivacy {
+                target: ChannelType::Public,
+            }
+        ));
+
+        let dm_ctx = SidebarRowContext::Channel {
+            id: Uuid::from_u128(3),
+            kind: ChannelType::Direct,
+            favorited: false,
+            muted: false,
+        };
+        assert_eq!(
+            available_sidebar_actions(&dm_ctx, false),
+            vec![
+                SidebarMenuAction::MoveChannel,
+                SidebarMenuAction::ToggleFavorite {
+                    currently_favorited: false,
+                },
+                SidebarMenuAction::ToggleMute {
+                    currently_muted: false,
+                },
+                SidebarMenuAction::ChannelNotifications,
+                SidebarMenuAction::BrowseChannels,
+                SidebarMenuAction::CreateChannel,
+                SidebarMenuAction::CreateCategory,
+            ]
+        );
     }
 
     #[test]
@@ -501,6 +601,8 @@ mod tests {
                 SidebarMenuAction::ReorderCategoryUp,
                 SidebarMenuAction::ReorderCategoryDown,
                 SidebarMenuAction::DeleteCategory,
+                SidebarMenuAction::BrowseChannels,
+                SidebarMenuAction::CreateChannel,
                 SidebarMenuAction::CreateCategory,
                 SidebarMenuAction::ToggleUnreadsSection {
                     currently_enabled: false,
@@ -537,6 +639,8 @@ mod tests {
                 SidebarMenuAction::SortCategory,
                 SidebarMenuAction::MarkCategoryRead,
                 SidebarMenuAction::ReorderCategoryDown,
+                SidebarMenuAction::BrowseChannels,
+                SidebarMenuAction::CreateChannel,
                 SidebarMenuAction::CreateCategory,
                 SidebarMenuAction::ToggleUnreadsSection {
                     currently_enabled: true,
@@ -555,6 +659,8 @@ mod tests {
                 SidebarMenuAction::SortCategory,
                 SidebarMenuAction::MarkCategoryRead,
                 SidebarMenuAction::ReorderCategoryUp,
+                SidebarMenuAction::BrowseChannels,
+                SidebarMenuAction::CreateChannel,
                 SidebarMenuAction::CreateCategory,
                 SidebarMenuAction::ToggleUnreadsSection {
                     currently_enabled: false,

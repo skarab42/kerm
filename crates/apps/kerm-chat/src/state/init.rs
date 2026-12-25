@@ -116,6 +116,9 @@ impl AppState {
             sidebar_rows: Vec::new(),
             selected_row: 0,
             active_channel_id: None,
+            preview_channel: None,
+            preview_return_channel_id: None,
+            joining_channel_id: None,
             stream: MessageStreamState::default(),
             posts_request_id: 0,
             older_posts_request_id: 0,
@@ -146,6 +149,8 @@ impl AppState {
             flagged_request_id: 0,
             pinned_modal_request_id: 0,
             dm_search_request_id: 0,
+            browse_channels_gen: 0,
+            switcher_channels_gen: 0,
             auth_backend: AuthBackend::Auto,
             help_scroll: 0,
         }

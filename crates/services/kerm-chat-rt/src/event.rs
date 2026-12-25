@@ -115,6 +115,9 @@ pub const EVENT_SCHEDULED_POST_UPDATED: &str = "scheduled_post_updated";
 /// Normalized Pusher event name for scheduled post deletion.
 pub const EVENT_SCHEDULED_POST_DELETED: &str = "scheduled_post_deleted";
 
+/// Normalized Pusher event name for a restored (unarchived) channel.
+pub const EVENT_CHANNEL_RESTORED: &str = "channel_restored";
+
 /// Normalized Pusher event name for a newly added workspace custom emoji.
 pub const EVENT_EMOJI_ADDED: &str = "emoji_added";
 
@@ -155,6 +158,7 @@ const POST_EVENTS: &[&str] = &[
 const CHANNEL_EVENTS: &[&str] = &[
     "channel_created",
     "channel_deleted",
+    EVENT_CHANNEL_RESTORED,
     "channel_updated",
     "channel_converted",
     "channel_viewed",

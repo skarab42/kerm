@@ -1,7 +1,10 @@
 //! Shared navigation key dispatch for non-filterable list modals (`/reminders`, `/pins`).
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use kerm_tui::{CommonNavAction, DispatchOutcome};
+use kerm_tui::{CommonModalAction, CommonNavAction, DispatchOutcome};
+
+use super::PickerConfirmFn;
+use crate::{action::Effect, state::AppState};
 
 /// Common navigation outcome for non-filterable list modals (`/reminders`, `/pins`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,5 +42,32 @@ pub(crate) fn dispatch_list_modal_nav(
             DispatchOutcome::Matched(CommonNavAction::Cancel) => ListModalNav::Dismiss,
             _ => ListModalNav::Unhandled,
         },
+    }
+}
+
+/// Dispatches standard `Enter`/`y`/`Y` (confirm) and `Esc`/`q`/`n`/`N` (cancel) confirmation keys.
+pub(in crate::action) fn dispatch_yes_no_confirm(
+    state: &mut AppState,
+    key: KeyEvent,
+    on_confirm: PickerConfirmFn,
+) -> Vec<Effect> {
+    match state.keymap.common.nav.dispatch(key) {
+        DispatchOutcome::Matched(CommonNavAction::Confirm) => return on_confirm(state),
+        DispatchOutcome::Matched(CommonNavAction::Cancel) => {
+            state.dismiss_overlay();
+            return Vec::new();
+        }
+        DispatchOutcome::Pending(_) => return Vec::new(),
+        _ => {}
+    }
+    match state.keymap.common.modal.dispatch(key) {
+        DispatchOutcome::Matched(CommonModalAction::ConfirmYes) => on_confirm(state),
+        DispatchOutcome::Matched(CommonModalAction::ConfirmNo) => {
+            state.dismiss_overlay();
+            Vec::new()
+        }
+        DispatchOutcome::Pending(_) | DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {
+            Vec::new()
+        }
     }
 }

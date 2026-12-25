@@ -107,7 +107,7 @@ pub(super) fn handle_thread_loaded(state: &mut AppState, page: LoadedThreadPage)
         return Vec::new();
     }
     let mut effects = maybe_paginate_pending_thread_select(state);
-    if is_older {
+    if is_older || state.is_thread_previewing() {
         return effects;
     }
     if state.mark_thread_read_local(root_post_id)

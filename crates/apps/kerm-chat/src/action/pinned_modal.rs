@@ -229,6 +229,11 @@ pub(super) fn jump_to_selected_pinned_post(state: &mut AppState) -> Vec<Effect> 
 
 /// Optimistically unpins the currently highlighted post from the modal and channel/thread buffers.
 pub(super) fn unpin_selected_pinned_post(state: &mut AppState) -> Vec<Effect> {
+    if matches!(&state.overlay, Overlay::PinnedPosts(modal) if state.is_channel_previewed(modal.channel_id))
+        && super::channel_preview::guard_preview_mutation(state)
+    {
+        return Vec::new();
+    }
     let Some(subdomain) = state.active_server().map(|s| s.name.clone()) else {
         return Vec::new();
     };

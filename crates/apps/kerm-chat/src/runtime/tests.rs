@@ -111,6 +111,8 @@ pub(super) fn test_runtime_context(
         pin_tasks: SerializedWriteQueue::new(),
         category_tasks: SerializedWriteQueue::new(),
         mention_search_task: None,
+        browse_channels_task: None,
+        switcher_channels_task: None,
         fake_io: true,
     };
     Ok((dir, ctx))

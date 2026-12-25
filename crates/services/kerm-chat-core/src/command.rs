@@ -48,11 +48,54 @@ pub enum UnreadsArg {
     Usage,
 }
 
+/// Parsed subcommand for `/channel <create|privacy|archive|unarchive>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelCommand {
+    /// `/channel create` — open the interactive Create Channel modal.
+    Create,
+    /// `/channel privacy` — toggle public ↔ private privacy on the active channel.
+    Privacy,
+    /// `/channel archive` — archive the active channel after confirmation.
+    Archive,
+    /// `/channel unarchive` — open the channel browser on the Archived tab to restore a channel.
+    Unarchive,
+    /// Missing or unrecognized subcommand: display usage error.
+    Usage,
+}
+
+/// Parses arguments following `/channel`.
+#[must_use]
+pub fn parse_channel_args(raw: &str) -> ChannelCommand {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "create" => ChannelCommand::Create,
+        "privacy" => ChannelCommand::Privacy,
+        "archive" => ChannelCommand::Archive,
+        "unarchive" => ChannelCommand::Unarchive,
+        _ => ChannelCommand::Usage,
+    }
+}
+
 /// Supported UI-agnostic domain chat slash commands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SlashCommand {
     /// `/join <channel>` — jump to a channel in the active workspace.
     Join(Option<String>),
+    /// `/browse` (alias `/channels`) — open the workspace channel browser modal.
+    Browse,
+    /// `/channel <create|privacy|archive|unarchive>` — manage channels.
+    Channel(ChannelCommand),
+    /// `/rename [name]` — open the rename modal or rename the active channel directly.
+    Rename(Option<String>),
+    /// `/header [text]` — open the header modal or update the active channel's header directly.
+    Header(Option<String>),
+    /// `/purpose [text]` — open the purpose modal or update the active channel's purpose directly.
+    Purpose(Option<String>),
+    /// `/archive` — archive the active channel after confirmation.
+    Archive,
+    /// `/unarchive [query]` — browse archived channels (optionally prefiltered) to restore one.
+    Unarchive(Option<String>),
+    /// `/privacy` — convert the active channel between public and private after confirmation.
+    Privacy,
     /// `/msg [user] [text]` — open the DM user picker or open/create a DM and optionally send `text`.
     Msg {
         /// Optional target username or display query.
@@ -119,7 +162,12 @@ impl SlashCommand {
     pub const fn is_persistable(&self) -> bool {
         !matches!(
             self,
-            Self::Me(_) | Self::Msg { text: Some(_), .. } | Self::Schedule(Some(_))
+            Self::Me(_)
+                | Self::Msg { text: Some(_), .. }
+                | Self::Schedule(Some(_))
+                | Self::Rename(Some(_))
+                | Self::Header(Some(_))
+                | Self::Purpose(Some(_))
         )
     }
 }
@@ -149,41 +197,55 @@ pub fn parse_input(raw: &str) -> ParsedInput {
             }
             ParsedInput::UnknownCommand(cmd)
         }
-        SlashInput::Command { canonical, args } => {
-            let opt_arg = non_empty(args);
-            let command = match canonical {
-                "join" => SlashCommand::Join(opt_arg),
-                "msg" => parse_msg_args(args),
-                "meet" => SlashCommand::Meet(opt_arg),
-                "me" => SlashCommand::Me(opt_arg),
-                "mute" => SlashCommand::Mute(opt_arg),
-                "unmute" => SlashCommand::Unmute(opt_arg),
-                "fav" => SlashCommand::Favorite(opt_arg),
-                "category" => SlashCommand::Category(parse_category_args(args)),
-                "unreads" => SlashCommand::Unreads(parse_unreads_arg(args)),
-                "search" => SlashCommand::Search(opt_arg),
-                "mentions" => SlashCommand::Mentions,
-                "saved" => SlashCommand::Saved,
-                "pin" => SlashCommand::Pin,
-                "pins" => SlashCommand::Pins,
-                "reminders" => SlashCommand::Reminders,
-                "threads" => SlashCommand::Threads(opt_arg),
-                "drafts" => SlashCommand::Drafts(opt_arg),
-                "schedule" => SlashCommand::Schedule(opt_arg),
-                "attach" => SlashCommand::Attach(opt_arg),
-                "ws" => SlashCommand::Workspace(opt_arg),
-                "notify" => SlashCommand::Notify(opt_arg),
-                "update" => SlashCommand::Update(opt_arg),
-                "status" => SlashCommand::Status(opt_arg),
-                "clear" => SlashCommand::Clear,
-                "help" => SlashCommand::Help,
-                "logout" => SlashCommand::Logout,
-                "quit" => SlashCommand::Quit,
-                _ => return ParsedInput::UnknownCommand(format!("/{canonical}")),
-            };
-            ParsedInput::Command(command)
-        }
+        SlashInput::Command { canonical, args } => parse_canonical_command(canonical, args)
+            .map_or_else(
+                || ParsedInput::UnknownCommand(format!("/{canonical}")),
+                ParsedInput::Command,
+            ),
     }
+}
+
+fn parse_canonical_command(canonical: &str, args: &str) -> Option<SlashCommand> {
+    let opt_arg = non_empty(args);
+    let command = match canonical {
+        "join" => SlashCommand::Join(opt_arg),
+        "browse" => SlashCommand::Browse,
+        "channel" => SlashCommand::Channel(parse_channel_args(args)),
+        "rename" => SlashCommand::Rename(opt_arg),
+        "header" => SlashCommand::Header(opt_arg),
+        "purpose" => SlashCommand::Purpose(opt_arg),
+        "archive" => SlashCommand::Archive,
+        "unarchive" => SlashCommand::Unarchive(opt_arg),
+        "privacy" => SlashCommand::Privacy,
+        "msg" => parse_msg_args(args),
+        "meet" => SlashCommand::Meet(opt_arg),
+        "me" => SlashCommand::Me(opt_arg),
+        "mute" => SlashCommand::Mute(opt_arg),
+        "unmute" => SlashCommand::Unmute(opt_arg),
+        "fav" => SlashCommand::Favorite(opt_arg),
+        "category" => SlashCommand::Category(parse_category_args(args)),
+        "unreads" => SlashCommand::Unreads(parse_unreads_arg(args)),
+        "search" => SlashCommand::Search(opt_arg),
+        "mentions" => SlashCommand::Mentions,
+        "saved" => SlashCommand::Saved,
+        "pin" => SlashCommand::Pin,
+        "pins" => SlashCommand::Pins,
+        "reminders" => SlashCommand::Reminders,
+        "threads" => SlashCommand::Threads(opt_arg),
+        "drafts" => SlashCommand::Drafts(opt_arg),
+        "schedule" => SlashCommand::Schedule(opt_arg),
+        "attach" => SlashCommand::Attach(opt_arg),
+        "ws" => SlashCommand::Workspace(opt_arg),
+        "notify" => SlashCommand::Notify(opt_arg),
+        "update" => SlashCommand::Update(opt_arg),
+        "status" => SlashCommand::Status(opt_arg),
+        "clear" => SlashCommand::Clear,
+        "help" => SlashCommand::Help,
+        "logout" => SlashCommand::Logout,
+        "quit" => SlashCommand::Quit,
+        _ => return None,
+    };
+    Some(command)
 }
 
 fn non_empty(input: &str) -> Option<String> {
@@ -437,5 +499,125 @@ mod tests {
             ParsedInput::Command(SlashCommand::Mentions)
         );
         assert!(super::is_persistable_command("/mentions"));
+    }
+
+    #[test]
+    fn parses_browse_command_and_alias_and_marks_them_persistable() {
+        assert_eq!(
+            parse_input("/browse"),
+            ParsedInput::Command(SlashCommand::Browse)
+        );
+        assert_eq!(
+            parse_input("  /BROWSE  "),
+            ParsedInput::Command(SlashCommand::Browse)
+        );
+        assert_eq!(
+            parse_input("/channels"),
+            ParsedInput::Command(SlashCommand::Browse)
+        );
+        assert_eq!(
+            parse_input("  /CHANNELS  "),
+            ParsedInput::Command(SlashCommand::Browse)
+        );
+        assert!(super::is_persistable_command("/browse"));
+        assert!(super::is_persistable_command("/channels"));
+    }
+
+    #[test]
+    fn parses_channel_lifecycle_commands_and_enforces_persistability() {
+        assert_eq!(
+            parse_input("/channel create"),
+            ParsedInput::Command(SlashCommand::Channel(super::ChannelCommand::Create))
+        );
+        assert_eq!(
+            parse_input("  /CHANNEL   CREATE  "),
+            ParsedInput::Command(SlashCommand::Channel(super::ChannelCommand::Create))
+        );
+        assert_eq!(
+            parse_input("/channel"),
+            ParsedInput::Command(SlashCommand::Channel(super::ChannelCommand::Usage))
+        );
+        assert_eq!(
+            parse_input("/channel unknown"),
+            ParsedInput::Command(SlashCommand::Channel(super::ChannelCommand::Usage))
+        );
+        assert_eq!(
+            parse_input("/rename"),
+            ParsedInput::Command(SlashCommand::Rename(None))
+        );
+        assert_eq!(
+            parse_input("/rename Platform Ops"),
+            ParsedInput::Command(SlashCommand::Rename(Some("Platform Ops".to_owned())))
+        );
+        assert_eq!(
+            parse_input("/header"),
+            ParsedInput::Command(SlashCommand::Header(None))
+        );
+        assert_eq!(
+            parse_input("/header Deploy freeze until Monday"),
+            ParsedInput::Command(SlashCommand::Header(Some(
+                "Deploy freeze until Monday".to_owned()
+            )))
+        );
+        assert_eq!(
+            parse_input("/purpose"),
+            ParsedInput::Command(SlashCommand::Purpose(None))
+        );
+        assert_eq!(
+            parse_input("/purpose Incident triage"),
+            ParsedInput::Command(SlashCommand::Purpose(Some("Incident triage".to_owned())))
+        );
+
+        assert!(super::is_persistable_command("/channel create"));
+        assert!(super::is_persistable_command("/rename"));
+        assert!(super::is_persistable_command("/header"));
+        assert!(super::is_persistable_command("/purpose"));
+        assert!(!super::is_persistable_command("/rename Secret Project"));
+        assert!(!super::is_persistable_command("/header Secret topic"));
+        assert!(!super::is_persistable_command("/purpose Secret purpose"));
+    }
+
+    #[test]
+    fn parses_archive_unarchive_and_privacy_commands() {
+        assert_eq!(
+            parse_input("/channel privacy"),
+            ParsedInput::Command(SlashCommand::Channel(super::ChannelCommand::Privacy))
+        );
+        assert_eq!(
+            parse_input("  /CHANNEL  ARCHIVE "),
+            ParsedInput::Command(SlashCommand::Channel(super::ChannelCommand::Archive))
+        );
+        assert_eq!(
+            parse_input("/channel unarchive"),
+            ParsedInput::Command(SlashCommand::Channel(super::ChannelCommand::Unarchive))
+        );
+        assert_eq!(
+            parse_input("/archive"),
+            ParsedInput::Command(SlashCommand::Archive)
+        );
+        assert_eq!(
+            parse_input("/unarchive"),
+            ParsedInput::Command(SlashCommand::Unarchive(None))
+        );
+        assert_eq!(
+            parse_input("/unarchive legacy"),
+            ParsedInput::Command(SlashCommand::Unarchive(Some("legacy".to_owned())))
+        );
+        assert_eq!(
+            parse_input("/privacy"),
+            ParsedInput::Command(SlashCommand::Privacy)
+        );
+
+        for cmd in [
+            "/channel privacy",
+            "/channel archive",
+            "/channel unarchive",
+            "/archive",
+            "/unarchive",
+            "/unarchive legacy",
+            "/privacy",
+        ] {
+            assert!(super::is_persistable_command(cmd), "{cmd} should persist");
+        }
     }
 }

@@ -209,3 +209,76 @@ fn help_modal_includes_sidebar_open_actions_and_fits_80x24_in_en_and_fr()
     }
     Ok(())
 }
+
+#[test]
+fn sidebar_actions_modal_renders_lifecycle_entries_for_public_channel()
+-> Result<(), std::convert::Infallible> {
+    use kerm_chat_api::models::channel::ChannelType;
+    use kerm_chat_core::sidebar::{SidebarRowContext, available_sidebar_actions};
+
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let public_actions = available_sidebar_actions(
+        &SidebarRowContext::Channel {
+            id: uuid::Uuid::from_u128(1),
+            kind: ChannelType::Public,
+            favorited: false,
+            muted: false,
+        },
+        false,
+    );
+    let pub_state = state_with_actions_modal("general", public_actions, KeymapPreset::Default);
+    for (w, h) in [(80, 24), (120, 36)] {
+        let text = render_app_to_string(&pub_state, w, h)?;
+        for needle in [
+            "Rename channel…",
+            "Edit channel header…",
+            "Edit channel purpose…",
+            "Convert to private…",
+            "Archive channel…",
+            "Browse channels…",
+            "Create channel…",
+        ] {
+            assert!(
+                text.contains(needle),
+                "missing {needle:?} on public row at {w}x{h}:\n{text}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn sidebar_actions_modal_renders_lifecycle_entries_for_private_and_dm()
+-> Result<(), std::convert::Infallible> {
+    use kerm_chat_api::models::channel::ChannelType;
+    use kerm_chat_core::sidebar::{SidebarRowContext, available_sidebar_actions};
+
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let private_actions = available_sidebar_actions(
+        &SidebarRowContext::Channel {
+            id: uuid::Uuid::from_u128(2),
+            kind: ChannelType::Private,
+            favorited: false,
+            muted: false,
+        },
+        false,
+    );
+    let priv_state = state_with_actions_modal("secret", private_actions, KeymapPreset::Default);
+    let priv_text = render_app_to_string(&priv_state, 120, 36)?;
+    assert!(priv_text.contains("Convert to public…"), "{priv_text}");
+
+    let dm_actions = available_sidebar_actions(
+        &SidebarRowContext::Channel {
+            id: uuid::Uuid::from_u128(3),
+            kind: ChannelType::Direct,
+            favorited: false,
+            muted: false,
+        },
+        false,
+    );
+    let dm_state = state_with_actions_modal("alice", dm_actions, KeymapPreset::Default);
+    let dm_text = render_app_to_string(&dm_state, 80, 24)?;
+    assert!(dm_text.contains("Browse channels…") && dm_text.contains("Create channel…"));
+    assert!(!dm_text.contains("Rename channel…") && !dm_text.contains("Archive channel…"));
+    Ok(())
+}

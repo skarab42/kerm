@@ -36,7 +36,12 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
         return;
     };
 
-    let composer_height = kerm_tui::composer_height(&thread.composer);
+    let previewing = state.is_thread_previewing();
+    let composer_height = if previewing {
+        2
+    } else {
+        kerm_tui::composer_height(&thread.composer)
+    };
 
     // Fixed 1-line transient slot mirrors the main chat column so both composer dividers stay
     // horizontally aligned across the split and entering edit mode never shifts the stream.
@@ -47,7 +52,7 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
             Constraint::Min(4),                  // root post + reply stream
             Constraint::Length(1), // fixed transient slot (editing / attachments / typing)
             Constraint::Length(1), // focus rule above thread composer
-            Constraint::Length(composer_height), // dedicated thread reply composer
+            Constraint::Length(composer_height), // dedicated thread reply composer or preview banner
         ])
         .split(area);
 
@@ -55,20 +60,27 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
     render_stream(frame, sections[1], state, thread);
     render_header(frame, sections[0], state, thread, is_narrow);
     let composer_focused = state.is_thread_composer_focused();
-    let completions =
-        if composer_focused && thread.completion_visibility == CompletionVisibility::Visible {
-            state.completions_for(true)
-        } else {
-            Vec::new()
-        };
+    let completions = if !previewing
+        && composer_focused
+        && thread.completion_visibility == CompletionVisibility::Visible
+    {
+        state.completions_for(true)
+    } else {
+        Vec::new()
+    };
 
     let overlay_bottom = render_thread_slot(frame, sections[2], state, thread, &completions);
     if is_narrow {
         render_banner_if_present(frame, sections[1], sections[2], overlay_bottom, state);
     }
 
-    render_composer_divider(frame, sections[3], state, true, composer_focused);
-    render_composer(frame, sections[4], state, thread, &completions);
+    if previewing {
+        kerm_tui::render_horizontal_divider(frame, sections[3], &state.theme, composer_focused);
+        super::messages_header::render_preview_banner(frame, sections[4], state, composer_focused);
+    } else {
+        render_composer_divider(frame, sections[3], state, true, composer_focused);
+        render_composer(frame, sections[4], state, thread, &completions);
+    }
 }
 
 fn render_thread_slot(

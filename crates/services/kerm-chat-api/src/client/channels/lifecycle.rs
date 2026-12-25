@@ -1,0 +1,183 @@
+//! Channel lifecycle endpoints on [`ChatClient`] (create, browse/search, join, patch, archive,
+//! restore, privacy conversion).
+
+use uuid::Uuid;
+
+use super::super::ChatClient;
+use crate::{
+    ApiError, Subdomain,
+    models::channel::{
+        Channel, ChannelMember, ChannelType, CreateChannelRequest, PatchChannelRequest,
+        SearchChannelsRequest, SearchChannelsResponse, UpdateChannelPrivacyRequest,
+    },
+    validation::{MAX_PER_PAGE, validate_non_empty, validate_per_page},
+};
+
+impl ChatClient {
+    /// Creates a new public or private channel in a team (`POST /api/v4/channels`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::InvalidInput`] if `name` or `display_name` is empty or if `kind` is
+    /// not [`ChannelType::Public`] / [`ChannelType::Private`], or [`ApiError`] on transport,
+    /// HTTP status, or JSON decoding failure.
+    pub async fn create_channel(
+        &self,
+        subdomain: &Subdomain,
+        request: &CreateChannelRequest,
+    ) -> Result<Channel, ApiError> {
+        validate_non_empty("name", &request.name)?;
+        validate_non_empty("display_name", &request.display_name)?;
+        validate_public_or_private("type", request.kind)?;
+        self.post_json(subdomain, "/api/v4/channels", request).await
+    }
+
+    /// Lists paginated public channels in `team_id`
+    /// (`GET /api/v4/teams/:teamId/channels?page=:page&per_page=:perPage`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::InvalidInput`] if `per_page` is outside `1..=200`, or [`ApiError`]
+    /// on transport, HTTP status, or JSON decoding failure.
+    pub async fn list_public_team_channels(
+        &self,
+        subdomain: &Subdomain,
+        team_id: Uuid,
+        page: u32,
+        per_page: u32,
+    ) -> Result<Vec<Channel>, ApiError> {
+        let per_page_u16 = u16::try_from(per_page).map_err(|_| {
+            ApiError::invalid_input("per_page", format!("must be between 1 and {MAX_PER_PAGE}"))
+        })?;
+        let valid_per_page = validate_per_page(per_page_u16)?;
+        let path = format!("/api/v4/teams/{team_id}/channels");
+        let mut url = self.resolver.workspace_url(subdomain, &path)?;
+        url.query_pairs_mut()
+            .append_pair("page", &page.to_string())
+            .append_pair("per_page", &valid_per_page.to_string());
+        self.send_idempotent_json(self.http.get(url)).await
+    }
+
+    /// Searches channels across teams (`POST /api/v4/channels/search`).
+    ///
+    /// Tolerates both bare JSON arrays `[Channel, ...]` and wrapped objects
+    /// `{"channels": [Channel, ...]}`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
+    pub async fn search_channels(
+        &self,
+        subdomain: &Subdomain,
+        request: &SearchChannelsRequest,
+    ) -> Result<Vec<Channel>, ApiError> {
+        let url = self
+            .resolver
+            .workspace_url(subdomain, "/api/v4/channels/search")?;
+        let response: SearchChannelsResponse = self
+            .send_idempotent_json(self.http.post(url).json(request))
+            .await?;
+        Ok(response.into_channels())
+    }
+
+    /// Adds `user_id` as a member of `channel_id` (`POST /api/v4/channels/:channelId/members`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
+    pub async fn join_channel(
+        &self,
+        sub: &Subdomain,
+        channel_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<ChannelMember, ApiError> {
+        let body = serde_json::json!({ "user_id": user_id });
+        let url = self
+            .resolver
+            .workspace_url(sub, &format!("/api/v4/channels/{channel_id}/members"))?;
+        self.send_json(self.http.post(url).json(&body)).await
+    }
+
+    /// Partially updates a channel's metadata (`PUT /api/v4/channels/:channelId/patch`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::InvalidInput`] if `request` has no fields set, or [`ApiError`] on
+    /// transport, HTTP status, or JSON decoding failure.
+    pub async fn patch_channel(
+        &self,
+        subdomain: &Subdomain,
+        channel_id: Uuid,
+        request: &PatchChannelRequest,
+    ) -> Result<Channel, ApiError> {
+        if request.is_empty() {
+            return Err(ApiError::invalid_input(
+                "patch",
+                "must specify at least one field to update",
+            ));
+        }
+        let path = format!("/api/v4/channels/{channel_id}/patch");
+        let url = self.resolver.workspace_url(subdomain, &path)?;
+        self.send_json(self.http.put(url).json(request)).await
+    }
+
+    /// Archives (soft-deletes) a channel (`DELETE /api/v4/channels/:channelId`).
+    ///
+    /// Discards the response body on any HTTP 2xx status.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport or HTTP status failure.
+    pub async fn archive_channel(
+        &self,
+        subdomain: &Subdomain,
+        channel_id: Uuid,
+    ) -> Result<(), ApiError> {
+        let path = format!("/api/v4/channels/{channel_id}");
+        let url = self.resolver.workspace_url(subdomain, &path)?;
+        self.send_bytes(self.http.delete(url)).await?;
+        Ok(())
+    }
+
+    /// Restores an archived channel (`POST /api/v4/channels/:channelId/restore`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
+    pub async fn restore_channel(&self, sub: &Subdomain, id: Uuid) -> Result<Channel, ApiError> {
+        let p = format!("/api/v4/channels/{id}/restore");
+        self.send_json(self.http.post(self.resolver.workspace_url(sub, &p)?))
+            .await
+    }
+
+    /// Converts a channel between public (`"O"`) and private (`"P"`)
+    /// (`PUT /api/v4/channels/:channelId/privacy`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::InvalidInput`] if `privacy` is not [`ChannelType::Public`] /
+    /// [`ChannelType::Private`], or [`ApiError`] on transport, HTTP status, or JSON decoding
+    /// failure.
+    pub async fn update_channel_privacy(
+        &self,
+        subdomain: &Subdomain,
+        channel_id: Uuid,
+        privacy: ChannelType,
+    ) -> Result<Channel, ApiError> {
+        validate_public_or_private("privacy", privacy)?;
+        let path = format!("/api/v4/channels/{channel_id}/privacy");
+        let url = self.resolver.workspace_url(subdomain, &path)?;
+        let body = UpdateChannelPrivacyRequest { privacy };
+        self.send_json(self.http.put(url).json(&body)).await
+    }
+}
+
+fn validate_public_or_private(field: &'static str, kind: ChannelType) -> Result<(), ApiError> {
+    match kind {
+        ChannelType::Public | ChannelType::Private => Ok(()),
+        ChannelType::Direct | ChannelType::Group => Err(ApiError::invalid_input(
+            field,
+            "must be public ('O') or private ('P')",
+        )),
+    }
+}

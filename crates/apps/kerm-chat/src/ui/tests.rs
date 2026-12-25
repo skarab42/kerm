@@ -117,7 +117,7 @@ fn help_and_quick_switcher_modals_render_cleanly_on_80x24() -> Result<(), Box<dy
 
     state.overlay = Overlay::QuickSwitcher(QuickSwitcherState {
         query: "gen".to_owned(),
-        selected: 0,
+        ..QuickSwitcherState::default()
     });
     let sw_out = render_to_string(&state, 80, 24)?;
     assert!(sw_out.contains("Quick Switcher"));

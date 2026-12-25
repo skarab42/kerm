@@ -4,19 +4,20 @@ mod list_nav;
 
 use crossterm::event::KeyEvent;
 use kerm_chat_api::models::user::PresenceState;
-use kerm_tui::{
-    CommonGlobalAction, CommonModalAction, CommonNavAction, DispatchOutcome, ListPickerAction,
-    wrap_index,
-};
+use kerm_tui::{CommonGlobalAction, DispatchOutcome, ListPickerAction, wrap_index};
 
-pub(super) use self::list_nav::{ListModalNav, dispatch_list_modal_nav};
+pub(super) use self::list_nav::{ListModalNav, dispatch_list_modal_nav, dispatch_yes_no_confirm};
 use super::{
-    Effect, PostEffect,
+    Effect, PostEffect, QueryEffect,
     broadcast_confirm::handle_broadcast_confirm_key,
+    browse_channels::{dismiss_overlay_with_cancel, handle_browse_channels_key},
     category_crud::{handle_category_delete_confirm_key, handle_category_input_key},
     category_manage::{confirm_move_channel_picker, move_channel_picker},
     category_ops::{
         confirm_category_sort_picker, confirm_mark_category_read, move_category_sort_picker,
+    },
+    channel_manage::{
+        confirm_channel_lifecycle_modal, handle_channel_edit_key, handle_create_channel_key,
     },
     channel_notify::handle_channel_notify_key,
     dm::handle_dm_picker_key,
@@ -40,7 +41,9 @@ use super::{
 };
 pub(super) use super::{
     preset_pickers::{confirm_preset_picker, move_keymap_picker, move_theme_picker},
-    switcher::{confirm_switcher_selection, move_switcher_selection},
+    switcher::{
+        confirm_switcher_selection, move_switcher_selection, trigger_switcher_query_search,
+    },
 };
 use crate::{
     keymap::ChatModalAction,
@@ -77,6 +80,7 @@ pub(super) fn apply_filterable_picker_outcome(
 /// Dispatches keyboard input for a filterable modal (`QuickSwitcher` / `ReactionPicker`) whose
 /// query change simply resets `selected = 0`.
 fn handle_simple_filterable_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let is_switcher = matches!(state.overlay, Overlay::QuickSwitcher(_));
     let (query, selected, confirm, move_sel): (_, _, PickerConfirmFn, PickerMoveFn) =
         match &mut state.overlay {
             Overlay::QuickSwitcher(sw) => (
@@ -94,9 +98,17 @@ fn handle_simple_filterable_picker_key(state: &mut AppState, key: KeyEvent) -> V
             _ => return Vec::new(),
         };
     let action = kerm_tui::handle_filterable_picker_key(&mut state.keymap.common, query, key);
+    if action == ListPickerAction::Cancel && is_switcher {
+        state.dismiss_overlay();
+        return vec![Effect::Query(QueryEffect::CancelSwitcherChannelSearch)];
+    }
     if action == ListPickerAction::QueryChanged {
         *selected = 0;
-        return Vec::new();
+        return if is_switcher {
+            trigger_switcher_query_search(state)
+        } else {
+            Vec::new()
+        };
     }
     apply_filterable_picker_outcome(state, action, confirm, move_sel, |_| Vec::new())
 }
@@ -106,14 +118,17 @@ pub(super) fn handle_overlay_key(
     key: KeyEvent,
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
-    if handle_overlay_global_dismiss(state, common_outcome) {
-        return Vec::new();
+    if let Some(effects) = handle_overlay_global_dismiss(state, common_outcome) {
+        return effects;
     }
     match state.overlay {
         Overlay::Help => handle_help_modal_key(state, key),
         Overlay::QuickSwitcher(_) | Overlay::ReactionPicker(_) => {
             handle_simple_filterable_picker_key(state, key)
         }
+        Overlay::BrowseChannels(_) => handle_browse_channels_key(state, key),
+        Overlay::CreateChannel(_) => handle_create_channel_key(state, key),
+        Overlay::ChannelEdit(_) => handle_channel_edit_key(state, key),
         Overlay::ThemePicker(_) => handle_theme_picker_key(state, key, common_outcome),
         Overlay::KeymapPicker(_) => handle_keymap_picker_key(state, key, common_outcome),
         Overlay::StatusPicker(_) => handle_status_picker_key(state, key, common_outcome),
@@ -168,6 +183,9 @@ fn handle_secondary_overlay_key(
         Overlay::CategoryMarkReadConfirm(_) => {
             dispatch_yes_no_confirm(state, key, confirm_mark_category_read)
         }
+        Overlay::ChannelArchiveConfirm(_) | Overlay::ChannelPrivacyConfirm(_) => {
+            dispatch_yes_no_confirm(state, key, confirm_channel_lifecycle_modal)
+        }
         Overlay::DmPicker(_) => handle_dm_picker_key(state, key),
         Overlay::ScheduleModal(_) => handle_schedule_modal_key(state, key),
         Overlay::RemindPicker(_) => handle_remind_picker_key(state, key),
@@ -182,20 +200,20 @@ fn handle_secondary_overlay_key(
 fn handle_overlay_global_dismiss(
     state: &mut AppState,
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
-) -> bool {
+) -> Option<Vec<Effect>> {
     match common_outcome {
-        DispatchOutcome::Pending(_) => true,
+        DispatchOutcome::Pending(_) => Some(Vec::new()),
         DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => {
             if state.keymap.pending_prefix().is_some() {
                 state.keymap.reset_pending();
+                Some(Vec::new())
             } else if matches!(state.overlay, Overlay::Search(_)) {
-                return false;
+                None
             } else {
-                state.dismiss_overlay();
+                Some(dismiss_overlay_with_cancel(state))
             }
-            true
         }
-        DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => false,
+        DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => None,
     }
 }
 
@@ -218,33 +236,6 @@ fn handle_help_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         kerm_tui::HelpModalOutcome::Unhandled => {}
     }
     Vec::new()
-}
-
-/// Dispatches standard `Enter`/`y`/`Y` (confirm) and `Esc`/`q`/`n`/`N` (cancel) confirmation keys.
-pub(super) fn dispatch_yes_no_confirm(
-    state: &mut AppState,
-    key: KeyEvent,
-    on_confirm: PickerConfirmFn,
-) -> Vec<Effect> {
-    match state.keymap.common.nav.dispatch(key) {
-        DispatchOutcome::Matched(CommonNavAction::Confirm) => return on_confirm(state),
-        DispatchOutcome::Matched(CommonNavAction::Cancel) => {
-            state.dismiss_overlay();
-            return Vec::new();
-        }
-        DispatchOutcome::Pending(_) => return Vec::new(),
-        _ => {}
-    }
-    match state.keymap.common.modal.dispatch(key) {
-        DispatchOutcome::Matched(CommonModalAction::ConfirmYes) => on_confirm(state),
-        DispatchOutcome::Matched(CommonModalAction::ConfirmNo) => {
-            state.dismiss_overlay();
-            Vec::new()
-        }
-        DispatchOutcome::Pending(_) | DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {
-            Vec::new()
-        }
-    }
 }
 
 fn handle_delete_confirm_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {

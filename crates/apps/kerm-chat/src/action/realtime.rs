@@ -109,10 +109,12 @@ fn build_reconnect_resync_effects(state: &mut AppState, since_ms: u64) -> Vec<Ef
     };
     push_workspace_resync_effects(state, generation, &subdomain, &mut effects);
     if let Some(channel_id) = state.active_channel_id {
-        effects.push(Effect::Session(SessionEffect::WatchChannel {
-            subdomain: subdomain.clone(),
-            channel_id,
-        }));
+        if !state.is_previewing_channel() {
+            effects.push(Effect::Session(SessionEffect::WatchChannel {
+                subdomain: subdomain.clone(),
+                channel_id,
+            }));
+        }
         push_active_channel_refresh(
             state,
             generation,

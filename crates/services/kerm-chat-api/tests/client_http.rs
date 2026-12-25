@@ -290,11 +290,9 @@ async fn workspace_get_endpoints_encode_expected_paths() -> Result<(), Box<dyn s
     );
 
     let (url, rx) = spawn_single_response_server(json_ok_response("[]"))?;
-    assert!(
-        make_client(url)?
-            .list_team_channels(&sub, team_id)
-            .await?
-            .is_empty()
+    assert_eq!(
+        make_client(url)?.list_team_channels(&sub, team_id).await?,
+        []
     );
     assert_eq!(
         rx.recv()?.request_line,

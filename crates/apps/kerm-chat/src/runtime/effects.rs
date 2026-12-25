@@ -14,12 +14,10 @@ use super::{
         spawn_send_message,
     },
     category_tasks::{CategoryTask, spawn_category_task},
-    config_effects::{
-        dispatch_update_or_notify_effect, handle_create_keymap, handle_edit_keymap,
-        handle_reload_config, handle_save_command_history, handle_save_keymap,
-        handle_save_notifications, handle_save_theme, handle_set_mouse_capture, handle_theme_file,
-        handle_update_keymap, save_workspace_preference,
+    channel_lifecycle_tasks::{
+        dispatch_channel_lifecycle_query, spawn_channel_mutation, spawn_join_channel,
     },
+    config_effects::dispatch_preference_or_notify_effect,
     dm_tasks::{cancel_mention_search, spawn_dm_effect, spawn_mention_search},
     draft_tasks::DraftWrite,
     mark_all_read_task::{spawn_mark_all_read, spawn_mark_channels_read},
@@ -146,53 +144,15 @@ fn dispatch_session_effect(
             subdomain,
             request_id,
         } => handle_switch_workspace(ctx, subdomain, request_id),
+        effect @ SessionEffect::JoinChannel { .. } => spawn_join_channel(ctx, effect),
+        effect @ (SessionEffect::CreateChannel { .. }
+        | SessionEffect::PatchChannel { .. }
+        | SessionEffect::ArchiveChannel { .. }
+        | SessionEffect::RestoreChannel { .. }
+        | SessionEffect::UpdateChannelPrivacy { .. }) => {
+            spawn_channel_mutation(ctx, effect);
+        }
         other => dispatch_preference_or_notify_effect(session, ctx, other),
-    }
-}
-
-fn dispatch_preference_or_notify_effect(
-    session: Option<&mut TerminalSession>,
-    ctx: &mut RuntimeContext,
-    effect: SessionEffect,
-) {
-    match effect {
-        SessionEffect::SaveWorkspacePreference(subdomain) => {
-            save_workspace_preference(ctx, &subdomain);
-        }
-        SessionEffect::SaveTheme(name) => handle_save_theme(ctx, name),
-        SessionEffect::CreateTheme { name, source } => handle_theme_file(ctx, name, Some(source)),
-        SessionEffect::EditTheme { name } => handle_theme_file(ctx, name, None),
-        SessionEffect::ReloadThemes => handle_reload_config(ctx, true),
-        SessionEffect::SaveKeymap(name) => handle_save_keymap(ctx, name),
-        SessionEffect::CreateKeymap {
-            name,
-            base,
-            source_overrides,
-        } => handle_create_keymap(ctx, name, base, source_overrides),
-        SessionEffect::EditKeymap { name } => handle_edit_keymap(ctx, name),
-        SessionEffect::UpdateKeymap { name } => handle_update_keymap(ctx, name),
-        SessionEffect::ReloadKeymaps => handle_reload_config(ctx, false),
-        SessionEffect::SetMouseCapture(enabled) => {
-            handle_set_mouse_capture(session, ctx, enabled);
-        }
-        SessionEffect::SaveCommandHistory(commands) => handle_save_command_history(ctx, &commands),
-        SessionEffect::SaveNotifications(notifications) => {
-            handle_save_notifications(ctx, notifications);
-        }
-        SessionEffect::SaveUpdateCheck(_)
-        | SessionEffect::CheckForUpdate
-        | SessionEffect::InstallUpdate(_)
-        | SessionEffect::Notify { .. }
-        | SessionEffect::SetWindowTitle(_) => dispatch_update_or_notify_effect(ctx, effect),
-        SessionEffect::Redraw
-        | SessionEffect::ConnectWithToken { .. }
-        | SessionEffect::StartRealtime { .. }
-        | SessionEffect::StopRealtime
-        | SessionEffect::WakeRealtime
-        | SessionEffect::Logout { .. }
-        | SessionEffect::WatchChannel { .. }
-        | SessionEffect::SendTyping { .. }
-        | SessionEffect::SwitchWorkspace { .. } => {}
     }
 }
 
@@ -245,11 +205,24 @@ fn dispatch_query_effect(
         | QueryEffect::LoadFlaggedPosts(_)) => spawn_search_effect(ctx, other, known_users),
         QueryEffect::LoadPinnedPosts(p) => spawn_load_pinned_posts(ctx, p, known_users),
         QueryEffect::LoadReminders(p) => spawn_reminder_task(ctx, ReminderTask::Load(p)),
+        other => dispatch_aux_query_effect(ctx, other),
+    }
+}
+
+fn dispatch_aux_query_effect(ctx: &mut RuntimeContext, effect: QueryEffect) {
+    match effect {
         other @ (QueryEffect::ListTeamUsers { .. }
         | QueryEffect::SearchUsers(_)
         | QueryEffect::CreateDirectChannel(_)) => spawn_dm_effect(ctx, other),
         QueryEffect::SearchMentionUsers(params) => spawn_mention_search(ctx, params),
         QueryEffect::CancelMentionSearch => cancel_mention_search(ctx),
+        other @ (QueryEffect::BrowseChannels(_)
+        | QueryEffect::CancelBrowseChannels
+        | QueryEffect::LoadSwitcherPublicChannels(_)
+        | QueryEffect::CancelSwitcherChannelSearch) => {
+            dispatch_channel_lifecycle_query(ctx, other);
+        }
+        _ => {}
     }
 }
 

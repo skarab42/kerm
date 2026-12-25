@@ -7,8 +7,8 @@ use ratatui_textarea::TextArea;
 use rust_i18n::t;
 
 use super::{
-    AppState, ChannelEntry, CompletionVisibility, FocusPane, LoadStatus, MainView,
-    MediaPreviewContent, Overlay, ThreadState,
+    AppState, CompletionVisibility, FocusPane, LoadStatus, MainView, MediaPreviewContent, Overlay,
+    ThreadState,
 };
 
 impl AppState {
@@ -30,6 +30,8 @@ impl AppState {
             || self.is_threads_view_loading()
             || self.is_search_loading()
             || self.is_dm_picker_loading()
+            || self.is_browse_channels_loading()
+            || self.joining_channel_id.is_some()
             || self.overlay_needs_tick()
     }
 
@@ -38,10 +40,18 @@ impl AppState {
             Overlay::MediaPreview(p) => matches!(p.content, MediaPreviewContent::Loading),
             Overlay::Update(u) => u.is_busy(),
             Overlay::ChannelNotify(modal) => modal.saving,
+            Overlay::CreateChannel(modal) => modal.submitting,
+            Overlay::ChannelEdit(modal) => modal.submitting,
             Overlay::CategoryInput(modal) => modal.submitting,
             Overlay::RemindPicker(modal) => modal.submitting,
             Overlay::RemindersModal(modal) => modal.is_busy(),
             Overlay::PinnedPosts(modal) => modal.loading,
+            Overlay::QuickSwitcher(sw) => {
+                sw.loading_unjoined
+                    && self
+                        .filtered_switcher_items(&sw.query, &sw.unjoined_channels)
+                        .is_empty()
+            }
             _ => false,
         }
     }
@@ -61,11 +71,7 @@ impl AppState {
         if self.is_active_channel_deactivated_dm() {
             return t!("composer.deactivated_dm_placeholder").into_owned();
         }
-        composer_placeholder(
-            self.active_channel()
-                .map(ChannelEntry::display_target)
-                .as_deref(),
-        )
+        composer_placeholder(self.active_channel_display_target().as_deref())
     }
 
     /// Returns the localized placeholder text for the open thread reply composer.

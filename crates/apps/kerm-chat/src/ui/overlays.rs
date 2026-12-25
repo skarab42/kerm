@@ -60,7 +60,7 @@ pub(super) fn render_filterable_modal_shell(
     }
 }
 
-fn render_filter_input(
+pub(super) fn render_filter_input(
     frame: &mut Frame<'_>,
     area: Rect,
     query: &str,
@@ -99,6 +99,15 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::None => {}
         Overlay::Help => super::help_modal::render(frame, area, state),
         Overlay::QuickSwitcher(sw) => super::switcher::render(frame, area, state, sw),
+        Overlay::BrowseChannels(m) => super::browse_channels::render(frame, area, state, m),
+        Overlay::CreateChannel(m) => super::channel_create::render(frame, area, state, m),
+        Overlay::ChannelEdit(m) => super::channel_edit::render(frame, area, state, m),
+        Overlay::ChannelArchiveConfirm(c) => {
+            super::channel_confirm::render_archive_confirm(frame, area, state, c);
+        }
+        Overlay::ChannelPrivacyConfirm(c) => {
+            super::channel_confirm::render_privacy_confirm(frame, area, state, c);
+        }
         Overlay::ThemePicker(_) | Overlay::KeymapPicker(_) => {
             render_named_picker_overlay(frame, area, state);
         }
@@ -125,6 +134,12 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::CategoryMarkReadConfirm(c) => {
             super::category_ops::render_mark_read_confirm(frame, area, state, c);
         }
+        _ => render_secondary_overlay(frame, area, state),
+    }
+}
+
+fn render_secondary_overlay(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    match &state.overlay {
         Overlay::DmPicker(p) => super::dm_picker::render(frame, area, state, p),
         Overlay::ScheduleModal(m) => super::schedule_modal::render(frame, area, state, m),
         Overlay::RemindPicker(m) => super::remind_picker::render(frame, area, state, m),
@@ -139,6 +154,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::WhatsNew(m) => {
             render_update_or_whats_new(frame, area, state, UpdateOverlayRef::WhatsNew(m));
         }
+        _ => {}
     }
 }
 

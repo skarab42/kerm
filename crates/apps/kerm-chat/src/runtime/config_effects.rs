@@ -11,7 +11,59 @@ use kerm_tui::{
 use tracing::warn;
 
 use super::{RuntimeContext, send_action};
-use crate::action::{Action, WorkspaceAction};
+use crate::action::{Action, SessionEffect, WorkspaceAction};
+
+pub(super) fn dispatch_preference_or_notify_effect(
+    session: Option<&mut TerminalSession>,
+    ctx: &mut RuntimeContext,
+    effect: SessionEffect,
+) {
+    match effect {
+        SessionEffect::SaveWorkspacePreference(subdomain) => {
+            save_workspace_preference(ctx, &subdomain);
+        }
+        SessionEffect::SaveTheme(name) => handle_save_theme(ctx, name),
+        SessionEffect::CreateTheme { name, source } => handle_theme_file(ctx, name, Some(source)),
+        SessionEffect::EditTheme { name } => handle_theme_file(ctx, name, None),
+        SessionEffect::ReloadThemes => handle_reload_config(ctx, true),
+        SessionEffect::SaveKeymap(name) => handle_save_keymap(ctx, name),
+        SessionEffect::CreateKeymap {
+            name,
+            base,
+            source_overrides,
+        } => handle_create_keymap(ctx, name, base, source_overrides),
+        SessionEffect::EditKeymap { name } => handle_edit_keymap(ctx, name),
+        SessionEffect::UpdateKeymap { name } => handle_update_keymap(ctx, name),
+        SessionEffect::ReloadKeymaps => handle_reload_config(ctx, false),
+        SessionEffect::SetMouseCapture(enabled) => {
+            handle_set_mouse_capture(session, ctx, enabled);
+        }
+        SessionEffect::SaveCommandHistory(commands) => handle_save_command_history(ctx, &commands),
+        SessionEffect::SaveNotifications(notifications) => {
+            handle_save_notifications(ctx, notifications);
+        }
+        SessionEffect::SaveUpdateCheck(_)
+        | SessionEffect::CheckForUpdate
+        | SessionEffect::InstallUpdate(_)
+        | SessionEffect::Notify { .. }
+        | SessionEffect::SetWindowTitle(_) => dispatch_update_or_notify_effect(ctx, effect),
+        SessionEffect::Redraw
+        | SessionEffect::ConnectWithToken { .. }
+        | SessionEffect::StartRealtime { .. }
+        | SessionEffect::StopRealtime
+        | SessionEffect::WakeRealtime
+        | SessionEffect::Logout { .. }
+        | SessionEffect::WatchChannel { .. }
+        | SessionEffect::SendTyping { .. }
+        | SessionEffect::SwitchWorkspace { .. }
+        | SessionEffect::JoinChannel { .. }
+        | SessionEffect::CreateChannel { .. }
+        | SessionEffect::PatchChannel { .. }
+        | SessionEffect::ArchiveChannel { .. }
+        | SessionEffect::RestoreChannel { .. }
+        | SessionEffect::UpdateChannelPrivacy { .. } => {}
+    }
+}
 
 pub(super) fn handle_save_command_history(ctx: &RuntimeContext, commands: &[String]) {
     if let Err(err) = ctx
@@ -185,10 +237,7 @@ fn persist_service_preferences(ctx: &RuntimeContext, preference: &'static str) {
     }
 }
 
-pub(super) fn dispatch_update_or_notify_effect(
-    ctx: &mut RuntimeContext,
-    effect: crate::action::SessionEffect,
-) {
+pub(super) fn dispatch_update_or_notify_effect(ctx: &mut RuntimeContext, effect: SessionEffect) {
     use crate::action::SessionEffect;
     let path = UiConfigStore::kerm_paths(&ctx.store).update_state_path();
     let app = ("kerm-chat", env!("CARGO_PKG_VERSION"));

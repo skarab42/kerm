@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::{
     Effect, QueryEffect,
+    channel_preview::{guard_preview_mutation, is_preview_blocked_message_action},
     composer_input::enter_edit_mode,
     focus::{focus_contextual_composer, focus_pane},
     jump::jump_to_selected_permalink,
@@ -79,6 +80,9 @@ fn scroll_messages(state: &mut AppState, lines: u16, up: bool) -> Vec<Effect> {
 }
 
 fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction) -> Vec<Effect> {
+    if is_preview_blocked_message_action(action) && guard_preview_mutation(state) {
+        return Vec::new();
+    }
     match action {
         ChatMessagesAction::Edit => begin_edit_selected_post(state, false),
         ChatMessagesAction::JumpPermalink => jump_to_selected_permalink(state, false),

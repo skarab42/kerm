@@ -98,7 +98,7 @@ mod tests {
         assert_eq!(state.workspace_generation, generation + 1);
         assert!(state.active_channel_id.is_none());
         assert!(state.servers.is_empty());
-        assert!(state.channels.is_empty());
+        assert_eq!(state.channels, []);
         assert!(state.me.is_none());
         assert!(matches!(state.screen, Screen::Onboarding(_)));
         if let Screen::Onboarding(onboarding) = &state.screen {

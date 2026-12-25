@@ -8,6 +8,7 @@ use super::{
     category_crud::{cmd_category_create, cmd_category_delete, cmd_category_rename},
     category_manage::{cmd_category_move, cmd_fav},
     category_ops::{cmd_category_read, cmd_category_sort, cmd_unreads},
+    channel_manage::{cmd_archive, cmd_channel, cmd_edit_channel_field, cmd_privacy},
     composer_submit::{ComposerTarget, send_chat_message},
     dm::cmd_msg,
     drafts::sync_thread_draft,
@@ -45,6 +46,33 @@ fn execute_domain_command(
 ) -> Vec<Effect> {
     match cmd {
         DomainSlashCommand::Join(arg) => cmd_join(state, target, arg),
+        DomainSlashCommand::Browse => super::browse_channels::open_browse_channels(state),
+        DomainSlashCommand::Channel(cmd) => cmd_channel(state, target, cmd),
+        DomainSlashCommand::Rename(arg) => cmd_edit_channel_field(
+            state,
+            target,
+            kerm_chat_core::channel_lifecycle::ChannelEditField::DisplayName,
+            arg,
+        ),
+        DomainSlashCommand::Header(arg) => cmd_edit_channel_field(
+            state,
+            target,
+            kerm_chat_core::channel_lifecycle::ChannelEditField::Header,
+            arg,
+        ),
+        DomainSlashCommand::Purpose(arg) => cmd_edit_channel_field(
+            state,
+            target,
+            kerm_chat_core::channel_lifecycle::ChannelEditField::Purpose,
+            arg,
+        ),
+        DomainSlashCommand::Archive => cmd_archive(state, target),
+        DomainSlashCommand::Unarchive(query) => super::browse_channels::open_browse_channels_with(
+            state,
+            kerm_chat_core::channel_lifecycle::BrowseChannelFilter::Archived,
+            query,
+        ),
+        DomainSlashCommand::Privacy => cmd_privacy(state, target),
         DomainSlashCommand::Msg { target: who, text } => cmd_msg(state, who.as_deref(), text),
         DomainSlashCommand::Meet(arg) => cmd_meet(state, target, arg.as_deref()),
         DomainSlashCommand::Me(arg) => cmd_me(state, target, arg),
@@ -53,6 +81,16 @@ fn execute_domain_command(
         DomainSlashCommand::Favorite(arg) => cmd_fav(state, target, arg),
         DomainSlashCommand::Category(cmd) => cmd_category(state, &cmd),
         DomainSlashCommand::Unreads(arg) => cmd_unreads(state, arg),
+        other => execute_secondary_domain_command(state, target, other),
+    }
+}
+
+fn execute_secondary_domain_command(
+    state: &mut AppState,
+    target: ComposerTarget,
+    cmd: DomainSlashCommand,
+) -> Vec<Effect> {
+    match cmd {
         DomainSlashCommand::Search(arg) => open_search_modal(state, arg),
         DomainSlashCommand::Mentions => open_mentions_modal(state),
         DomainSlashCommand::Saved => open_saved_modal(state),
@@ -83,6 +121,7 @@ fn execute_domain_command(
             state.should_quit = true;
             sync_thread_draft(state)
         }
+        _ => Vec::new(),
     }
 }
 

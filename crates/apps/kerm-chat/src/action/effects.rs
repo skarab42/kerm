@@ -2,9 +2,12 @@
 
 use kerm_chat_api::{
     BearerToken, Subdomain,
-    models::user::{CustomStatus, PresenceState},
+    models::{
+        channel::{Channel, ChannelType, CreateChannelRequest, PatchChannelRequest},
+        user::{CustomStatus, PresenceState},
+    },
 };
-use kerm_chat_core::{attachments::PendingAttachment, config::NotificationConfig};
+use kerm_chat_core::{channel_lifecycle::ChannelEditField, config::NotificationConfig};
 use kerm_chat_rt::WorkspaceSubscription;
 use kerm_core::{AuthBackend, ReleaseInfo, UpdateCheckFrequency};
 use kerm_tui::{KeymapPreset, ThemePalette};
@@ -14,42 +17,22 @@ use super::{
     drafts::DraftClearPolicy,
     meet::MeetEffect,
     params::{
-        CategoriesUpdateParams, CategoryOrderUpdateParams, CategoryUpdateParams,
-        ChannelNotifyPropsParams, CopyKind, CreateCategoryParams, CreateDirectChannelParams,
-        CreateScheduledPostParams, DeleteCategoryParams, DeleteDraftParams, DeleteReminderParams,
-        DeleteScheduledPostParams, DownloadAttachmentParams, ExecuteCommandParams,
-        FlaggedPostsParams, LoadPinnedPostsParams, LoadRemindersParams, MarkAllReadParams,
-        MarkChannelsReadParams, MarkPostUnreadParams, MarkThreadReadParams, MarkThreadUnreadParams,
-        NewerPostsParams, OlderPostsParams, PostLoadParams, ReactionParams,
-        SearchMentionUsersParams, SearchPostsParams, SearchUsersParams, SendScheduledNowParams,
-        SetPostFlaggedParams, SetPostPinnedParams, SetPostReminderParams,
-        SetShowUnreadSectionParams, SetThreadFollowingParams, ThreadLoadParams, ThreadReplyParams,
+        BrowseChannelsParams, CategoriesUpdateParams, CategoryOrderUpdateParams,
+        CategoryUpdateParams, ChannelNotifyPropsParams, CopyKind, CreateCategoryParams,
+        CreateDirectChannelParams, CreateScheduledPostParams, DeleteCategoryParams,
+        DeleteDraftParams, DeleteReminderParams, DeleteScheduledPostParams,
+        DownloadAttachmentParams, ExecuteCommandParams, FlaggedPostsParams, LoadPinnedPostsParams,
+        LoadRemindersParams, MarkAllReadParams, MarkChannelsReadParams, MarkPostUnreadParams,
+        MarkThreadReadParams, MarkThreadUnreadParams, NewerPostsParams, OlderPostsParams,
+        PostLoadParams, ReactionParams, SearchMentionUsersParams, SearchPostsParams,
+        SearchUsersParams, SendAttachmentsParams, SendScheduledNowParams, SetPostFlaggedParams,
+        SetPostPinnedParams, SetPostReminderParams, SetShowUnreadSectionParams,
+        SetThreadFollowingParams, SwitcherChannelsParams, ThreadLoadParams, ThreadReplyParams,
         ThreadsListLoadParams, UpdateScheduledPostParams, UpsertDraftParams,
     },
     types::ClipboardTarget,
 };
 use crate::state::PreviewSource;
-
-/// Bundled TEA effect parameters for uploading attachments and creating a post.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct SendAttachmentsParams {
-    /// Workspace generation fencing counter.
-    pub(crate) generation: u64,
-    /// Target workspace subdomain.
-    pub(crate) subdomain: Subdomain,
-    /// Optional authenticated sender user ID.
-    pub(crate) sender_user_id: Option<Uuid>,
-    /// Target channel ID.
-    pub(crate) channel_id: Uuid,
-    /// Optional root post ID for thread replies.
-    pub(crate) root_post_id: Option<Uuid>,
-    /// Message text body.
-    pub(crate) message: String,
-    /// Pending attachments to upload before creating the post.
-    pub(crate) attachments: Vec<PendingAttachment>,
-    /// Draft-clear policy captured at submission time.
-    pub(crate) draft_policy: DraftClearPolicy,
-}
 
 /// Side effects requested by [`super::reduce`] and executed by the async runtime.
 #[derive(Debug, PartialEq)]
@@ -91,6 +74,43 @@ pub(crate) enum SessionEffect {
     SwitchWorkspace {
         subdomain: Subdomain,
         request_id: u64,
+    },
+    JoinChannel {
+        generation: u64,
+        subdomain: Subdomain,
+        channel: Box<Channel>,
+        user_id: Uuid,
+        open_after_join: bool,
+    },
+    CreateChannel {
+        generation: u64,
+        subdomain: Subdomain,
+        request: Box<CreateChannelRequest>,
+    },
+    PatchChannel {
+        generation: u64,
+        subdomain: Subdomain,
+        channel_id: Uuid,
+        field: ChannelEditField,
+        request: Box<PatchChannelRequest>,
+    },
+    ArchiveChannel {
+        generation: u64,
+        subdomain: Subdomain,
+        channel_id: Uuid,
+        channel_name: String,
+    },
+    RestoreChannel {
+        generation: u64,
+        subdomain: Subdomain,
+        channel_id: Uuid,
+        channel_name: String,
+    },
+    UpdateChannelPrivacy {
+        generation: u64,
+        subdomain: Subdomain,
+        channel_id: Uuid,
+        target_privacy: ChannelType,
     },
     SaveWorkspacePreference(Subdomain),
     SaveTheme(String),
@@ -213,6 +233,10 @@ pub(crate) enum QueryEffect {
     SearchMentionUsers(SearchMentionUsersParams),
     CancelMentionSearch,
     CreateDirectChannel(CreateDirectChannelParams),
+    BrowseChannels(BrowseChannelsParams),
+    CancelBrowseChannels,
+    LoadSwitcherPublicChannels(SwitcherChannelsParams),
+    CancelSwitcherChannelSearch,
 }
 
 /// Post, thread, reaction, and read-receipt mutation effects.
