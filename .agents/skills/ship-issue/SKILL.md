@@ -20,7 +20,7 @@ End-to-end delivery workflow for `kerm`. Strictly obeys `AGENTS.md` and composes
 2. **Fail-stop on delegation failure:** If a subagent fails, terminates, or cannot be relaunched cleanly, **STOP immediately and report the block to the user**. Never fall back to self-verification or direct edits.
 3. **Exclusive Auditor verdict, `DEFERRED` separation & 3-round convergence cap:**
    - **Only the Independent Auditor can approve.** Every audit MUST end with an explicit binary verdict: `VERDICT: APPROVED` or `VERDICT: NEEDS_FIX`.
-   - Any in-scope defect, regression, `AGENTS.md` violation, or genuine clean-code/maintainability defect (even `Low` severity) is **blocking** (`VERDICT: NEEDS_FIX`). Out-of-scope, pre-existing, or follow-up **`DEFERRED`** findings (reported in a separate `Follow-up Candidates` section) **NEVER** block `VERDICT: APPROVED`; open a follow-up GitHub issue only after checking existing issues and obtaining explicit user approval.
+   - Every valid finding MUST be handled: any defect, missing guard, edge case, regression, `AGENTS.md` violation, or genuine clean-code/maintainability defect introduced by or directly affecting the new code in the PR (even `Low` severity) is **blocking** (`VERDICT: NEEDS_FIX`) and fixed in the PR. Genuine out-of-scope or pre-existing **`DEFERRED`** findings (reported in a separate `Follow-up Candidates` section) **NEVER** block `VERDICT: APPROVED`, and are **automatically** converted into follow-up GitHub issue(s) (grouping tiny related refactors into a single issue, after checking existing open issues for duplicates) without asking the user whether to open them.
    - On `VERDICT: NEEDS_FIX` (or after any follow-up refactor): send fixes to the Implementer, then spawn a **fresh** unprimed Independent Auditor. **Cap the loop at 3 rounds:** if Round 3 still returns `NEEDS_FIX`, **STOP** and escalate to the Human Gate with the diff, remaining findings, and trade-offs.
    - Never propose or perform commit, push, or PR without `VERDICT: APPROVED`.
 4. **Zero bias & Round 2+ Accepted Deferrals Ledger:**
@@ -30,7 +30,7 @@ End-to-end delivery workflow for `kerm`. Strictly obeys `AGENTS.md` and composes
    - Search the web as of the current date for crates, protocols, algorithms, tooling, or OS/terminal quirks (cite sources). Both Implementer and Auditor MUST verify: no reinvented wheel (existing `kerm-core`/`kerm-app`/`kerm-tui` primitives or mature ecosystem crates), proper layer placement (`core` / `services` / `ui` / `apps`), and shared helpers mutualized where appropriate.
    - **Anti-Overengineering / YAGNI (Implementer & Auditor):** Do not add or demand speculative abstractions, defensive scaffolding, or hundreds of lines of code for theoretical `<1%` edge cases without concrete reproduction or user impact. Prefer the simplest clean idiomatic solution for real invariants; handle exotic edge cases when they actually occur or are required by the spec. **Layer Placement (`AGENTS.md` §1) takes precedence over YAGNI** even when only a single app consumes a helper on `main`: an `impl AppState` method never justifies keeping pure UI-agnostic domain/business logic (with no Ratatui/Crossterm/`rust_i18n`/`TextArea` dependency) inside `crates/apps/*`.
 6. **Issue-scoped PRs & release hygiene:** Keep changes strictly scoped to the approved issue and direct supporting refactors; expanding scope requires explicit user approval. **NEVER manually edit `CHANGELOG.md`** (managed by `release-plz`).
-7. **Human gates are mandatory:** Never code from an ambiguous spec, never post public GitHub comments without user approval, and never stage/commit/push/merge without explicit user instruction.
+7. **Human gates are mandatory:** Never code from an ambiguous spec, never post external-user triage replies or public PR/issue comments on other people's issues without user approval (internal follow-up GitHub issues for `DEFERRED` audit findings are created automatically per Hard Rule #3), and never stage/commit/push/merge without explicit user instruction.
 
 ---
 
@@ -116,6 +116,8 @@ Before launching any subagent, the Orchestrator creates a live task list contain
    - `cargo test --doc --workspace --locked`
    - `cargo deny check`
    - If `.dry4rust-baseline.json` changed, regenerate cleanly via `cargo dry4rust baseline` (never hand-edit) and verify zero test leaks and zero false negatives.
-3. **Atomic Commits & Pull Request (only after `VERDICT: APPROVED` and explicit user go):**
+3. **Follow-up Issues for `DEFERRED` Audit Findings (automatic):**
+   - Convert every genuine out-of-scope or pre-existing `DEFERRED` finding from the audit's `Follow-up Candidates` section into follow-up GitHub issue(s) automatically (after checking existing open issues for duplicates, grouping tiny related refactors into a single issue) with appropriate `area:*`, `priority:*`, and `status:ready` labels, and link them in the final session report.
+4. **Atomic Commits & Pull Request (only after `VERDICT: APPROVED` and explicit user go):**
    - Commit clean, testable vertical slices using Conventional Commits (`feat(...)`, `fix(...)`, `refactor(...)`, `docs(...)`).
-   - Push the branch, open an English PR referencing `Closes #<N>`, watch CI to green, and deliver a concise final session report (what shipped, audit catches fixed, verification status, any follow-up issues).
+   - Push the branch, open an English PR referencing `Closes #<N>`, watch CI to green, and deliver a concise final session report (what shipped, audit catches fixed, verification status, created follow-up issues).
