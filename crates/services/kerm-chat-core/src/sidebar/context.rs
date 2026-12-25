@@ -78,6 +78,8 @@ pub enum SidebarMenuAction {
     ChannelNotifications,
     /// Hide/close the selected direct or group message from the sidebar.
     CloseConversation,
+    /// Convert the selected group message into a private channel.
+    ConvertGroupToPrivate,
     /// Open the workspace channel browser modal (`/browse`).
     BrowseChannels,
     /// Open the Create Channel modal (`/channel create`).
@@ -181,11 +183,13 @@ fn resolve_header_context(
 /// Returns the ordered list of contextual [`SidebarMenuAction`]s available for `ctx`.
 ///
 /// Rows without contextual sidebar actions (`ThreadsView`, `DraftsView`, `ShowMore`) return
-/// an empty vector.
+/// an empty vector. When `is_guest` is `true`, guest-forbidden actions (such as converting a
+/// group message to a private channel) are omitted.
 #[must_use]
 pub fn available_sidebar_actions(
     ctx: &SidebarRowContext,
     show_unread_section: bool,
+    is_guest: bool,
 ) -> Vec<SidebarMenuAction> {
     match ctx {
         SidebarRowContext::Channel {
@@ -193,7 +197,7 @@ pub fn available_sidebar_actions(
             favorited,
             muted,
             ..
-        } => channel_actions(*kind, *favorited, *muted),
+        } => channel_actions(*kind, *favorited, *muted, is_guest),
         SidebarRowContext::CustomCategory {
             muted,
             can_move_up,
@@ -225,7 +229,12 @@ pub fn available_sidebar_actions(
     }
 }
 
-fn channel_actions(kind: ChannelType, favorited: bool, muted: bool) -> Vec<SidebarMenuAction> {
+fn channel_actions(
+    kind: ChannelType,
+    favorited: bool,
+    muted: bool,
+    is_guest: bool,
+) -> Vec<SidebarMenuAction> {
     let mut actions = Vec::with_capacity(12);
     actions.push(SidebarMenuAction::MoveChannel);
     actions.push(SidebarMenuAction::ToggleFavorite {
@@ -237,6 +246,9 @@ fn channel_actions(kind: ChannelType, favorited: bool, muted: bool) -> Vec<Sideb
     actions.push(SidebarMenuAction::ChannelNotifications);
     if matches!(kind, ChannelType::Direct | ChannelType::Group) {
         actions.push(SidebarMenuAction::CloseConversation);
+    }
+    if kind == ChannelType::Group && !is_guest {
+        actions.push(SidebarMenuAction::ConvertGroupToPrivate);
     }
     if is_lifecycle_manageable_channel(kind) {
         actions.push(SidebarMenuAction::RenameChannel);
@@ -495,7 +507,7 @@ mod tests {
             muted: false,
         };
         assert_eq!(
-            available_sidebar_actions(&public_ctx, false),
+            available_sidebar_actions(&public_ctx, false, false),
             vec![
                 SidebarMenuAction::MoveChannel,
                 SidebarMenuAction::ToggleFavorite {
@@ -525,7 +537,7 @@ mod tests {
             section_id: SECTION_UNREADS.to_owned(),
         };
         assert_eq!(
-            available_sidebar_actions(&virt_ctx, true),
+            available_sidebar_actions(&virt_ctx, true, false),
             vec![
                 SidebarMenuAction::MarkCategoryRead,
                 SidebarMenuAction::BrowseChannels,
@@ -544,7 +556,10 @@ mod tests {
                 section_id: SECTION_CHANNELS.to_owned(),
             },
         ] {
-            assert_eq!(available_sidebar_actions(&empty_ctx, false), Vec::new());
+            assert_eq!(
+                available_sidebar_actions(&empty_ctx, false, false),
+                Vec::new()
+            );
         }
     }
 
@@ -556,39 +571,67 @@ mod tests {
             favorited: false,
             muted: true,
         };
-        let private_actions = available_sidebar_actions(&private_ctx, false);
+        let private_actions = available_sidebar_actions(&private_ctx, false, false);
         assert!(
             private_actions.contains(&SidebarMenuAction::ConvertChannelPrivacy {
                 target: ChannelType::Public,
             })
         );
         assert!(!private_actions.contains(&SidebarMenuAction::CloseConversation));
+        assert!(!private_actions.contains(&SidebarMenuAction::ConvertGroupToPrivate));
 
-        for (id, kind) in [(3, ChannelType::Direct), (4, ChannelType::Group)] {
-            let ctx = SidebarRowContext::Channel {
-                id: Uuid::from_u128(id),
-                kind,
-                favorited: false,
-                muted: false,
-            };
-            assert_eq!(
-                available_sidebar_actions(&ctx, false),
-                vec![
-                    SidebarMenuAction::MoveChannel,
-                    SidebarMenuAction::ToggleFavorite {
-                        currently_favorited: false,
-                    },
-                    SidebarMenuAction::ToggleMute {
-                        currently_muted: false,
-                    },
-                    SidebarMenuAction::ChannelNotifications,
-                    SidebarMenuAction::CloseConversation,
-                    SidebarMenuAction::BrowseChannels,
-                    SidebarMenuAction::CreateChannel,
-                    SidebarMenuAction::CreateCategory,
-                ]
-            );
-        }
+        let dm_ctx = SidebarRowContext::Channel {
+            id: Uuid::from_u128(3),
+            kind: ChannelType::Direct,
+            favorited: false,
+            muted: false,
+        };
+        assert_eq!(
+            available_sidebar_actions(&dm_ctx, false, false),
+            vec![
+                SidebarMenuAction::MoveChannel,
+                SidebarMenuAction::ToggleFavorite {
+                    currently_favorited: false,
+                },
+                SidebarMenuAction::ToggleMute {
+                    currently_muted: false,
+                },
+                SidebarMenuAction::ChannelNotifications,
+                SidebarMenuAction::CloseConversation,
+                SidebarMenuAction::BrowseChannels,
+                SidebarMenuAction::CreateChannel,
+                SidebarMenuAction::CreateCategory,
+            ]
+        );
+    }
+
+    #[test]
+    fn available_sidebar_actions_for_group_message_respects_guest_flag() {
+        let gm_ctx = SidebarRowContext::Channel {
+            id: Uuid::from_u128(4),
+            kind: ChannelType::Group,
+            favorited: false,
+            muted: false,
+        };
+        let member = available_sidebar_actions(&gm_ctx, false, false);
+        let guest = available_sidebar_actions(&gm_ctx, false, true);
+
+        let close_pos = member
+            .iter()
+            .position(|&a| a == SidebarMenuAction::CloseConversation);
+        let convert_pos = member
+            .iter()
+            .position(|&a| a == SidebarMenuAction::ConvertGroupToPrivate);
+        let browse_pos = member
+            .iter()
+            .position(|&a| a == SidebarMenuAction::BrowseChannels);
+        assert!(close_pos.is_some() && convert_pos.is_some() && browse_pos.is_some());
+        assert_eq!(convert_pos, close_pos.map(|i| i + 1));
+        assert_eq!(browse_pos, convert_pos.map(|i| i + 1));
+
+        assert!(!guest.contains(&SidebarMenuAction::ConvertGroupToPrivate));
+        assert!(guest.contains(&SidebarMenuAction::CloseConversation));
+        assert_eq!(member.len(), guest.len() + 1);
     }
 
     #[test]
@@ -600,7 +643,7 @@ mod tests {
             can_move_down: true,
         };
         assert_eq!(
-            available_sidebar_actions(&custom_middle, false),
+            available_sidebar_actions(&custom_middle, false, false),
             vec![
                 SidebarMenuAction::RenameCategory,
                 SidebarMenuAction::SortCategory,
@@ -626,7 +669,7 @@ mod tests {
             can_move_up: false,
             can_move_down: false,
         };
-        let pinned_actions = available_sidebar_actions(&custom_pinned, true);
+        let pinned_actions = available_sidebar_actions(&custom_pinned, true, false);
         assert!(!pinned_actions.contains(&SidebarMenuAction::ReorderCategoryUp));
         assert!(!pinned_actions.contains(&SidebarMenuAction::ReorderCategoryDown));
         assert!(
@@ -644,7 +687,7 @@ mod tests {
             can_move_down: true,
         };
         assert_eq!(
-            available_sidebar_actions(&std_top, true),
+            available_sidebar_actions(&std_top, true, false),
             vec![
                 SidebarMenuAction::SortCategory,
                 SidebarMenuAction::MarkCategoryRead,
@@ -664,7 +707,7 @@ mod tests {
             can_move_down: false,
         };
         assert_eq!(
-            available_sidebar_actions(&std_bottom, false),
+            available_sidebar_actions(&std_bottom, false, false),
             vec![
                 SidebarMenuAction::SortCategory,
                 SidebarMenuAction::MarkCategoryRead,

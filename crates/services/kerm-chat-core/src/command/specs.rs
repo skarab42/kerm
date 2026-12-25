@@ -24,7 +24,7 @@ pub const COMMAND_SPECS: &[CommandDef] = &[
     CommandDef {
         name: "channel",
         aliases: &[],
-        usage: "/channel <create|privacy|archive|unarchive>",
+        usage: "/channel <create|privacy|archive|unarchive|convert>",
         takes_arg: true,
         description_key: "",
     },

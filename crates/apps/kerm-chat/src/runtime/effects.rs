@@ -222,7 +222,8 @@ fn dispatch_aux_query_effect(ctx: &mut RuntimeContext, effect: QueryEffect) {
         other @ (QueryEffect::BrowseChannels(_)
         | QueryEffect::CancelBrowseChannels
         | QueryEffect::LoadSwitcherPublicChannels(_)
-        | QueryEffect::CancelSwitcherChannelSearch) => {
+        | QueryEffect::CancelSwitcherChannelSearch
+        | QueryEffect::ConvertGroupMessage(_)) => {
             dispatch_channel_lifecycle_query(ctx, other);
         }
         _ => {}

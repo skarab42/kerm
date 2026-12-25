@@ -18,7 +18,7 @@ pub(crate) use self::{
         CategoryUpdateOrigin, CategoryUpdateParams, CreateCategoryParams, DeleteCategoryParams,
         MarkChannelsReadParams, SetShowUnreadSectionParams,
     },
-    channel_lifecycle::{BrowseChannelsParams, SwitcherChannelsParams},
+    channel_lifecycle::{BrowseChannelsParams, ConvertGroupMessageParams, SwitcherChannelsParams},
     command::ExecuteCommandParams,
     dm::{
         CreateDirectChannelParams, CreateGroupChannelParams, SearchGroupChannelsParams,

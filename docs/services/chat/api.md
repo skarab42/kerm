@@ -90,7 +90,10 @@ All endpoints below target the **Workspace** host (`https://<subdomain>.kchat.in
 | Archive channel | `DELETE /api/v4/channels/:channelId` | Soft-deletes (archives) `channelId` (`delete_at > 0`). |
 | Restore archived channel | `POST /api/v4/channels/:channelId/restore` | Unarchives `channelId` (`delete_at == 0`) → restored `Channel`. |
 | Convert channel privacy | `PUT /api/v4/channels/:channelId/privacy` | `{ privacy: "O"\|"P" }` → updated `Channel` (bidirectional Public ↔ Private; `403`/`409` on quota/permissions). |
+| Convert GM to private channel | `POST /api/v4/channels/:channelId/convert_to_channel?team_id=:teamId` | `{ display_name, name }` → converted `Channel` (`type: "P"`, moves members & history into `teamId`; forbidden for guests; `403`/`409` on quota/permissions). |
 | Create direct channel | `POST /api/v4/channels/direct` | `[userIdA, userIdB]` → `Channel` (`type: "D"`, idempotent if DM already exists). |
+| Create group channel | `POST /api/v4/channels/group` | `[userIdA, userIdB, ...]` (3–8 total users including self; idempotent if GM already exists) → `Channel` (`type: "G"`). |
+| Search group channels | `POST /api/v4/channels/group/search` | `{ term }` → `Vec<Channel>` (matching group messages by participant name/username). |
 
 ### 4.2 Posts, Threads, Reactions & Files
 
@@ -147,7 +150,7 @@ All endpoints below target the **Workspace** host (`https://<subdomain>.kchat.in
 | Update own status | `PUT /api/v4/users/me/status` | `{ user_id, status: "online"\|"away"\|"dnd"\|"offline" }` → `UserStatus`. |
 | Set custom status | `PUT /api/v4/users/me/status/custom` | `{ emoji, text, duration?, expires_at? }` → `{ status: "OK" }`. |
 | Clear custom status | `DELETE /api/v4/users/me/status/custom` | Returns `{ status: "OK" }`. |
-| User preferences | `GET /api/v4/users/me/preferences` / `PUT /api/v4/users/me/preferences` | Lists or upserts `UserPreference[]` (e.g. `sidebar_settings / show_unread_section`, `flagged_post`). |
+| User preferences | `GET /api/v4/users/me/preferences` / `PUT /api/v4/users/me/preferences` | Lists or upserts `UserPreference[]` (e.g. `sidebar_settings / show_unread_section`, `flagged_post`, `direct_channel_show` with `name = <peerUserId>`, `group_channel_show` with `name = <channelId>`, value `"true"`/`"false"`). |
 | Custom emojis | `GET /api/v4/emoji?page=<n>&per_page=200` | Workspace custom emoji definitions. |
 
 ### 4.5 Conferences & Slash Commands

@@ -13,7 +13,7 @@ use super::{
     attach::attach_local_path,
     browse_channels::handle_browse_query_changed,
     category_crud::paste_category_input,
-    channel_manage::{paste_channel_edit_input, paste_create_channel_input},
+    channel_manage::{paste_channel_single_line_modal_input, paste_create_channel_input},
     channel_preview::{exit_channel_preview, guard_preview_mutation},
     composer_input::handle_composer_key,
     dm::{open_dm_picker, paste_dm_picker_input},
@@ -76,7 +76,9 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         Overlay::RemindPicker(_) => paste_remind_picker_input(state, text),
         Overlay::CategoryInput(_) => paste_category_input(state, text),
         Overlay::CreateChannel(_) => paste_create_channel_input(state, text),
-        Overlay::ChannelEdit(_) => paste_channel_edit_input(state, text),
+        Overlay::ChannelEdit(_) | Overlay::ConvertGm(_) => {
+            paste_channel_single_line_modal_input(state, text);
+        }
         Overlay::None => return handle_pane_paste(state, text),
         Overlay::Help
         | Overlay::ThemePicker(_)

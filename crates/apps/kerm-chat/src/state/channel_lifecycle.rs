@@ -140,6 +140,31 @@ pub(crate) struct ChannelPrivacyConfirmState {
     pub(crate) target_privacy: ChannelType,
 }
 
+/// Interactive modal state for converting a group message into a private channel
+/// (`/channel convert`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ConvertGmModalState {
+    pub(crate) channel_id: Uuid,
+    pub(crate) gm_label: String,
+    pub(crate) display_name: String,
+    pub(crate) submitting: bool,
+    pub(crate) error: Option<String>,
+}
+
+impl ConvertGmModalState {
+    /// Opens the Convert GM modal for `channel_id` with an empty display name input.
+    #[must_use]
+    pub(crate) const fn open(channel_id: Uuid, gm_label: String) -> Self {
+        Self {
+            channel_id,
+            gm_label,
+            display_name: String::new(),
+            submitting: false,
+            error: None,
+        }
+    }
+}
+
 impl AppState {
     /// Updates cached channel metadata (`display_name`, `header`, `purpose`, `name`, `kind`) in
     /// `self.channels` and rebuilds sidebar entries so the UI reflects edits immediately.

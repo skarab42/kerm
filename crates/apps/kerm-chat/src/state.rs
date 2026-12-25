@@ -71,7 +71,7 @@ pub(crate) use self::{
     category_ops::{CategoryMarkReadConfirmState, CategorySortModalState},
     channel_lifecycle::{
         ChannelArchiveConfirmState, ChannelEditModalState, ChannelPrivacyConfirmState,
-        CreateChannelField, CreateChannelModalState,
+        ConvertGmModalState, CreateChannelField, CreateChannelModalState,
     },
     channel_notify::ChannelNotifyState,
     dm_picker::{DmCandidate, DmPickerItem, DmPickerState, SwitcherItem},

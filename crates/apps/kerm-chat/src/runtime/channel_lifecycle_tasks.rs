@@ -12,7 +12,7 @@ use kerm_chat_core::{
 };
 use uuid::Uuid;
 
-pub(super) use self::mutations::spawn_channel_mutation;
+pub(super) use self::mutations::{spawn_channel_mutation, spawn_convert_group_message};
 use super::{RuntimeContext, load_error_to_action_with, send_action, unauthorized_action};
 use crate::action::{
     Action, ChannelLifecycleAction, QueryEffect, SessionEffect,
@@ -85,6 +85,7 @@ pub(super) fn dispatch_channel_lifecycle_query(ctx: &mut RuntimeContext, effect:
             spawn_channel_search(ctx, ChannelSearchJob::Switcher(p));
         }
         QueryEffect::CancelSwitcherChannelSearch => abort_slot(&mut ctx.switcher_channels_task),
+        QueryEffect::ConvertGroupMessage(p) => spawn_convert_group_message(ctx, p),
         _ => {}
     }
 }
