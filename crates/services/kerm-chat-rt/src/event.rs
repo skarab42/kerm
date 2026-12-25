@@ -118,6 +118,18 @@ pub const EVENT_SCHEDULED_POST_DELETED: &str = "scheduled_post_deleted";
 /// Normalized Pusher event name for a restored (unarchived) channel.
 pub const EVENT_CHANNEL_RESTORED: &str = "channel_restored";
 
+/// Normalized Pusher event name for channel metadata updates.
+pub const EVENT_CHANNEL_UPDATED: &str = "channel_updated";
+
+/// Normalized Pusher event name for channel membership updates.
+pub const EVENT_CHANNEL_MEMBER_UPDATED: &str = "channel_member_updated";
+
+/// Normalized Pusher event name when a user is added to a channel.
+pub const EVENT_USER_ADDED: &str = "user_added";
+
+/// Normalized Pusher event name when a user is removed from a channel.
+pub const EVENT_USER_REMOVED: &str = "user_removed";
+
 /// Normalized Pusher event name when a user group is added to a channel.
 pub const EVENT_CHANNEL_GROUP_ADDED: &str = "channel_group_added";
 
@@ -165,19 +177,19 @@ const CHANNEL_EVENTS: &[&str] = &[
     "channel_created",
     "channel_deleted",
     EVENT_CHANNEL_RESTORED,
-    "channel_updated",
+    EVENT_CHANNEL_UPDATED,
     "channel_converted",
     "channel_viewed",
     "multiple_channels_viewed",
-    "channel_member_updated",
+    EVENT_CHANNEL_MEMBER_UPDATED,
     "channel_scheme_updated",
     EVENT_CHANNEL_GROUP_ADDED,
     EVENT_CHANNEL_GROUP_REMOVED,
     "direct_added",
     "group_added",
     "new_user",
-    "user_added",
-    "user_removed",
+    EVENT_USER_ADDED,
+    EVENT_USER_REMOVED,
     "added_to_team",
     "leave_team",
     "update_team",

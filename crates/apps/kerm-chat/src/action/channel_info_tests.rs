@@ -22,7 +22,8 @@ use kerm_chat_core::{
     sidebar::SidebarMenuAction,
 };
 use kerm_chat_rt::{
-    EVENT_CHANNEL_GROUP_ADDED, EVENT_CHANNEL_GROUP_REMOVED, EventScope, RealtimeEvent,
+    EVENT_CHANNEL_GROUP_ADDED, EVENT_CHANNEL_GROUP_REMOVED, EVENT_CHANNEL_MEMBER_UPDATED,
+    EVENT_CHANNEL_UPDATED, EventScope, RealtimeEvent,
 };
 use kerm_tui::{DispatchOutcome, KeymapPreset, ThemePreset};
 use serde_json::json;
@@ -697,43 +698,83 @@ fn shifted_slash_and_plus_work_on_members_tab() {
     )));
 }
 
-#[test]
-fn realtime_group_events_refresh_matching_open_modal_only() {
+fn emit_channel_realtime(
+    state: &mut AppState,
+    generation: u64,
+    event_name: &str,
+    data: serde_json::Value,
+) -> Vec<Effect> {
+    reduce(
+        state,
+        Action::Realtime {
+            generation,
+            event: RealtimeEvent::Domain {
+                scope: EventScope::Channels,
+                event_name: event_name.to_owned(),
+                channel: None,
+                data: Some(data),
+            },
+        },
+    )
+}
+
+fn has_channel_info_reload(effects: &[Effect], expected_id: Option<Uuid>) -> bool {
+    effects.iter().any(|e| match e {
+        Effect::ChannelInfo(ChannelInfoEffect::LoadChannelInfo { target, .. }) => {
+            expected_id.is_none_or(|id| target.channel_id == id)
+        }
+        _ => false,
+    })
+}
+
+fn open_realtime_channel_info_state() -> (AppState, Uuid, Uuid, u64) {
     let mut state = setup_channel_info_state("system_user", "O");
     let ch_id = Uuid::from_u128(10);
     let other_ch_id = Uuid::from_u128(11);
     let generation = state.workspace_generation;
     let _ = reduce(&mut state, Action::Key(ctrl_alt('i')));
+    (state, ch_id, other_ch_id, generation)
+}
 
-    let emit = |state: &mut AppState, name: &str, id: Uuid| {
-        reduce(
-            state,
-            Action::Realtime {
-                generation,
-                event: RealtimeEvent::Domain {
-                    scope: EventScope::Channels,
-                    event_name: name.to_owned(),
-                    channel: None,
-                    data: Some(json!({ "channel_id": id })),
-                },
-            },
-        )
-    };
+#[test]
+fn realtime_group_events_refresh_matching_open_modal_only() {
+    let (mut state, ch_id, other_ch_id, generation) = open_realtime_channel_info_state();
+
     for name in [EVENT_CHANNEL_GROUP_ADDED, EVENT_CHANNEL_GROUP_REMOVED] {
-        assert!(emit(&mut state, name, ch_id).iter().any(|e| matches!(
-            e,
-            Effect::ChannelInfo(ChannelInfoEffect::LoadChannelInfo { target, .. })
-            if target.channel_id == ch_id
-        )));
+        let effects =
+            emit_channel_realtime(&mut state, generation, name, json!({ "channel_id": ch_id }));
+        assert!(has_channel_info_reload(&effects, Some(ch_id)));
     }
-    assert!(
-        !emit(&mut state, EVENT_CHANNEL_GROUP_ADDED, other_ch_id)
-            .iter()
-            .any(|e| matches!(
-                e,
-                Effect::ChannelInfo(ChannelInfoEffect::LoadChannelInfo { .. })
-            ))
+    let other_effects = emit_channel_realtime(
+        &mut state,
+        generation,
+        EVENT_CHANNEL_GROUP_ADDED,
+        json!({ "channel_id": other_ch_id }),
     );
+    assert!(!has_channel_info_reload(&other_effects, None));
+}
+
+#[test]
+fn realtime_nested_channel_events_refresh_matching_open_modal_only() {
+    let (mut state, ch_id, other_ch_id, generation) = open_realtime_channel_info_state();
+
+    for (event_name, matching, non_matching) in [
+        (
+            EVENT_CHANNEL_UPDATED,
+            json!({ "channel": json!({ "id": ch_id, "display_name": "General" }).to_string() }),
+            json!({ "channel": json!({ "id": other_ch_id, "display_name": "Random" }).to_string() }),
+        ),
+        (
+            EVENT_CHANNEL_MEMBER_UPDATED,
+            json!({ "channelMember": json!({ "channel_id": ch_id }).to_string() }),
+            json!({ "channelMember": { "channel_id": other_ch_id } }),
+        ),
+    ] {
+        let hit = emit_channel_realtime(&mut state, generation, event_name, matching);
+        assert!(has_channel_info_reload(&hit, Some(ch_id)));
+        let miss = emit_channel_realtime(&mut state, generation, event_name, non_matching);
+        assert!(!has_channel_info_reload(&miss, None));
+    }
 }
 
 #[test]

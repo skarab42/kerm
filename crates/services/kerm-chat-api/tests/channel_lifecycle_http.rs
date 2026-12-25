@@ -1,108 +1,17 @@
 //! Deterministic loopback HTTP tests for `ChatClient` channel lifecycle endpoints.
-#![expect(
-    clippy::let_underscore_must_use,
-    reason = "loopback test servers ignore expected peer disconnects during teardown"
-)]
 
-use std::{
-    io::{Read, Write},
-    net::TcpListener,
-    sync::mpsc,
-    thread,
-};
+#[path = "support/http.rs"]
+mod http_harness;
 
+use std::net::TcpListener;
+
+use http_harness::{http_json_response, make_client, spawn_single_response_server};
 use kerm_chat_api::{
-    ApiError, BearerToken, ChatClient, ConvertGroupMessageRequest, CreateChannelRequest,
-    HostResolver, PatchChannelRequest, RetryPolicy, SearchChannelsRequest, Subdomain,
-    models::channel::ChannelType,
+    ApiError, ConvertGroupMessageRequest, CreateChannelRequest, PatchChannelRequest,
+    SearchChannelsRequest, Subdomain, models::channel::ChannelType,
 };
 use url::Url;
 use uuid::Uuid;
-
-struct CapturedRequest {
-    request_line: String,
-    body: String,
-}
-
-fn spawn_single_response_server(
-    response: impl Into<String>,
-) -> Result<(Url, mpsc::Receiver<CapturedRequest>), std::io::Error> {
-    let response = response.into();
-    let listener = TcpListener::bind("127.0.0.1:0")?;
-    let addr = listener.local_addr()?;
-    let (tx, rx) = mpsc::channel();
-
-    thread::spawn(move || {
-        if let Ok((mut stream, _)) = listener.accept() {
-            let captured = read_http_request(&mut stream);
-            let _ = stream.write_all(response.as_bytes());
-            let _ = stream.flush();
-            let _ = tx.send(captured);
-        }
-    });
-
-    let url = Url::parse(&format!("http://{addr}")).map_err(std::io::Error::other)?;
-    Ok((url, rx))
-}
-
-fn http_json_response(status: &str, body: &str) -> String {
-    format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-        body.len()
-    )
-}
-
-fn read_http_request(stream: &mut std::net::TcpStream) -> CapturedRequest {
-    let mut raw = Vec::new();
-    let mut buf = [0_u8; 4096];
-    let mut header_end = None;
-    let mut content_len = 0_usize;
-
-    while let Ok(n) = stream.read(&mut buf) {
-        if n == 0 {
-            break;
-        }
-        raw.extend_from_slice(&buf[..n]);
-        if header_end.is_none()
-            && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
-        {
-            header_end = Some(pos + 4);
-            let header_text = String::from_utf8_lossy(&raw[..pos]);
-            content_len = parse_content_length(&header_text);
-        }
-        if let Some(end) = header_end
-            && raw.len() >= end + content_len
-        {
-            break;
-        }
-    }
-
-    let split = header_end.unwrap_or(raw.len());
-    let header_str = String::from_utf8_lossy(&raw[..split]).into_owned();
-    let body = String::from_utf8_lossy(&raw[split..]).into_owned();
-    let request_line = header_str.lines().next().unwrap_or_default().to_owned();
-    CapturedRequest { request_line, body }
-}
-
-fn parse_content_length(headers: &str) -> usize {
-    headers
-        .lines()
-        .find_map(|line| {
-            let (name, value) = line.split_once(':')?;
-            if name.eq_ignore_ascii_case("content-length") {
-                value.trim().parse::<usize>().ok()
-            } else {
-                None
-            }
-        })
-        .unwrap_or(0)
-}
-
-fn make_client(base_url: Url) -> Result<ChatClient, ApiError> {
-    let token = BearerToken::parse("ik_test_token_lifecycle")?;
-    let resolver = HostResolver::with_overrides(base_url.clone(), base_url);
-    Ok(ChatClient::with_resolver(&token, resolver)?.with_retry_policy(RetryPolicy::disabled()))
-}
 
 fn sample_channel_json(id: Uuid, team_id: Uuid, kind: &str, name: &str, delete_at: u64) -> String {
     format!(
@@ -192,6 +101,11 @@ async fn list_public_team_channels_sends_pagination_and_decodes_delete_at()
     assert!(captured.request_line.starts_with(&format!(
         "GET /api/v4/teams/{team_id}/channels?page=1&per_page=50 "
     )));
+    assert!(
+        captured
+            .headers
+            .contains("authorization: bearer ik_test_token_42")
+    );
 
     let invalid = client
         .list_public_team_channels(&sub, team_id, 0, 0)
