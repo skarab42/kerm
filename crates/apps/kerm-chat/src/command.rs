@@ -117,6 +117,8 @@ fn domain_description_key(name: &str) -> &'static str {
         "join" => "help_modal.cmd_join",
         "browse" => "help_modal.cmd_browse",
         "channel" => "help_modal.cmd_channel",
+        "info" => "help_modal.cmd_info",
+        "members" => "help_modal.cmd_members",
         "rename" => "help_modal.cmd_rename",
         "header" => "help_modal.cmd_header",
         "purpose" => "help_modal.cmd_purpose",

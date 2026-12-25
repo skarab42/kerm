@@ -10,8 +10,9 @@ use kerm_chat_core::realtime::{
     is_thread_meta_event, is_user_profile_event,
 };
 use kerm_chat_rt::{
-    EVENT_EMOJI_ADDED, EVENT_EPHEMERAL_MESSAGE, EVENT_POST_DELETED, EVENT_POST_EDITED,
-    EVENT_POSTED, EVENT_THREAD_FOLLOW_CHANGED, EVENT_THREAD_UPDATED, EventScope,
+    EVENT_CHANNEL_GROUP_ADDED, EVENT_CHANNEL_GROUP_REMOVED, EVENT_EMOJI_ADDED,
+    EVENT_EPHEMERAL_MESSAGE, EVENT_POST_DELETED, EVENT_POST_EDITED, EVENT_POSTED,
+    EVENT_THREAD_FOLLOW_CHANGED, EVENT_THREAD_UPDATED, EventScope,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -80,6 +81,21 @@ fn handle_realtime_channels_event(
         if let Some(flagged_effect) = search::refresh_flagged_posts_background(state) {
             effects.push(flagged_effect);
         }
+    }
+    if matches!(
+        event_name,
+        EVENT_CHANNEL_GROUP_ADDED
+            | EVENT_CHANNEL_GROUP_REMOVED
+            | "channel_member_updated"
+            | "user_added"
+            | "user_removed"
+            | "channel_updated"
+    ) {
+        let event_channel = data.and_then(extract_event_channel_id);
+        effects.extend(crate::action::channel_info::reload_open_channel_info(
+            state,
+            event_channel,
+        ));
     }
     effects
 }

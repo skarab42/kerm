@@ -174,6 +174,9 @@ fn push_workspace_resync_effects(
     if matches!(state.overlay, Overlay::PinnedPosts(_)) {
         effects.extend(super::pinned_modal::reload_open_pinned_modal(state));
     }
+    if matches!(state.overlay, Overlay::ChannelInfo(_)) {
+        effects.extend(super::channel_info::reload_open_channel_info(state, None));
+    }
     if let Some(team_id) = state
         .active_server()
         .map(kerm_chat_api::models::server::Server::effective_team_id)

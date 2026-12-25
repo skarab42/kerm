@@ -10,6 +10,8 @@ pub(crate) enum CopyKind {
     Text,
     /// Canonical kChat permalink URL (`/pl/<uuid>`).
     Permalink,
+    /// Canonical kChat channel permalink URL (`/channels/<name>`).
+    ChannelPermalink,
     /// Raw post UUID string.
     PostId,
     /// Previewed text/code content inside `Overlay::MediaPreview`.

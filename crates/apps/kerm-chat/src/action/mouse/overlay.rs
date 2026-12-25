@@ -65,6 +65,16 @@ pub(super) fn handle_overlay_mouse(
             if let Some(effects) = handle_browse_chrome_click(state, &regions, pos) {
                 return effects;
             }
+            if let Some(effects) =
+                crate::action::channel_info::handle_channel_info_chrome_click(state, &regions, pos)
+            {
+                return effects;
+            }
+            if matches!(state.overlay, Overlay::ChannelInfo(_)) {
+                return crate::action::channel_info::handle_channel_info_list_click(
+                    state, &regions, pos,
+                );
+            }
             handle_overlay_list_click(state, pos)
         }
         MouseEventKind::ScrollLeft => {
@@ -131,6 +141,9 @@ fn scroll_overlay(state: &mut AppState, dir: isize) -> Vec<Effect> {
         Overlay::RemindPicker(_) => scroll_remind_picker(state, dir),
         Overlay::RemindersModal(ref mut modal) if !modal.loading => modal.move_selection(dir),
         Overlay::PinnedPosts(ref mut modal) if !modal.loading => modal.move_selection(dir),
+        Overlay::ChannelInfo(_) => {
+            return crate::action::channel_info::scroll_channel_info(state, dir);
+        }
         Overlay::MediaPreview(_) => scroll_media_preview(state, if dir < 0 { -3 } else { 3 }),
         Overlay::Help => {
             let max_scroll = state.layout.get().overlay_max_scroll;
@@ -190,6 +203,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         | Overlay::ChannelPrivacyConfirm(_)
         | Overlay::CategoryDeleteConfirm(_)
         | Overlay::CategoryMarkReadConfirm(_)
+        | Overlay::ChannelInfo(_)
         | Overlay::MediaPreview(_)
         | Overlay::Update(_)
         | Overlay::WhatsNew(_)

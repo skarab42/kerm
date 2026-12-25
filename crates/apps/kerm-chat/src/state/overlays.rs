@@ -73,6 +73,7 @@ pub(crate) enum Overlay {
     RemindPicker(Box<super::RemindPickerState>),
     RemindersModal(Box<super::RemindersModalState>),
     PinnedPosts(Box<super::PinnedModalState>),
+    ChannelInfo(Box<super::ChannelInfoModalState>),
     Update(UpdateModalState),
     WhatsNew(WhatsNewModalState),
 }

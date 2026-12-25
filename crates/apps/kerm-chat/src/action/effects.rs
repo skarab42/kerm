@@ -45,6 +45,7 @@ pub(crate) enum Effect {
     Status(StatusEffect),
     Media(MediaEffect),
     Meet(MeetEffect),
+    ChannelInfo(super::channel_info::ChannelInfoEffect),
 }
 
 /// Session lifecycle, realtime subscription, and local preference persistence effects.

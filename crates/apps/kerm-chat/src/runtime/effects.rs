@@ -14,6 +14,7 @@ use super::{
         spawn_send_message,
     },
     category_tasks::{CategoryTask, spawn_category_task},
+    channel_info_tasks::spawn_channel_info_effect,
     channel_lifecycle_tasks::{
         dispatch_channel_lifecycle_query, spawn_channel_mutation, spawn_join_channel,
     },
@@ -97,6 +98,7 @@ fn dispatch_one_effect(
         Effect::Status(effect) => dispatch_status_effect(ctx, effect),
         Effect::Media(effect) => dispatch_media_effect(ctx, effect),
         Effect::Meet(effect) => spawn_meet_effect(ctx, effect),
+        Effect::ChannelInfo(effect) => spawn_channel_info_effect(ctx, effect),
     }
 }
 

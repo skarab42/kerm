@@ -75,7 +75,11 @@ fn target_not_found(state: &mut AppState, query: &str) -> Vec<Effect> {
     Vec::new()
 }
 
-fn request_channel_mute(state: &mut AppState, channel_id: Uuid, muted: bool) -> Vec<Effect> {
+pub(super) fn request_channel_mute(
+    state: &mut AppState,
+    channel_id: Uuid,
+    muted: bool,
+) -> Vec<Effect> {
     if !muted
         && let Some(cat) = blocking_muted_category(channel_id, &state.members, &state.categories)
     {

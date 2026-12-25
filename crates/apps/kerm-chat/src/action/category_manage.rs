@@ -250,7 +250,7 @@ pub(super) fn rollback_sidebar_mutation(
         .collect()
 }
 
-fn toggle_channel_favorite(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
+pub(super) fn toggle_channel_favorite(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
     let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
         return Vec::new();
     };

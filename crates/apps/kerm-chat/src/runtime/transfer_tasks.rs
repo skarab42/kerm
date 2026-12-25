@@ -168,6 +168,7 @@ pub(super) fn spawn_copy_to_clipboard(ctx: &RuntimeContext, text: String, kind: 
             let key = match kind {
                 CopyKind::Text => "messages.copied",
                 CopyKind::Permalink => "messages.permalink_copied",
+                CopyKind::ChannelPermalink => "channel_info.link_copied",
                 CopyKind::PostId => "messages.post_id_copied",
                 CopyKind::PreviewContent => "media.preview_copied",
             };

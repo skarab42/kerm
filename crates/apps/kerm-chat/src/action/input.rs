@@ -79,30 +79,11 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         Overlay::ChannelEdit(_) | Overlay::ConvertGm(_) => {
             paste_channel_single_line_modal_input(state, text);
         }
+        Overlay::ChannelInfo(_) => {
+            return super::channel_info::paste_channel_info_input(state, text);
+        }
         Overlay::None => return handle_pane_paste(state, text),
-        Overlay::Help
-        | Overlay::ThemePicker(_)
-        | Overlay::KeymapPicker(_)
-        | Overlay::StatusPicker(_)
-        | Overlay::WorkspacePicker(_)
-        | Overlay::DeleteConfirm(_)
-        | Overlay::MarkAllReadConfirm(_)
-        | Overlay::BroadcastConfirm(_)
-        | Overlay::MediaPreview(_)
-        | Overlay::PostItemsPicker(_)
-        | Overlay::NotifySettings(_)
-        | Overlay::ChannelNotify(_)
-        | Overlay::MoveChannel(_)
-        | Overlay::SidebarActions(_)
-        | Overlay::CategoryDeleteConfirm(_)
-        | Overlay::ChannelArchiveConfirm(_)
-        | Overlay::ChannelPrivacyConfirm(_)
-        | Overlay::CategorySort(_)
-        | Overlay::CategoryMarkReadConfirm(_)
-        | Overlay::RemindersModal(_)
-        | Overlay::PinnedPosts(_)
-        | Overlay::Update(_)
-        | Overlay::WhatsNew(_) => {}
+        _ => {}
     }
     Vec::new()
 }
@@ -230,6 +211,9 @@ fn apply_chat_global_action(state: &mut AppState, action: ChatGlobalAction) -> V
         ChatGlobalAction::OpenThreads => open_threads_view(state, None),
         ChatGlobalAction::OpenDrafts => open_drafts_view(state, None),
         ChatGlobalAction::OpenPinned => super::pinned_modal::open_pinned_modal(state, None),
+        ChatGlobalAction::ToggleChannelInfo => {
+            super::channel_info::toggle_channel_info_modal(state)
+        }
         ChatGlobalAction::ToggleHelp => {
             state.open_overlay(Overlay::Help);
             Vec::new()

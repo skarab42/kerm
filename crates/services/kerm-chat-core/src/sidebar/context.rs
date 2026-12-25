@@ -76,6 +76,8 @@ pub enum SidebarMenuAction {
     },
     /// Open per-channel notification preferences.
     ChannelNotifications,
+    /// Open the Channel Info & Members panel for the selected channel.
+    ChannelInfo,
     /// Hide/close the selected direct or group message from the sidebar.
     CloseConversation,
     /// Convert the selected group message into a private channel.
@@ -235,7 +237,7 @@ fn channel_actions(
     muted: bool,
     is_guest: bool,
 ) -> Vec<SidebarMenuAction> {
-    let mut actions = Vec::with_capacity(12);
+    let mut actions = Vec::with_capacity(13);
     actions.push(SidebarMenuAction::MoveChannel);
     actions.push(SidebarMenuAction::ToggleFavorite {
         currently_favorited: favorited,
@@ -244,6 +246,7 @@ fn channel_actions(
         currently_muted: muted,
     });
     actions.push(SidebarMenuAction::ChannelNotifications);
+    actions.push(SidebarMenuAction::ChannelInfo);
     if matches!(kind, ChannelType::Direct | ChannelType::Group) {
         actions.push(SidebarMenuAction::CloseConversation);
     }
@@ -517,6 +520,7 @@ mod tests {
                     currently_muted: false,
                 },
                 SidebarMenuAction::ChannelNotifications,
+                SidebarMenuAction::ChannelInfo,
                 SidebarMenuAction::RenameChannel,
                 SidebarMenuAction::EditChannelHeader,
                 SidebarMenuAction::EditChannelPurpose,
@@ -597,6 +601,7 @@ mod tests {
                     currently_muted: false,
                 },
                 SidebarMenuAction::ChannelNotifications,
+                SidebarMenuAction::ChannelInfo,
                 SidebarMenuAction::CloseConversation,
                 SidebarMenuAction::BrowseChannels,
                 SidebarMenuAction::CreateChannel,

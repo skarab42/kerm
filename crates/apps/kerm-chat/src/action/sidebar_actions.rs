@@ -135,6 +135,15 @@ fn dispatch_sidebar_menu_action(state: &mut AppState, action: SidebarMenuAction)
         SidebarMenuAction::ToggleFavorite { .. } => toggle_selected_sidebar_favorite(state),
         SidebarMenuAction::ToggleMute { .. } => toggle_selected_sidebar_mute(state),
         SidebarMenuAction::ChannelNotifications => open_selected_sidebar_channel_notify(state),
+        SidebarMenuAction::ChannelInfo => {
+            selected_sidebar_channel_id(state).map_or_else(Vec::new, |id| {
+                super::channel_info::open_channel_info_modal(
+                    state,
+                    Some(id),
+                    kerm_chat_core::channel_info::ChannelInfoTab::Info,
+                )
+            })
+        }
         SidebarMenuAction::CloseConversation => close_selected_sidebar_conversation(state),
         SidebarMenuAction::ConvertGroupToPrivate => selected_sidebar_channel_id(state)
             .map_or_else(Vec::new, |id| open_convert_gm_modal_for_id(state, id)),

@@ -18,6 +18,10 @@ const GLOBAL_SHARED: &[(ChatGlobalAction, &[&str])] = &[
     (ChatGlobalAction::OpenThreads, &["Ctrl+T"]),
     (ChatGlobalAction::OpenDrafts, &["Alt+d"]),
     (ChatGlobalAction::OpenPinned, &["Alt+p"]),
+    (
+        ChatGlobalAction::ToggleChannelInfo,
+        &["Ctrl+Alt+I", "Alt+i"],
+    ),
     (ChatGlobalAction::ToggleUnreadFilter, &["Ctrl+Shift+U"]),
     (ChatGlobalAction::MarkAllRead, &["Alt+Esc"]),
     (ChatGlobalAction::FocusSidebar, &["Alt+1"]),

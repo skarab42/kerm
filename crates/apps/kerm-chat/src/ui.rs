@@ -16,6 +16,9 @@ mod channel_confirm;
 mod channel_convert;
 mod channel_create;
 mod channel_edit;
+mod channel_info;
+#[cfg(test)]
+mod channel_info_tests;
 #[cfg(test)]
 mod channel_lifecycle_tests;
 mod channel_notify;

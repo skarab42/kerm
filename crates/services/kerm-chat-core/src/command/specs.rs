@@ -29,6 +29,20 @@ pub const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "",
     },
     CommandDef {
+        name: "info",
+        aliases: &[],
+        usage: "/info",
+        takes_arg: false,
+        description_key: "",
+    },
+    CommandDef {
+        name: "members",
+        aliases: &[],
+        usage: "/members",
+        takes_arg: false,
+        description_key: "",
+    },
+    CommandDef {
         name: "rename",
         aliases: &[],
         usage: "/rename [name]",
