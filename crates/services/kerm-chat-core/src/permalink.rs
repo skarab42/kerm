@@ -101,6 +101,22 @@ pub fn build_post_permalink(subdomain: &str, post_id: Uuid) -> Option<String> {
     ))
 }
 
+/// Builds the canonical Infomaniak kChat permalink URL for `channel_name` in `subdomain`.
+///
+/// Returns `None` if either `subdomain` or `channel_name` is empty or whitespace-only.
+#[must_use]
+pub fn build_channel_permalink(subdomain: &str, channel_name: &str) -> Option<String> {
+    let sub = subdomain.trim();
+    let channel = channel_name.trim();
+    if sub.is_empty() || channel.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "https://{sub}.{}/{sub}/channels/{channel}",
+        kerm_chat_api::hosts::KCHAT_DOMAIN_SUFFIX
+    ))
+}
+
 /// Collects all same-workspace permalink targets on `post`, upgrading any unembedded `/pl/<uuid>`
 /// target to a [`PermalinkTarget::Embed`] when the referenced post is already cached locally.
 #[must_use]
@@ -217,8 +233,8 @@ mod tests {
 
     use super::{
         LocalPermalinkContext, PermalinkJumpPlan, PermalinkTarget, ResolvedJumpTarget,
-        build_post_permalink, collect_permalink_targets, extract_permalink_targets,
-        plan_permalink_jump, resolve_post_jump_target,
+        build_channel_permalink, build_post_permalink, collect_permalink_targets,
+        extract_permalink_targets, plan_permalink_jump, resolve_post_jump_target,
     };
 
     fn make_channel(id: Uuid) -> Result<Channel, serde_json::Error> {
@@ -309,6 +325,18 @@ mod tests {
             Some(format!(
                 "https://acme.kchat.infomaniak.com/acme/pl/{post_id}"
             ))
+        );
+    }
+
+    #[test]
+    fn build_channel_permalink_trims_inputs_and_rejects_empty() {
+        assert_eq!(build_channel_permalink("", "general"), None);
+        assert_eq!(build_channel_permalink("   \t  ", "general"), None);
+        assert_eq!(build_channel_permalink("acme", ""), None);
+        assert_eq!(build_channel_permalink("acme", "  \n  "), None);
+        assert_eq!(
+            build_channel_permalink("  acme  ", "  town-square  "),
+            Some("https://acme.kchat.infomaniak.com/acme/channels/town-square".to_owned())
         );
     }
 

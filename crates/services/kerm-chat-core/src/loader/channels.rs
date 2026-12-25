@@ -1,6 +1,7 @@
 //! Asynchronous kChat API loaders for channel notification properties, lifecycle mutations,
 //! sidebar categories, and batch read-state mutations.
 
+mod info;
 mod lifecycle;
 
 use kerm_chat_api::{
@@ -13,10 +14,16 @@ use kerm_chat_api::{
 use tracing::info;
 use uuid::Uuid;
 
-pub use self::lifecycle::{
-    archive_channel, convert_group_message_to_private_channel, create_channel, join_channel,
-    list_public_team_channels, patch_channel, restore_channel, search_channels,
-    update_channel_privacy,
+pub use self::{
+    info::{
+        add_channel_member, cancel_pending_guest_invite, load_channel_info_snapshot,
+        load_channel_members_page, remove_channel_member, set_channel_member_admin,
+    },
+    lifecycle::{
+        archive_channel, convert_group_message_to_private_channel, create_channel, join_channel,
+        list_public_team_channels, patch_channel, restore_channel, search_channels,
+        update_channel_privacy,
+    },
 };
 use super::{LoadError, LoadErrorKind, LoadErrorReason, errors::call_api, log_and_format_error};
 use crate::sidebar::{build_show_unread_section_pref, parse_show_unread_section_pref};

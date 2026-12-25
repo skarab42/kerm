@@ -5,8 +5,9 @@ use std::{ffi::OsStr, path::Path};
 use kerm_chat_api::models::post::FileInfo;
 
 use crate::attachments::post_media::file_types::{
-    CODE_EXTENSIONS, DOC_TEXT_EXTENSIONS, SPREADSHEET_TEXT_EXTENSIONS, TEXT_FILENAMES,
-    TEXT_MIME_TYPES, file_extension, is_image_file, matches_ci, mime_base, starts_with_ci,
+    CODE_EXTENSIONS, DOC_TEXT_EXTENSIONS, IMAGE_EXTENSIONS, SPREADSHEET_TEXT_EXTENSIONS,
+    TEXT_FILENAMES, TEXT_MIME_TYPES, file_extension, is_image_file, matches_ci, mime_base,
+    starts_with_ci,
 };
 
 const DOCUMENT_EXTENSIONS: &[&str] = &["pdf", "doc", "docx", "odt", "rtf", "pages", "epub"];
@@ -89,6 +90,29 @@ impl FileTypeFilter {
     #[must_use]
     pub const fn prev(self) -> Self {
         Self::ALL[(self as usize + Self::ALL.len() - 1) % Self::ALL.len()]
+    }
+
+    /// Returns the space-separated `ext:<extension>` search query clause for this filter, or
+    /// `None` for [`Self::All`].
+    #[must_use]
+    pub fn ext_query_clause(self) -> Option<String> {
+        let slices: &[&[&str]] = match self {
+            Self::All => return None,
+            Self::Documents => &[DOCUMENT_EXTENSIONS, DOC_TEXT_EXTENSIONS],
+            Self::Spreadsheets => &[SPREADSHEET_EXTENSIONS, SPREADSHEET_TEXT_EXTENSIONS],
+            Self::Presentations => &[PRESENTATION_EXTENSIONS],
+            Self::Code => &[CODE_EXTENSIONS],
+            Self::Images => &[IMAGE_EXTENSIONS, EXTRA_IMAGE_EXTENSIONS],
+            Self::Audio => &[AUDIO_EXTENSIONS],
+            Self::Video => &[VIDEO_EXTENSIONS],
+        };
+        let clause = slices
+            .iter()
+            .flat_map(|group| group.iter())
+            .map(|ext| format!("ext:{ext}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        (!clause.is_empty()).then_some(clause)
     }
 
     /// Returns `true` if `file` matches this category filter.

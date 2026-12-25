@@ -12,7 +12,7 @@ const IMAGE_MIME_TYPES: &[&str] = &[
     "image/webp",
 ];
 
-const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
+pub(crate) const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp"];
 
 pub(crate) const TEXT_MIME_TYPES: &[&str] = &[
     "application/json",
