@@ -2,13 +2,13 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::channel::{Channel, ChannelType};
-use kerm_chat_core::channel_lifecycle::BrowseChannelFilter;
+use kerm_chat_core::channel_lifecycle::{BrowseChannelFilter, channel_display_name};
 use kerm_tui::{ListPickerAction, handle_filterable_picker_key, wrap_index};
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
-    Effect, QueryEffect, channel_preview::enter_channel_preview,
+    Effect, QueryEffect, SessionEffect, channel_preview::enter_channel_preview,
     overlays::apply_filterable_picker_outcome, params::BrowseChannelsParams,
     workspace::open_channel_by_id,
 };
@@ -27,37 +27,33 @@ pub(super) fn dismiss_overlay_with_cancel(state: &mut AppState) -> Vec<Effect> {
 
 /// Opens `Overlay::BrowseChannels` and immediately fetches the active workspace's channels.
 pub(super) fn open_browse_channels(state: &mut AppState) -> Vec<Effect> {
-    let Some(server) = state.active_server() else {
-        return Vec::new();
-    };
-    let subdomain = server.name.clone();
-    let team_id = server.effective_team_id();
-    let search_gen = state.next_browse_channels_gen();
+    open_browse_channels_with(state, BrowseChannelFilter::All, None)
+}
 
+/// Opens `Overlay::BrowseChannels` on `filter` with an optional prefilled `query` and immediately
+/// dispatches the channel search.
+pub(super) fn open_browse_channels_with(
+    state: &mut AppState,
+    filter: BrowseChannelFilter,
+    query: Option<String>,
+) -> Vec<Effect> {
+    if state.active_server().is_none() {
+        return Vec::new();
+    }
+    let query = query.unwrap_or_default();
     state.open_overlay(Overlay::BrowseChannels(Box::new(
         BrowseChannelsModalState {
-            query: String::new(),
-            filter: BrowseChannelFilter::All,
+            query,
+            filter,
             hide_joined: false,
             channels: Vec::new(),
             loading: true,
             error: None,
             selected: 0,
-            search_gen,
+            search_gen: 0,
         },
     )));
-
-    vec![Effect::Query(QueryEffect::BrowseChannels(
-        BrowseChannelsParams {
-            generation: state.workspace_generation,
-            search_gen,
-            subdomain,
-            team_id,
-            filter: BrowseChannelFilter::All,
-            query: String::new(),
-            debounced: false,
-        },
-    ))]
+    dispatch_browse_search(state, false)
 }
 
 /// Handles keyboard input while [`Overlay::BrowseChannels`] is open.
@@ -218,31 +214,38 @@ pub(super) fn move_browse_channels_selection(state: &mut AppState, delta: isize)
 enum BrowseSelectionOutcome {
     OpenJoined(Uuid),
     PreviewPublic(Box<Channel>),
-    ArchivedNotice,
+    RestoreArchived { id: Uuid, name: String },
     PrivateInviteNotice,
+}
+
+fn resolve_browse_selection(state: &AppState) -> Option<BrowseSelectionOutcome> {
+    let Overlay::BrowseChannels(modal) = &state.overlay else {
+        return None;
+    };
+    if modal.loading || modal.error.is_some() {
+        return None;
+    }
+    let rows = state.browse_channels_rows(modal);
+    let idx = modal.selected.min(rows.len().saturating_sub(1));
+    rows.get(idx).map(|row| {
+        if row.channel.is_archived() {
+            BrowseSelectionOutcome::RestoreArchived {
+                id: row.channel.id,
+                name: channel_display_name(row.channel).to_owned(),
+            }
+        } else if row.joined {
+            BrowseSelectionOutcome::OpenJoined(row.channel.id)
+        } else if row.channel.kind == ChannelType::Public {
+            BrowseSelectionOutcome::PreviewPublic(Box::new(row.channel.clone()))
+        } else {
+            BrowseSelectionOutcome::PrivateInviteNotice
+        }
+    })
 }
 
 /// Confirms the highlighted row in [`Overlay::BrowseChannels`].
 pub(super) fn confirm_browse_channels_selection(state: &mut AppState) -> Vec<Effect> {
-    let outcome = match &state.overlay {
-        Overlay::BrowseChannels(modal) if !modal.loading && modal.error.is_none() => {
-            let rows = state.browse_channels_rows(modal);
-            let idx = modal.selected.min(rows.len().saturating_sub(1));
-            rows.get(idx).map(|row| {
-                if row.joined {
-                    BrowseSelectionOutcome::OpenJoined(row.channel.id)
-                } else if row.channel.is_archived() {
-                    BrowseSelectionOutcome::ArchivedNotice
-                } else if row.channel.kind == ChannelType::Public {
-                    BrowseSelectionOutcome::PreviewPublic(Box::new(row.channel.clone()))
-                } else {
-                    BrowseSelectionOutcome::PrivateInviteNotice
-                }
-            })
-        }
-        _ => None,
-    };
-    let Some(outcome) = outcome else {
+    let Some(outcome) = resolve_browse_selection(state) else {
         return Vec::new();
     };
     match outcome {
@@ -260,9 +263,21 @@ pub(super) fn confirm_browse_channels_selection(state: &mut AppState) -> Vec<Eff
             effects.extend(enter_channel_preview(state, *channel));
             effects
         }
-        BrowseSelectionOutcome::ArchivedNotice => {
-            state.set_info(t!("browse.archived_notice").into_owned());
-            Vec::new()
+        BrowseSelectionOutcome::RestoreArchived { id, name } => {
+            let Some(server) = state.active_server() else {
+                return Vec::new();
+            };
+            let subdomain = server.name.clone();
+            state.take_overlay();
+            vec![
+                Effect::Query(QueryEffect::CancelBrowseChannels),
+                Effect::Session(SessionEffect::RestoreChannel {
+                    generation: state.workspace_generation,
+                    subdomain,
+                    channel_id: id,
+                    channel_name: name,
+                }),
+            ]
         }
         BrowseSelectionOutcome::PrivateInviteNotice => {
             state.set_info(t!("browse.private_invite_required").into_owned());

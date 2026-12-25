@@ -58,7 +58,10 @@ pub(super) fn dispatch_preference_or_notify_effect(
         | SessionEffect::SwitchWorkspace { .. }
         | SessionEffect::JoinChannel { .. }
         | SessionEffect::CreateChannel { .. }
-        | SessionEffect::PatchChannel { .. } => {}
+        | SessionEffect::PatchChannel { .. }
+        | SessionEffect::ArchiveChannel { .. }
+        | SessionEffect::RestoreChannel { .. }
+        | SessionEffect::UpdateChannelPrivacy { .. } => {}
     }
 }
 

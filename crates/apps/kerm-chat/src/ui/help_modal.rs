@@ -21,7 +21,7 @@ const HELP_CMD_OVERRIDES: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "channel",
-        "/channel|/rename|/header|/purpose",
+        "/channel|/rename|/archive|/privacy",
         Some("help_modal.cmd_channel_manage"),
     ),
     ("msg", "/msg | /me | /meet", Some("help_modal.cmd_msg_me")),
@@ -297,6 +297,9 @@ fn help_command_rows() -> Vec<(String, String)> {
                     | "rename"
                     | "header"
                     | "purpose"
+                    | "archive"
+                    | "unarchive"
+                    | "privacy"
                     | "ws"
                     | "status"
                     | "me"

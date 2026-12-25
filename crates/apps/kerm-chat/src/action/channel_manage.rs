@@ -1,31 +1,39 @@
-//! Channel creation (`/channel create`) and metadata editing (`/rename`, `/header`, `/purpose`)
+//! Channel creation (`/channel create`), metadata editing (`/rename`, `/header`, `/purpose`),
+//! archiving (`/archive`), restoring (`/unarchive`), and privacy conversion (`/privacy`)
 //! commands, lifecycle action definitions, and async result reducers.
 
+mod archive_privacy;
 mod modal;
 
 use kerm_chat_api::models::channel::Channel;
 use kerm_chat_core::{
     channel_lifecycle::{
-        ChannelEditField, ChannelValidationError, build_patch_channel_request,
-        channel_display_name, is_lifecycle_manageable_channel,
+        BrowseChannelFilter, ChannelEditField, build_patch_channel_request, channel_display_name,
     },
     command::ChannelCommand,
 };
 use rust_i18n::t;
 use uuid::Uuid;
 
-pub(super) use self::modal::{
-    apply_line_modal_key, apply_line_modal_paste, confirm_channel_edit, confirm_create_channel,
-    handle_channel_edit_key, handle_create_channel_key, paste_channel_edit_input,
-    paste_create_channel_input,
+use self::modal::format_validation_error;
+pub(super) use self::{
+    archive_privacy::{
+        cmd_archive, cmd_privacy, confirm_channel_lifecycle_modal, open_archive_confirm_for_id,
+        open_privacy_confirm_for_id,
+    },
+    modal::{
+        apply_line_modal_key, apply_line_modal_paste, confirm_channel_edit, confirm_create_channel,
+        handle_channel_edit_key, handle_create_channel_key, paste_channel_edit_input,
+        paste_create_channel_input,
+    },
 };
 use super::{
-    Effect, QueryEffect, SessionEffect, composer_submit::ComposerTarget,
-    workspace::open_channel_by_id,
+    Effect, QueryEffect, SessionEffect, browse_channels::open_browse_channels_with,
+    composer_submit::ComposerTarget,
 };
 use crate::{
     format::sanitize_terminal_text,
-    state::{AppState, ChannelEditModalState, FocusPane, Overlay},
+    state::{AppState, ChannelEditModalState, Overlay},
 };
 
 /// Channel browse, Quick Switcher public channel discovery, join, create, and patch results.
@@ -76,18 +84,75 @@ pub(crate) enum ChannelLifecycleAction {
         channel_id: Uuid,
         message: String,
     },
+    Archived {
+        generation: u64,
+        channel_id: Uuid,
+        channel_name: String,
+    },
+    ArchiveFailed {
+        generation: u64,
+        message: String,
+    },
+    Restored {
+        generation: u64,
+        channel: Box<Channel>,
+    },
+    RestoreFailed {
+        generation: u64,
+        message: String,
+    },
+    PrivacyUpdated {
+        generation: u64,
+        channel: Box<Channel>,
+    },
+    PrivacyFailed {
+        generation: u64,
+        message: String,
+        is_quota: bool,
+    },
 }
 
-/// Executes `/channel <create>`.
-pub(super) fn cmd_channel(state: &mut AppState, cmd: ChannelCommand) -> Vec<Effect> {
+/// Executes `/channel <create|privacy|archive|unarchive>`.
+pub(super) fn cmd_channel(
+    state: &mut AppState,
+    target: ComposerTarget,
+    cmd: ChannelCommand,
+) -> Vec<Effect> {
     match cmd {
         ChannelCommand::Create => {
             state.open_overlay(Overlay::CreateChannel(Box::default()));
+            Vec::new()
+        }
+        ChannelCommand::Privacy => cmd_privacy(state, target),
+        ChannelCommand::Archive => cmd_archive(state, target),
+        ChannelCommand::Unarchive => {
+            open_browse_channels_with(state, BrowseChannelFilter::Archived, None)
         }
         ChannelCommand::Usage => {
             state.set_error(t!("cmd.channel_usage").into_owned());
+            Vec::new()
         }
     }
+}
+
+/// Opens [`Overlay::ChannelEdit`] for `channel_id` and `field` after checking lifecycle guards.
+pub(super) fn open_edit_channel_modal_for_id(
+    state: &mut AppState,
+    channel_id: Uuid,
+    field: ChannelEditField,
+) -> Vec<Effect> {
+    let Some(channel) = archive_privacy::resolve_manageable_channel(state, channel_id) else {
+        return Vec::new();
+    };
+    let initial = match field {
+        ChannelEditField::DisplayName => channel.display_name.clone(),
+        ChannelEditField::Header => channel.header.clone().unwrap_or_default(),
+        ChannelEditField::Purpose => channel.purpose.clone().unwrap_or_default(),
+    };
+    let label = channel_display_name(&channel).to_owned();
+    state.open_overlay(Overlay::ChannelEdit(Box::new(ChannelEditModalState::open(
+        channel.id, label, field, initial,
+    ))));
     Vec::new()
 }
 
@@ -102,37 +167,12 @@ pub(super) fn cmd_edit_channel_field(
         state.set_error(t!("channel_edit.no_active_channel").into_owned());
         return Vec::new();
     };
-    if state.is_channel_previewed(channel_id) {
-        state.set_error(t!("channel_edit.preview_not_allowed").into_owned());
-        return Vec::new();
-    }
-    let Some(channel) = state
-        .channels
-        .iter()
-        .find(|ch| ch.id == channel_id)
-        .cloned()
-    else {
-        state.set_error(t!("channel_edit.no_active_channel").into_owned());
-        return Vec::new();
-    };
-    if !is_lifecycle_manageable_channel(channel.kind) {
-        state.set_error(t!("channel_edit.dm_not_allowed").into_owned());
-        return Vec::new();
-    }
-
     let Some(raw_value) = arg else {
-        let initial = match field {
-            ChannelEditField::DisplayName => channel.display_name.clone(),
-            ChannelEditField::Header => channel.header.clone().unwrap_or_default(),
-            ChannelEditField::Purpose => channel.purpose.clone().unwrap_or_default(),
-        };
-        let label = channel_display_name(&channel).to_owned();
-        state.open_overlay(Overlay::ChannelEdit(Box::new(ChannelEditModalState::open(
-            channel.id, label, field, initial,
-        ))));
+        return open_edit_channel_modal_for_id(state, channel_id, field);
+    };
+    let Some(channel) = archive_privacy::resolve_manageable_channel(state, channel_id) else {
         return Vec::new();
     };
-
     let request = match build_patch_channel_request(field, &raw_value) {
         Ok(req) => req,
         Err(err) => {
@@ -168,7 +208,7 @@ pub(super) fn reduce_channel_manage_lifecycle(
             channel_id,
             message,
         } => apply_channel_patch_failed(state, generation, channel_id, message),
-        _ => Vec::new(),
+        other => archive_privacy::reduce_archive_privacy_lifecycle(state, other),
     }
 }
 
@@ -180,21 +220,13 @@ fn apply_channel_created(state: &mut AppState, generation: u64, channel: Channel
     if matches!(state.overlay, Overlay::CreateChannel(_)) {
         state.dismiss_overlay();
     }
-    let channel_id = channel.id;
     let safe_name = sanitize_terminal_text(channel_display_name(&channel));
-
-    state.preview_channel = None;
-    state.preview_return_channel_id = None;
-    state.joining_channel_id = None;
-    state.suppress_channel_read_receipt = false;
-    state.ensure_channel_entry(channel);
-
-    state.focus = FocusPane::Composer;
-    state.sync_composer_focus();
-    let mut effects = open_channel_by_id(state, channel_id);
-    push_refresh_channels(state, generation, &mut effects);
-    state.set_info(t!("channel_create.created_notice", name = safe_name.as_str()).into_owned());
-    effects
+    archive_privacy::activate_channel_with_notice(
+        state,
+        generation,
+        channel,
+        t!("channel_create.created_notice", name = safe_name.as_str()).into_owned(),
+    )
 }
 
 /// Reduces [`ChannelLifecycleAction::CreateFailed`].
@@ -251,7 +283,7 @@ fn apply_channel_patched(
     effects
 }
 
-fn push_refresh_channels(state: &AppState, generation: u64, effects: &mut Vec<Effect>) {
+pub(super) fn push_refresh_channels(state: &AppState, generation: u64, effects: &mut Vec<Effect>) {
     if let Some(server) = state.active_server() {
         effects.push(Effect::Query(QueryEffect::RefreshChannels {
             generation,
@@ -296,29 +328,4 @@ fn emit_patch_channel(
         field,
         request: Box::new(request),
     })]
-}
-
-/// Maps a locale-agnostic [`ChannelValidationError`] to a localized user-facing string.
-fn format_validation_error(err: ChannelValidationError) -> String {
-    match err {
-        ChannelValidationError::EmptyDisplayName => {
-            t!("channel_validation.empty_display_name").into_owned()
-        }
-        ChannelValidationError::DisplayNameTooLong { max } => {
-            t!("channel_validation.display_name_too_long", max = max).into_owned()
-        }
-        ChannelValidationError::EmptySlug => t!("channel_validation.empty_slug").into_owned(),
-        ChannelValidationError::SlugTooLong { max } => {
-            t!("channel_validation.slug_too_long", max = max).into_owned()
-        }
-        ChannelValidationError::InvalidSlugChars => {
-            t!("channel_validation.invalid_slug_chars").into_owned()
-        }
-        ChannelValidationError::PurposeTooLong { max } => {
-            t!("channel_validation.purpose_too_long", max = max).into_owned()
-        }
-        ChannelValidationError::HeaderTooLong { max } => {
-            t!("channel_validation.header_too_long", max = max).into_owned()
-        }
-    }
 }

@@ -124,11 +124,28 @@ impl ChannelEditModalState {
     }
 }
 
+/// Interactive confirmation state for archiving a channel (`/archive`, `/channel archive`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ChannelArchiveConfirmState {
+    pub(crate) channel_id: Uuid,
+    pub(crate) channel_label: String,
+}
+
+/// Interactive confirmation state for converting a channel between public and private
+/// (`/privacy`, `/channel privacy`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ChannelPrivacyConfirmState {
+    pub(crate) channel_id: Uuid,
+    pub(crate) channel_label: String,
+    pub(crate) target_privacy: ChannelType,
+}
+
 impl AppState {
-    /// Updates cached channel metadata (`display_name`, `header`, `purpose`, `name`) in
+    /// Updates cached channel metadata (`display_name`, `header`, `purpose`, `name`, `kind`) in
     /// `self.channels` and rebuilds sidebar entries so the UI reflects edits immediately.
     pub(crate) fn apply_channel_metadata_update(&mut self, updated: &Channel) {
         if let Some(existing) = self.channels.iter_mut().find(|ch| ch.id == updated.id) {
+            existing.kind = updated.kind;
             existing.display_name.clone_from(&updated.display_name);
             existing.name.clone_from(&updated.name);
             existing.header.clone_from(&updated.header);

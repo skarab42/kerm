@@ -323,3 +323,24 @@ pub(crate) struct SetPostFlaggedParams {
     /// Desired bookmark state (`true` = flagged/saved).
     pub(crate) flagged: bool,
 }
+
+/// Bundled TEA effect parameters for uploading attachments and creating a post.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SendAttachmentsParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Optional authenticated sender user ID.
+    pub(crate) sender_user_id: Option<Uuid>,
+    /// Target channel ID.
+    pub(crate) channel_id: Uuid,
+    /// Optional root post ID for thread replies.
+    pub(crate) root_post_id: Option<Uuid>,
+    /// Message text body.
+    pub(crate) message: String,
+    /// Pending attachments to upload before creating the post.
+    pub(crate) attachments: Vec<kerm_chat_core::attachments::PendingAttachment>,
+    /// Draft-clear policy captured at submission time.
+    pub(crate) draft_policy: DraftClearPolicy,
+}

@@ -1,5 +1,6 @@
 //! Centered contextual sidebar Actions modal (`a`).
 
+use kerm_chat_api::models::channel::ChannelType;
 use kerm_chat_core::sidebar::SidebarMenuAction;
 use kerm_tui::Theme;
 use ratatui::{
@@ -63,9 +64,8 @@ fn action_row_line(
     theme: &Theme,
 ) -> Line<'static> {
     let marker = if selected { "▸ " } else { "  " };
-    let key_hint = keymap
-        .sidebar
-        .primary_key(sidebar_action_for_menu(action))
+    let key_hint = sidebar_action_for_menu(action)
+        .and_then(|act| keymap.sidebar.primary_key(act))
         .map_or_default(|key| format!("[{key}]"));
 
     let marker_w = Span::raw(marker).width();
@@ -116,6 +116,16 @@ fn action_label(action: SidebarMenuAction) -> String {
             currently_muted: false,
         } => "sidebar_actions.mute",
         SidebarMenuAction::ChannelNotifications => "sidebar_actions.channel_notifications",
+        SidebarMenuAction::BrowseChannels => "sidebar_actions.browse_channels",
+        SidebarMenuAction::CreateChannel => "sidebar_actions.create_channel",
+        SidebarMenuAction::RenameChannel => "sidebar_actions.rename_channel",
+        SidebarMenuAction::EditChannelHeader => "sidebar_actions.edit_channel_header",
+        SidebarMenuAction::EditChannelPurpose => "sidebar_actions.edit_channel_purpose",
+        SidebarMenuAction::ConvertChannelPrivacy {
+            target: ChannelType::Private,
+        } => "sidebar_actions.convert_to_private",
+        SidebarMenuAction::ConvertChannelPrivacy { .. } => "sidebar_actions.convert_to_public",
+        SidebarMenuAction::ArchiveChannel => "sidebar_actions.archive_channel",
         SidebarMenuAction::RenameCategory => "sidebar_actions.rename_category",
         SidebarMenuAction::SortCategory => "sidebar_actions.sort_category",
         SidebarMenuAction::MarkCategoryRead => "sidebar_actions.mark_category_read",
@@ -133,19 +143,28 @@ fn action_label(action: SidebarMenuAction) -> String {
     t!(key).into_owned()
 }
 
-const fn sidebar_action_for_menu(action: SidebarMenuAction) -> ChatSidebarAction {
+const fn sidebar_action_for_menu(action: SidebarMenuAction) -> Option<ChatSidebarAction> {
     match action {
-        SidebarMenuAction::MoveChannel => ChatSidebarAction::MoveChannel,
-        SidebarMenuAction::ToggleFavorite { .. } => ChatSidebarAction::Favorite,
-        SidebarMenuAction::ToggleMute { .. } => ChatSidebarAction::Mute,
-        SidebarMenuAction::ChannelNotifications => ChatSidebarAction::ChannelNotifications,
-        SidebarMenuAction::RenameCategory => ChatSidebarAction::RenameCategory,
-        SidebarMenuAction::SortCategory => ChatSidebarAction::SortCategory,
-        SidebarMenuAction::MarkCategoryRead => ChatSidebarAction::MarkCategoryRead,
-        SidebarMenuAction::ReorderCategoryUp => ChatSidebarAction::ReorderCategoryUp,
-        SidebarMenuAction::ReorderCategoryDown => ChatSidebarAction::ReorderCategoryDown,
-        SidebarMenuAction::DeleteCategory => ChatSidebarAction::DeleteCategory,
-        SidebarMenuAction::CreateCategory => ChatSidebarAction::CreateCategory,
-        SidebarMenuAction::ToggleUnreadsSection { .. } => ChatSidebarAction::ToggleUnreadsSection,
+        SidebarMenuAction::MoveChannel => Some(ChatSidebarAction::MoveChannel),
+        SidebarMenuAction::ToggleFavorite { .. } => Some(ChatSidebarAction::Favorite),
+        SidebarMenuAction::ToggleMute { .. } => Some(ChatSidebarAction::Mute),
+        SidebarMenuAction::ChannelNotifications => Some(ChatSidebarAction::ChannelNotifications),
+        SidebarMenuAction::BrowseChannels
+        | SidebarMenuAction::CreateChannel
+        | SidebarMenuAction::RenameChannel
+        | SidebarMenuAction::EditChannelHeader
+        | SidebarMenuAction::EditChannelPurpose
+        | SidebarMenuAction::ConvertChannelPrivacy { .. }
+        | SidebarMenuAction::ArchiveChannel => None,
+        SidebarMenuAction::RenameCategory => Some(ChatSidebarAction::RenameCategory),
+        SidebarMenuAction::SortCategory => Some(ChatSidebarAction::SortCategory),
+        SidebarMenuAction::MarkCategoryRead => Some(ChatSidebarAction::MarkCategoryRead),
+        SidebarMenuAction::ReorderCategoryUp => Some(ChatSidebarAction::ReorderCategoryUp),
+        SidebarMenuAction::ReorderCategoryDown => Some(ChatSidebarAction::ReorderCategoryDown),
+        SidebarMenuAction::DeleteCategory => Some(ChatSidebarAction::DeleteCategory),
+        SidebarMenuAction::CreateCategory => Some(ChatSidebarAction::CreateCategory),
+        SidebarMenuAction::ToggleUnreadsSection { .. } => {
+            Some(ChatSidebarAction::ToggleUnreadsSection)
+        }
     }
 }

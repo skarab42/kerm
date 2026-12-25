@@ -145,7 +145,11 @@ fn dispatch_session_effect(
             request_id,
         } => handle_switch_workspace(ctx, subdomain, request_id),
         effect @ SessionEffect::JoinChannel { .. } => spawn_join_channel(ctx, effect),
-        effect @ (SessionEffect::CreateChannel { .. } | SessionEffect::PatchChannel { .. }) => {
+        effect @ (SessionEffect::CreateChannel { .. }
+        | SessionEffect::PatchChannel { .. }
+        | SessionEffect::ArchiveChannel { .. }
+        | SessionEffect::RestoreChannel { .. }
+        | SessionEffect::UpdateChannelPrivacy { .. }) => {
             spawn_channel_mutation(ctx, effect);
         }
         other => dispatch_preference_or_notify_effect(session, ctx, other),

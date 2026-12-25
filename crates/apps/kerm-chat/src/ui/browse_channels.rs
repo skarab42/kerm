@@ -307,10 +307,10 @@ fn browse_primary_action_label(
         return t!("help.open").into_owned();
     }
     let row = &rows[modal.selected.min(rows.len().saturating_sub(1))];
-    if row.joined {
+    if row.channel.is_archived() {
+        t!("browse_channels.action_restore").into_owned()
+    } else if row.joined {
         t!("help.open").into_owned()
-    } else if row.channel.is_archived() {
-        t!("browse.action_archived").into_owned()
     } else if row.channel.kind == ChannelType::Public {
         t!("browse.action_preview").into_owned()
     } else {

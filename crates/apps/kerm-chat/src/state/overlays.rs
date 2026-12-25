@@ -46,6 +46,8 @@ pub(crate) enum Overlay {
     BrowseChannels(Box<super::BrowseChannelsModalState>),
     CreateChannel(Box<super::CreateChannelModalState>),
     ChannelEdit(Box<super::ChannelEditModalState>),
+    ChannelArchiveConfirm(Box<super::ChannelArchiveConfirmState>),
+    ChannelPrivacyConfirm(Box<super::ChannelPrivacyConfirmState>),
     ThemePicker(ThemePickerState),
     KeymapPicker(KeymapPickerState),
     StatusPicker(StatusPickerState),

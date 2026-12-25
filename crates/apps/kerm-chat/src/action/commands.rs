@@ -8,7 +8,7 @@ use super::{
     category_crud::{cmd_category_create, cmd_category_delete, cmd_category_rename},
     category_manage::{cmd_category_move, cmd_fav},
     category_ops::{cmd_category_read, cmd_category_sort, cmd_unreads},
-    channel_manage::{cmd_channel, cmd_edit_channel_field},
+    channel_manage::{cmd_archive, cmd_channel, cmd_edit_channel_field, cmd_privacy},
     composer_submit::{ComposerTarget, send_chat_message},
     dm::cmd_msg,
     drafts::sync_thread_draft,
@@ -47,7 +47,7 @@ fn execute_domain_command(
     match cmd {
         DomainSlashCommand::Join(arg) => cmd_join(state, target, arg),
         DomainSlashCommand::Browse => super::browse_channels::open_browse_channels(state),
-        DomainSlashCommand::Channel(cmd) => cmd_channel(state, cmd),
+        DomainSlashCommand::Channel(cmd) => cmd_channel(state, target, cmd),
         DomainSlashCommand::Rename(arg) => cmd_edit_channel_field(
             state,
             target,
@@ -66,6 +66,13 @@ fn execute_domain_command(
             kerm_chat_core::channel_lifecycle::ChannelEditField::Purpose,
             arg,
         ),
+        DomainSlashCommand::Archive => cmd_archive(state, target),
+        DomainSlashCommand::Unarchive(query) => super::browse_channels::open_browse_channels_with(
+            state,
+            kerm_chat_core::channel_lifecycle::BrowseChannelFilter::Archived,
+            query,
+        ),
+        DomainSlashCommand::Privacy => cmd_privacy(state, target),
         DomainSlashCommand::Msg { target: who, text } => cmd_msg(state, who.as_deref(), text),
         DomainSlashCommand::Meet(arg) => cmd_meet(state, target, arg.as_deref()),
         DomainSlashCommand::Me(arg) => cmd_me(state, target, arg),

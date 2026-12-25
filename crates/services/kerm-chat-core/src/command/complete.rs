@@ -178,7 +178,7 @@ fn static_subcommands(cmd: &str) -> Option<&'static [&'static str]> {
     match cmd {
         "/threads" => Some(&["all", "unread"]),
         "/drafts" => Some(&["drafts", "scheduled"]),
-        "/channel" => Some(&["create"]),
+        "/channel" => Some(&["create", "privacy", "archive", "unarchive"]),
         "/unreads" => Some(&["on", "off"]),
         _ => None,
     }
@@ -638,17 +638,46 @@ mod tests {
             .map(|c| c.insert)
             .collect();
         assert_eq!(unreads, vec!["/unreads on", "/unreads off"]);
+    }
 
+    #[test]
+    fn channel_lifecycle_completion_suggests_subcommands_and_top_level_commands() {
+        let ctx = CompletionContext {
+            channels: &["general".to_owned()],
+            dm_users: &[],
+            categories: &[],
+            workspaces: &[],
+            server_commands: &[],
+        };
         let channel_subs: Vec<String> = complete_slash("/channel ", &ctx)
             .into_iter()
             .map(|c| c.insert)
             .collect();
-        assert_eq!(channel_subs, vec!["/channel create"]);
         assert_eq!(
-            complete_slash("/channel cr", &ctx)
-                .first()
-                .map(|c| c.insert.as_str()),
-            Some("/channel create")
+            channel_subs,
+            vec![
+                "/channel create",
+                "/channel privacy",
+                "/channel archive",
+                "/channel unarchive",
+            ]
         );
+        for (input, expected) in [
+            ("/channel cr", "/channel create"),
+            ("/channel pr", "/channel privacy"),
+            ("/channel ar", "/channel archive"),
+            ("/channel un", "/channel unarchive"),
+            ("/arch", "/archive"),
+            ("/unarch", "/unarchive "),
+            ("/priv", "/privacy"),
+        ] {
+            assert_eq!(
+                complete_slash(input, &ctx)
+                    .first()
+                    .map(|c| c.insert.as_str()),
+                Some(expected),
+                "completion mismatch for {input:?}"
+            );
+        }
     }
 }

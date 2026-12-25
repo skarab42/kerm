@@ -3,10 +3,12 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_core::channel_lifecycle::{
-    CreateChannelDraft, build_create_channel_request, build_patch_channel_request,
+    ChannelValidationError, CreateChannelDraft, build_create_channel_request,
+    build_patch_channel_request,
 };
+use rust_i18n::t;
 
-use super::{emit_patch_channel, format_validation_error};
+use super::emit_patch_channel;
 use crate::{
     action::{Effect, SessionEffect},
     state::{AppState, CreateChannelField, Overlay},
@@ -186,5 +188,30 @@ pub(in crate::action) fn apply_line_modal_paste(
     kerm_tui::apply_line_paste(input, text, false);
     if input.len() != before {
         *error = None;
+    }
+}
+
+/// Maps a locale-agnostic [`ChannelValidationError`] to a localized user-facing string.
+pub(super) fn format_validation_error(err: ChannelValidationError) -> String {
+    match err {
+        ChannelValidationError::EmptyDisplayName => {
+            t!("channel_validation.empty_display_name").into_owned()
+        }
+        ChannelValidationError::DisplayNameTooLong { max } => {
+            t!("channel_validation.display_name_too_long", max = max).into_owned()
+        }
+        ChannelValidationError::EmptySlug => t!("channel_validation.empty_slug").into_owned(),
+        ChannelValidationError::SlugTooLong { max } => {
+            t!("channel_validation.slug_too_long", max = max).into_owned()
+        }
+        ChannelValidationError::InvalidSlugChars => {
+            t!("channel_validation.invalid_slug_chars").into_owned()
+        }
+        ChannelValidationError::PurposeTooLong { max } => {
+            t!("channel_validation.purpose_too_long", max = max).into_owned()
+        }
+        ChannelValidationError::HeaderTooLong { max } => {
+            t!("channel_validation.header_too_long", max = max).into_owned()
+        }
     }
 }

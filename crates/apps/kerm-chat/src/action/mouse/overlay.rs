@@ -18,7 +18,9 @@ use crate::{
         category_ops::{
             confirm_category_sort_picker, confirm_mark_category_read, move_category_sort_picker,
         },
-        channel_manage::{confirm_channel_edit, confirm_create_channel},
+        channel_manage::{
+            confirm_channel_edit, confirm_channel_lifecycle_modal, confirm_create_channel,
+        },
         channel_notify::{click_channel_notify_row, move_channel_notify},
         dm::{confirm_dm_picker, move_dm_picker_selection},
         mark_all_read::confirm_mark_all_read,
@@ -54,17 +56,7 @@ pub(super) fn handle_overlay_mouse(
                 return dismiss_overlay_with_cancel(state);
             }
             if regions.modal_confirm_btn.contains(pos) {
-                return match state.overlay {
-                    Overlay::DeleteConfirm(_) => confirm_delete_post(state),
-                    Overlay::MarkAllReadConfirm(_) => confirm_mark_all_read(state),
-                    Overlay::BroadcastConfirm(_) => confirm_broadcast_send(state),
-                    Overlay::CategoryInput(_) => confirm_category_input(state),
-                    Overlay::CreateChannel(_) => confirm_create_channel(state),
-                    Overlay::ChannelEdit(_) => confirm_channel_edit(state),
-                    Overlay::CategoryDeleteConfirm(_) => confirm_delete_category(state),
-                    Overlay::CategoryMarkReadConfirm(_) => confirm_mark_category_read(state),
-                    _ => Vec::new(),
-                };
+                return confirm_overlay_modal_button(state);
             }
             if let Some(effects) = handle_search_chrome_click(state, &regions, pos) {
                 return effects;
@@ -92,6 +84,23 @@ pub(super) fn handle_overlay_mouse(
         }
         MouseEventKind::ScrollUp => scroll_overlay(state, -1),
         MouseEventKind::ScrollDown => scroll_overlay(state, 1),
+        _ => Vec::new(),
+    }
+}
+
+fn confirm_overlay_modal_button(state: &mut AppState) -> Vec<Effect> {
+    match state.overlay {
+        Overlay::DeleteConfirm(_) => confirm_delete_post(state),
+        Overlay::MarkAllReadConfirm(_) => confirm_mark_all_read(state),
+        Overlay::BroadcastConfirm(_) => confirm_broadcast_send(state),
+        Overlay::CategoryInput(_) => confirm_category_input(state),
+        Overlay::CreateChannel(_) => confirm_create_channel(state),
+        Overlay::ChannelEdit(_) => confirm_channel_edit(state),
+        Overlay::ChannelArchiveConfirm(_) | Overlay::ChannelPrivacyConfirm(_) => {
+            confirm_channel_lifecycle_modal(state)
+        }
+        Overlay::CategoryDeleteConfirm(_) => confirm_delete_category(state),
+        Overlay::CategoryMarkReadConfirm(_) => confirm_mark_category_read(state),
         _ => Vec::new(),
     }
 }
@@ -133,17 +142,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) -> Vec<Effect> {
             let max_scroll = state.layout.get().overlay_max_scroll;
             modal.scroll_by(if dir < 0 { -3 } else { 3 }, max_scroll);
         }
-        Overlay::RemindersModal(_)
-        | Overlay::PinnedPosts(_)
-        | Overlay::DeleteConfirm(_)
-        | Overlay::MarkAllReadConfirm(_)
-        | Overlay::BroadcastConfirm(_)
-        | Overlay::CategoryInput(_)
-        | Overlay::CreateChannel(_)
-        | Overlay::ChannelEdit(_)
-        | Overlay::CategoryDeleteConfirm(_)
-        | Overlay::CategoryMarkReadConfirm(_)
-        | Overlay::None => {}
+        _ => {}
     }
     Vec::new()
 }
@@ -184,6 +183,8 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         | Overlay::CategoryInput(_)
         | Overlay::CreateChannel(_)
         | Overlay::ChannelEdit(_)
+        | Overlay::ChannelArchiveConfirm(_)
+        | Overlay::ChannelPrivacyConfirm(_)
         | Overlay::CategoryDeleteConfirm(_)
         | Overlay::CategoryMarkReadConfirm(_)
         | Overlay::MediaPreview(_)

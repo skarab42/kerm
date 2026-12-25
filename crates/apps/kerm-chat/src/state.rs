@@ -69,7 +69,10 @@ pub(crate) use self::{
     browse_channels::BrowseChannelsModalState,
     category_crud::{CategoryDeleteConfirmState, CategoryInputModalState, CategoryInputMode},
     category_ops::{CategoryMarkReadConfirmState, CategorySortModalState},
-    channel_lifecycle::{ChannelEditModalState, CreateChannelField, CreateChannelModalState},
+    channel_lifecycle::{
+        ChannelArchiveConfirmState, ChannelEditModalState, ChannelPrivacyConfirmState,
+        CreateChannelField, CreateChannelModalState,
+    },
     channel_notify::ChannelNotifyState,
     dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey, DraftStore},

@@ -159,3 +159,110 @@ fn channel_edit_modal_renders_inline_error_at_80x24_and_120x36()
     }
     Ok(())
 }
+
+#[test]
+fn archive_confirm_modal_renders_sanitized_at_80x24_and_120x36()
+-> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::default());
+    state.open_overlay(Overlay::ChannelArchiveConfirm(Box::new(
+        crate::state::ChannelArchiveConfirmState {
+            channel_id: Uuid::from_u128(88),
+            channel_label: "Legacy \x1b[31mOps\x1b[0m".to_owned(),
+        },
+    )));
+    for (w, h) in [(80, 24), (120, 36)] {
+        let text = render_app_to_string(&state, w, h)?;
+        assert!(!text.contains('\x1b'));
+        assert!(text.contains("Archive Channel"), "missing title:\n{text}");
+        assert!(
+            text.contains("#Legacy Ops"),
+            "missing sanitized name:\n{text}"
+        );
+        assert!(
+            text.contains("Archive") && text.contains("Cancel"),
+            "missing buttons:\n{text}"
+        );
+        let r = state.layout.get();
+        assert!(r.modal_confirm_btn.width > 0 && r.modal_cancel_btn.width > 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn privacy_confirm_modal_renders_both_directions_at_80x24_and_120x36()
+-> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let cases = [
+        (
+            ChannelType::Private,
+            "Convert to Private Channel",
+            "Make Private",
+            "Public to Private",
+        ),
+        (
+            ChannelType::Public,
+            "Convert to Public Channel",
+            "Make Public",
+            "Private to Public",
+        ),
+    ];
+    for (target_privacy, expected_title, expected_confirm, expected_phrase) in cases {
+        let mut state = AppState::new(ThemePreset::default());
+        state.open_overlay(Overlay::ChannelPrivacyConfirm(Box::new(
+            crate::state::ChannelPrivacyConfirmState {
+                channel_id: Uuid::from_u128(89),
+                channel_label: "Platform".to_owned(),
+                target_privacy,
+            },
+        )));
+        for (w, h) in [(80, 24), (120, 36)] {
+            let text = render_app_to_string(&state, w, h)?;
+            assert!(text.contains(expected_title), "missing title:\n{text}");
+            assert!(text.contains(expected_phrase), "missing body:\n{text}");
+            assert!(
+                text.contains(expected_confirm) && text.contains("Cancel"),
+                "missing footer:\n{text}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn browse_archived_modal_renders_restore_hint_at_80x24_and_120x36()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::default());
+    let mut archived: kerm_chat_api::models::channel::Channel =
+        serde_json::from_value(serde_json::json!({
+            "id": Uuid::from_u128(90),
+            "team_id": Uuid::from_u128(100),
+            "type": "O",
+            "name": "old-ops",
+            "display_name": "Old Ops",
+            "delete_at": 1_700_000_000_000_u64,
+        }))?;
+    archived.purpose = Some("Retired channel".to_owned());
+    state.open_overlay(Overlay::BrowseChannels(Box::new(
+        crate::state::BrowseChannelsModalState {
+            query: String::new(),
+            filter: kerm_chat_core::channel_lifecycle::BrowseChannelFilter::Archived,
+            hide_joined: false,
+            channels: vec![archived],
+            loading: false,
+            error: None,
+            selected: 0,
+            search_gen: 1,
+        },
+    )));
+    for (w, h) in [(80, 24), (120, 36)] {
+        let text = render_app_to_string(&state, w, h)?;
+        assert!(text.contains("Old Ops"), "missing channel:\n{text}");
+        assert!(
+            text.contains("Restore"),
+            "missing Restore hint at {w}x{h}:\n{text}"
+        );
+    }
+    Ok(())
+}

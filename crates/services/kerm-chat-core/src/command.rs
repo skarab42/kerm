@@ -48,11 +48,17 @@ pub enum UnreadsArg {
     Usage,
 }
 
-/// Parsed subcommand for `/channel <create>`.
+/// Parsed subcommand for `/channel <create|privacy|archive|unarchive>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChannelCommand {
     /// `/channel create` — open the interactive Create Channel modal.
     Create,
+    /// `/channel privacy` — toggle public ↔ private privacy on the active channel.
+    Privacy,
+    /// `/channel archive` — archive the active channel after confirmation.
+    Archive,
+    /// `/channel unarchive` — open the channel browser on the Archived tab to restore a channel.
+    Unarchive,
     /// Missing or unrecognized subcommand: display usage error.
     Usage,
 }
@@ -60,11 +66,12 @@ pub enum ChannelCommand {
 /// Parses arguments following `/channel`.
 #[must_use]
 pub fn parse_channel_args(raw: &str) -> ChannelCommand {
-    let trimmed = raw.trim();
-    if trimmed.eq_ignore_ascii_case("create") {
-        ChannelCommand::Create
-    } else {
-        ChannelCommand::Usage
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "create" => ChannelCommand::Create,
+        "privacy" => ChannelCommand::Privacy,
+        "archive" => ChannelCommand::Archive,
+        "unarchive" => ChannelCommand::Unarchive,
+        _ => ChannelCommand::Usage,
     }
 }
 
@@ -75,7 +82,7 @@ pub enum SlashCommand {
     Join(Option<String>),
     /// `/browse` (alias `/channels`) — open the workspace channel browser modal.
     Browse,
-    /// `/channel <create>` — manage channels (`create`).
+    /// `/channel <create|privacy|archive|unarchive>` — manage channels.
     Channel(ChannelCommand),
     /// `/rename [name]` — open the rename modal or rename the active channel directly.
     Rename(Option<String>),
@@ -83,6 +90,12 @@ pub enum SlashCommand {
     Header(Option<String>),
     /// `/purpose [text]` — open the purpose modal or update the active channel's purpose directly.
     Purpose(Option<String>),
+    /// `/archive` — archive the active channel after confirmation.
+    Archive,
+    /// `/unarchive [query]` — browse archived channels (optionally prefiltered) to restore one.
+    Unarchive(Option<String>),
+    /// `/privacy` — convert the active channel between public and private after confirmation.
+    Privacy,
     /// `/msg [user] [text]` — open the DM user picker or open/create a DM and optionally send `text`.
     Msg {
         /// Optional target username or display query.
@@ -201,6 +214,9 @@ fn parse_canonical_command(canonical: &str, args: &str) -> Option<SlashCommand> 
         "rename" => SlashCommand::Rename(opt_arg),
         "header" => SlashCommand::Header(opt_arg),
         "purpose" => SlashCommand::Purpose(opt_arg),
+        "archive" => SlashCommand::Archive,
+        "unarchive" => SlashCommand::Unarchive(opt_arg),
+        "privacy" => SlashCommand::Privacy,
         "msg" => parse_msg_args(args),
         "meet" => SlashCommand::Meet(opt_arg),
         "me" => SlashCommand::Me(opt_arg),
@@ -559,5 +575,49 @@ mod tests {
         assert!(!super::is_persistable_command("/rename Secret Project"));
         assert!(!super::is_persistable_command("/header Secret topic"));
         assert!(!super::is_persistable_command("/purpose Secret purpose"));
+    }
+
+    #[test]
+    fn parses_archive_unarchive_and_privacy_commands() {
+        assert_eq!(
+            parse_input("/channel privacy"),
+            ParsedInput::Command(SlashCommand::Channel(super::ChannelCommand::Privacy))
+        );
+        assert_eq!(
+            parse_input("  /CHANNEL  ARCHIVE "),
+            ParsedInput::Command(SlashCommand::Channel(super::ChannelCommand::Archive))
+        );
+        assert_eq!(
+            parse_input("/channel unarchive"),
+            ParsedInput::Command(SlashCommand::Channel(super::ChannelCommand::Unarchive))
+        );
+        assert_eq!(
+            parse_input("/archive"),
+            ParsedInput::Command(SlashCommand::Archive)
+        );
+        assert_eq!(
+            parse_input("/unarchive"),
+            ParsedInput::Command(SlashCommand::Unarchive(None))
+        );
+        assert_eq!(
+            parse_input("/unarchive legacy"),
+            ParsedInput::Command(SlashCommand::Unarchive(Some("legacy".to_owned())))
+        );
+        assert_eq!(
+            parse_input("/privacy"),
+            ParsedInput::Command(SlashCommand::Privacy)
+        );
+
+        for cmd in [
+            "/channel privacy",
+            "/channel archive",
+            "/channel unarchive",
+            "/archive",
+            "/unarchive",
+            "/unarchive legacy",
+            "/privacy",
+        ] {
+            assert!(super::is_persistable_command(cmd), "{cmd} should persist");
+        }
     }
 }

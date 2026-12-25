@@ -12,6 +12,7 @@ mod category_crud_tests;
 mod category_ops;
 #[cfg(test)]
 mod category_ops_tests;
+mod channel_confirm;
 mod channel_create;
 mod channel_edit;
 #[cfg(test)]
