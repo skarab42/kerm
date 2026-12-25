@@ -166,7 +166,11 @@ fn load_custom_keymap_file(path: &Path, custom: &mut BTreeMap<String, KeymapFile
             custom.insert(name, KeymapFile::from_table(table));
         }
         Err(err) => {
-            warn!(path = %path.display(), error = %err, "malformed custom keymap TOML; skipping");
+            warn!(
+                filename = %kerm_core::log_filename(path),
+                error = %err,
+                "malformed custom keymap TOML; skipping"
+            );
         }
     }
 }

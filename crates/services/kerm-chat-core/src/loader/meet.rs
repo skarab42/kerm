@@ -184,7 +184,10 @@ pub fn spawn_kerm_meet_blocking(bin: &Path, req: &MeetLaunchRequest) -> Result<(
     } else {
         cmd.env_remove(ENV_MEET_JWT);
     }
-    info!(binary = %bin.display(), "launching kerm-meet child process");
+    info!(
+        binary = %kerm_core::log_filename(bin),
+        "launching kerm-meet child process"
+    );
     let status = cmd.status()?;
     if !status.success() {
         warn!(code = ?status.code(), "kerm-meet exited with non-zero status");

@@ -19,6 +19,7 @@ pub use config::{
     write_toml_section,
 };
 pub use error::CoreError;
+pub use fs_security::log_filename;
 pub use http::{
     ApiEnvelopeError, BoundedBodyError, build_http_client, http_client_builder, parse_retry_after,
     read_response_body_bounded,

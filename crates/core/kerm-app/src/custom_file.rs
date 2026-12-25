@@ -189,7 +189,7 @@ pub fn collect_sorted_toml_paths(dir: &Path, kind: &str) -> Vec<PathBuf> {
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Vec::new(),
         Err(err) => {
             warn!(
-                path = %dir.display(),
+                filename = %kerm_core::log_filename(dir),
                 error = %err,
                 kind,
                 "failed to read custom directory; using built-ins"
@@ -213,7 +213,7 @@ pub fn collect_sorted_toml_paths(dir: &Path, kind: &str) -> Vec<PathBuf> {
             }
             Err(err) => {
                 warn!(
-                    path = %dir.display(),
+                    filename = %kerm_core::log_filename(dir),
                     error = %err,
                     kind,
                     "failed to inspect entry in custom directory"
@@ -262,12 +262,16 @@ pub fn read_custom_toml_entry<V>(
     kind: &str,
 ) -> Option<(String, String)> {
     let Some(raw_stem) = path.file_stem().and_then(|s| s.to_str()) else {
-        warn!(path = %path.display(), kind, "skipping custom entry with non-UTF-8 filename");
+        warn!(
+            filename = %kerm_core::log_filename(path),
+            kind,
+            "skipping custom entry with non-UTF-8 filename"
+        );
         return None;
     };
     let Some(name) = normalize(raw_stem) else {
         warn!(
-            path = %path.display(),
+            filename = %kerm_core::log_filename(path),
             stem = raw_stem,
             kind,
             "skipping custom entry with reserved or invalid name"
@@ -276,7 +280,7 @@ pub fn read_custom_toml_entry<V>(
     };
     if existing.contains_key(&name) {
         warn!(
-            path = %path.display(),
+            filename = %kerm_core::log_filename(path),
             name = name.as_str(),
             kind,
             "skipping duplicate custom entry name"
@@ -286,7 +290,12 @@ pub fn read_custom_toml_entry<V>(
     match fs::read_to_string(path) {
         Ok(raw) => Some((name, raw)),
         Err(err) => {
-            warn!(path = %path.display(), error = %err, kind, "failed to read custom entry; skipping");
+            warn!(
+                filename = %kerm_core::log_filename(path),
+                error = %err,
+                kind,
+                "failed to read custom entry; skipping"
+            );
             None
         }
     }

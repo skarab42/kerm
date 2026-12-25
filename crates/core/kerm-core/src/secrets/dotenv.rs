@@ -56,7 +56,7 @@ pub(super) fn lookup_dotenv_with_warn(path: &Path, svc_key: &str) -> Option<Stri
         Ok(map) => lookup_precedence(&map, svc_key),
         Err(err) => {
             warn!(
-                path = %path.display(),
+                filename = %crate::log_filename(path),
                 error = %err,
                 "failed to read .env file while resolving token"
             );

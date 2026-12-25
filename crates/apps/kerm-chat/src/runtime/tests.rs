@@ -638,6 +638,7 @@ async fn dispatch_effects_routes_thread_media_and_watch_channel()
             source: crate::state::PreviewSource::Attachment {
                 file_id: "file-1".to_owned(),
                 filename: "note.txt".to_owned(),
+                declared_size: Some(18),
                 is_text: true,
                 is_markdown: false,
             },
@@ -655,8 +656,78 @@ async fn dispatch_effects_routes_thread_media_and_watch_channel()
         act,
         Some(Action::Media(MediaAction::PreviewLoaded {
             request_id: 9,
-            content: crate::state::MediaPreviewContent::Text { ref raw, .. }
+            content: crate::state::MediaPreviewContent::Text {
+                ref raw,
+                truncated: false,
+                ..
+            }
         })) if raw == "hello preview text"
+    ));
+    Ok(())
+}
+
+async fn load_test_text_preview(
+    body: &'static str,
+    declared_size: Option<u64>,
+) -> Result<Option<Action>, Box<dyn std::error::Error>> {
+    let (url, _hits) = spawn_counting_http_server(body, Duration::from_millis(0))?;
+    let (tx, mut rx) = mpsc::channel(4);
+    let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
+    let sub = Subdomain::parse("acme")?;
+    super::effects::dispatch_effects(
+        None,
+        &mut ctx,
+        &AppState::new(ThemePreset::Charm),
+        vec![crate::action::Effect::Media(MediaEffect::LoadPreview {
+            generation: 1,
+            request_id: 10,
+            subdomain: sub,
+            source: crate::state::PreviewSource::Attachment {
+                file_id: "file-test".to_owned(),
+                filename: "sample.txt".to_owned(),
+                declared_size,
+                is_text: true,
+                is_markdown: false,
+            },
+        })],
+    );
+    Ok(timeout(Duration::from_secs(2), rx.recv()).await?)
+}
+
+#[tokio::test]
+async fn text_preview_rejects_nul_binary_payload() -> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let resp = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 9\r\nConnection: close\r\n\r\nabc\0defgh";
+    let act = load_test_text_preview(resp, Some(9)).await?;
+    let expected = rust_i18n::t!("media.preview_binary").into_owned();
+    assert!(matches!(
+        act,
+        Some(Action::Media(MediaAction::PreviewLoaded {
+            request_id: 10,
+            content: crate::state::MediaPreviewContent::Error(ref msg),
+        })) if msg == &expected
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn text_preview_flags_truncated_payload() -> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_core::attachments::MAX_TEXT_PREVIEW_BYTES;
+
+    let resp = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 12\r\nConnection: close\r\n\r\nlarge prefix";
+    let act = load_test_text_preview(resp, Some(MAX_TEXT_PREVIEW_BYTES as u64 + 1024)).await?;
+    assert!(matches!(
+        act,
+        Some(Action::Media(MediaAction::PreviewLoaded {
+            request_id: 10,
+            content: crate::state::MediaPreviewContent::Text {
+                ref raw,
+                scroll: 0,
+                scroll_x: 0,
+                is_markdown: false,
+                truncated: true,
+            },
+        })) if raw == "large prefix"
     ));
     Ok(())
 }

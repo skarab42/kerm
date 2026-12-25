@@ -96,6 +96,7 @@ fn build_preview_item_spec(item: &PreviewItem) -> PreviewItemSpec {
                 source: PreviewSource::Attachment {
                     file_id: file.id.clone(),
                     filename: file.name.clone(),
+                    declared_size: file.size,
                     is_text,
                     is_markdown,
                 },
@@ -209,7 +210,12 @@ pub(super) fn save_selected_media(state: &mut AppState, in_thread: bool) -> Vec<
         many => {
             state.open_overlay(Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
                 action: PostItemAction::Save,
-                items: many.iter().cloned().map(PostPickerItem::File).collect(),
+                items: many
+                    .iter()
+                    .cloned()
+                    .map(Box::new)
+                    .map(PostPickerItem::File)
+                    .collect(),
                 selected: 0,
             })));
             Vec::new()

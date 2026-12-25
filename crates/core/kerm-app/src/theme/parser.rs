@@ -46,7 +46,11 @@ pub(super) fn load_custom_palette_file(path: &Path, custom: &mut BTreeMap<String
     let parsed: ThemeFile = match toml::from_str(&raw) {
         Ok(file) => file,
         Err(err) => {
-            warn!(path = %path.display(), error = %err, "malformed custom theme TOML; skipping");
+            warn!(
+                filename = %kerm_core::log_filename(path),
+                error = %err,
+                "malformed custom theme TOML; skipping"
+            );
             return;
         }
     };
@@ -87,7 +91,7 @@ fn build_palette_from_file(file: &ThemeFile, path: &Path) -> Option<ThemePalette
         }
         None => {
             warn!(
-                path = %path.display(),
+                filename = %kerm_core::log_filename(path),
                 field = "nick_palette",
                 "missing color token in custom theme; using default"
             );
@@ -194,7 +198,7 @@ fn apply_optional_color(
 fn apply_color(target: &mut ThemeColor, raw: Option<&str>, field: &str, path: &Path) -> Option<()> {
     let Some(raw) = raw else {
         warn!(
-            path = %path.display(),
+            filename = %kerm_core::log_filename(path),
             field,
             "missing color token in custom theme; using default"
         );
@@ -207,7 +211,7 @@ fn apply_color(target: &mut ThemeColor, raw: Option<&str>, field: &str, path: &P
         }
         Err(err) => {
             warn!(
-                path = %path.display(),
+                filename = %kerm_core::log_filename(path),
                 field,
                 value = raw,
                 error = %err,
@@ -221,7 +225,7 @@ fn apply_color(target: &mut ThemeColor, raw: Option<&str>, field: &str, path: &P
 fn parse_nick_palette(raw: &[String], path: &Path) -> Option<[ThemeColor; 6]> {
     if raw.is_empty() {
         warn!(
-            path = %path.display(),
+            filename = %kerm_core::log_filename(path),
             "empty nick_palette in custom theme; using default nick_palette"
         );
         return None;
@@ -232,7 +236,7 @@ fn parse_nick_palette(raw: &[String], path: &Path) -> Option<[ThemeColor; 6]> {
             Ok(color) => parsed.push(color),
             Err(err) => {
                 warn!(
-                    path = %path.display(),
+                    filename = %kerm_core::log_filename(path),
                     value = entry.as_str(),
                     error = %err,
                     "invalid color in nick_palette; using default nick_palette"

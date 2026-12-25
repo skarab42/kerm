@@ -5,6 +5,7 @@ pub mod decoder;
 mod open_save;
 mod path_complete;
 pub(crate) mod post_media;
+mod preview;
 
 use std::path::{Path, PathBuf};
 
@@ -23,6 +24,10 @@ pub use self::{
         extract_post_url, extract_preview_items, first_post_file, is_image_file, is_text_file,
         parse_embed, parse_same_workspace_permalink, post_files, post_has_openable,
         post_has_previewable,
+    },
+    preview::{
+        MAX_TEXT_PREVIEW_BYTES, TextPreviewContent, decode_text_preview_bytes,
+        extract_workspace_file_ids_in_markdown, parse_workspace_file_id_from_url,
     },
 };
 
@@ -111,14 +116,11 @@ impl PendingAttachment {
     /// is a directory, is empty, or exceeds [`MAX_ATTACHMENT_BYTES`].
     pub fn from_path(path: PathBuf) -> Result<Self, AttachmentError> {
         let meta = std::fs::metadata(&path).map_err(|err| {
+            let filename = kerm_core::log_filename(&path);
             if err.kind() == std::io::ErrorKind::NotFound {
-                tracing::debug!(path = %path.display(), error = %err, "attachment file not found");
+                tracing::debug!(%filename, error = %err, "attachment file not found");
             } else {
-                tracing::warn!(
-                    path = %path.display(),
-                    error = %err,
-                    "failed to read attachment metadata"
-                );
+                tracing::warn!(%filename, error = %err, "failed to read attachment metadata");
             }
             AttachmentError::NotFound(path.clone())
         })?;

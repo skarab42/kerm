@@ -196,6 +196,8 @@ mod tests {
             size: Some(128),
             mime_type: mime_type.map(str::to_owned),
             has_preview_image: false,
+            width: None,
+            height: None,
             duration: None,
             transcript: None,
             post_id: None,

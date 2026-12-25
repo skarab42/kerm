@@ -121,7 +121,7 @@ fn is_in_cargo_crates2(app_name: &str) -> bool {
         Err(err) if err.kind() == io::ErrorKind::NotFound => return false,
         Err(err) => {
             warn!(
-                path = %path.display(),
+                filename = %crate::log_filename(&path),
                 error = %err,
                 "failed to read ~/.cargo/.crates2.json during install origin detection"
             );

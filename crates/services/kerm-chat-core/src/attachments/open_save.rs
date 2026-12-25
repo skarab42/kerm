@@ -74,7 +74,7 @@ pub fn save_bytes_to_downloads(filename: &str, bytes: &[u8]) -> Result<PathBuf, 
     let dir = resolve_downloads_dir();
     let safe = sanitize_filename(filename);
     save_bytes_in_dir(&dir, &safe, bytes).map_err(|err| {
-        log_save_io_error(&dir, &safe, &err, "downloads");
+        log_save_io_error(&safe, &err, "downloads");
         FileSaveError::SaveFailed(filename.to_owned())
     })
 }
@@ -106,15 +106,14 @@ fn save_bytes_to_temp_open_in_dir(
         return Err(FileSaveError::OpenBlocked(safe));
     }
     write_temp_open_in_dir(dir, &safe, bytes).map_err(|err| {
-        log_save_io_error(dir, &safe, &err, "open-cache");
+        log_save_io_error(&safe, &err, "open-cache");
         FileSaveError::OpenFailed(filename.to_owned())
     })
 }
 
-fn log_save_io_error(dir: &Path, safe_name: &str, err: &std::io::Error, target: &str) {
+fn log_save_io_error(safe_name: &str, err: &std::io::Error, target: &str) {
     tracing::warn!(
         target_dir = target,
-        dir = %dir.display(),
         filename = %safe_name,
         error = %err,
         "failed to save attachment"
@@ -142,7 +141,7 @@ fn write_unique_file_in_dir(
         drop(file);
         if let Err(cleanup_err) = std::fs::remove_file(&dest) {
             tracing::debug!(
-                path = %dest.display(),
+                filename = %kerm_core::log_filename(&dest),
                 error = %cleanup_err,
                 "failed to remove partial file after write error"
             );
