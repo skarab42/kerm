@@ -1,7 +1,7 @@
 //! `Members` tab and inline Add Member sub-mode layout for the Channel Info & Members modal.
 
 use kerm_chat_api::models::user::CurrentUser;
-use kerm_chat_core::channel_info::{MEMBER_SEARCH_HINT_THRESHOLD, can_manage_channel_members};
+use kerm_chat_core::channel_info::MEMBER_SEARCH_HINT_THRESHOLD;
 use kerm_tui::{render_horizontal_divider, truncate_to_width};
 use ratatui::{
     Frame,
@@ -61,8 +61,7 @@ fn render_filter_bar(
     state.layout.set(regions);
 
     let theme = &state.theme;
-    let viewer_is_guest = state.me.as_ref().is_some_and(CurrentUser::is_guest);
-    let can_add = can_manage_channel_members(state.channel_kind(modal.channel_id), viewer_is_guest);
+    let can_add = state.can_manage_channel_members(modal.channel_id);
     let add_hint = if can_add {
         format!("  {}", t!("channel_info.add_member_hint"))
     } else {

@@ -5,8 +5,7 @@ mod info_tab;
 mod members_rows;
 mod members_tab;
 
-use kerm_chat_api::models::user::CurrentUser;
-use kerm_chat_core::channel_info::{ChannelInfoTab, can_manage_channel_members};
+use kerm_chat_core::channel_info::ChannelInfoTab;
 use kerm_tui::{Theme, render_horizontal_divider, render_modal_frame, truncate_to_width};
 use ratatui::{
     Frame,
@@ -267,8 +266,7 @@ fn members_footer_entries(
             ("Esc", "channel_info.footer_clear"),
         ];
     }
-    let viewer_is_guest = state.me.as_ref().is_some_and(CurrentUser::is_guest);
-    if can_manage_channel_members(state.channel_kind(modal.channel_id), viewer_is_guest) {
+    if state.can_manage_channel_members(modal.channel_id) {
         &[
             ("Tab", "channel_info.footer_tab"),
             ("/", "channel_info.footer_filter"),

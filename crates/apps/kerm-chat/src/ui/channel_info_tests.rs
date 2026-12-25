@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::{
     action::channel_info_tests::{
         make_test_file, make_test_user, sample_channel_info_snapshot, setup_channel_info_state,
+        setup_preview_channel_info_state,
     },
     state::{AddMemberPickerState, AppState, ChannelInfoConfirm, ChannelInfoModalState, Overlay},
     test_helpers::render_app_to_string,
@@ -239,5 +240,45 @@ fn files_tab_renders_loading_empty_and_error_states() -> Result<(), std::convert
         modal.files.error = Some("Server timeout".to_owned());
     }
     assert!(render_app_to_string(&state, 80, 24)?.contains("Server timeout"));
+    Ok(())
+}
+
+#[test]
+fn preview_mode_hides_membership_quick_actions_and_member_management_hints()
+-> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, preview_id) = setup_preview_channel_info_state();
+    let mut modal = ChannelInfoModalState::open(preview_id, ChannelInfoTab::Info);
+    modal.loading = false;
+    modal.snapshot = Some(sample_channel_info_snapshot(preview_id, false));
+    state.open_overlay(Overlay::ChannelInfo(Box::new(modal)));
+
+    let info_text = render_app_to_string(&state, 120, 36)?;
+    assert!(
+        info_text.contains("Copy Link"),
+        "expected Copy Link in preview Info tab:\n{info_text}"
+    );
+    for hidden in ["Favorite", "Mute", "Notifications"] {
+        assert!(
+            !info_text.contains(hidden),
+            "unexpected membership action {hidden:?} in preview Info tab:\n{info_text}"
+        );
+    }
+    assert_eq!(state.layout.get().overlay_list.height, 1);
+
+    if let Overlay::ChannelInfo(m) = &mut state.overlay {
+        m.set_tab(ChannelInfoTab::Members);
+    }
+    let members_text = render_app_to_string(&state, 120, 36)?;
+    assert!(
+        members_text.contains("CHANNEL ADMINS (1)") && members_text.contains("Bob Builder"),
+        "expected read-only member list in preview Members tab:\n{members_text}"
+    );
+    for hidden in ["[a] Add", "Role", "Remove"] {
+        assert!(
+            !members_text.contains(hidden),
+            "unexpected member management hint {hidden:?} in preview Members tab:\n{members_text}"
+        );
+    }
     Ok(())
 }

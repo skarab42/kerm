@@ -68,12 +68,15 @@ pub(in crate::action) fn move_channel_info_selection(
     };
     match tab {
         ChannelInfoTab::Info => {
-            if let Overlay::ChannelInfo(modal) = &mut state.overlay
-                && let Some(next) = wrap_index(
-                    modal.info_selected,
-                    delta,
-                    ChannelInfoQuickAction::ALL.len(),
+            let action_count = match &state.overlay {
+                Overlay::ChannelInfo(modal) => ChannelInfoQuickAction::available(
+                    state.is_unjoined_preview_channel(modal.channel_id),
                 )
+                .len(),
+                _ => 0,
+            };
+            if let Overlay::ChannelInfo(modal) = &mut state.overlay
+                && let Some(next) = wrap_index(modal.info_selected, delta, action_count)
             {
                 modal.info_selected = next;
             }
@@ -199,16 +202,17 @@ pub(super) fn load_next_members_page(state: &mut AppState) -> Vec<Effect> {
 
 /// Executes an `Info` tab quick action by index.
 pub(in crate::action) fn activate_quick_action(state: &mut AppState, idx: usize) -> Vec<Effect> {
-    let Some(&action) = ChannelInfoQuickAction::ALL.get(idx) else {
-        return Vec::new();
-    };
-    let channel_id = match &mut state.overlay {
-        Overlay::ChannelInfo(modal) => {
-            modal.info_selected = idx;
-            modal.channel_id
-        }
+    let channel_id = match &state.overlay {
+        Overlay::ChannelInfo(modal) => modal.channel_id,
         _ => return Vec::new(),
     };
+    let is_preview = state.is_unjoined_preview_channel(channel_id);
+    let Some(&action) = ChannelInfoQuickAction::available(is_preview).get(idx) else {
+        return Vec::new();
+    };
+    if let Overlay::ChannelInfo(modal) = &mut state.overlay {
+        modal.info_selected = idx;
+    }
     match action {
         ChannelInfoQuickAction::Favorite => toggle_channel_favorite(state, channel_id),
         ChannelInfoQuickAction::Mute => {

@@ -31,6 +31,15 @@ impl ChannelInfoQuickAction {
         Self::Notifications,
         Self::CopyLink,
     ];
+
+    /// Read-only quick actions shown for unjoined previewed channels.
+    pub(crate) const PREVIEW: &[Self] = &[Self::CopyLink];
+
+    /// Returns the quick actions available for `is_preview`.
+    #[must_use]
+    pub(crate) const fn available(is_preview: bool) -> &'static [Self] {
+        if is_preview { Self::PREVIEW } else { Self::ALL }
+    }
 }
 
 /// Inline confirmation state inside the Channel Info & Members modal.

@@ -3,8 +3,7 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use kerm_chat_api::models::user::CurrentUser;
 use kerm_chat_core::channel_info::{
-    can_cancel_pending_guest, can_manage_channel_members, can_remove_channel_member,
-    can_toggle_member_admin,
+    can_cancel_pending_guest, can_remove_channel_member, can_toggle_member_admin,
 };
 use kerm_tui::{ListPickerAction, handle_filterable_picker_key};
 use uuid::Uuid;
@@ -23,14 +22,19 @@ use crate::{
     },
 };
 
+fn guard_member_mutation_preview(state: &mut AppState, channel_id: Uuid) -> bool {
+    state.is_unjoined_preview_channel(channel_id)
+        && crate::action::channel_preview::guard_preview_mutation(state)
+}
+
 pub(super) fn open_add_member_mode(state: &mut AppState) -> Vec<Effect> {
     let channel_id = match &state.overlay {
         Overlay::ChannelInfo(modal) if !modal.mutating => modal.channel_id,
         _ => return Vec::new(),
     };
-    let channel_kind = state.channel_kind(channel_id);
-    let viewer_is_guest = state.me.as_ref().is_some_and(CurrentUser::is_guest);
-    if !can_manage_channel_members(channel_kind, viewer_is_guest) {
+    if guard_member_mutation_preview(state, channel_id)
+        || !state.can_manage_channel_members(channel_id)
+    {
         return Vec::new();
     }
     let request_id = state.next_channel_info_request_id();
@@ -108,16 +112,16 @@ fn active_mutation_context(
 }
 
 pub(super) fn trigger_toggle_selected_admin(state: &mut AppState) -> Vec<Effect> {
-    let (
-        Some(subdomain),
-        Some((channel_id, channel_kind, viewer_is_guest)),
-        Some(SelectedMemberTarget::Member(entry)),
-    ) = (
+    let Some((channel_id, channel_kind, viewer_is_guest)) = active_mutation_context(state) else {
+        return Vec::new();
+    };
+    if guard_member_mutation_preview(state, channel_id) {
+        return Vec::new();
+    }
+    let (Some(subdomain), Some(SelectedMemberTarget::Member(entry))) = (
         state.active_server().map(|s| s.name.clone()),
-        active_mutation_context(state),
         selected_member_row_action(state),
-    )
-    else {
+    ) else {
         return Vec::new();
     };
     if !can_toggle_member_admin(channel_kind, viewer_is_guest, &entry) {
@@ -144,9 +148,12 @@ pub(super) fn trigger_toggle_selected_admin(state: &mut AppState) -> Vec<Effect>
 }
 
 pub(super) fn trigger_remove_or_cancel_selected(state: &mut AppState) -> Vec<Effect> {
-    let Some((_, channel_kind, viewer_is_guest)) = active_mutation_context(state) else {
+    let Some((channel_id, channel_kind, viewer_is_guest)) = active_mutation_context(state) else {
         return Vec::new();
     };
+    if guard_member_mutation_preview(state, channel_id) {
+        return Vec::new();
+    }
     let viewer_id = state.me.as_ref().map_or(Uuid::nil(), |m| m.id);
     let confirm = match selected_member_row_action(state) {
         Some(SelectedMemberTarget::Member(entry))

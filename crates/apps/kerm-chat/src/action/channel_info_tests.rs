@@ -122,6 +122,15 @@ pub(crate) fn setup_channel_info_state(viewer_roles: &str, channel_kind: &str) -
     state
 }
 
+pub(crate) fn setup_preview_channel_info_state() -> (AppState, Uuid) {
+    let mut state = setup_channel_info_state("system_user", "O");
+    let preview_id = Uuid::from_u128(50);
+    let preview_ch = make_channel(50, "O", "announcements", "Announcements");
+    state.preview_channel = Some(preview_ch);
+    state.active_channel_id = Some(preview_id);
+    (state, preview_id)
+}
+
 pub(crate) fn sample_channel_info_snapshot(
     channel_id: Uuid,
     has_more: bool,
@@ -1042,4 +1051,96 @@ fn files_tab_actions_preview_open_save_and_jump_to_post() {
         e,
         Effect::Query(QueryEffect::LoadPostForJump { post_id: pid, .. }) if *pid == post_id
     )));
+}
+
+#[test]
+fn preview_mode_info_tab_guards_membership_quick_actions_and_allows_copy_link()
+-> Result<(), std::convert::Infallible> {
+    let (mut state, preview_id) = setup_preview_channel_info_state();
+    assert!(state.is_unjoined_preview_channel(preview_id));
+    assert_eq!(state.active_channel().map(|ch| ch.id), Some(preview_id));
+
+    open_with_snapshot(&mut state, ChannelInfoTab::Info, false);
+
+    // Navigation wraps within the single visible Copy Link action.
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Down)));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelInfo(m) if m.info_selected == 0
+    ));
+
+    // Enter invokes Copy Link, not Favorite/Mute/Notifications.
+    let copy_effects = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
+    assert!(copy_effects.iter().any(|e| matches!(
+        e,
+        Effect::Media(MediaEffect::CopyToClipboard {
+            text,
+            kind: CopyKind::ChannelPermalink,
+        }) if text == "https://acme.kchat.infomaniak.com/acme/channels/announcements"
+    )));
+
+    // Render and verify mouse click on row 0 copies link while clicking below is a no-op.
+    let _ = render_app_to_string(&state, 120, 36)?;
+    let list_rect = state.layout.get().overlay_list;
+    assert_eq!(list_rect.height, 1);
+
+    let click = |column, row| {
+        Action::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })
+    };
+    let row0_effects = reduce(&mut state, click(list_rect.x + 2, list_rect.y));
+    assert!(row0_effects.iter().any(|e| matches!(
+        e,
+        Effect::Media(MediaEffect::CopyToClipboard {
+            kind: CopyKind::ChannelPermalink,
+            ..
+        })
+    )));
+    let below_effects = reduce(&mut state, click(list_rect.x + 2, list_rect.y + 1));
+    assert_eq!(below_effects, Vec::new());
+
+    // Even if info_selected were out of range, Enter cannot invoke hidden membership actions.
+    if let Overlay::ChannelInfo(m) = &mut state.overlay {
+        m.info_selected = 1;
+    }
+    assert_eq!(
+        reduce(&mut state, Action::Key(key(KeyCode::Enter))),
+        Vec::new()
+    );
+    assert!(matches!(state.overlay, Overlay::ChannelInfo(_)));
+    Ok(())
+}
+
+#[test]
+fn preview_mode_members_tab_blocks_add_role_and_remove_actions() {
+    let (mut state, _) = setup_preview_channel_info_state();
+    open_with_snapshot(&mut state, ChannelInfoTab::Members, false);
+    if let Overlay::ChannelInfo(modal) = &mut state.overlay {
+        modal.members_selected = 2;
+    }
+
+    for ev in [
+        key(KeyCode::Char('a')),
+        KeyEvent::new(KeyCode::Char('+'), KeyModifiers::SHIFT),
+        key(KeyCode::Char('r')),
+        key(KeyCode::Char('d')),
+        key(KeyCode::Delete),
+    ] {
+        state.clear_banner();
+        let effects = reduce(&mut state, Action::Key(ev));
+        assert_eq!(effects, Vec::new(), "expected no effects for {ev:?}");
+        assert!(
+            state.banner.is_some(),
+            "expected read-only preview notice for {ev:?}"
+        );
+        assert!(matches!(
+            &state.overlay,
+            Overlay::ChannelInfo(m)
+                if m.add_member.is_none() && m.pending_confirm.is_none() && !m.mutating
+        ));
+    }
 }

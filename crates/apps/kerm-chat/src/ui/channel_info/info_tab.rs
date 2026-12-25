@@ -27,7 +27,9 @@ pub(super) fn render_info_tab(
     if area.width == 0 || area.height == 0 {
         return;
     }
-    let actions_height = u16::try_from(ChannelInfoQuickAction::ALL.len() + 2).unwrap_or(6);
+    let quick_actions =
+        ChannelInfoQuickAction::available(state.is_unjoined_preview_channel(modal.channel_id));
+    let actions_height = u16::try_from(quick_actions.len() + 2).unwrap_or(6);
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -165,11 +167,13 @@ fn render_quick_actions(
         Rect::new(area.x, area.y, area.width, 1),
     );
 
+    let quick_actions =
+        ChannelInfoQuickAction::available(state.is_unjoined_preview_channel(modal.channel_id));
     let list_y = area.y.saturating_add(1);
     let list_h = area
         .bottom()
         .saturating_sub(list_y)
-        .min(u16::try_from(ChannelInfoQuickAction::ALL.len()).unwrap_or(4));
+        .min(u16::try_from(quick_actions.len()).unwrap_or(4));
     if list_h == 0 {
         return;
     }
@@ -186,19 +190,16 @@ fn render_quick_actions(
         .find(|entry| entry.channel.id == modal.channel_id)
         .is_some_and(|entry| entry.muted);
     let width = usize::from(list_area.width);
+    let selected = modal
+        .info_selected
+        .min(quick_actions.len().saturating_sub(1));
 
-    let lines: Vec<Line<'static>> = ChannelInfoQuickAction::ALL
+    let lines: Vec<Line<'static>> = quick_actions
         .iter()
         .enumerate()
         .take(usize::from(list_h))
         .map(|(idx, &action)| {
-            build_quick_action_line(
-                action,
-                idx == modal.info_selected,
-                (favorited, muted),
-                width,
-                theme,
-            )
+            build_quick_action_line(action, idx == selected, (favorited, muted), width, theme)
         })
         .collect();
     frame.render_widget(Paragraph::new(lines), list_area);
