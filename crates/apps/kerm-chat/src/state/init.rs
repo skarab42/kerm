@@ -152,6 +152,7 @@ impl AppState {
             search_request_id: 0,
             flagged_request_id: 0,
             pinned_modal_request_id: 0,
+            channel_info_request_id: 0,
             dm_search_request_id: 0,
             browse_channels_gen: 0,
             switcher_channels_gen: 0,

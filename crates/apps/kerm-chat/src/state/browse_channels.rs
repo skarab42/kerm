@@ -82,6 +82,30 @@ impl AppState {
             .is_some_and(|ch| ch.id == channel_id)
     }
 
+    /// Returns `true` when `channel_id` is an unjoined public channel currently in preview mode.
+    #[must_use]
+    pub(crate) fn is_unjoined_preview_channel(&self, channel_id: Uuid) -> bool {
+        self.is_channel_previewed(channel_id) && !self.has_channel_entry(channel_id)
+    }
+
+    /// Returns `true` when the viewer can manage members (add/promote/remove) in `channel_id`.
+    ///
+    /// Unjoined previewed public channels are strictly read-only.
+    #[must_use]
+    pub(crate) fn can_manage_channel_members(&self, channel_id: Uuid) -> bool {
+        if self.is_unjoined_preview_channel(channel_id) {
+            return false;
+        }
+        let viewer_is_guest = self
+            .me
+            .as_ref()
+            .is_some_and(kerm_chat_api::models::user::CurrentUser::is_guest);
+        kerm_chat_core::channel_info::can_manage_channel_members(
+            self.channel_kind(channel_id),
+            viewer_is_guest,
+        )
+    }
+
     /// Returns `true` when the open thread belongs to the currently previewed unjoined channel.
     #[must_use]
     pub(crate) fn is_thread_previewing(&self) -> bool {
@@ -95,10 +119,7 @@ impl AppState {
     #[must_use]
     pub(crate) fn active_channel(&self) -> Option<&Channel> {
         let id = self.active_channel_id?;
-        self.channels
-            .iter()
-            .find(|ch| ch.id == id)
-            .or_else(|| self.preview_channel.as_ref().filter(|ch| ch.id == id))
+        self.channel_or_preview(id)
     }
 
     /// Returns the formatted display target (e.g. `#general` or `@alice`) for the active joined or

@@ -47,6 +47,7 @@ impl AppState {
             Overlay::RemindPicker(modal) => modal.submitting,
             Overlay::RemindersModal(modal) => modal.is_busy(),
             Overlay::PinnedPosts(modal) => modal.loading,
+            Overlay::ChannelInfo(modal) => modal.is_busy(),
             Overlay::QuickSwitcher(sw) => {
                 sw.loading_unjoined
                     && self

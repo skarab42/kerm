@@ -2,6 +2,7 @@
 //! [`ChatClient`].
 
 mod lifecycle;
+mod members;
 
 use std::collections::BTreeMap;
 
@@ -232,7 +233,7 @@ impl ChatClient {
         .await
     }
 
-    /// Fetches per-channel statistics including `member_count`
+    /// Fetches per-channel statistics (member, guest, pinned post, and file counts)
     /// (`GET /api/v4/channels/:channelId/stats`).
     ///
     /// # Errors

@@ -21,7 +21,7 @@ const HELP_CMD_OVERRIDES: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "channel",
-        "/channel|/rename|/archive|/privacy",
+        "/channel|/info|/members|/rename",
         Some("help_modal.cmd_channel_manage"),
     ),
     (
@@ -154,7 +154,10 @@ fn help_direct_focus_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
         km.messages
             .primary_key(ChatMessagesAction::FocusComposer)
             .or_else(|| km.sidebar.primary_key(ChatSidebarAction::FocusComposer)),
-        km.composer.primary_key(ChatComposerAction::ScheduleMessage),
+        join_slash(&[
+            km.composer.primary_key(ChatComposerAction::ScheduleMessage),
+            km.global.primary_key(ChatGlobalAction::ToggleChannelInfo),
+        ]),
         pair_key(
             km.messages.primary_key(ChatMessagesAction::ScrollLeft),
             km.messages.primary_key(ChatMessagesAction::ScrollRight),
@@ -292,43 +295,44 @@ fn join_slash(parts: &[Option<String>]) -> Option<String> {
     (!joined.is_empty()).then(|| joined.join("/"))
 }
 
+const HIDDEN_HELP_COMMANDS: &[&str] = &[
+    "browse",
+    "info",
+    "members",
+    "rename",
+    "header",
+    "purpose",
+    "archive",
+    "unarchive",
+    "privacy",
+    "ws",
+    "status",
+    "close",
+    "me",
+    "meet",
+    "unmute",
+    "fav",
+    "category",
+    "unreads",
+    "mentions",
+    "saved",
+    "pin",
+    "pins",
+    "reminders",
+    "threads",
+    "schedule",
+    "attach",
+    "notify",
+    "keymap",
+    "update",
+    "clear",
+    "quit",
+];
+
 fn help_command_rows() -> Vec<(String, String)> {
     command_specs()
         .iter()
-        .filter(|spec| {
-            !matches!(
-                spec.name,
-                "browse"
-                    | "rename"
-                    | "header"
-                    | "purpose"
-                    | "archive"
-                    | "unarchive"
-                    | "privacy"
-                    | "ws"
-                    | "status"
-                    | "close"
-                    | "me"
-                    | "meet"
-                    | "unmute"
-                    | "fav"
-                    | "category"
-                    | "unreads"
-                    | "mentions"
-                    | "saved"
-                    | "pin"
-                    | "pins"
-                    | "reminders"
-                    | "threads"
-                    | "schedule"
-                    | "attach"
-                    | "notify"
-                    | "keymap"
-                    | "update"
-                    | "clear"
-                    | "quit"
-            )
-        })
+        .filter(|spec| !HIDDEN_HELP_COMMANDS.contains(&spec.name))
         .map(|spec| {
             if let Some(&(_, usage, desc_key)) = HELP_CMD_OVERRIDES
                 .iter()

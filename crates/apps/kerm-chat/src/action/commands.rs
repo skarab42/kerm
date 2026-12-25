@@ -49,6 +49,16 @@ fn execute_domain_command(
         DomainSlashCommand::Join(arg) => cmd_join(state, target, arg),
         DomainSlashCommand::Browse => super::browse_channels::open_browse_channels(state),
         DomainSlashCommand::Channel(cmd) => cmd_channel(state, target, cmd),
+        DomainSlashCommand::Info => super::channel_info::open_channel_info_modal(
+            state,
+            target.channel_id(state),
+            kerm_chat_core::channel_info::ChannelInfoTab::Info,
+        ),
+        DomainSlashCommand::Members => super::channel_info::open_channel_info_modal(
+            state,
+            target.channel_id(state),
+            kerm_chat_core::channel_info::ChannelInfoTab::Members,
+        ),
         DomainSlashCommand::Rename(arg) => cmd_edit_channel_field(
             state,
             target,

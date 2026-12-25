@@ -5,6 +5,7 @@ mod broadcast_confirm;
 mod browse_channels;
 mod category_crud;
 mod category_ops;
+mod channel_info;
 mod channel_lifecycle;
 mod channel_notify;
 mod composer;
@@ -69,6 +70,11 @@ pub(crate) use self::{
     browse_channels::BrowseChannelsModalState,
     category_crud::{CategoryDeleteConfirmState, CategoryInputModalState, CategoryInputMode},
     category_ops::{CategoryMarkReadConfirmState, CategorySortModalState},
+    channel_info::{
+        ADD_MEMBER_DEBOUNCE_TICKS, AddMemberPickerState, ChannelInfoConfirm, ChannelInfoModalState,
+        ChannelInfoQuickAction, ChannelMembersDisplayRow, MembersSectionKind,
+        build_members_display_rows, selectable_member_row_indices,
+    },
     channel_lifecycle::{
         ChannelArchiveConfirmState, ChannelEditModalState, ChannelPrivacyConfirmState,
         ConvertGmModalState, CreateChannelField, CreateChannelModalState,
@@ -220,6 +226,7 @@ pub(crate) struct AppState {
     pub(crate) search_request_id: u64,
     pub(crate) flagged_request_id: u64,
     pub(crate) pinned_modal_request_id: u64,
+    pub(crate) channel_info_request_id: u64,
     pub(crate) dm_search_request_id: u64,
     pub(crate) browse_channels_gen: u64,
     pub(crate) switcher_channels_gen: u64,
@@ -241,6 +248,12 @@ impl AppState {
         self.broadcast_check_request_id
     }
 
+    /// Allocates a new monotonic request ID for Channel Info Add Member user searches.
+    pub(crate) const fn next_channel_info_request_id(&mut self) -> u64 {
+        self.channel_info_request_id = self.channel_info_request_id.wrapping_add(1);
+        self.channel_info_request_id
+    }
+
     /// Inserts or updates cached user profiles and invalidates rendered message lines if non-empty.
     pub(crate) fn insert_users(&mut self, users: impl IntoIterator<Item = User>) {
         let mut changed = false;
@@ -260,5 +273,30 @@ impl AppState {
     #[must_use]
     pub(crate) fn active_server(&self) -> Option<&Server> {
         self.servers.get(self.active_server_idx)
+    }
+
+    /// Finds `channel_id` in joined workspace channels or the active preview channel.
+    #[must_use]
+    pub(crate) fn channel_or_preview(&self, channel_id: Uuid) -> Option<&Channel> {
+        self.channels
+            .iter()
+            .find(|ch| ch.id == channel_id)
+            .or_else(|| {
+                self.preview_channel
+                    .as_ref()
+                    .filter(|ch| ch.id == channel_id)
+            })
+    }
+
+    /// Returns the [`ChannelType`] for `channel_id`, defaulting to [`ChannelType::Public`].
+    #[must_use]
+    pub(crate) fn channel_kind(
+        &self,
+        channel_id: Uuid,
+    ) -> kerm_chat_api::models::channel::ChannelType {
+        self.channel_or_preview(channel_id)
+            .map_or(kerm_chat_api::models::channel::ChannelType::Public, |ch| {
+                ch.kind
+            })
     }
 }

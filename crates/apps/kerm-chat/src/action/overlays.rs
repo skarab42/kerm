@@ -194,6 +194,7 @@ fn handle_secondary_overlay_key(
         Overlay::RemindPicker(_) => handle_remind_picker_key(state, key),
         Overlay::RemindersModal(_) => handle_reminders_modal_key(state, key),
         Overlay::PinnedPosts(_) => handle_pinned_modal_key(state, key),
+        Overlay::ChannelInfo(_) => super::channel_info::handle_channel_info_key(state, key),
         Overlay::Update(_) => handle_update_modal_key(state, key, common_outcome),
         Overlay::WhatsNew(_) => handle_whats_new_modal_key(state, key, common_outcome),
         _ => Vec::new(),
@@ -210,7 +211,7 @@ fn handle_overlay_global_dismiss(
             if state.keymap.pending_prefix().is_some() {
                 state.keymap.reset_pending();
                 Some(Vec::new())
-            } else if matches!(state.overlay, Overlay::Search(_)) {
+            } else if matches!(state.overlay, Overlay::Search(_) | Overlay::ChannelInfo(_)) {
                 None
             } else {
                 Some(dismiss_overlay_with_cancel(state))

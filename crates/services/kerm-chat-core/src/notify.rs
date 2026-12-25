@@ -304,6 +304,10 @@ pub fn upsert_member_notify_props<S: BuildHasher>(
             mention_count_root: 0,
             urgent_mention_count: 0,
             notify_props,
+            roles: String::new(),
+            scheme_user: false,
+            scheme_admin: false,
+            scheme_guest: false,
         },
     );
     true
@@ -787,6 +791,10 @@ mod tests {
                 mention_count_root: 1,
                 urgent_mention_count: 0,
                 notify_props: BTreeMap::new(),
+                roles: String::new(),
+                scheme_user: false,
+                scheme_admin: false,
+                scheme_guest: false,
             },
         )]);
 

@@ -93,6 +93,10 @@ pub enum SlashCommand {
     Browse,
     /// `/channel <create|privacy|archive|unarchive|convert>` — manage channels.
     Channel(ChannelCommand),
+    /// `/info` — open the Channel Info & Members panel on the Info tab.
+    Info,
+    /// `/members` — open the Channel Info & Members panel on the Members tab.
+    Members,
     /// `/rename [name]` — open the rename modal or rename the active channel directly.
     Rename(Option<String>),
     /// `/header [text]` — open the header modal or update the active channel's header directly.
@@ -223,6 +227,8 @@ fn parse_canonical_command(canonical: &str, args: &str) -> Option<SlashCommand> 
         "join" => SlashCommand::Join(opt_arg),
         "browse" => SlashCommand::Browse,
         "channel" => SlashCommand::Channel(parse_channel_args(args)),
+        "info" => SlashCommand::Info,
+        "members" => SlashCommand::Members,
         "rename" => SlashCommand::Rename(opt_arg),
         "header" => SlashCommand::Header(opt_arg),
         "purpose" => SlashCommand::Purpose(opt_arg),
@@ -689,5 +695,27 @@ mod tests {
             completions.first().map(|c| c.insert.as_str()),
             Some("/close")
         );
+    }
+
+    #[test]
+    fn parses_info_and_members_commands_and_marks_them_persistable() {
+        assert_eq!(
+            parse_input("/info"),
+            ParsedInput::Command(SlashCommand::Info)
+        );
+        assert_eq!(
+            parse_input("  /INFO  "),
+            ParsedInput::Command(SlashCommand::Info)
+        );
+        assert_eq!(
+            parse_input("/members"),
+            ParsedInput::Command(SlashCommand::Members)
+        );
+        assert_eq!(
+            parse_input("  /MEMBERS  "),
+            ParsedInput::Command(SlashCommand::Members)
+        );
+        assert!(super::is_persistable_command("/info"));
+        assert!(super::is_persistable_command("/members"));
     }
 }

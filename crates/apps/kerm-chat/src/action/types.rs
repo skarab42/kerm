@@ -66,6 +66,7 @@ pub(crate) enum Action {
     MentionSearch(super::mention_search::MentionSearchAction),
     Meet(super::meet::MeetAction),
     Scheduled(super::scheduled::ScheduledAction),
+    ChannelInfo(super::channel_info::ChannelInfoAction),
 }
 
 /// Channel timeline, post mutation, and reaction result actions.

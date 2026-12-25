@@ -1,8 +1,8 @@
 //! Centered global workspace Search, Files & Saved (flagged) posts modal (`Ctrl+F`, `/search`, `/saved`).
 
-mod chips;
+pub(super) mod chips;
 mod footer;
-mod rows;
+pub(super) mod rows;
 #[cfg(test)]
 mod tests;
 

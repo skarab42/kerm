@@ -118,6 +118,12 @@ pub const EVENT_SCHEDULED_POST_DELETED: &str = "scheduled_post_deleted";
 /// Normalized Pusher event name for a restored (unarchived) channel.
 pub const EVENT_CHANNEL_RESTORED: &str = "channel_restored";
 
+/// Normalized Pusher event name when a user group is added to a channel.
+pub const EVENT_CHANNEL_GROUP_ADDED: &str = "channel_group_added";
+
+/// Normalized Pusher event name when a user group is removed from a channel.
+pub const EVENT_CHANNEL_GROUP_REMOVED: &str = "channel_group_removed";
+
 /// Normalized Pusher event name for a newly added workspace custom emoji.
 pub const EVENT_EMOJI_ADDED: &str = "emoji_added";
 
@@ -165,6 +171,8 @@ const CHANNEL_EVENTS: &[&str] = &[
     "multiple_channels_viewed",
     "channel_member_updated",
     "channel_scheme_updated",
+    EVENT_CHANNEL_GROUP_ADDED,
+    EVENT_CHANNEL_GROUP_REMOVED,
     "direct_added",
     "group_added",
     "new_user",

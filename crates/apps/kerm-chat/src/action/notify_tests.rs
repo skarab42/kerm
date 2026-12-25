@@ -269,6 +269,10 @@ fn notification_suppressed_for_focus_self_dnd_muted_and_preview_off() {
                 "mark_unread".to_owned(),
                 serde_json::Value::String("mention".to_owned()),
             )]),
+            roles: String::new(),
+            scheme_user: false,
+            scheme_admin: false,
+            scheme_guest: false,
         },
     );
     assert!(maybe_notify_incoming_post(&mut state, &plain, now).is_none());
@@ -391,6 +395,10 @@ fn thread_only_refresh_snapshot(
         mention_count_root: 0,
         urgent_mention_count: 0,
         notify_props: BTreeMap::new(),
+        roles: String::new(),
+        scheme_user: false,
+        scheme_admin: false,
+        scheme_guest: false,
     };
     ChannelsRefreshSnapshot {
         channels: vec![refreshed_ch, dm_ch],

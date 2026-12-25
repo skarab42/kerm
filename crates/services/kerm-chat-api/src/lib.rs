@@ -16,11 +16,12 @@ pub use hosts::HostResolver;
 pub use kerm_core::BearerToken;
 pub use models::{
     channel::{
-        BatchUpdatedCategory, CategorySorting, ChannelAutoFollowThreads, ChannelIgnoreMentions,
-        ChannelMarkUnread, ChannelNotifyLevel, ChannelNotifyProps, ChannelStats,
-        ChannelThreadNotify, ConvertGroupMessageRequest, CreateChannelCategoryRequest,
-        CreateChannelRequest, PatchChannelRequest, SearchChannelsRequest,
-        UpdateChannelNotifyPropsRequest, UpdateChannelPrivacyRequest,
+        BatchUpdatedCategory, CategorySorting, ChannelAutoFollowThreads, ChannelGroup,
+        ChannelIgnoreMentions, ChannelMarkUnread, ChannelNotifyLevel, ChannelNotifyProps,
+        ChannelStats, ChannelThreadNotify, ConvertGroupMessageRequest,
+        CreateChannelCategoryRequest, CreateChannelRequest, PatchChannelRequest,
+        PendingGuestInvite, SearchChannelsRequest, UpdateChannelNotifyPropsRequest,
+        UpdateChannelPrivacyRequest, UpdateSchemeRolesRequest,
     },
     command::{CommandResponse, CommandResponseType, CommandSuggestion, ExecuteCommandRequest},
     conference::{Conference, ConferenceJoin},

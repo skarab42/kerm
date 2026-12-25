@@ -18,6 +18,9 @@ pub(crate) mod category_ops;
 mod category_ops_tests;
 #[cfg(test)]
 mod channel_archive_privacy_tests;
+mod channel_info;
+#[cfg(test)]
+pub(crate) mod channel_info_tests;
 mod channel_manage;
 #[cfg(test)]
 mod channel_manage_tests;
@@ -132,6 +135,10 @@ mod workspace;
 
 pub(crate) use self::{
     broadcast_confirm::format_broadcast_mentions,
+    channel_info::{
+        ChannelFilesLoadParams, ChannelInfoAction, ChannelInfoEffect, ChannelInfoFailureKind,
+        ChannelInfoOrigin, ChannelInfoTarget,
+    },
     channel_manage::ChannelLifecycleAction,
     drafts::{DraftClearPolicy, DraftDeleteFailure, flush_active_drafts},
     effects::{Effect, MediaEffect, PostEffect, QueryEffect, SessionEffect, StatusEffect},
@@ -175,6 +182,7 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::MentionSearch(action) => mention_search::reduce_mention_search(state, action),
         Action::Meet(action) => meet::reduce_meet(state, action),
         Action::Scheduled(action) => scheduled::reduce_scheduled(state, action),
+        Action::ChannelInfo(action) => channel_info::reduce_channel_info(state, action),
     }
 }
 
@@ -208,7 +216,9 @@ fn handle_tick(state: &mut AppState) -> Vec<Effect> {
     if state.is_loading() || state.is_thread_loading() || state.needs_tick() {
         state.spinner_frame = state.spinner_frame.wrapping_add(1);
     }
-    search::tick_search_debounce(state)
+    let mut effects = search::tick_search_debounce(state);
+    effects.extend(channel_info::tick_add_member_debounce(state));
+    effects
 }
 
 fn reduce_workspace(state: &mut AppState, action: WorkspaceAction) -> Vec<Effect> {

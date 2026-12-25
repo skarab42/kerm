@@ -84,11 +84,9 @@ pub(super) fn open_selected_search_file(state: &mut AppState) -> Vec<Effect> {
     })
 }
 
-/// Closes the search modal and jumps to the parent post of the highlighted file (`Ctrl+G`).
-pub(super) fn jump_to_selected_search_file_post(state: &mut AppState) -> Vec<Effect> {
-    let Some(file) = selected_search_file(state) else {
-        return Vec::new();
-    };
+/// Closes the active overlay and jumps to the parent post of `file`, or shows an info notice
+/// when the file has no associated parent post.
+pub(in crate::action) fn jump_to_file_post(state: &mut AppState, file: &FileInfo) -> Vec<Effect> {
     let Some(post_id) = file.post_id else {
         state.set_info(t!("search.file_no_post").into_owned());
         return Vec::new();
@@ -102,4 +100,9 @@ pub(super) fn jump_to_selected_search_file_post(state: &mut AppState) -> Vec<Eff
         subdomain,
         post_id,
     })]
+}
+
+/// Closes the search modal and jumps to the parent post of the highlighted file (`Ctrl+G`).
+pub(super) fn jump_to_selected_search_file_post(state: &mut AppState) -> Vec<Effect> {
+    selected_search_file(state).map_or_else(Vec::new, |file| jump_to_file_post(state, &file))
 }

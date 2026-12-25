@@ -36,10 +36,12 @@ use uuid::Uuid;
 use self::errors::log_and_format_sign_in_error;
 pub use self::{
     channels::{
-        archive_channel, convert_group_message_to_private_channel, create_channel,
-        create_channel_category, delete_channel_category, is_quota_or_forbidden_error,
-        join_channel, list_public_team_channels, load_channel_stats, load_show_unread_section,
-        mark_channels_read, patch_channel, restore_channel, search_channels,
+        add_channel_member, archive_channel, cancel_pending_guest_invite,
+        convert_group_message_to_private_channel, create_channel, create_channel_category,
+        delete_channel_category, is_quota_or_forbidden_error, join_channel,
+        list_public_team_channels, load_channel_info_snapshot, load_channel_members_page,
+        load_channel_stats, load_show_unread_section, mark_channels_read, patch_channel,
+        remove_channel_member, restore_channel, search_channels, set_channel_member_admin,
         set_show_unread_section, update_channel_categories, update_channel_category,
         update_channel_category_order, update_channel_notify_props, update_channel_privacy,
     },
