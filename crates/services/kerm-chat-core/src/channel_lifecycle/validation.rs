@@ -1,7 +1,9 @@
 //! Channel lifecycle field validation and URL slugification helpers.
 
 use kerm_app::fuzzy::normalize_char;
-use kerm_chat_api::models::channel::{ChannelType, CreateChannelRequest, PatchChannelRequest};
+use kerm_chat_api::models::channel::{
+    ChannelType, ConvertGroupMessageRequest, CreateChannelRequest, PatchChannelRequest,
+};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -251,5 +253,27 @@ pub fn build_create_channel_request(
         purpose: (!clean_purpose.is_empty()).then_some(clean_purpose),
         header: (!clean_header.is_empty()).then_some(clean_header),
         kind: draft.kind,
+    })
+}
+
+/// Validates `raw_display_name`, derives a URL slug, and constructs a
+/// [`ConvertGroupMessageRequest`].
+///
+/// # Errors
+///
+/// Returns a [`ChannelValidationError`] when `raw_display_name` is empty, exceeds
+/// [`CHANNEL_DISPLAY_NAME_MAX_LEN`], or does not yield a valid URL slug.
+pub fn build_convert_gm_request(
+    channel_id: Uuid,
+    team_id: Uuid,
+    raw_display_name: &str,
+) -> Result<ConvertGroupMessageRequest, ChannelValidationError> {
+    let display_name = validate_channel_display_name(raw_display_name)?;
+    let slug = validate_channel_slug(&slugify_channel_name(&display_name))?;
+    Ok(ConvertGroupMessageRequest {
+        channel_id,
+        team_id,
+        display_name,
+        name: slug,
     })
 }

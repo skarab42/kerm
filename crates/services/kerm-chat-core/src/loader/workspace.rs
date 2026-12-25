@@ -172,13 +172,14 @@ mod tests {
         WorkspaceTarget,
         extras::{
             load_cloud_limits_extras, load_max_post_size, load_server_commands,
-            load_show_unread_section_best_effort,
+            load_sidebar_preferences_best_effort,
         },
         load_workspace, verify_token_servers,
     };
     use crate::{
         command::ServerCommand,
         loader::{LoadErrorKind, LoadErrorReason, tests::read_http_request},
+        sidebar::HiddenConversations,
         validation::DEFAULT_MAX_POST_SIZE,
     };
 
@@ -315,20 +316,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn load_show_unread_section_best_effort_parses_pref_and_defaults_false() -> TestResult {
+    async fn load_sidebar_preferences_best_effort_parses_both_in_single_call_and_defaults_on_error()
+    -> TestResult {
         let sub = Subdomain::parse("acme")?;
         let uid = Uuid::from_u128(1);
-        let (api_on, _) = spawn_single_http_reply(
+        let peer_id = Uuid::from_u128(10);
+        let gm_id = Uuid::from_u128(20);
+        let (api_on, requests) = spawn_single_http_reply(
             "200 OK",
             &format!(
-                r#"[{{"user_id":"{uid}","category":"sidebar_settings","name":"show_unread_section","value":"true"}}]"#
+                r#"[
+                    {{"user_id":"{uid}","category":"sidebar_settings","name":"show_unread_section","value":"true"}},
+                    {{"user_id":"{uid}","category":"direct_channel_show","name":"{peer_id}","value":"false"}},
+                    {{"user_id":"{uid}","category":"group_channel_show","name":"{gm_id}","value":"false"}}
+                ]"#
             ),
         )?;
-        assert!(load_show_unread_section_best_effort(&api_on, &sub).await);
+        let (show_unreads, hidden) = load_sidebar_preferences_best_effort(&api_on, &sub).await;
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+        assert!(show_unreads);
+        assert!(hidden.hidden_direct_peers.contains(&peer_id));
+        assert!(hidden.hidden_group_channels.contains(&gm_id));
 
         let (api_err, _) =
             spawn_single_http_reply("500 Internal Server Error", r#"{"message":"boom"}"#)?;
-        assert!(!load_show_unread_section_best_effort(&api_err, &sub).await);
+        assert_eq!(
+            load_sidebar_preferences_best_effort(&api_err, &sub).await,
+            (false, HiddenConversations::default())
+        );
         Ok(())
     }
 

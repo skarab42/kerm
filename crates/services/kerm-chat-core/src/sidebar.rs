@@ -6,6 +6,7 @@ pub mod mute;
 pub mod pagination;
 pub mod resolve;
 pub mod sections;
+pub mod visibility;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -57,6 +58,11 @@ pub use self::{
         custom_category_title, custom_section_id, effective_section_sorting,
         filter_unread_sections, is_section_collapsed, merge_or_push_section, ordered_categories,
         push_channel_section, set_section_collapsed, sort_sections,
+    },
+    visibility::{
+        ConversationVisibilityUpdate, DIRECT_CHANNEL_SHOW_CATEGORY, GROUP_CHANNEL_SHOW_CATEGORY,
+        HiddenConversations, build_conversation_visibility_pref,
+        parse_conversation_visibility_pref, parse_hidden_conversations,
     },
 };
 use crate::{

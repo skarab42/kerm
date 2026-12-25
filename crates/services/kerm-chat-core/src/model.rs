@@ -16,7 +16,13 @@ use kerm_chat_api::models::{
 };
 use uuid::Uuid;
 
-use crate::{command::ServerCommand, loader::UnreadThreadsTotals};
+use crate::{command::ServerCommand, loader::UnreadThreadsTotals, sidebar::HiddenConversations};
+
+/// Maximum number of users in a Mattermost/kChat group message (including the current user).
+pub const MAX_USERS_IN_GM: usize = kerm_chat_api::validation::MAX_GROUP_CHANNEL_USERS;
+
+/// Maximum number of other users selectable alongside the current user when creating a GM (`7`).
+pub const MAX_GM_PEERS: usize = MAX_USERS_IN_GM - 1;
 
 /// Maximum number of root posts kept in memory for the active channel buffer.
 pub const MAX_CHANNEL_POSTS_BUFFER: usize = 500;
@@ -66,10 +72,43 @@ pub struct WorkspaceSnapshot {
     pub sidebar_categories_limit: Option<u32>,
     /// Whether the user's `show_unread_section` sidebar preference is enabled.
     pub show_unread_section: bool,
+    /// DM peers and GM channels explicitly hidden from the sidebar via user preferences.
+    pub hidden_conversations: HiddenConversations,
     /// Maximum allowed post length in Unicode characters (`MaxPostSize`).
     pub max_post_size: usize,
     /// Active kMeet conferences visible in the workspace.
     pub active_conferences: Vec<Conference>,
+}
+
+impl WorkspaceSnapshot {
+    /// Creates a minimal snapshot for `servers` and `me` with empty collections and default
+    /// workspace limits and sidebar preferences.
+    #[must_use]
+    pub fn minimal(servers: Vec<Server>, me: CurrentUser) -> Self {
+        Self {
+            servers,
+            active_server_idx: 0,
+            me,
+            channels: Vec::new(),
+            members: Vec::new(),
+            categories: Vec::new(),
+            category_order: Vec::new(),
+            users: Vec::new(),
+            statuses: HashMap::new(),
+            unread_threads_totals: UnreadThreadsTotals::default(),
+            drafts: Vec::new(),
+            scheduled_posts: Vec::new(),
+            flagged_post_ids: HashSet::new(),
+            custom_emojis: Vec::new(),
+            server_commands: Vec::new(),
+            reminder_custom_date: true,
+            sidebar_categories_limit: None,
+            show_unread_section: false,
+            hidden_conversations: HiddenConversations::default(),
+            max_post_size: crate::validation::DEFAULT_MAX_POST_SIZE,
+            active_conferences: Vec::new(),
+        }
+    }
 }
 
 /// Extracts the other user's UUID from a kChat DM channel slug (`<uuid_a>__<uuid_b>`).

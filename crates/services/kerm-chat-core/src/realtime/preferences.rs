@@ -1,4 +1,5 @@
-//! Pusher v7 user preference event decoding (e.g. `sidebar_settings / show_unread_section`).
+//! Pusher v7 user preference event decoding (e.g. `sidebar_settings / show_unread_section`,
+//! `direct_channel_show`, and `group_channel_show`).
 
 use kerm_chat_api::models::user::UserPreference;
 use kerm_chat_rt::EVENT_PREFERENCES_DELETED;
@@ -6,7 +7,10 @@ use serde_json::Value;
 use tracing::debug;
 
 use super::{extract_event_payload, is_preference_event};
-use crate::sidebar::{SHOW_UNREAD_SECTION_PREF, SIDEBAR_SETTINGS_CATEGORY};
+pub use crate::sidebar::ConversationVisibilityUpdate;
+use crate::sidebar::{
+    SHOW_UNREAD_SECTION_PREF, SIDEBAR_SETTINGS_CATEGORY, parse_conversation_visibility_pref,
+};
 
 /// Extracts an updated `sidebar_settings / show_unread_section` boolean from a Pusher v7
 /// `preference_changed`, `preferences_changed`, or `preferences_deleted` event payload.
@@ -26,6 +30,35 @@ pub fn extract_show_unread_section_event(event_name: &str, data: &Value) -> Opti
         return Some(false);
     }
     Some(matched.value.trim().eq_ignore_ascii_case("true"))
+}
+
+/// Extracts DM/GM sidebar visibility updates (`direct_channel_show` / `group_channel_show`)
+/// from a Pusher v7 `preference_changed`, `preferences_changed`, or `preferences_deleted`
+/// event payload.
+///
+/// On `preferences_deleted`, deleted visibility preferences are emitted as `visible: true`
+/// because absent preferences default to visible. Invalid UUID preference names are logged at
+/// `debug` and ignored.
+#[must_use]
+pub fn extract_conversation_visibility_events(
+    event_name: &str,
+    data: &Value,
+) -> Vec<ConversationVisibilityUpdate> {
+    if !is_preference_event(event_name) {
+        return Vec::new();
+    }
+    let deleted = event_name == EVENT_PREFERENCES_DELETED;
+    extract_event_preferences(data)
+        .iter()
+        .filter_map(parse_conversation_visibility_pref)
+        .map(|update| {
+            if deleted {
+                update.with_visible(true)
+            } else {
+                update
+            }
+        })
+        .collect()
 }
 
 fn extract_event_preferences(data: &Value) -> Vec<UserPreference> {
@@ -48,4 +81,62 @@ fn extract_event_preferences(data: &Value) -> Vec<UserPreference> {
     serde_json::from_value::<Vec<UserPreference>>(value)
         .inspect_err(|err| debug!(error = %err, "ignoring invalid realtime preferences payload"))
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::{ConversationVisibilityUpdate, extract_conversation_visibility_events};
+
+    #[test]
+    fn extracts_conversation_visibility_from_preference_events() {
+        let (uid, peer_id, gm_id) = (Uuid::from_u128(1), Uuid::from_u128(10), Uuid::from_u128(20));
+        let pref = |cat: &str, name: &str, val: &str| json!({ "user_id": uid, "category": cat, "name": name, "value": val });
+        let dm_hide = pref("direct_channel_show", &peer_id.to_string(), "false");
+        let gm_show = pref("group_channel_show", &gm_id.to_string(), "true");
+        let gm_hide = pref("group_channel_show", &gm_id.to_string(), "FALSE");
+        let invalid = pref("direct_channel_show", "not-a-uuid", "false");
+        let other = pref("flagged_post", "post-1", "true");
+
+        let dm_hidden = ConversationVisibilityUpdate::DirectPeer {
+            peer_id,
+            visible: false,
+        };
+        let dm_visible = ConversationVisibilityUpdate::DirectPeer {
+            peer_id,
+            visible: true,
+        };
+        let gm_visible = ConversationVisibilityUpdate::GroupChannel {
+            channel_id: gm_id,
+            visible: true,
+        };
+
+        assert_eq!(
+            extract_conversation_visibility_events(
+                "preference_changed",
+                &json!({ "preference": dm_hide.to_string() })
+            ),
+            vec![dm_hidden]
+        );
+        assert_eq!(
+            extract_conversation_visibility_events(
+                "preferences_changed",
+                &json!({ "preferences": json!([other, invalid, dm_hide, gm_show]).to_string() })
+            ),
+            vec![dm_hidden, gm_visible]
+        );
+        assert_eq!(
+            extract_conversation_visibility_events(
+                "preferences_deleted",
+                &json!({ "preferences": [dm_hide, gm_hide] })
+            ),
+            vec![dm_visible, gm_visible]
+        );
+        assert_eq!(
+            extract_conversation_visibility_events("posted", &json!({ "preference": gm_show })),
+            Vec::new()
+        );
+    }
 }

@@ -1,13 +1,11 @@
 //! Reducer tests for `Overlay::RemindPicker` (`m` on channel/thread posts).
 
-use std::collections::{HashMap, HashSet};
-
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::{
     ReminderPreset, ReminderTarget,
     models::{post::Post, server::Server, user::User},
 };
-use kerm_chat_core::loader::{LoadError, LoadErrorKind, LoadErrorReason, UnreadThreadsTotals};
+use kerm_chat_core::loader::{LoadError, LoadErrorKind, LoadErrorReason};
 use kerm_tui::ThemePreset;
 use ratatui::layout::Rect;
 use serde_json::json;
@@ -96,33 +94,17 @@ fn workspace_snapshot_propagates_reminder_custom_date_flag() -> TestResult {
     assert_eq!(state.max_post_size, kerm_chat_core::DEFAULT_MAX_POST_SIZE);
 
     let generation = state.workspace_generation;
+    let me = serde_json::from_value(json!({
+        "id": Uuid::from_u128(1),
+        "user_id": 1,
+        "username": "me",
+        "first_name": "Me",
+        "last_name": "User"
+    }))?;
     let snapshot = WorkspaceSnapshot {
-        servers: Vec::new(),
-        active_server_idx: 0,
-        me: serde_json::from_value(json!({
-            "id": Uuid::from_u128(1),
-            "user_id": 1,
-            "username": "me",
-            "first_name": "Me",
-            "last_name": "User"
-        }))?,
-        channels: Vec::new(),
-        members: Vec::new(),
-        categories: Vec::new(),
-        category_order: Vec::new(),
-        users: Vec::new(),
-        statuses: HashMap::new(),
-        unread_threads_totals: UnreadThreadsTotals::default(),
-        drafts: Vec::new(),
-        scheduled_posts: Vec::new(),
-        flagged_post_ids: HashSet::new(),
-        custom_emojis: Vec::new(),
-        server_commands: Vec::new(),
         reminder_custom_date: false,
-        sidebar_categories_limit: None,
-        show_unread_section: false,
         max_post_size: 4_096,
-        active_conferences: Vec::new(),
+        ..WorkspaceSnapshot::minimal(Vec::new(), me)
     };
 
     let _ = reduce(

@@ -17,8 +17,8 @@ pub use self::{
         CreateChannelCategoryRequest, UpdateChannelCategoryRequest,
     },
     lifecycle::{
-        CreateChannelRequest, PatchChannelRequest, SearchChannelsRequest,
-        UpdateChannelPrivacyRequest,
+        ConvertGroupMessageRequest, CreateChannelRequest, PatchChannelRequest,
+        SearchChannelsRequest, UpdateChannelPrivacyRequest,
     },
     notify_props::{
         ChannelAutoFollowThreads, ChannelIgnoreMentions, ChannelMarkUnread, ChannelNotifyLevel,

@@ -2,8 +2,8 @@
 //! join, patch, archive, restore, and privacy conversion).
 
 use kerm_chat_api::{
-    ApiError, ChatClient, CreateChannelRequest, PatchChannelRequest, SearchChannelsRequest,
-    Subdomain,
+    ApiError, ChatClient, ConvertGroupMessageRequest, CreateChannelRequest, PatchChannelRequest,
+    SearchChannelsRequest, Subdomain,
     models::channel::{Channel, ChannelMember, ChannelType},
 };
 use tracing::{debug, info};
@@ -163,4 +163,30 @@ pub async fn update_channel_privacy(
 ) -> Result<Channel, LoadError> {
     let fut = api.update_channel_privacy(subdomain, channel_id, privacy);
     run_channel_op("update_channel_privacy", channel_id, fut).await
+}
+
+/// Converts a group message channel into a private channel
+/// (`POST /api/v4/channels/:channelId/convert_to_channel?team_id=:teamId`).
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn convert_group_message_to_private_channel(
+    api: &ChatClient,
+    sub: &Subdomain,
+    req: &ConvertGroupMessageRequest,
+) -> Result<Channel, LoadError> {
+    call_api(
+        "convert_group_message_to_private_channel",
+        api.convert_group_message_to_private_channel(sub, req),
+    )
+    .await
+    .inspect(|ch| {
+        info!(
+            channel_id = %ch.id,
+            team_id = %req.team_id,
+            slug = %ch.name,
+            "group message converted to private channel"
+        );
+    })
 }

@@ -12,6 +12,13 @@ const MAX_DNS_LABEL_LEN: usize = 63;
 /// Maximum `per_page` value accepted by kChat list endpoints.
 pub const MAX_PER_PAGE: u16 = 200;
 
+/// Minimum number of distinct user IDs required to create a group message channel.
+pub const MIN_GROUP_CHANNEL_USERS: usize = 3;
+
+/// Maximum number of distinct user IDs allowed in a group message channel (including the current
+/// user).
+pub const MAX_GROUP_CHANNEL_USERS: usize = 8;
+
 /// Reserved prefixes that cannot be used as kChat workspace subdomains.
 const RESERVED_SUBDOMAINS: [&str; 2] = ["api", "broadcasting"];
 

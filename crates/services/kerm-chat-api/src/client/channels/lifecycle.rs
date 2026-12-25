@@ -1,16 +1,22 @@
 //! Channel lifecycle endpoints on [`ChatClient`] (create, browse/search, join, patch, archive,
 //! restore, privacy conversion).
 
+use std::collections::HashSet;
+
 use uuid::Uuid;
 
 use super::super::ChatClient;
 use crate::{
     ApiError, Subdomain,
     models::channel::{
-        Channel, ChannelMember, ChannelType, CreateChannelRequest, PatchChannelRequest,
-        SearchChannelsRequest, SearchChannelsResponse, UpdateChannelPrivacyRequest,
+        Channel, ChannelMember, ChannelType, ConvertGroupMessageRequest, CreateChannelRequest,
+        PatchChannelRequest, SearchChannelsRequest, SearchChannelsResponse,
+        UpdateChannelPrivacyRequest,
     },
-    validation::{MAX_PER_PAGE, validate_non_empty, validate_per_page},
+    validation::{
+        MAX_GROUP_CHANNEL_USERS, MAX_PER_PAGE, MIN_GROUP_CHANNEL_USERS, validate_non_empty,
+        validate_per_page,
+    },
 };
 
 impl ChatClient {
@@ -169,6 +175,92 @@ impl ChatClient {
         let url = self.resolver.workspace_url(subdomain, &path)?;
         let body = UpdateChannelPrivacyRequest { privacy };
         self.send_json(self.http.put(url).json(&body)).await
+    }
+
+    /// Creates or retrieves a group direct message channel for `user_ids`
+    /// (`POST /api/v4/channels/group`).
+    ///
+    /// Mattermost/kChat requires between 3 and 8 distinct user IDs (including the current user).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::InvalidInput`] if `user_ids` has fewer than 3 or more than 8 entries
+    /// or contains duplicate IDs, or [`ApiError`] on transport, HTTP status, or JSON decoding
+    /// failure.
+    pub async fn create_group_channel(
+        &self,
+        subdomain: &Subdomain,
+        user_ids: &[Uuid],
+    ) -> Result<Channel, ApiError> {
+        if !(MIN_GROUP_CHANNEL_USERS..=MAX_GROUP_CHANNEL_USERS).contains(&user_ids.len()) {
+            return Err(ApiError::invalid_input(
+                "user_ids",
+                format!(
+                    "must contain between {MIN_GROUP_CHANNEL_USERS} and {MAX_GROUP_CHANNEL_USERS} user IDs"
+                ),
+            ));
+        }
+        let unique: HashSet<Uuid> = user_ids.iter().copied().collect();
+        if unique.len() != user_ids.len() {
+            return Err(ApiError::invalid_input(
+                "user_ids",
+                "must not contain duplicate user IDs",
+            ));
+        }
+        self.post_json(subdomain, "/api/v4/channels/group", user_ids)
+            .await
+    }
+
+    /// Searches group direct message channels matching `term`
+    /// (`POST /api/v4/channels/group/search`).
+    ///
+    /// Short-circuits with an empty vector without hitting the network when `term` is blank.
+    /// Tolerates both bare JSON arrays `[Channel, ...]` and wrapped objects
+    /// `{"channels": [Channel, ...]}`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport, HTTP status, or JSON decoding failure.
+    pub async fn search_group_channels(
+        &self,
+        subdomain: &Subdomain,
+        term: &str,
+    ) -> Result<Vec<Channel>, ApiError> {
+        let trimmed = term.trim();
+        if trimmed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let url = self
+            .resolver
+            .workspace_url(subdomain, "/api/v4/channels/group/search")?;
+        let body = serde_json::json!({ "term": trimmed });
+        let response: SearchChannelsResponse = self
+            .send_idempotent_json(self.http.post(url).json(&body))
+            .await?;
+        Ok(response.into_channels())
+    }
+
+    /// Converts a group direct message channel into a private channel in `request.team_id`
+    /// (`POST /api/v4/channels/:channelId/convert_to_channel?team_id=:teamId`).
+    ///
+    /// Sends `team_id` in both the query string and the JSON body to match Mattermost v10.5.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::InvalidInput`] if `display_name` or `name` is empty, or [`ApiError`]
+    /// on transport, HTTP status, or JSON decoding failure.
+    pub async fn convert_group_message_to_private_channel(
+        &self,
+        subdomain: &Subdomain,
+        request: &ConvertGroupMessageRequest,
+    ) -> Result<Channel, ApiError> {
+        validate_non_empty("display_name", &request.display_name)?;
+        validate_non_empty("name", &request.name)?;
+        let path = format!("/api/v4/channels/{}/convert_to_channel", request.channel_id);
+        let mut url = self.resolver.workspace_url(subdomain, &path)?;
+        url.query_pairs_mut()
+            .append_pair("team_id", &request.team_id.to_string());
+        self.send_json(self.http.post(url).json(request)).await
     }
 }
 

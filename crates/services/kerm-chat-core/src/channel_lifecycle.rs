@@ -15,8 +15,8 @@ pub use self::{
     validation::{
         CHANNEL_DISPLAY_NAME_MAX_LEN, CHANNEL_HEADER_MAX_LEN, CHANNEL_NAME_MAX_LEN,
         CHANNEL_NAME_MIN_LEN, CHANNEL_PURPOSE_MAX_LEN, ChannelEditField, ChannelValidationError,
-        CreateChannelDraft, build_create_channel_request, build_patch_channel_request,
-        slugify_channel_name, validate_channel_display_name, validate_channel_header,
-        validate_channel_purpose, validate_channel_slug,
+        CreateChannelDraft, build_convert_gm_request, build_create_channel_request,
+        build_patch_channel_request, slugify_channel_name, validate_channel_display_name,
+        validate_channel_header, validate_channel_purpose, validate_channel_slug,
     },
 };

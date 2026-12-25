@@ -86,6 +86,19 @@ pub struct UpdateChannelPrivacyRequest {
     pub privacy: ChannelType,
 }
 
+/// Request body for `POST /api/v4/channels/:channelId/convert_to_channel`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ConvertGroupMessageRequest {
+    /// Group message channel UUID to convert.
+    pub channel_id: Uuid,
+    /// Target team UUID where the new private channel will live.
+    pub team_id: Uuid,
+    /// Human-readable display name for the resulting private channel.
+    pub display_name: String,
+    /// URL slug name (`[a-z0-9_-]`, 1..=64 chars) for the resulting private channel.
+    pub name: String,
+}
+
 /// Tolerant decoder for `POST /api/v4/channels/search`, accepting either a bare JSON array
 /// `[Channel, ...]` or a wrapped object `{"channels": [Channel, ...]}`.
 #[derive(Debug, Deserialize)]
@@ -111,8 +124,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        CreateChannelRequest, PatchChannelRequest, SearchChannelsRequest, SearchChannelsResponse,
-        UpdateChannelPrivacyRequest,
+        ConvertGroupMessageRequest, CreateChannelRequest, PatchChannelRequest,
+        SearchChannelsRequest, SearchChannelsResponse, UpdateChannelPrivacyRequest,
     };
     use crate::models::channel::{Channel, ChannelType};
 
@@ -242,6 +255,25 @@ mod tests {
 
         let null_wrapped: SearchChannelsResponse = serde_json::from_str(r#"{"channels":null}"#)?;
         assert_eq!(null_wrapped.into_channels(), []);
+        Ok(())
+    }
+
+    #[test]
+    fn convert_group_message_request_serializes_all_required_fields()
+    -> Result<(), serde_json::Error> {
+        let channel_id = Uuid::from_u128(10);
+        let team_id = Uuid::from_u128(20);
+        let req = ConvertGroupMessageRequest {
+            channel_id,
+            team_id,
+            display_name: "Project Alpha".to_owned(),
+            name: "project-alpha".to_owned(),
+        };
+        let value = serde_json::to_value(&req)?;
+        assert_eq!(value["channel_id"], channel_id.to_string());
+        assert_eq!(value["team_id"], team_id.to_string());
+        assert_eq!(value["display_name"], "Project Alpha");
+        assert_eq!(value["name"], "project-alpha");
         Ok(())
     }
 }

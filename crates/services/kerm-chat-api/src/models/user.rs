@@ -32,6 +32,9 @@ pub struct CurrentUser {
     /// Optional UI locale string.
     #[serde(default)]
     pub locale: Option<String>,
+    /// Space-separated Mattermost/kChat role tokens (e.g. `"system_user"`, `"system_guest"`).
+    #[serde(default, deserialize_with = "null_or_default")]
+    pub roles: String,
     /// Whether this account is a bot (handles PHP `bool | 0 | 1 | null`).
     #[serde(default, deserialize_with = "php_bool")]
     pub is_bot: bool,
@@ -51,6 +54,14 @@ impl CurrentUser {
     #[must_use]
     pub fn display_label(&self) -> &str {
         resolve_display_label(self.nickname.as_deref(), &self.username)
+    }
+
+    /// Returns `true` when this user holds the `system_guest` role.
+    #[must_use]
+    pub fn is_guest(&self) -> bool {
+        self.roles
+            .split_whitespace()
+            .any(|role| role == "system_guest")
     }
 
     /// Extracts the active [`CustomStatus`] from `props.customStatus` (handles both JSON object
@@ -318,6 +329,31 @@ mod tests {
             "props": { "customStatus": "{not-valid-json" }
         }))?;
         assert!(malformed.custom_status().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn current_user_is_guest_matches_system_guest_role_token() -> Result<(), serde_json::Error> {
+        for (raw_roles, expected) in [
+            (Some(json!("system_guest")), true),
+            (Some(json!("system_user system_guest team_guest")), true),
+            (Some(json!("system_user team_user")), false),
+            (Some(json!("system_guest_extra")), false),
+            (Some(json!("")), false),
+            (Some(json!(null)), false),
+            (None, false),
+        ] {
+            let mut payload = json!({
+                "id": "00000000-0000-0000-0000-000000000001",
+                "user_id": 1,
+                "username": "alice",
+            });
+            if let Some(roles) = raw_roles {
+                payload["roles"] = roles;
+            }
+            let user: CurrentUser = serde_json::from_value(payload)?;
+            assert_eq!(user.is_guest(), expected, "for roles={:?}", user.roles);
+        }
         Ok(())
     }
 }

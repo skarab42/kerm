@@ -36,14 +36,17 @@ use uuid::Uuid;
 use self::errors::log_and_format_sign_in_error;
 pub use self::{
     channels::{
-        archive_channel, create_channel, create_channel_category, delete_channel_category,
-        is_quota_or_forbidden_error, join_channel, list_public_team_channels, load_channel_stats,
-        load_show_unread_section, mark_channels_read, patch_channel, restore_channel,
-        search_channels, set_show_unread_section, update_channel_categories,
-        update_channel_category, update_channel_category_order, update_channel_notify_props,
-        update_channel_privacy,
+        archive_channel, convert_group_message_to_private_channel, create_channel,
+        create_channel_category, delete_channel_category, is_quota_or_forbidden_error,
+        join_channel, list_public_team_channels, load_channel_stats, load_show_unread_section,
+        mark_channels_read, patch_channel, restore_channel, search_channels,
+        set_show_unread_section, update_channel_categories, update_channel_category,
+        update_channel_category_order, update_channel_notify_props, update_channel_privacy,
     },
-    dm::{TEAM_USERS_PER_PAGE, create_direct_channel, list_team_users, search_users},
+    dm::{
+        TEAM_USERS_PER_PAGE, create_direct_channel, create_group_channel, list_team_users,
+        search_group_channels, search_users, set_conversation_visibility,
+    },
     drafts::{delete_draft, load_drafts, upsert_draft},
     errors::{LoadError, LoadErrorKind, LoadErrorReason, classify_api_error, log_and_format_error},
     external_image::{ExternalImageClient, ExternalImageError, MAX_EXTERNAL_IMAGE_BYTES},
