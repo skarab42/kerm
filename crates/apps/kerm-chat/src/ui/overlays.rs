@@ -100,6 +100,8 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::Help => super::help_modal::render(frame, area, state),
         Overlay::QuickSwitcher(sw) => super::switcher::render(frame, area, state, sw),
         Overlay::BrowseChannels(m) => super::browse_channels::render(frame, area, state, m),
+        Overlay::CreateChannel(m) => super::channel_create::render(frame, area, state, m),
+        Overlay::ChannelEdit(m) => super::channel_edit::render(frame, area, state, m),
         Overlay::ThemePicker(_) | Overlay::KeymapPicker(_) => {
             render_named_picker_overlay(frame, area, state);
         }

@@ -44,6 +44,8 @@ pub(crate) enum Overlay {
     Help,
     QuickSwitcher(QuickSwitcherState),
     BrowseChannels(Box<super::BrowseChannelsModalState>),
+    CreateChannel(Box<super::CreateChannelModalState>),
+    ChannelEdit(Box<super::ChannelEditModalState>),
     ThemePicker(ThemePickerState),
     KeymapPicker(KeymapPickerState),
     StatusPicker(StatusPickerState),

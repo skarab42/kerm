@@ -40,6 +40,8 @@ impl AppState {
             Overlay::MediaPreview(p) => matches!(p.content, MediaPreviewContent::Loading),
             Overlay::Update(u) => u.is_busy(),
             Overlay::ChannelNotify(modal) => modal.saving,
+            Overlay::CreateChannel(modal) => modal.submitting,
+            Overlay::ChannelEdit(modal) => modal.submitting,
             Overlay::CategoryInput(modal) => modal.submitting,
             Overlay::RemindPicker(modal) => modal.submitting,
             Overlay::RemindersModal(modal) => modal.is_busy(),

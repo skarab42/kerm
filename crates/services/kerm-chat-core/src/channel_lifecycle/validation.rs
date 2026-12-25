@@ -1,7 +1,20 @@
 //! Channel lifecycle field validation and URL slugification helpers.
 
 use kerm_app::fuzzy::normalize_char;
+use kerm_chat_api::models::channel::{ChannelType, CreateChannelRequest, PatchChannelRequest};
 use thiserror::Error;
+use uuid::Uuid;
+
+/// Editable metadata field targeted by `/rename`, `/header`, `/purpose`, or the edit modal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelEditField {
+    /// Channel display name (`display_name`, 1..=64 chars).
+    DisplayName,
+    /// Channel header/topic (`header`, 0..=1024 chars; empty clears).
+    Header,
+    /// Channel purpose (`purpose`, 0..=250 chars; empty clears).
+    Purpose,
+}
 
 /// Minimum allowed character length for a channel URL slug.
 pub const CHANNEL_NAME_MIN_LEN: usize = 1;
@@ -162,4 +175,81 @@ pub fn validate_channel_purpose(raw: &str) -> Result<String, ChannelValidationEr
 pub fn validate_channel_header(raw: &str) -> Result<String, ChannelValidationError> {
     let max = CHANNEL_HEADER_MAX_LEN;
     validate_optional_max_len(raw, max, ChannelValidationError::HeaderTooLong { max })
+}
+
+/// Validates `raw_value` for `field` and constructs a partial [`PatchChannelRequest`].
+///
+/// Empty values are rejected for [`ChannelEditField::DisplayName`] and accepted (as `Some("")`)
+/// for [`ChannelEditField::Header`] and [`ChannelEditField::Purpose`] so users can clear them.
+///
+/// # Errors
+///
+/// Returns a [`ChannelValidationError`] when `raw_value` violates the target field's constraints.
+pub fn build_patch_channel_request(
+    field: ChannelEditField,
+    raw_value: &str,
+) -> Result<PatchChannelRequest, ChannelValidationError> {
+    match field {
+        ChannelEditField::DisplayName => Ok(PatchChannelRequest {
+            display_name: Some(validate_channel_display_name(raw_value)?),
+            ..PatchChannelRequest::default()
+        }),
+        ChannelEditField::Header => Ok(PatchChannelRequest {
+            header: Some(validate_channel_header(raw_value)?),
+            ..PatchChannelRequest::default()
+        }),
+        ChannelEditField::Purpose => Ok(PatchChannelRequest {
+            purpose: Some(validate_channel_purpose(raw_value)?),
+            ..PatchChannelRequest::default()
+        }),
+    }
+}
+
+/// Input fields for constructing a validated [`CreateChannelRequest`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CreateChannelDraft<'a> {
+    /// Parent team UUID.
+    pub team_id: Uuid,
+    /// Target channel kind (`ChannelType::Public` or `ChannelType::Private`).
+    pub kind: ChannelType,
+    /// Raw user-entered display name (`1..=64` chars after trimming).
+    pub display_name: &'a str,
+    /// Optional explicit URL slug override (derived from `display_name` when `None` or blank).
+    pub slug_override: Option<&'a str>,
+    /// Optional raw channel purpose (`0..=250` chars; empty omitted).
+    pub purpose: &'a str,
+    /// Optional raw channel header/topic (`0..=1024` chars; empty omitted).
+    pub header: &'a str,
+}
+
+/// Validates all fields in `draft` and constructs a [`CreateChannelRequest`].
+///
+/// When `draft.slug_override` is `None` or blank, the URL slug is derived automatically via
+/// [`slugify_channel_name`] and then validated with [`validate_channel_slug`]. Empty `purpose`
+/// and `header` values are omitted (`None`).
+///
+/// # Errors
+///
+/// Returns a [`ChannelValidationError`] when any field violates its length or character bounds.
+pub fn build_create_channel_request(
+    draft: CreateChannelDraft<'_>,
+) -> Result<CreateChannelRequest, ChannelValidationError> {
+    let clean_display_name = validate_channel_display_name(draft.display_name)?;
+    let raw_slug = draft
+        .slug_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map_or_else(|| slugify_channel_name(&clean_display_name), str::to_owned);
+    let clean_slug = validate_channel_slug(&raw_slug)?;
+    let clean_purpose = validate_channel_purpose(draft.purpose)?;
+    let clean_header = validate_channel_header(draft.header)?;
+
+    Ok(CreateChannelRequest {
+        team_id: draft.team_id,
+        name: clean_slug,
+        display_name: clean_display_name,
+        purpose: (!clean_purpose.is_empty()).then_some(clean_purpose),
+        header: (!clean_header.is_empty()).then_some(clean_header),
+        kind: draft.kind,
+    })
 }

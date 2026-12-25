@@ -3,11 +3,13 @@
 use kerm_chat_api::{
     BearerToken, Subdomain,
     models::{
-        channel::Channel,
+        channel::{Channel, CreateChannelRequest, PatchChannelRequest},
         user::{CustomStatus, PresenceState},
     },
 };
-use kerm_chat_core::{attachments::PendingAttachment, config::NotificationConfig};
+use kerm_chat_core::{
+    attachments::PendingAttachment, channel_lifecycle::ChannelEditField, config::NotificationConfig,
+};
 use kerm_chat_rt::WorkspaceSubscription;
 use kerm_core::{AuthBackend, ReleaseInfo, UpdateCheckFrequency};
 use kerm_tui::{KeymapPreset, ThemePalette};
@@ -102,6 +104,18 @@ pub(crate) enum SessionEffect {
         channel: Box<Channel>,
         user_id: Uuid,
         open_after_join: bool,
+    },
+    CreateChannel {
+        generation: u64,
+        subdomain: Subdomain,
+        request: Box<CreateChannelRequest>,
+    },
+    PatchChannel {
+        generation: u64,
+        subdomain: Subdomain,
+        channel_id: Uuid,
+        field: ChannelEditField,
+        request: Box<PatchChannelRequest>,
     },
     SaveWorkspacePreference(Subdomain),
     SaveTheme(String),

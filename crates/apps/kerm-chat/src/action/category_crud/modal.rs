@@ -23,26 +23,26 @@ pub(in crate::action) fn handle_category_input_key(
     if key.code == KeyCode::Enter && key.modifiers == KeyModifiers::NONE {
         return confirm_category_input(state);
     }
-    if let Overlay::CategoryInput(modal) = &mut state.overlay
-        && kerm_tui::apply_line_key(&mut modal.input, key)
-    {
-        modal.error = None;
+    if let Overlay::CategoryInput(modal) = &mut state.overlay {
+        crate::action::channel_manage::apply_line_modal_key(
+            &mut modal.input,
+            &mut modal.error,
+            key,
+        );
     }
     Vec::new()
 }
 
 /// Handles bracketed paste while `Overlay::CategoryInput` is open.
 pub(in crate::action) fn paste_category_input(state: &mut AppState, text: &str) {
-    let Overlay::CategoryInput(modal) = &mut state.overlay else {
-        return;
-    };
-    if modal.submitting {
-        return;
-    }
-    let before_len = modal.input.len();
-    kerm_tui::apply_line_paste(&mut modal.input, text, false);
-    if modal.input.len() != before_len {
-        modal.error = None;
+    if let Overlay::CategoryInput(modal) = &mut state.overlay
+        && !modal.submitting
+    {
+        crate::action::channel_manage::apply_line_modal_paste(
+            &mut modal.input,
+            &mut modal.error,
+            text,
+        );
     }
 }
 

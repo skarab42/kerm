@@ -56,7 +56,9 @@ pub(super) fn dispatch_preference_or_notify_effect(
         | SessionEffect::WatchChannel { .. }
         | SessionEffect::SendTyping { .. }
         | SessionEffect::SwitchWorkspace { .. }
-        | SessionEffect::JoinChannel { .. } => {}
+        | SessionEffect::JoinChannel { .. }
+        | SessionEffect::CreateChannel { .. }
+        | SessionEffect::PatchChannel { .. } => {}
     }
 }
 

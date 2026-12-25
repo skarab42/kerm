@@ -27,6 +27,63 @@ pub(super) fn render_confirm_modal_frame(
     modal.inner
 }
 
+/// Renders a centered accent-bordered input modal frame clamped to `area` with standard padding.
+pub(super) fn render_accent_modal_frame(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    (max_w, max_h): (u16, u16),
+    title: &str,
+) -> Rect {
+    let size = (
+        max_w.min(area.width.saturating_sub(2)),
+        max_h.min(area.height.saturating_sub(2)),
+    );
+    render_confirm_modal_frame(
+        frame,
+        area,
+        state,
+        ModalFrameSpec {
+            size,
+            padding: Padding::new(2, 2, 1, 0),
+            title,
+            border_style: Some(Style::default().fg(state.theme.accent)),
+        },
+    )
+}
+
+/// Renders a modal's inline feedback row (spinner when submitting, sanitized error, or muted hint).
+pub(super) fn render_modal_feedback(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    (submitting, submitting_label): (bool, &str),
+    (error, hint): (Option<&str>, Option<&str>),
+) {
+    let theme = &state.theme;
+    let line = if submitting {
+        let spinner = super::spinner_glyph(state.spinner_frame);
+        Line::from(Span::styled(
+            format!(" {spinner} {submitting_label}"),
+            Style::default().fg(theme.accent_secondary),
+        ))
+    } else if let Some(err) = error {
+        let safe = crate::format::sanitize_terminal_text(err);
+        Line::from(Span::styled(
+            format!(" {safe}"),
+            Style::default().fg(theme.error),
+        ))
+    } else if let Some(hint_text) = hint {
+        Line::from(Span::styled(
+            format!(" {hint_text}"),
+            Style::default().fg(theme.text_muted),
+        ))
+    } else {
+        Line::default()
+    };
+    frame.render_widget(Paragraph::new(line).wrap(Wrap { trim: false }), area);
+}
+
 /// Renders the delete-post confirmation modal centered over `area`.
 pub(super) fn render(
     frame: &mut Frame<'_>,

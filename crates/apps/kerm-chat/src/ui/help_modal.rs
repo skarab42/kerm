@@ -19,6 +19,11 @@ const HELP_CMD_OVERRIDES: &[(&str, &str, Option<&str>)] = &[
         "/join|/browse|/ws|/fav|/category|/unreads",
         Some("help_modal.cmd_join_ws"),
     ),
+    (
+        "channel",
+        "/channel|/rename|/header|/purpose",
+        Some("help_modal.cmd_channel_manage"),
+    ),
     ("msg", "/msg | /me | /meet", Some("help_modal.cmd_msg_me")),
     (
         "mute",
@@ -37,7 +42,7 @@ const HELP_CMD_OVERRIDES: &[(&str, &str, Option<&str>)] = &[
     ),
     (
         "theme",
-        "/theme | /keymap",
+        "/status | /theme | /keymap",
         Some("help_modal.cmd_theme_keymap"),
     ),
     (
@@ -289,7 +294,11 @@ fn help_command_rows() -> Vec<(String, String)> {
             !matches!(
                 spec.name,
                 "browse"
+                    | "rename"
+                    | "header"
+                    | "purpose"
                     | "ws"
+                    | "status"
                     | "me"
                     | "meet"
                     | "unmute"

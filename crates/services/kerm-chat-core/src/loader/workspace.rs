@@ -218,7 +218,8 @@ mod tests {
     #[tokio::test]
     async fn load_server_commands_normalizes_and_filters_suggestions() -> TestResult {
         let body = r#"[
-            {"Complete": "/Header", "Suggestion": "/header", "Hint": " [text] ", "Description": " Set header "},
+            {"Complete": "/Giphy", "Suggestion": "/giphy", "Hint": " [query] ", "Description": " Send a GIF "},
+            {"Complete": "/Header", "Suggestion": "/header", "Hint": "[text]", "Description": "Local collision"},
             {"Complete": "settings", "Suggestion": "/settings", "Hint": "", "Description": "Web only"},
             {"Complete": "mute", "Suggestion": "/mute", "Hint": "", "Description": "Local collision"},
             {"Complete": "leave", "Suggestion": "/leave", "Hint": "", "Description": "Leave channel"}
@@ -233,9 +234,9 @@ mod tests {
             commands,
             vec![
                 ServerCommand {
-                    name: "header".to_owned(),
-                    hint: "[text]".to_owned(),
-                    description: "Set header".to_owned(),
+                    name: "giphy".to_owned(),
+                    hint: "[query]".to_owned(),
+                    description: "Send a GIF".to_owned(),
                 },
                 ServerCommand {
                     name: "leave".to_owned(),

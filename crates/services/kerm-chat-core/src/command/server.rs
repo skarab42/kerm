@@ -164,9 +164,10 @@ mod tests {
     #[test]
     fn normalize_filters_web_only_local_collisions_invalid_and_duplicates() {
         let raw = vec![
-            suggestion("/Header", "/header", "  [text]  ", "  Set header  "),
+            suggestion("/Giphy", "/giphy", "  [query]  ", "  Send a GIF  "),
             suggestion("", "/leave", "", "Leave channel"),
             // Collides with local canonical commands and aliases:
+            suggestion("/Header", "/header", "[text]", "Server header"),
             suggestion("mute", "/mute", "", "Server mute"),
             suggestion("SEARCH", "/search", "[terms]", "Server search"),
             suggestion("help", "/help", "", "Server help"),
@@ -183,8 +184,8 @@ mod tests {
             suggestion("", "", "", "Blank"),
             suggestion("   ", "/", "", "Slash only"),
             suggestion("bad cmd", "/bad cmd", "", "Contains space"),
-            // Duplicate of earlier `header` (case-insensitive):
-            suggestion("HEADER", "/header", "[other]", "Duplicate header"),
+            // Duplicate of earlier `giphy` (case-insensitive):
+            suggestion("GIPHY", "/giphy", "[other]", "Duplicate giphy"),
             // Quick presence shortcut (not in COMMAND_SPECS, so remains discoverable):
             suggestion("online", "/online", "", "Set status online"),
         ];
@@ -194,9 +195,9 @@ mod tests {
             normalized,
             vec![
                 ServerCommand {
-                    name: "header".to_owned(),
-                    hint: "[text]".to_owned(),
-                    description: "Set header".to_owned(),
+                    name: "giphy".to_owned(),
+                    hint: "[query]".to_owned(),
+                    description: "Send a GIF".to_owned(),
                 },
                 ServerCommand {
                     name: "leave".to_owned(),
@@ -219,10 +220,10 @@ mod tests {
     fn normalize_sanitizes_ansi_osc_control_and_bidi_and_still_excludes_spoofed_triggers() {
         let raw = vec![
             suggestion(
-                "\x1b[31m/hea\u{202E}der\x07",
-                "/header",
-                "\x1b]8;;https://evil.example\x07[text]\x1b]8;;\x07\x00",
-                "Set\t\x1b[1mheader\x1b[0m\u{2066}!\nnext",
+                "\x1b[31m/gi\u{202E}phy\x07",
+                "/giphy",
+                "\x1b]8;;https://evil.example\x07[query]\x1b]8;;\x07\x00",
+                "Send\t\x1b[1mgif\x1b[0m\u{2066}!\nnext",
             ),
             // Escape-prefixed web-only and local-colliding triggers must still be excluded:
             suggestion("\x1b[31msettings", "/settings", "", "Spoofed settings"),
@@ -234,9 +235,9 @@ mod tests {
         assert_eq!(
             normalized,
             vec![ServerCommand {
-                name: "header".to_owned(),
-                hint: "[text]".to_owned(),
-                description: "Set header! next".to_owned(),
+                name: "giphy".to_owned(),
+                hint: "[query]".to_owned(),
+                description: "Send gif! next".to_owned(),
             }]
         );
     }

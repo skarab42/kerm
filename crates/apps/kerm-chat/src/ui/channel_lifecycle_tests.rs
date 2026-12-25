@@ -1,0 +1,161 @@
+//! Deterministic `TestBackend` UI rendering tests for Create Channel and Edit Channel modals
+//! at `80×24` and `120×36`.
+
+use kerm_chat_api::models::channel::ChannelType;
+use kerm_chat_core::channel_lifecycle::ChannelEditField;
+use kerm_tui::ThemePreset;
+use uuid::Uuid;
+
+use crate::{
+    state::{
+        AppState, ChannelEditModalState, CreateChannelField, CreateChannelModalState, Overlay,
+    },
+    test_helpers::render_app_to_string,
+};
+
+#[test]
+fn create_channel_modal_renders_default_and_slug_at_80x24_and_120x36()
+-> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::default());
+    let mut modal = CreateChannelModalState::open();
+    modal.display_name = "Platform Ops".to_owned();
+    state.open_overlay(Overlay::CreateChannel(Box::new(modal)));
+
+    for (w, h) in [(80, 24), (120, 36)] {
+        let text = render_app_to_string(&state, w, h)?;
+        assert!(text.contains("New Channel"), "missing title:\n{text}");
+        assert!(
+            text.contains("(●) # Public") && text.contains("( ) 🔒") && text.contains("Private"),
+            "missing default public radio:\n{text}"
+        );
+        assert!(
+            text.contains("Platform Ops") && text.contains("platform-ops"),
+            "missing display name or derived slug:\n{text}"
+        );
+        assert!(
+            text.contains("Create") && text.contains("Cancel"),
+            "missing footer buttons:\n{text}"
+        );
+        let r = state.layout.get();
+        assert!(
+            r.overlay_modal.width > 0
+                && r.modal_confirm_btn.width > 0
+                && r.modal_cancel_btn.width > 0
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn create_channel_modal_renders_private_error_and_spinner_at_80x24_and_120x36()
+-> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::default());
+
+    let mut err_modal = CreateChannelModalState::open();
+    err_modal.kind = ChannelType::Private;
+    err_modal.focus = CreateChannelField::Kind;
+    err_modal.error = Some("Channel display name cannot be empty.".to_owned());
+    state.open_overlay(Overlay::CreateChannel(Box::new(err_modal)));
+
+    for (w, h) in [(80, 24), (120, 36)] {
+        let text = render_app_to_string(&state, w, h)?;
+        assert!(
+            text.contains("( ) # Public") && text.contains("(●) 🔒") && text.contains("Private"),
+            "missing private radio:\n{text}"
+        );
+        assert!(
+            text.contains("Channel display name cannot be empty."),
+            "missing inline error:\n{text}"
+        );
+    }
+
+    let mut submitting = CreateChannelModalState::open();
+    submitting.display_name = "Security".to_owned();
+    submitting.submitting = true;
+    state.open_overlay(Overlay::CreateChannel(Box::new(submitting)));
+    assert!(state.needs_tick());
+
+    for (w, h) in [(80, 24), (120, 36)] {
+        let text = render_app_to_string(&state, w, h)?;
+        assert!(
+            text.contains("Creating channel"),
+            "missing submitting spinner:\n{text}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn channel_edit_modal_renders_rename_header_purpose_at_80x24_and_120x36()
+-> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let ch_id = Uuid::from_u128(77);
+    let cases = [
+        (
+            ChannelEditField::DisplayName,
+            "Rename Channel",
+            "Platform \x1b[31mOps\x1b[0m",
+            "Platform Ops",
+            "New Name",
+        ),
+        (
+            ChannelEditField::Header,
+            "Edit Channel Header",
+            "general",
+            "general",
+            "Deploy freeze",
+        ),
+        (
+            ChannelEditField::Purpose,
+            "Edit Channel Purpose",
+            "general",
+            "general",
+            "Coordinate releases",
+        ),
+    ];
+
+    for (field, expected_title, raw_label, safe_label, value) in cases {
+        let mut state = AppState::new(ThemePreset::default());
+        let modal =
+            ChannelEditModalState::open(ch_id, raw_label.to_owned(), field, value.to_owned());
+        state.open_overlay(Overlay::ChannelEdit(Box::new(modal)));
+        for (w, h) in [(80, 24), (120, 36)] {
+            let text = render_app_to_string(&state, w, h)?;
+            assert!(!text.contains('\x1b'));
+            assert!(text.contains(expected_title), "missing title:\n{text}");
+            assert!(text.contains(safe_label), "missing label:\n{text}");
+            assert!(text.contains(value), "missing prefilled value:\n{text}");
+            assert!(
+                text.contains("Save") && text.contains("Cancel"),
+                "missing footer buttons:\n{text}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn channel_edit_modal_renders_inline_error_at_80x24_and_120x36()
+-> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::default());
+    let mut modal = ChannelEditModalState::open(
+        Uuid::from_u128(77),
+        "general".to_owned(),
+        ChannelEditField::DisplayName,
+        String::new(),
+    );
+    modal.error = Some("Channel display name cannot be empty.".to_owned());
+    state.open_overlay(Overlay::ChannelEdit(Box::new(modal)));
+
+    for (w, h) in [(80, 24), (120, 36)] {
+        let text = render_app_to_string(&state, w, h)?;
+        assert!(
+            text.contains("Channel display name cannot be empty."),
+            "missing inline error:\n{text}"
+        );
+    }
+    Ok(())
+}

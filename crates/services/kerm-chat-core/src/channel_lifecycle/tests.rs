@@ -5,10 +5,11 @@ use uuid::Uuid;
 
 use super::{
     BrowseChannelFilter, CHANNEL_DISPLAY_NAME_MAX_LEN, CHANNEL_HEADER_MAX_LEN,
-    CHANNEL_NAME_MAX_LEN, CHANNEL_PURPOSE_MAX_LEN, ChannelValidationError, filter_browsed_channels,
-    filtered_unjoined_public_channels, is_lifecycle_manageable_channel, slugify_channel_name,
-    toggled_channel_privacy, validate_channel_display_name, validate_channel_header,
-    validate_channel_purpose, validate_channel_slug,
+    CHANNEL_NAME_MAX_LEN, CHANNEL_PURPOSE_MAX_LEN, ChannelEditField, ChannelValidationError,
+    CreateChannelDraft, build_create_channel_request, build_patch_channel_request,
+    filter_browsed_channels, filtered_unjoined_public_channels, is_lifecycle_manageable_channel,
+    slugify_channel_name, toggled_channel_privacy, validate_channel_display_name,
+    validate_channel_header, validate_channel_purpose, validate_channel_slug,
 };
 
 fn make_channel(id: u128, kind: ChannelType, name: &str, display_name: &str) -> Channel {
@@ -245,4 +246,175 @@ fn lifecycle_manageable_and_privacy_toggle_helpers() {
     );
     assert_eq!(toggled_channel_privacy(ChannelType::Direct), None);
     assert_eq!(toggled_channel_privacy(ChannelType::Group), None);
+}
+
+#[test]
+fn build_patch_channel_request_validates_display_name_and_header() {
+    let rename = build_patch_channel_request(ChannelEditField::DisplayName, "  Platform Ops  ");
+    assert_eq!(
+        rename.as_ref().map(|r| r.display_name.as_deref()),
+        Ok(Some("Platform Ops"))
+    );
+    assert!(
+        rename
+            .as_ref()
+            .is_ok_and(|r| r.header.is_none() && r.purpose.is_none())
+    );
+    assert_eq!(
+        build_patch_channel_request(ChannelEditField::DisplayName, "   "),
+        Err(ChannelValidationError::EmptyDisplayName)
+    );
+    assert_eq!(
+        build_patch_channel_request(
+            ChannelEditField::DisplayName,
+            &"x".repeat(CHANNEL_DISPLAY_NAME_MAX_LEN + 1),
+        ),
+        Err(ChannelValidationError::DisplayNameTooLong {
+            max: CHANNEL_DISPLAY_NAME_MAX_LEN,
+        })
+    );
+    assert_eq!(
+        build_patch_channel_request(ChannelEditField::Header, "   ")
+            .as_ref()
+            .map(|r| r.header.as_deref()),
+        Ok(Some(""))
+    );
+    assert_eq!(
+        build_patch_channel_request(
+            ChannelEditField::Header,
+            &"h".repeat(CHANNEL_HEADER_MAX_LEN + 1),
+        ),
+        Err(ChannelValidationError::HeaderTooLong {
+            max: CHANNEL_HEADER_MAX_LEN,
+        })
+    );
+}
+
+#[test]
+fn build_patch_channel_request_validates_purpose_and_header_values() {
+    assert_eq!(
+        build_patch_channel_request(ChannelEditField::Header, "  Deploy freeze  ")
+            .as_ref()
+            .map(|r| r.header.as_deref()),
+        Ok(Some("Deploy freeze"))
+    );
+    assert_eq!(
+        build_patch_channel_request(ChannelEditField::Purpose, "")
+            .as_ref()
+            .map(|r| r.purpose.as_deref()),
+        Ok(Some(""))
+    );
+    assert_eq!(
+        build_patch_channel_request(ChannelEditField::Purpose, "  Incident coordination  ")
+            .as_ref()
+            .map(|r| r.purpose.as_deref()),
+        Ok(Some("Incident coordination"))
+    );
+    assert_eq!(
+        build_patch_channel_request(
+            ChannelEditField::Purpose,
+            &"p".repeat(CHANNEL_PURPOSE_MAX_LEN + 1),
+        ),
+        Err(ChannelValidationError::PurposeTooLong {
+            max: CHANNEL_PURPOSE_MAX_LEN,
+        })
+    );
+}
+
+#[test]
+fn build_create_channel_request_derives_slug_and_omits_empty_optionals() {
+    let team_id = Uuid::from_u128(42);
+    let req = build_create_channel_request(CreateChannelDraft {
+        team_id,
+        kind: ChannelType::Public,
+        display_name: "  Café & Ops  ",
+        slug_override: None,
+        purpose: "   ",
+        header: "",
+    });
+    assert_eq!(
+        req,
+        Ok(kerm_chat_api::models::channel::CreateChannelRequest {
+            team_id,
+            name: "cafe-ops".to_owned(),
+            display_name: "Café & Ops".to_owned(),
+            purpose: None,
+            header: None,
+            kind: ChannelType::Public,
+        })
+    );
+
+    let with_override = build_create_channel_request(CreateChannelDraft {
+        team_id,
+        kind: ChannelType::Private,
+        display_name: "Security",
+        slug_override: Some("  sec_team-1  "),
+        purpose: "  AppSec  ",
+        header: "  Runbooks  ",
+    });
+    assert_eq!(
+        with_override,
+        Ok(kerm_chat_api::models::channel::CreateChannelRequest {
+            team_id,
+            name: "sec_team-1".to_owned(),
+            display_name: "Security".to_owned(),
+            purpose: Some("AppSec".to_owned()),
+            header: Some("Runbooks".to_owned()),
+            kind: ChannelType::Private,
+        })
+    );
+}
+
+#[test]
+fn build_create_channel_request_rejects_invalid_fields() {
+    let team_id = Uuid::from_u128(42);
+    let base = CreateChannelDraft {
+        team_id,
+        kind: ChannelType::Public,
+        display_name: "Valid",
+        slug_override: None,
+        purpose: "",
+        header: "",
+    };
+    assert_eq!(
+        build_create_channel_request(CreateChannelDraft {
+            display_name: "   ",
+            ..base
+        }),
+        Err(ChannelValidationError::EmptyDisplayName)
+    );
+    assert_eq!(
+        build_create_channel_request(CreateChannelDraft {
+            display_name: "!!!",
+            ..base
+        }),
+        Err(ChannelValidationError::EmptySlug)
+    );
+    assert_eq!(
+        build_create_channel_request(CreateChannelDraft {
+            slug_override: Some("Bad Slug!"),
+            ..base
+        }),
+        Err(ChannelValidationError::InvalidSlugChars)
+    );
+    let long_purpose = "p".repeat(CHANNEL_PURPOSE_MAX_LEN + 1);
+    assert_eq!(
+        build_create_channel_request(CreateChannelDraft {
+            purpose: &long_purpose,
+            ..base
+        }),
+        Err(ChannelValidationError::PurposeTooLong {
+            max: CHANNEL_PURPOSE_MAX_LEN,
+        })
+    );
+    let long_header = "h".repeat(CHANNEL_HEADER_MAX_LEN + 1);
+    assert_eq!(
+        build_create_channel_request(CreateChannelDraft {
+            header: &long_header,
+            ..base
+        }),
+        Err(ChannelValidationError::HeaderTooLong {
+            max: CHANNEL_HEADER_MAX_LEN,
+        })
+    );
 }

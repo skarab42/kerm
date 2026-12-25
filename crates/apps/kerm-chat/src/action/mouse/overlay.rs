@@ -18,6 +18,7 @@ use crate::{
         category_ops::{
             confirm_category_sort_picker, confirm_mark_category_read, move_category_sort_picker,
         },
+        channel_manage::{confirm_channel_edit, confirm_create_channel},
         channel_notify::{click_channel_notify_row, move_channel_notify},
         dm::{confirm_dm_picker, move_dm_picker_selection},
         mark_all_read::confirm_mark_all_read,
@@ -58,6 +59,8 @@ pub(super) fn handle_overlay_mouse(
                     Overlay::MarkAllReadConfirm(_) => confirm_mark_all_read(state),
                     Overlay::BroadcastConfirm(_) => confirm_broadcast_send(state),
                     Overlay::CategoryInput(_) => confirm_category_input(state),
+                    Overlay::CreateChannel(_) => confirm_create_channel(state),
+                    Overlay::ChannelEdit(_) => confirm_channel_edit(state),
                     Overlay::CategoryDeleteConfirm(_) => confirm_delete_category(state),
                     Overlay::CategoryMarkReadConfirm(_) => confirm_mark_category_read(state),
                     _ => Vec::new(),
@@ -136,6 +139,8 @@ fn scroll_overlay(state: &mut AppState, dir: isize) -> Vec<Effect> {
         | Overlay::MarkAllReadConfirm(_)
         | Overlay::BroadcastConfirm(_)
         | Overlay::CategoryInput(_)
+        | Overlay::CreateChannel(_)
+        | Overlay::ChannelEdit(_)
         | Overlay::CategoryDeleteConfirm(_)
         | Overlay::CategoryMarkReadConfirm(_)
         | Overlay::None => {}
@@ -177,6 +182,8 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         | Overlay::MarkAllReadConfirm(_)
         | Overlay::BroadcastConfirm(_)
         | Overlay::CategoryInput(_)
+        | Overlay::CreateChannel(_)
+        | Overlay::ChannelEdit(_)
         | Overlay::CategoryDeleteConfirm(_)
         | Overlay::CategoryMarkReadConfirm(_)
         | Overlay::MediaPreview(_)

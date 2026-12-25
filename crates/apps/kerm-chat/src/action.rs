@@ -16,6 +16,9 @@ mod category_manage_tests;
 pub(crate) mod category_ops;
 #[cfg(test)]
 mod category_ops_tests;
+mod channel_manage;
+#[cfg(test)]
+mod channel_manage_tests;
 mod channel_notify;
 #[cfg(test)]
 mod channel_notify_tests;
@@ -122,7 +125,7 @@ mod workspace;
 
 pub(crate) use self::{
     broadcast_confirm::format_broadcast_mentions,
-    channel_preview::ChannelLifecycleAction,
+    channel_manage::ChannelLifecycleAction,
     drafts::{DraftClearPolicy, DraftDeleteFailure, flush_active_drafts},
     effects::{
         Effect, MediaEffect, PostEffect, QueryEffect, SendAttachmentsParams, SessionEffect,

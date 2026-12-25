@@ -133,14 +133,13 @@ pub fn complete_domain_arg(
     {
         return Vec::new();
     }
+    if let Some(static_vals) = static_subcommands(cmd) {
+        return complete_from_list(static_vals.iter().copied(), arg, "", |v| {
+            format!("{cmd} {v}")
+        });
+    }
     match cmd {
         "/update" => complete_update_arg(arg),
-        "/threads" => complete_from_list(["all", "unread"].into_iter(), arg, "", |v| {
-            format!("/threads {v}")
-        }),
-        "/drafts" => complete_from_list(["drafts", "scheduled"].into_iter(), arg, "", |v| {
-            format!("/drafts {v}")
-        }),
         "/notify" => complete_notify_arg(arg, ctx),
         "/status" => complete_from_list(
             PresenceState::STANDARD
@@ -170,11 +169,18 @@ pub fn complete_domain_arg(
         "/mute" | "/unmute" => complete_mute_arg(cmd, arg, ctx),
         "/fav" | "/favorite" => complete_fav_arg(cmd, arg, ctx),
         "/category" => complete_category_arg(arg, ctx),
-        "/unreads" => complete_from_list(["on", "off"].into_iter(), arg, "", |v| {
-            format!("/unreads {v}")
-        }),
         "/attach" | "/upload" => crate::attachments::complete_attach_candidates(cmd, arg),
         _ => complete_server_command_hint(cmd, arg, ctx.server_commands),
+    }
+}
+
+fn static_subcommands(cmd: &str) -> Option<&'static [&'static str]> {
+    match cmd {
+        "/threads" => Some(&["all", "unread"]),
+        "/drafts" => Some(&["drafts", "scheduled"]),
+        "/channel" => Some(&["create"]),
+        "/unreads" => Some(&["on", "off"]),
+        _ => None,
     }
 }
 
@@ -354,9 +360,9 @@ mod tests {
     fn sample_server_commands() -> Vec<ServerCommand> {
         vec![
             ServerCommand {
-                name: "header".to_owned(),
-                hint: "[text]".to_owned(),
-                description: "Edit channel header".to_owned(),
+                name: "giphy".to_owned(),
+                hint: "[query]".to_owned(),
+                description: "Send a GIF".to_owned(),
             },
             ServerCommand {
                 name: "leave".to_owned(),
@@ -364,6 +370,11 @@ mod tests {
                 description: "Leave channel".to_owned(),
             },
             // Unfiltered collision & web-only safety-net entries:
+            ServerCommand {
+                name: "header".to_owned(),
+                hint: "[text]".to_owned(),
+                description: "Server header".to_owned(),
+            },
             ServerCommand {
                 name: "mute".to_owned(),
                 hint: String::new(),
@@ -393,10 +404,7 @@ mod tests {
         let actual_labels: Vec<&str> = all.iter().map(|c| c.label.as_str()).collect();
         let expected_refs: Vec<&str> = expected_local.iter().map(String::as_str).collect();
         assert_eq!(&actual_labels[..expected_refs.len()], &expected_refs[..]);
-        assert_eq!(
-            &actual_labels[expected_refs.len()..],
-            &["/header", "/leave"]
-        );
+        assert_eq!(&actual_labels[expected_refs.len()..], &["/giphy", "/leave"]);
     }
 
     #[test]
@@ -411,11 +419,11 @@ mod tests {
         };
 
         assert_eq!(
-            complete_slash("/hdr", &ctx).first(),
-            Some(&SlashCompletion::new("/header", "/header ").with_meta(
-                Some("[text]".to_owned()),
-                Some("Edit channel header".to_owned())
-            ))
+            complete_slash("/gph", &ctx).first(),
+            Some(
+                &SlashCompletion::new("/giphy", "/giphy ")
+                    .with_meta(Some("[query]".to_owned()), Some("Send a GIF".to_owned()))
+            )
         );
         assert_eq!(
             complete_slash("/lv", &ctx).first(),
@@ -425,7 +433,7 @@ mod tests {
             )
         );
 
-        for cmd in ["/mute", "/search"] {
+        for cmd in ["/header", "/mute", "/search"] {
             let matches = complete_slash(cmd, &ctx);
             assert_eq!(matches.iter().filter(|c| c.label == cmd).count(), 1);
             assert_eq!(
@@ -630,5 +638,17 @@ mod tests {
             .map(|c| c.insert)
             .collect();
         assert_eq!(unreads, vec!["/unreads on", "/unreads off"]);
+
+        let channel_subs: Vec<String> = complete_slash("/channel ", &ctx)
+            .into_iter()
+            .map(|c| c.insert)
+            .collect();
+        assert_eq!(channel_subs, vec!["/channel create"]);
+        assert_eq!(
+            complete_slash("/channel cr", &ctx)
+                .first()
+                .map(|c| c.insert.as_str()),
+            Some("/channel create")
+        );
     }
 }

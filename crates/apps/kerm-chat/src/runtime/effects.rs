@@ -14,7 +14,9 @@ use super::{
         spawn_send_message,
     },
     category_tasks::{CategoryTask, spawn_category_task},
-    channel_lifecycle_tasks::{dispatch_channel_lifecycle_query, spawn_join_channel},
+    channel_lifecycle_tasks::{
+        dispatch_channel_lifecycle_query, spawn_channel_mutation, spawn_join_channel,
+    },
     config_effects::dispatch_preference_or_notify_effect,
     dm_tasks::{cancel_mention_search, spawn_dm_effect, spawn_mention_search},
     draft_tasks::DraftWrite,
@@ -143,6 +145,9 @@ fn dispatch_session_effect(
             request_id,
         } => handle_switch_workspace(ctx, subdomain, request_id),
         effect @ SessionEffect::JoinChannel { .. } => spawn_join_channel(ctx, effect),
+        effect @ (SessionEffect::CreateChannel { .. } | SessionEffect::PatchChannel { .. }) => {
+            spawn_channel_mutation(ctx, effect);
+        }
         other => dispatch_preference_or_notify_effect(session, ctx, other),
     }
 }

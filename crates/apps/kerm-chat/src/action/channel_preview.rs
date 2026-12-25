@@ -7,7 +7,7 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
-    Effect, QueryEffect, SessionEffect, drafts::flush_active_drafts,
+    ChannelLifecycleAction, Effect, QueryEffect, SessionEffect, drafts::flush_active_drafts,
     mention_search::cancel_mention_search_effect, params::PostLoadParams,
     workspace::open_channel_by_id,
 };
@@ -16,37 +16,6 @@ use crate::{
     keymap::ChatMessagesAction,
     state::{AppState, FocusPane, LoadStatus, MainView, Overlay},
 };
-
-/// Channel browse, Quick Switcher public channel discovery, and join result actions.
-#[derive(Debug)]
-pub(crate) enum ChannelLifecycleAction {
-    BrowseLoaded {
-        generation: u64,
-        search_gen: u64,
-        channels: Vec<Channel>,
-    },
-    BrowseFailed {
-        generation: u64,
-        search_gen: u64,
-        message: String,
-    },
-    SwitcherChannelsLoaded {
-        generation: u64,
-        search_gen: u64,
-        channels: Vec<Channel>,
-    },
-    SwitcherChannelsFailed {
-        generation: u64,
-        search_gen: u64,
-    },
-    Joined {
-        generation: u64,
-        channel: Box<Channel>,
-        open_after_join: bool,
-    },
-    /// `(generation, channel_id, localized_error_message)`.
-    JoinFailed(u64, Uuid, String),
-}
 
 /// Returns `true` when `action` mutates server state and must be blocked in Public Channel
 /// Preview Mode (shared by main message stream and thread stream).
@@ -220,6 +189,7 @@ pub(super) fn reduce_channel_lifecycle(
         ChannelLifecycleAction::JoinFailed(generation, channel_id, message) => {
             apply_channel_join_failed(state, generation, channel_id, message)
         }
+        other => super::channel_manage::reduce_channel_manage_lifecycle(state, other),
     }
 }
 

@@ -6,7 +6,10 @@ use std::time::Duration;
 use kerm_chat_api::{ChatClient, Subdomain, models::channel::Channel};
 use kerm_chat_core::{
     channel_lifecycle::BrowseChannelFilter,
-    loader::{LoadError, join_channel, list_public_team_channels, search_channels},
+    loader::{
+        LoadError, create_channel, is_quota_or_forbidden_error, join_channel,
+        list_public_team_channels, patch_channel, search_channels,
+    },
 };
 use uuid::Uuid;
 
@@ -227,4 +230,76 @@ async fn run_join_channel(
         }),
     };
     Some(action)
+}
+
+/// Spawns `POST /api/v4/channels` or `PUT /api/v4/channels/:channelId/patch`.
+pub(super) fn spawn_channel_mutation(ctx: &RuntimeContext, effect: SessionEffect) {
+    match effect {
+        SessionEffect::CreateChannel {
+            generation,
+            subdomain,
+            request,
+        } => ctx.spawn_api_action(move |api, env_display| async move {
+            Some(match create_channel(&api, &subdomain, &request).await {
+                Ok(channel) => Action::ChannelLifecycle(ChannelLifecycleAction::Created {
+                    generation,
+                    channel: Box::new(channel),
+                }),
+                Err(err) => {
+                    let is_quota = is_quota_or_forbidden_error(&err);
+                    load_error_to_action_with(&err, &env_display, generation, |message| {
+                        mutation_failed(generation, MutationFailureKind::Create(is_quota), message)
+                    })
+                }
+            })
+        }),
+        SessionEffect::PatchChannel {
+            generation,
+            subdomain,
+            channel_id,
+            field,
+            request,
+        } => ctx.spawn_api_action(move |api, env_display| async move {
+            Some(
+                match patch_channel(&api, &subdomain, channel_id, &request).await {
+                    Ok(channel) => Action::ChannelLifecycle(ChannelLifecycleAction::Patched {
+                        generation,
+                        channel: Box::new(channel),
+                        field,
+                    }),
+                    Err(err) => {
+                        load_error_to_action_with(&err, &env_display, generation, |message| {
+                            mutation_failed(
+                                generation,
+                                MutationFailureKind::Patch(channel_id),
+                                message,
+                            )
+                        })
+                    }
+                },
+            )
+        }),
+        _ => {}
+    }
+}
+
+#[derive(Clone, Copy)]
+enum MutationFailureKind {
+    Create(bool),
+    Patch(Uuid),
+}
+
+const fn mutation_failed(generation: u64, kind: MutationFailureKind, message: String) -> Action {
+    Action::ChannelLifecycle(match kind {
+        MutationFailureKind::Create(is_quota) => ChannelLifecycleAction::CreateFailed {
+            generation,
+            message,
+            is_quota,
+        },
+        MutationFailureKind::Patch(channel_id) => ChannelLifecycleAction::PatchFailed {
+            generation,
+            channel_id,
+            message,
+        },
+    })
 }
