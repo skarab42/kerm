@@ -48,7 +48,7 @@ pub(crate) fn http_json_response(status: &str, body: &str) -> String {
     )
 }
 
-fn read_http_request(stream: &mut TcpStream) -> CapturedRequest {
+pub(crate) fn read_http_request(stream: &mut TcpStream) -> CapturedRequest {
     let mut raw = Vec::new();
     let mut buf = [0_u8; 4096];
     let mut header_end = None;
@@ -99,7 +99,14 @@ fn parse_content_length(headers: &str) -> usize {
 }
 
 pub(crate) fn make_client(base_url: Url) -> Result<ChatClient, ApiError> {
+    make_client_with_retry_policy(base_url, RetryPolicy::disabled())
+}
+
+pub(crate) fn make_client_with_retry_policy(
+    base_url: Url,
+    policy: RetryPolicy,
+) -> Result<ChatClient, ApiError> {
     let token = BearerToken::parse("ik_test_token_42")?;
     let resolver = HostResolver::with_overrides(base_url.clone(), base_url);
-    Ok(ChatClient::with_resolver(&token, resolver)?.with_retry_policy(RetryPolicy::disabled()))
+    Ok(ChatClient::with_resolver(&token, resolver)?.with_retry_policy(policy))
 }
