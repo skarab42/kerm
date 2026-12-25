@@ -76,6 +76,8 @@ pub enum SidebarMenuAction {
     },
     /// Open per-channel notification preferences.
     ChannelNotifications,
+    /// Hide/close the selected direct or group message from the sidebar.
+    CloseConversation,
     /// Open the workspace channel browser modal (`/browse`).
     BrowseChannels,
     /// Open the Create Channel modal (`/channel create`).
@@ -233,6 +235,9 @@ fn channel_actions(kind: ChannelType, favorited: bool, muted: bool) -> Vec<Sideb
         currently_muted: muted,
     });
     actions.push(SidebarMenuAction::ChannelNotifications);
+    if matches!(kind, ChannelType::Direct | ChannelType::Group) {
+        actions.push(SidebarMenuAction::CloseConversation);
+    }
     if is_lifecycle_manageable_channel(kind) {
         actions.push(SidebarMenuAction::RenameChannel);
         actions.push(SidebarMenuAction::EditChannelHeader);
@@ -551,34 +556,39 @@ mod tests {
             favorited: false,
             muted: true,
         };
-        assert!(available_sidebar_actions(&private_ctx, false).contains(
-            &SidebarMenuAction::ConvertChannelPrivacy {
+        let private_actions = available_sidebar_actions(&private_ctx, false);
+        assert!(
+            private_actions.contains(&SidebarMenuAction::ConvertChannelPrivacy {
                 target: ChannelType::Public,
-            }
-        ));
-
-        let dm_ctx = SidebarRowContext::Channel {
-            id: Uuid::from_u128(3),
-            kind: ChannelType::Direct,
-            favorited: false,
-            muted: false,
-        };
-        assert_eq!(
-            available_sidebar_actions(&dm_ctx, false),
-            vec![
-                SidebarMenuAction::MoveChannel,
-                SidebarMenuAction::ToggleFavorite {
-                    currently_favorited: false,
-                },
-                SidebarMenuAction::ToggleMute {
-                    currently_muted: false,
-                },
-                SidebarMenuAction::ChannelNotifications,
-                SidebarMenuAction::BrowseChannels,
-                SidebarMenuAction::CreateChannel,
-                SidebarMenuAction::CreateCategory,
-            ]
+            })
         );
+        assert!(!private_actions.contains(&SidebarMenuAction::CloseConversation));
+
+        for (id, kind) in [(3, ChannelType::Direct), (4, ChannelType::Group)] {
+            let ctx = SidebarRowContext::Channel {
+                id: Uuid::from_u128(id),
+                kind,
+                favorited: false,
+                muted: false,
+            };
+            assert_eq!(
+                available_sidebar_actions(&ctx, false),
+                vec![
+                    SidebarMenuAction::MoveChannel,
+                    SidebarMenuAction::ToggleFavorite {
+                        currently_favorited: false,
+                    },
+                    SidebarMenuAction::ToggleMute {
+                        currently_muted: false,
+                    },
+                    SidebarMenuAction::ChannelNotifications,
+                    SidebarMenuAction::CloseConversation,
+                    SidebarMenuAction::BrowseChannels,
+                    SidebarMenuAction::CreateChannel,
+                    SidebarMenuAction::CreateCategory,
+                ]
+            );
+        }
     }
 
     #[test]

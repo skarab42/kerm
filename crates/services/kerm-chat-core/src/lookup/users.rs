@@ -54,6 +54,20 @@ pub fn existing_dm_for_user(
         .map(|entry| entry.channel.id)
 }
 
+/// Returns the existing 1-on-1 DM channel UUID with `user_id`, if present in `channels`
+/// (including hidden DMs excluded from sidebar entries).
+#[must_use]
+pub fn existing_dm_in_channels(
+    channels: &[Channel],
+    me_id: Option<Uuid>,
+    user_id: Uuid,
+) -> Option<Uuid> {
+    channels
+        .iter()
+        .find(|ch| ch.kind == ChannelType::Direct && dm_peer_id(&ch.name, me_id) == Some(user_id))
+        .map(|ch| ch.id)
+}
+
 /// Builds a map of `peer_user_id -> dm_channel_id` from direct-message sidebar entries.
 #[must_use]
 pub fn dm_map_by_peer(entries: &[ChannelEntry], me_id: Option<Uuid>) -> HashMap<Uuid, Uuid> {

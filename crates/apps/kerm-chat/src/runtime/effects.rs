@@ -213,7 +213,8 @@ fn dispatch_aux_query_effect(ctx: &mut RuntimeContext, effect: QueryEffect) {
     match effect {
         other @ (QueryEffect::ListTeamUsers { .. }
         | QueryEffect::SearchUsers(_)
-        | QueryEffect::CreateDirectChannel(_)) => spawn_dm_effect(ctx, other),
+        | QueryEffect::CreateDirectChannel(_)
+        | QueryEffect::SetConversationVisibility(_)) => spawn_dm_effect(ctx, other),
         QueryEffect::SearchMentionUsers(params) => spawn_mention_search(ctx, params),
         QueryEffect::CancelMentionSearch => cancel_mention_search(ctx),
         other @ (QueryEffect::BrowseChannels(_)

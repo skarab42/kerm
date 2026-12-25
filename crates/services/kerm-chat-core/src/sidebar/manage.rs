@@ -496,6 +496,7 @@ mod tests {
             ),
         ]);
         let (users, statuses) = (HashMap::new(), HashMap::new());
+        let hidden = crate::sidebar::HiddenConversations::default();
         let ctx_normal = SidebarBuildContext {
             me_id: None,
             channels: &channels,
@@ -505,6 +506,7 @@ mod tests {
             users: &users,
             statuses: &statuses,
             show_unread_section: false,
+            hidden_conversations: &hidden,
         };
         assert_eq!(
             unread_channel_ids_in_section(SECTION_CHANNELS, &ctx_normal),

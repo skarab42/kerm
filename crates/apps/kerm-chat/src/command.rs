@@ -124,6 +124,7 @@ fn domain_description_key(name: &str) -> &'static str {
         "unarchive" => "help_modal.cmd_unarchive",
         "privacy" => "help_modal.cmd_privacy",
         "msg" => "help_modal.cmd_msg",
+        "close" => "help_modal.cmd_close",
         "meet" => "help_modal.cmd_meet",
         "me" => "help_modal.cmd_me",
         "mute" => "help_modal.cmd_mute",

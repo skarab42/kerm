@@ -27,6 +27,8 @@ pub(crate) enum ChatSidebarAction {
     Mute,
     /// Open per-channel notification preferences for the selected channel.
     ChannelNotifications,
+    /// Hide/close the selected direct or group message from the sidebar.
+    CloseConversation,
     /// Toggle favorite status on the selected channel.
     Favorite,
     /// Open the "Move to…" category picker for the selected channel.
@@ -81,6 +83,11 @@ impl_chat_action_names!(
             ChannelNotifications,
             "channel_notifications",
             "Open channel notification preferences"
+        ),
+        (
+            CloseConversation,
+            "close_conversation",
+            "Hide/close selected DM or group message"
         ),
         (Favorite, "favorite", "Toggle favorite on selected channel"),
         (

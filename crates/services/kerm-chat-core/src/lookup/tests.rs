@@ -15,9 +15,9 @@ use uuid::Uuid;
 use super::{
     CUSTOM_STATUS_MAX_CHARS, SavedPostLookupContext, StatusCommandArg, SwitcherItem,
     apply_pinned_post_edit, channel_display_target, dm_picker_candidates, existing_dm_for_user,
-    filtered_saved_posts, filtered_servers, filtered_switcher_entries, filtered_switcher_items,
-    find_channel_by_query, find_channel_or_dm, find_exact_cached_user, ordered_pinned_posts,
-    parse_status_command_arg, remove_pinned_post,
+    existing_dm_in_channels, filtered_saved_posts, filtered_servers, filtered_switcher_entries,
+    filtered_switcher_items, find_channel_by_query, find_channel_or_dm, find_exact_cached_user,
+    ordered_pinned_posts, parse_status_command_arg, remove_pinned_post,
 };
 use crate::domain::ChannelEntry;
 
@@ -612,4 +612,35 @@ fn find_channel_or_dm_routes_hash_and_at_prefixes_exclusively() {
             "query={query:?}"
         );
     }
+}
+
+#[test]
+fn existing_dm_in_channels_matches_peer_and_self_dm_only() {
+    let (me_id, alice_id, bob_id) = (
+        Uuid::from_u128(10),
+        Uuid::from_u128(11),
+        Uuid::from_u128(12),
+    );
+    let mut dm_alice = make_entry(100, &format!("{me_id}__{alice_id}"), "").channel;
+    dm_alice.kind = ChannelType::Direct;
+    let mut self_dm = make_entry(101, &format!("{me_id}__{me_id}"), "").channel;
+    self_dm.kind = ChannelType::Direct;
+    let mut gm = make_entry(102, &format!("{me_id}__{bob_id}"), "gm").channel;
+    gm.kind = ChannelType::Group;
+    let public = make_entry(103, "general", "General").channel;
+
+    let channels = [dm_alice.clone(), self_dm.clone(), gm, public];
+    assert_eq!(
+        existing_dm_in_channels(&channels, Some(me_id), alice_id),
+        Some(dm_alice.id)
+    );
+    assert_eq!(
+        existing_dm_in_channels(&channels, Some(me_id), me_id),
+        Some(self_dm.id)
+    );
+    assert_eq!(
+        existing_dm_in_channels(&channels, Some(me_id), bob_id),
+        None
+    );
+    assert_eq!(existing_dm_in_channels(&channels, None, alice_id), None);
 }

@@ -221,6 +221,10 @@ pub(super) fn reduce_dm(state: &mut AppState, action: DmAction) -> Vec<Effect> {
             channel,
             pending_message,
         } => apply_direct_channel_created(state, generation, *channel, pending_message),
+        vis @ (DmAction::ConversationVisibilityUpdated { .. }
+        | DmAction::ConversationVisibilityFailed { .. }) => {
+            super::dm_visibility::reduce_dm_visibility(state, vis)
+        }
         DmAction::Failed(generation, request_id, message) => {
             apply_dm_failed(state, generation, request_id, message)
         }

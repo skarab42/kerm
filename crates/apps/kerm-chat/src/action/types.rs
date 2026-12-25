@@ -311,6 +311,17 @@ pub(crate) enum DmAction {
         channel: Box<Channel>,
         pending_message: Option<String>,
     },
+    ConversationVisibilityUpdated {
+        generation: u64,
+        visible: bool,
+        label: Option<String>,
+    },
+    ConversationVisibilityFailed {
+        generation: u64,
+        channel_id: Uuid,
+        visible: bool,
+        message: String,
+    },
     /// `(generation, request_id, localized_error_message)`.
     Failed(u64, Option<u64>, String),
 }

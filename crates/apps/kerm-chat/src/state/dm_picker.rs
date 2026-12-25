@@ -66,11 +66,12 @@ impl AppState {
         self.rebuild_sidebar();
     }
 
-    /// Returns the existing 1-on-1 DM channel UUID with `user_id`, if present in the sidebar.
+    /// Returns the existing 1-on-1 DM channel UUID with `user_id`, including hidden DMs still
+    /// present in `self.channels`.
     #[must_use]
     pub(crate) fn existing_dm_for_user(&self, user_id: Uuid) -> Option<Uuid> {
         let me_id = self.me.as_ref().map(|m| m.id);
-        lookup::existing_dm_for_user(&self.channel_entries, me_id, user_id)
+        lookup::existing_dm_in_channels(&self.channels, me_id, user_id)
     }
 
     /// Returns `true` when `user_id` matches the authenticated user.

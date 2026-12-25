@@ -31,6 +31,9 @@ mod composer_submit;
 mod dm;
 #[cfg(test)]
 mod dm_tests;
+mod dm_visibility;
+#[cfg(test)]
+mod dm_visibility_tests;
 mod drafts;
 mod drafts_view;
 #[cfg(test)]

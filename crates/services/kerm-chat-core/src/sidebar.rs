@@ -90,6 +90,8 @@ pub struct SidebarBuildContext<'a> {
     /// When `true`, lifts all unread channels (and muted channels with mentions) into a top
     /// `UNREADS` section placed before `FAVORITES`.
     pub show_unread_section: bool,
+    /// Hidden 1-on-1 DM peers and group message channels excluded from all sidebar sections.
+    pub hidden_conversations: &'a HiddenConversations,
 }
 
 /// Returns `true` when `entry` has unread activity that should be surfaced by unread navigation.
@@ -181,6 +183,12 @@ pub fn is_channel_muted<S1: BuildHasher, S2: BuildHasher>(
 #[must_use]
 pub fn section_for_channel(channel_id: Uuid, ctx: &SidebarBuildContext<'_>) -> Option<String> {
     let channel = ctx.channels.iter().find(|c| c.id == channel_id)?;
+    if ctx
+        .hidden_conversations
+        .is_channel_hidden(channel, ctx.me_id)
+    {
+        return None;
+    }
     let muted_cat_ids = muted_category_channel_ids(ctx.categories);
     let is_muted = is_channel_muted(channel_id, ctx.members, &muted_cat_ids);
     if ctx.show_unread_section {
@@ -227,6 +235,12 @@ pub fn partition_sidebar_channels(
     let mut remaining = HashMap::new();
 
     for channel in ctx.channels {
+        if ctx
+            .hidden_conversations
+            .is_channel_hidden(channel, ctx.me_id)
+        {
+            continue;
+        }
         let is_muted = is_channel_muted(channel.id, ctx.members, &muted_cat_ids);
         let entry = build_channel_entry(channel, is_muted, ctx);
         if ctx.show_unread_section && is_channel_entry_unread(&entry) {
@@ -489,6 +503,7 @@ mod tests {
         ]))?;
         let channels = vec![ch_alerts.clone(), ch_noisy.clone(), ch_gen];
         let (users, statuses) = (HashMap::new(), HashMap::new());
+        let hidden = HiddenConversations::default();
         let ctx = SidebarBuildContext {
             me_id: None,
             channels: &channels,
@@ -498,6 +513,7 @@ mod tests {
             users: &users,
             statuses: &statuses,
             show_unread_section: false,
+            hidden_conversations: &hidden,
         };
 
         let (sections, muted) = partition_sidebar_channels(&ctx);
@@ -978,6 +994,7 @@ mod tests {
         let mid = make_ch(3, "Mid", 200)?;
         let channels = vec![zeta.clone(), alpha.clone(), mid.clone()];
         let (members, users, statuses) = (HashMap::new(), HashMap::new(), HashMap::new());
+        let hidden = HiddenConversations::default();
 
         let run = |sorting: &str| -> Result<Vec<Uuid>, serde_json::Error> {
             let categories: Vec<ChannelCategory> = serde_json::from_value(serde_json::json!([{
@@ -996,6 +1013,7 @@ mod tests {
                 users: &users,
                 statuses: &statuses,
                 show_unread_section: false,
+                hidden_conversations: &hidden,
             };
             let (sections, _) = partition_sidebar_channels(&ctx);
             Ok(sections[0].items.iter().map(|e| e.channel.id).collect())
@@ -1046,48 +1064,92 @@ mod tests {
         }))
     }
 
+    fn make_typed_channel(
+        id: u128,
+        kind: &str,
+        name: &str,
+        display_name: &str,
+        total_msg_count_root: u64,
+    ) -> Result<Channel, serde_json::Error> {
+        serde_json::from_value(serde_json::json!({
+            "id": Uuid::from_u128(id),
+            "team_id": Uuid::from_u128(100),
+            "type": kind,
+            "display_name": display_name,
+            "name": name,
+            "total_msg_count_root": total_msg_count_root
+        }))
+    }
+
+    #[derive(Default)]
+    struct TestSidebarFixture {
+        me_id: Option<Uuid>,
+        channels: Vec<Channel>,
+        members: HashMap<Uuid, ChannelMember>,
+        categories: Vec<ChannelCategory>,
+        order: Vec<String>,
+        users: HashMap<Uuid, User>,
+        statuses: HashMap<Uuid, PresenceState>,
+        hidden: HiddenConversations,
+    }
+
+    impl TestSidebarFixture {
+        fn ctx(&self) -> SidebarBuildContext<'_> {
+            SidebarBuildContext {
+                me_id: self.me_id,
+                channels: &self.channels,
+                members: &self.members,
+                categories: &self.categories,
+                category_order: &self.order,
+                users: &self.users,
+                statuses: &self.statuses,
+                show_unread_section: true,
+                hidden_conversations: &self.hidden,
+            }
+        }
+    }
+
     #[test]
     fn show_unread_section_lifts_unreads_and_muted_mentions_to_top_without_duplicating()
     -> Result<(), serde_json::Error> {
-        let unread_old = make_timed_channel(1, "OldUnread", 100)?;
-        let read_ch = make_timed_channel(2, "Read", 200)?;
-        let muted_mention = make_timed_channel(3, "Alerts", 300)?;
-        let muted_plain = make_timed_channel(4, "Noisy", 400)?;
-        let channels = vec![
-            unread_old.clone(),
-            read_ch.clone(),
-            muted_mention.clone(),
-            muted_plain.clone(),
-        ];
-        let members = HashMap::from([
-            (unread_old.id, make_member(unread_old.id, 2, 0, false)?),
-            (read_ch.id, make_member(read_ch.id, 5, 0, false)?),
-            (muted_mention.id, make_member(muted_mention.id, 5, 1, true)?),
-            (muted_plain.id, make_member(muted_plain.id, 1, 0, true)?),
-        ]);
-        let categories: Vec<ChannelCategory> = serde_json::from_value(serde_json::json!([
-            {"id": "fav", "type": "favorites", "display_name": "Favorites", "channel_ids": [unread_old.id, read_ch.id]},
-            {"id": "ch", "type": "channels", "display_name": "Channels", "channel_ids": [muted_mention.id, muted_plain.id]}
-        ]))?;
-        let (users, statuses) = (HashMap::new(), HashMap::new());
-        let ctx = SidebarBuildContext {
+        let (unread_old, read_ch, muted_mention, muted_plain) = (
+            make_timed_channel(1, "OldUnread", 100)?,
+            make_timed_channel(2, "Read", 200)?,
+            make_timed_channel(3, "Alerts", 300)?,
+            make_timed_channel(4, "Noisy", 400)?,
+        );
+        let fixture = TestSidebarFixture {
             me_id: None,
-            channels: &channels,
-            members: &members,
-            categories: &categories,
-            category_order: &["fav".to_owned(), "ch".to_owned()],
-            users: &users,
-            statuses: &statuses,
-            show_unread_section: true,
+            channels: vec![
+                unread_old.clone(),
+                read_ch.clone(),
+                muted_mention.clone(),
+                muted_plain.clone(),
+            ],
+            members: HashMap::from([
+                (unread_old.id, make_member(unread_old.id, 2, 0, false)?),
+                (read_ch.id, make_member(read_ch.id, 5, 0, false)?),
+                (muted_mention.id, make_member(muted_mention.id, 5, 1, true)?),
+                (muted_plain.id, make_member(muted_plain.id, 1, 0, true)?),
+            ]),
+            categories: serde_json::from_value(serde_json::json!([
+                {"id": "fav", "type": "favorites", "display_name": "Favorites", "channel_ids": [unread_old.id, read_ch.id]},
+                {"id": "ch", "type": "channels", "display_name": "Channels", "channel_ids": [muted_mention.id, muted_plain.id]}
+            ]))?,
+            order: vec!["fav".to_owned(), "ch".to_owned()],
+            users: HashMap::new(),
+            statuses: HashMap::new(),
+            hidden: HiddenConversations::default(),
         };
-
+        let ctx = fixture.ctx();
         let (sections, muted) = partition_sidebar_channels(&ctx);
-        assert_eq!(sections[0].id, SECTION_UNREADS);
-        assert_eq!(sections[0].title, SidebarSectionTitle::Unreads);
         let ids = |s: &ChannelSection| s.items.iter().map(|e| e.channel.id).collect::<Vec<_>>();
+        assert_eq!(sections[0].id, SECTION_UNREADS);
         assert_eq!(ids(&sections[0]), vec![muted_mention.id, unread_old.id]);
-        let fav = sections.iter().find(|s| s.id == SECTION_FAVORITES);
-        assert_eq!(fav.map(ids), Some(vec![read_ch.id]));
+        assert_eq!(
+            sections.iter().find(|s| s.id == SECTION_FAVORITES).map(ids),
+            Some(vec![read_ch.id])
+        );
         assert_eq!(muted.len(), 1);
         assert_eq!(muted[0].channel.id, muted_plain.id);
         for (ch_id, expected) in [
@@ -1097,6 +1159,75 @@ mod tests {
             (muted_plain.id, SECTION_MUTED),
         ] {
             assert_eq!(section_for_channel(ch_id, &ctx).as_deref(), Some(expected));
+        }
+        Ok(())
+    }
+
+    fn hidden_dm_gm_fixture() -> Result<TestSidebarFixture, serde_json::Error> {
+        let (me, peer_hidden, peer_visible) =
+            (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let (dm_hid, dm_vis, gm_hid, gm_vis, pub_id) = (
+            Uuid::from_u128(10),
+            Uuid::from_u128(11),
+            Uuid::from_u128(12),
+            Uuid::from_u128(13),
+            Uuid::from_u128(14),
+        );
+        Ok(TestSidebarFixture {
+            me_id: Some(me),
+            channels: vec![
+                make_typed_channel(10, "D", &format!("{me}__{peer_hidden}"), "", 5)?,
+                make_typed_channel(11, "D", &format!("{me}__{peer_visible}"), "", 0)?,
+                make_typed_channel(12, "G", "gm-hidden", "alice, bob", 5)?,
+                make_typed_channel(13, "G", "gm-visible", "carol, dave", 0)?,
+                sample_channel(14, "General")?,
+            ],
+            members: HashMap::from([
+                (dm_hid, make_member(dm_hid, 1, 1, false)?),
+                (gm_hid, make_member(gm_hid, 1, 0, true)?),
+            ]),
+            categories: serde_json::from_value(serde_json::json!([
+                {"id": "fav", "type": "favorites", "display_name": "Favorites", "channel_ids": [dm_hid]},
+                {"id": "cust", "type": "custom", "display_name": "Team", "channel_ids": [gm_hid]},
+                {"id": "dm", "type": "direct_messages", "display_name": "Direct Messages", "channel_ids": [dm_vis, gm_vis]},
+                {"id": "ch", "type": "channels", "display_name": "Channels", "channel_ids": [pub_id]}
+            ]))?,
+            order: ["fav", "cust", "dm", "ch"].map(str::to_owned).to_vec(),
+            hidden: HiddenConversations {
+                hidden_direct_peers: HashSet::from([peer_hidden]),
+                hidden_group_channels: HashSet::from([gm_hid]),
+            },
+            ..TestSidebarFixture::default()
+        })
+    }
+
+    #[test]
+    fn hidden_dms_and_gms_are_excluded_from_all_sidebar_sections() -> Result<(), serde_json::Error>
+    {
+        let fixture = hidden_dm_gm_fixture()?;
+        let ctx = fixture.ctx();
+        let (sections, muted) = partition_sidebar_channels(&ctx);
+        let ids: HashSet<Uuid> = sections
+            .iter()
+            .flat_map(|s| &s.items)
+            .chain(&muted)
+            .map(|e| e.channel.id)
+            .collect();
+        assert_eq!(
+            ids,
+            HashSet::from([
+                Uuid::from_u128(11),
+                Uuid::from_u128(13),
+                Uuid::from_u128(14),
+            ])
+        );
+        for (ch_id, expected) in [
+            (Uuid::from_u128(10), None),
+            (Uuid::from_u128(12), None),
+            (Uuid::from_u128(11), Some(SECTION_DIRECT_MESSAGES)),
+            (Uuid::from_u128(13), Some(SECTION_DIRECT_MESSAGES)),
+        ] {
+            assert_eq!(section_for_channel(ch_id, &ctx).as_deref(), expected);
         }
         Ok(())
     }

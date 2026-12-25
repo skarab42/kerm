@@ -24,7 +24,11 @@ const HELP_CMD_OVERRIDES: &[(&str, &str, Option<&str>)] = &[
         "/channel|/rename|/archive|/privacy",
         Some("help_modal.cmd_channel_manage"),
     ),
-    ("msg", "/msg | /me | /meet", Some("help_modal.cmd_msg_me")),
+    (
+        "msg",
+        "/msg|/close|/me|/meet",
+        Some("help_modal.cmd_msg_me"),
+    ),
     (
         "mute",
         "/mute | /unmute | /pin | /pins",
@@ -184,6 +188,7 @@ fn help_sidebar_category_key_parts(km: &ChatKeymap) -> [Option<String>; 5] {
         join_slash(&[
             km.sidebar.primary_key(ChatSidebarAction::Favorite),
             km.sidebar.primary_key(ChatSidebarAction::MoveChannel),
+            km.sidebar.primary_key(ChatSidebarAction::CloseConversation),
         ]),
         join_slash(&[
             km.sidebar.primary_key(ChatSidebarAction::CreateCategory),
@@ -302,6 +307,7 @@ fn help_command_rows() -> Vec<(String, String)> {
                     | "privacy"
                     | "ws"
                     | "status"
+                    | "close"
                     | "me"
                     | "meet"
                     | "unmute"

@@ -78,6 +78,13 @@ pub const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "",
     },
     CommandDef {
+        name: "close",
+        aliases: &[],
+        usage: "/close",
+        takes_arg: false,
+        description_key: "",
+    },
+    CommandDef {
         name: "meet",
         aliases: &[],
         usage: "/meet [target|web|decline|cancel]",

@@ -338,6 +338,7 @@ mod tests {
             }))?,
         );
         let (users, statuses) = (HashMap::new(), HashMap::new());
+        let hidden = crate::sidebar::HiddenConversations::default();
         let ctx = SidebarBuildContext {
             me_id: None,
             channels: &channels,
@@ -347,6 +348,7 @@ mod tests {
             users: &users,
             statuses: &statuses,
             show_unread_section: false,
+            hidden_conversations: &hidden,
         };
 
         // ch-18 is at index 17 -> needed limit is 18.

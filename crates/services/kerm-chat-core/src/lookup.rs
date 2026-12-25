@@ -23,7 +23,7 @@ pub use self::{
     },
     users::{
         DmCandidate, SwitcherItem, dm_map_by_peer, dm_picker_candidates, existing_dm_for_user,
-        filtered_switcher_items, find_exact_cached_user,
+        existing_dm_in_channels, filtered_switcher_items, find_exact_cached_user,
     },
 };
 use crate::{domain::ChannelEntry, model::dm_peer_id};

@@ -26,6 +26,7 @@ impl AppState {
             users: &self.users,
             statuses: &self.statuses,
             show_unread_section: self.show_unread_section,
+            hidden_conversations: &self.hidden_conversations,
         }
     }
 

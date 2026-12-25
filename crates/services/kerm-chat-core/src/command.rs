@@ -103,6 +103,8 @@ pub enum SlashCommand {
         /// Optional initial DM text to send immediately.
         text: Option<String>,
     },
+    /// `/close` — hide/close the active direct or group message from the sidebar.
+    Close,
     /// `/meet [target|web|decline|cancel]` — start/join/manage a kMeet call from kerm-chat.
     Meet(Option<String>),
     /// `/me <action>` — send `_<action>_` in the active channel.
@@ -218,6 +220,7 @@ fn parse_canonical_command(canonical: &str, args: &str) -> Option<SlashCommand> 
         "unarchive" => SlashCommand::Unarchive(opt_arg),
         "privacy" => SlashCommand::Privacy,
         "msg" => parse_msg_args(args),
+        "close" => SlashCommand::Close,
         "meet" => SlashCommand::Meet(opt_arg),
         "me" => SlashCommand::Me(opt_arg),
         "mute" => SlashCommand::Mute(opt_arg),
@@ -619,5 +622,35 @@ mod tests {
         ] {
             assert!(super::is_persistable_command(cmd), "{cmd} should persist");
         }
+    }
+
+    #[test]
+    fn parses_and_completes_close_command_and_marks_it_persistable() {
+        assert_eq!(
+            parse_input("/close"),
+            ParsedInput::Command(SlashCommand::Close)
+        );
+        assert_eq!(
+            parse_input("  /CLOSE  "),
+            ParsedInput::Command(SlashCommand::Close)
+        );
+        assert!(super::is_persistable_command("/close"));
+
+        let ctx = super::CompletionContext {
+            channels: &[],
+            dm_users: &[],
+            categories: &[],
+            workspaces: &[],
+            server_commands: &[],
+        };
+        let completions = super::complete_slash("/clo", &ctx);
+        assert_eq!(
+            completions.first().map(|c| c.label.as_str()),
+            Some("/close")
+        );
+        assert_eq!(
+            completions.first().map(|c| c.insert.as_str()),
+            Some("/close")
+        );
     }
 }

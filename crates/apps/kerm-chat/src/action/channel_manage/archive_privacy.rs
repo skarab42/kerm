@@ -11,7 +11,9 @@ use uuid::Uuid;
 use super::{ChannelLifecycleAction, push_refresh_channels};
 use crate::{
     action::{
-        Effect, SessionEffect, composer_submit::ComposerTarget, workspace::open_channel_by_id,
+        Effect, SessionEffect,
+        composer_submit::ComposerTarget,
+        workspace::{fallback_from_removed_channel, open_channel_by_id},
     },
     format::sanitize_terminal_text,
     state::{AppState, ChannelArchiveConfirmState, ChannelPrivacyConfirmState, FocusPane, Overlay},
@@ -201,31 +203,7 @@ fn apply_channel_archived(
     state.channel_member_counts.remove(&channel_id);
     state.rebuild_sidebar();
 
-    if state
-        .thread
-        .as_deref()
-        .is_some_and(|t| t.session.channel_id == channel_id)
-    {
-        state.thread = None;
-        if matches!(
-            state.focus,
-            FocusPane::ThreadMessages | FocusPane::ThreadComposer
-        ) {
-            state.focus = FocusPane::Composer;
-        }
-    }
-
-    let mut effects = Vec::new();
-    if state.active_channel_id == Some(channel_id) {
-        if let Some(fallback_id) = state.channel_entries.first().map(|e| e.channel.id) {
-            effects.extend(open_channel_by_id(state, fallback_id));
-        } else {
-            state.active_channel_id = None;
-            state.reset_active_channel_state();
-            state.sync_composer_placeholder();
-            state.sync_composer_focus();
-        }
-    }
+    let mut effects = fallback_from_removed_channel(state, channel_id);
 
     let safe_name = sanitize_terminal_text(channel_name);
     state.set_info(t!("channel_archive.archived_notice", name = safe_name.as_str()).into_owned());

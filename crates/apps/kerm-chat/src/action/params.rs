@@ -20,7 +20,10 @@ pub(crate) use self::{
     },
     channel_lifecycle::{BrowseChannelsParams, SwitcherChannelsParams},
     command::ExecuteCommandParams,
-    dm::{CreateDirectChannelParams, SearchMentionUsersParams, SearchUsersParams},
+    dm::{
+        CreateDirectChannelParams, SearchMentionUsersParams, SearchUsersParams,
+        SetConversationVisibilityParams,
+    },
     post_actions::{
         CopyKind, LoadPinnedPostsParams, MarkAllReadParams, MarkPostUnreadParams,
         SetPostPinnedParams,
