@@ -17,7 +17,7 @@ use crate::{
     cli::Cli,
     format,
     i18n::{self, format_logout_message},
-    runtime::{self, EndpointOverrides},
+    runtime::{self, parse_cli_endpoints},
 };
 
 /// Parses CLI arguments and launches the interactive `kerm-chat` TUI.
@@ -32,7 +32,7 @@ pub fn run_cli() -> Result<()> {
 
     let mut args = Cli::parse();
     let _ = i18n::init(args.common.lang.as_deref());
-    let endpoints = EndpointOverrides::from_cli(args.api_url.as_deref(), args.ws_url.as_deref())?;
+    let endpoints = parse_cli_endpoints(args.api_url.as_deref(), args.ws_url.as_deref())?;
     let store = build_config_store(args.config_dir.as_deref())?;
     let log_override = resolve_log_override(&args);
     let (_log_guard, log_path) =

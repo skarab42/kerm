@@ -19,6 +19,7 @@ pub mod os;
 pub mod prefs;
 pub mod presets;
 pub mod text;
+pub mod text_highlight;
 pub mod theme;
 pub mod update;
 pub mod url;
@@ -57,6 +58,7 @@ pub use text::{
     replace_home_prefix, sanitize_display_multiline_text, sanitize_display_text,
     sanitize_pasted_text, shorten_path_display, strip_http_scheme, with_timezone_override,
 };
+pub use text_highlight::find_highlight_ranges;
 pub use theme::{
     NamedColor, PaletteEntry, PaletteRegistry, ParseThemeColorError, Rgb, ThemeColor,
     ThemeCommandArg, ThemeEditTargetError, ThemeFileOutcome, ThemePalette,

@@ -157,7 +157,7 @@ pub use text::{
     sanitize_pasted_text, sanitize_terminal_text, shorten_path_display, shorten_url_display,
     strip_http_scheme, tail_to_width, truncate_middle, truncate_to_width, with_timezone_override,
 };
-pub use text_highlight::highlight_spans;
+pub use text_highlight::{find_highlight_ranges, highlight_spans};
 pub use text_scroll::{
     linked_spans_width, render_inline_hscrollbar, slice_linked_spans_horizontal,
     slice_styled_spans_horizontal,
