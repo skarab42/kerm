@@ -18,7 +18,7 @@ mod workspace;
 mod workspace_target;
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     hash::BuildHasher,
 };
 
@@ -26,7 +26,7 @@ use kerm_chat_api::{
     ChatClient, Subdomain,
     models::{
         channel::{Channel, ChannelCategory, ChannelMember, ChannelType},
-        post::PostList,
+        post::{Post, PostList},
         user::{PresenceState, UpdateUserStatusRequest, User, UserStatus},
     },
 };
@@ -65,7 +65,10 @@ pub use self::{
         ScheduledPostMutation, ScheduledPostOutcome, SendScheduledNowOutcome,
         apply_scheduled_post_mutation, load_scheduled_posts, send_scheduled_post_now,
     },
-    search::{load_flagged_post_ids, load_flagged_posts, load_search_posts, set_post_flagged},
+    search::{
+        SEARCH_PAGE_SIZE, SearchQueryParams, load_flagged_post_ids, load_flagged_posts,
+        load_search_files, load_search_posts, set_post_flagged,
+    },
     status::{clear_my_custom_status, refresh_me, refresh_users, set_my_custom_status},
     threads::{
         ThreadMutation, UnreadThreadsTotals, apply_thread_mutation, load_post_thread,
@@ -201,8 +204,14 @@ pub(super) fn collect_missing_author_ids<S: BuildHasher>(
     post_list: &PostList,
     known_users: &HashSet<Uuid, S>,
 ) -> Vec<Uuid> {
-    post_list
-        .posts
+    collect_missing_author_ids_from_posts(&post_list.posts, known_users)
+}
+
+pub(super) fn collect_missing_author_ids_from_posts<S: BuildHasher>(
+    posts: &BTreeMap<Uuid, Post>,
+    known_users: &HashSet<Uuid, S>,
+) -> Vec<Uuid> {
+    posts
         .values()
         .flat_map(|post| {
             std::iter::once(post.user_id).chain(
@@ -225,8 +234,19 @@ pub(super) async fn resolve_missing_authors<S: BuildHasher + Sync>(
     stage: &'static str,
 ) -> Result<Vec<User>, LoadError> {
     let missing_authors = collect_missing_author_ids(post_list, known_users);
+    resolve_missing_user_ids(api, subdomain, &missing_authors, stage).await
+}
 
-    api.get_users_by_ids(subdomain, &missing_authors)
+pub(super) async fn resolve_missing_user_ids(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    missing_user_ids: &[Uuid],
+    stage: &'static str,
+) -> Result<Vec<User>, LoadError> {
+    if missing_user_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    api.get_users_by_ids(subdomain, missing_user_ids)
         .await
         .map_err(|err| log_and_format_error(stage, &err))
 }
@@ -250,8 +270,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        LoadErrorReason, classify_api_error, collect_missing_author_ids, load_channel_posts,
-        load_pinned_posts, pin_post, unpin_post,
+        LoadErrorReason, SearchQueryParams, classify_api_error, collect_missing_author_ids,
+        load_channel_posts, load_pinned_posts, load_search_files, load_search_posts, pin_post,
+        unpin_post,
     };
 
     /// Drains a complete HTTP/1.1 request (request line, headers through `\r\n`, and any
@@ -476,6 +497,70 @@ mod tests {
             err.map(|e| e.reason),
             Some(LoadErrorReason::Forbidden(_))
         ));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn load_search_posts_resolves_matches_and_missing_authors()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let team_id = Uuid::from_u128(100);
+        let ch_id = Uuid::from_u128(101);
+        let post_id = Uuid::from_u128(102);
+        let missing_uid = Uuid::from_u128(103);
+        let search_body = format!(
+            r#"{{"order":["{post_id}"],"posts":{{"{post_id}":{{"id":"{post_id}","channel_id":"{ch_id}","user_id":"{missing_uid}","message":"deploy ok","create_at":1700000000000}}}},"matches":{{"{post_id}":["deploy"]}},"has_next":false}}"#
+        );
+        let users_body = format!(r#"[{{"id":"{missing_uid}","username":"bob"}}]"#);
+        let mock = spawn_mock_api(vec![
+            http_json_response("200 OK", &search_body),
+            http_json_response("200 OK", &users_body),
+        ])?;
+
+        let (results, users) = load_search_posts(
+            &mock.api,
+            &mock.sub,
+            team_id,
+            SearchQueryParams::new("deploy"),
+            &HashSet::new(),
+        )
+        .await?;
+        assert_eq!(results.order, vec![post_id]);
+        assert_eq!(
+            results.matches.get(&post_id),
+            Some(&vec!["deploy".to_owned()])
+        );
+        assert_eq!(users.len(), 1);
+        assert_eq!(users[0].id, missing_uid);
+        assert_eq!(mock.requests.load(Ordering::SeqCst), 2);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn load_search_files_resolves_missing_uploaders() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let team_id = Uuid::from_u128(200);
+        let uploader_id = Uuid::from_u128(201);
+        let files_body = format!(
+            r#"{{"order":["f1"],"file_infos":{{"f1":{{"id":"f1","name":"spec.pdf","extension":"pdf","user_id":"{uploader_id}","create_at":1700000000000}}}},"has_limitation":false}}"#
+        );
+        let users_body = format!(r#"[{{"id":"{uploader_id}","username":"carol"}}]"#);
+        let mock = spawn_mock_api(vec![
+            http_json_response("200 OK", &files_body),
+            http_json_response("200 OK", &users_body),
+        ])?;
+
+        let (results, users) = load_search_files(
+            &mock.api,
+            &mock.sub,
+            team_id,
+            SearchQueryParams::new("spec"),
+            &HashSet::new(),
+        )
+        .await?;
+        assert_eq!(results.order, vec!["f1"]);
+        assert_eq!(users.len(), 1);
+        assert_eq!(users[0].id, uploader_id);
+        assert_eq!(mock.requests.load(Ordering::SeqCst), 2);
         Ok(())
     }
 }

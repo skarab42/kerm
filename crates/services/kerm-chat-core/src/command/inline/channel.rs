@@ -3,7 +3,7 @@
 use std::{cmp::Reverse, collections::HashSet};
 
 use kerm_app::{FuzzyMatcher, FuzzyQuery, SlashCompletion, sanitize_display_text};
-use kerm_chat_api::models::channel::ChannelType;
+use kerm_chat_api::models::channel::{Channel, ChannelType};
 
 use super::MAX_INLINE_COMPLETIONS;
 use crate::domain::ChannelEntry;
@@ -35,14 +35,29 @@ impl RankedChannel {
 /// and `display_name`, ranking exact > prefix > fuzzy score > alphabetical.
 #[must_use]
 pub fn complete_channels(query: &str, channels: &[ChannelEntry]) -> Vec<SlashCompletion> {
+    let channel_refs: Vec<&Channel> = channels.iter().map(|entry| &entry.channel).collect();
+    complete_channels_from_slice(query, &channel_refs)
+}
+
+/// Returns up to 8 ranked `~channel` completions from raw [`Channel`] references.
+pub(crate) fn complete_channels_from_slice(
+    query: &str,
+    channels: &[&Channel],
+) -> Vec<SlashCompletion> {
     let needle_lower = query.to_lowercase();
     let fuzzy_query = FuzzyQuery::new(query);
     let mut matcher = FuzzyMatcher::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut ranked: Vec<RankedChannel> = channels
         .iter()
-        .filter_map(|entry| {
-            rank_channel_entry(entry, &needle_lower, &fuzzy_query, &mut matcher, &mut seen)
+        .filter_map(|channel| {
+            rank_channel(
+                channel,
+                &needle_lower,
+                &fuzzy_query,
+                &mut matcher,
+                &mut seen,
+            )
         })
         .collect();
 
@@ -55,20 +70,17 @@ pub fn complete_channels(query: &str, channels: &[ChannelEntry]) -> Vec<SlashCom
         .collect()
 }
 
-fn rank_channel_entry(
-    entry: &ChannelEntry,
+fn rank_channel(
+    channel: &Channel,
     needle_lower: &str,
     fuzzy_query: &FuzzyQuery,
     matcher: &mut FuzzyMatcher,
     seen: &mut HashSet<String>,
 ) -> Option<RankedChannel> {
-    if !matches!(
-        entry.channel.kind,
-        ChannelType::Public | ChannelType::Private
-    ) {
+    if !matches!(channel.kind, ChannelType::Public | ChannelType::Private) {
         return None;
     }
-    let slug = sanitize_display_text(&entry.channel.name);
+    let slug = sanitize_display_text(&channel.name);
     if slug.is_empty() {
         return None;
     }
@@ -76,7 +88,7 @@ fn rank_channel_entry(
     if !seen.insert(slug_lower.clone()) {
         return None;
     }
-    let display_name = sanitize_display_text(&entry.channel.display_name);
+    let display_name = sanitize_display_text(&channel.display_name);
     let display_lower = display_name.to_lowercase();
     let score = if fuzzy_query.is_empty() {
         0
@@ -84,7 +96,7 @@ fn rank_channel_entry(
         matcher.score_any(&[&slug, &display_name], fuzzy_query)?
     };
 
-    let label = if entry.channel.kind == ChannelType::Private {
+    let label = if channel.kind == ChannelType::Private {
         format!("🔒 ~{slug}")
     } else {
         format!("~{slug}")

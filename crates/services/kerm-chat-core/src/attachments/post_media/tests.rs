@@ -356,6 +356,10 @@ fn make_file(name: &str, mime_type: Option<&str>) -> FileInfo {
         has_preview_image: false,
         duration: None,
         transcript: None,
+        post_id: None,
+        channel_id: None,
+        user_id: None,
+        create_at: 0,
     }
 }
 

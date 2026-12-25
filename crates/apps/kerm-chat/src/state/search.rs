@@ -1,7 +1,9 @@
-//! Search & Saved modal fuzzy filtering and async result application on [`AppState`].
+//! Search, Files, Mentions & Saved modal queries and local fuzzy filtering on [`AppState`].
 
-use kerm_chat_api::models::post::{Post, PostList};
-use kerm_chat_core::lookup::{self, SavedPostLookupContext, ordered_posts_from_list};
+mod apply;
+
+use kerm_chat_api::models::post::Post;
+use kerm_chat_core::lookup::{self, SavedPostLookupContext};
 use uuid::Uuid;
 
 use super::{AppState, Overlay, SearchModalState, SearchTab};
@@ -20,13 +22,30 @@ impl AppState {
         self.flagged_request_id
     }
 
-    /// Returns `true` when the Search/Saved modal needs periodic ticks (spinner or search debounce).
+    /// Returns `true` when the Search modal needs periodic ticks (spinner or search debounce).
     #[must_use]
     pub(crate) fn is_search_loading(&self) -> bool {
         matches!(
             &self.overlay,
-            Overlay::Search(s) if s.loading || (s.tab == SearchTab::Search && s.debounce_ticks > 0)
+            Overlay::Search(s)
+                if s.loading
+                    || s.pagination.loading_more
+                    || s.file_search.pagination.loading_more
+                    || s.mentions.pagination.loading_more
+                    || (matches!(s.tab, SearchTab::Search | SearchTab::Files)
+                        && s.debounce_ticks > 0)
         )
+    }
+
+    /// Returns the number of visible rows in the active tab of `modal`.
+    #[must_use]
+    pub(crate) fn search_modal_visible_len(&self, modal: &SearchModalState) -> usize {
+        match modal.tab {
+            SearchTab::Search => modal.results.len(),
+            SearchTab::Files => modal.visible_files().len(),
+            SearchTab::Mentions => self.filtered_mentions_posts(modal).len(),
+            SearchTab::Saved => self.filtered_saved_posts(modal).len(),
+        }
     }
 
     /// Returns the posts currently visible in the active tab of `modal`.
@@ -37,6 +56,8 @@ impl AppState {
     ) -> Vec<&'a Post> {
         match modal.tab {
             SearchTab::Search => modal.results.iter().collect(),
+            SearchTab::Files => Vec::new(),
+            SearchTab::Mentions => self.filtered_mentions_posts(modal),
             SearchTab::Saved => self.filtered_saved_posts(modal),
         }
     }
@@ -45,139 +66,30 @@ impl AppState {
     /// attachment summary, channel label/slug, and resolved author name.
     #[must_use]
     pub(crate) fn filtered_saved_posts<'a>(&self, modal: &'a SearchModalState) -> Vec<&'a Post> {
+        self.filter_posts_locally(&modal.saved_posts, modal.query())
+    }
+
+    /// Filters `modal.mentions.posts` client-side via `kerm_chat_core::lookup` across message text,
+    /// attachment summary, channel label/slug, and resolved author name.
+    #[must_use]
+    pub(crate) fn filtered_mentions_posts<'a>(&self, modal: &'a SearchModalState) -> Vec<&'a Post> {
+        self.filter_posts_locally(&modal.mentions.posts, modal.query())
+    }
+
+    fn filter_posts_locally<'a>(&self, posts: &'a [Post], query: &str) -> Vec<&'a Post> {
         let ctx = SavedPostLookupContext {
             channel_entries: &self.channel_entries,
             channels: &self.channels,
             me: self.me.as_ref(),
             users: &self.users,
         };
-        lookup::filtered_saved_posts(&modal.saved_posts, modal.query(), &ctx)
+        lookup::filtered_saved_posts(posts, query, &ctx)
     }
 
     /// Resolves a display target (`#channel`, `🔒 private`, `@dm`) for `channel_id`.
     #[must_use]
     pub(crate) fn channel_display_target(&self, channel_id: Uuid) -> String {
         lookup::channel_display_target(&self.channel_entries, &self.channels, channel_id)
-    }
-
-    /// Applies a fenced search-posts response to the active Search modal.
-    pub(crate) fn apply_search_loaded(
-        &mut self,
-        generation: u64,
-        request_id: u64,
-        posts: &PostList,
-        users: Vec<kerm_chat_api::models::user::User>,
-    ) {
-        if generation != self.workspace_generation {
-            return;
-        }
-        self.insert_users(users);
-        if let Overlay::Search(modal) = &mut self.overlay
-            && modal.tab == SearchTab::Search
-            && modal.request_id == request_id
-        {
-            modal.results = ordered_posts_from_list(posts);
-            modal.limitations.search = posts.has_limitation;
-            modal.loading = false;
-            modal.selected = 0;
-        }
-    }
-
-    /// Applies a fenced flagged-posts response to `flagged_post_ids` and the active Saved tab.
-    pub(crate) fn apply_flagged_loaded(
-        &mut self,
-        (generation, request_id): (u64, u64),
-        posts: &PostList,
-        users: Vec<kerm_chat_api::models::user::User>,
-        background: bool,
-    ) {
-        if generation != self.workspace_generation {
-            return;
-        }
-        self.insert_users(users);
-        if request_id != self.flagged_request_id {
-            return;
-        }
-        self.flagged_post_ids = posts.posts.keys().copied().collect();
-        let clamp_saved_selection = if let Overlay::Search(modal) = &mut self.overlay {
-            let was_loaded = modal.saved_loaded;
-            modal.saved_posts = ordered_posts_from_list(posts);
-            modal.saved_loaded = true;
-            modal.limitations.saved = posts.has_limitation;
-            if modal.tab == SearchTab::Saved {
-                modal.loading = false;
-                if !background || !was_loaded {
-                    modal.selected = 0;
-                    false
-                } else {
-                    true
-                }
-            } else {
-                false
-            }
-        } else {
-            false
-        };
-        if clamp_saved_selection {
-            let len = match &self.overlay {
-                Overlay::Search(modal) => self.search_modal_visible_posts(modal).len(),
-                _ => 0,
-            };
-            if let Overlay::Search(modal) = &mut self.overlay {
-                modal.selected = modal.selected.min(len.saturating_sub(1));
-            }
-        }
-    }
-
-    /// Clears modal loading state and surfaces an error banner for a fenced search failure.
-    pub(crate) fn apply_search_failed(
-        &mut self,
-        generation: u64,
-        request_id: u64,
-        message: String,
-    ) {
-        self.apply_tab_query_failed((generation, request_id), SearchTab::Search, message, false);
-    }
-
-    /// Clears Saved-tab loading state on a fenced flagged-posts failure, suppressing banners for
-    /// background realtime refreshes.
-    pub(crate) fn apply_flagged_failed(
-        &mut self,
-        generation: u64,
-        request_id: u64,
-        message: String,
-        background: bool,
-    ) {
-        self.apply_tab_query_failed(
-            (generation, request_id),
-            SearchTab::Saved,
-            message,
-            background,
-        );
-    }
-
-    fn apply_tab_query_failed(
-        &mut self,
-        (generation, request_id): (u64, u64),
-        tab: SearchTab,
-        message: String,
-        background: bool,
-    ) {
-        if generation != self.workspace_generation {
-            return;
-        }
-        let matched = if let Overlay::Search(modal) = &mut self.overlay
-            && modal.tab == tab
-            && modal.request_id == request_id
-        {
-            modal.loading = false;
-            true
-        } else {
-            false
-        };
-        if matched && !background {
-            self.set_error(message);
-        }
     }
 
     /// Rolls back an optimistic bookmark/flag toggle on API failure and surfaces an error banner.

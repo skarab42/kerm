@@ -796,7 +796,7 @@ fn common_global_multi_key_chord_dispatches_once_in_theme_picker_and_search() {
     assert_eq!(state.keymap.pending_prefix(), None);
     assert!(matches!(
         &state.overlay,
-        Overlay::Search(m) if m.tab == crate::state::SearchTab::Saved && m.query().is_empty()
+        Overlay::Search(m) if m.tab == crate::state::SearchTab::Files && m.query().is_empty()
     ));
 }
 
@@ -1765,6 +1765,31 @@ fn sidebar_category_crud_bindings_match_all_presets() {
         assert_eq!(
             km.sidebar.dispatch(key(KeyCode::Char('u'))),
             DispatchOutcome::Matched(ChatSidebarAction::ToggleUnreadsSection)
+        );
+    }
+}
+
+#[test]
+fn open_mentions_is_bound_to_ctrl_shift_m_across_all_presets() {
+    let ctrl_shift_m = KeyEvent::new(
+        KeyCode::Char('M'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    for preset in [
+        KeymapPreset::Default,
+        KeymapPreset::Vim,
+        KeymapPreset::Vscode,
+    ] {
+        let mut km = ChatKeymap::from_preset(preset);
+        assert_eq!(
+            km.global.dispatch(ctrl_shift_m),
+            DispatchOutcome::Matched(ChatGlobalAction::OpenMentions)
+        );
+        assert_eq!(
+            km.global
+                .primary_key(ChatGlobalAction::OpenMentions)
+                .as_deref(),
+            Some("Ctrl+Shift+M")
         );
     }
 }

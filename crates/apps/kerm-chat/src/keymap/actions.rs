@@ -76,6 +76,8 @@ pub(crate) enum ChatGlobalAction {
     OpenDmPicker,
     /// Open the global search & saved posts modal.
     Search,
+    /// Open the global search modal on the Recent Mentions tab.
+    OpenMentions,
     /// Open the dedicated Threads view (`All` / `Unread`).
     OpenThreads,
     /// Open the dedicated Drafts & Scheduled view (`Drafts` / `Scheduled`).
@@ -122,6 +124,7 @@ impl_chat_action_names!(
             "Open Direct Message user picker"
         ),
         (Search, "search", "Open workspace search & saved posts"),
+        (OpenMentions, "open_mentions", "Open recent mentions"),
         (OpenThreads, "open_threads", "Open dedicated Threads view"),
         (
             OpenDrafts,

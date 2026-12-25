@@ -17,6 +17,7 @@ pub mod reactions;
 pub mod realtime;
 pub mod reminders;
 pub mod scheduled;
+pub mod search;
 pub mod sidebar;
 pub mod sync;
 pub mod thread;

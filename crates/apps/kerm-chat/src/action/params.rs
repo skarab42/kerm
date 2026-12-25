@@ -269,7 +269,7 @@ pub(crate) struct DownloadAttachmentParams {
     pub(crate) open_after: bool,
 }
 
-/// Parameters for searching posts across a workspace team.
+/// Parameters for searching posts or files across a workspace team.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct SearchPostsParams {
     /// Workspace generation fencing counter.
@@ -282,6 +282,12 @@ pub(crate) struct SearchPostsParams {
     pub(crate) team_id: Uuid,
     /// Search query string.
     pub(crate) terms: String,
+    /// Zero-based page index.
+    pub(crate) page: u32,
+    /// Whether to combine terms with OR instead of AND (used by Recent Mentions).
+    pub(crate) is_or_search: bool,
+    /// Optional client timezone offset in seconds from UTC (used by date operators).
+    pub(crate) time_zone_offset: Option<i32>,
 }
 
 /// Parameters for loading the authenticated user's flagged/saved posts in a team.

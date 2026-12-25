@@ -1,6 +1,6 @@
 //! Post URL, file type, `OpenGraph` embed, and webhook attachment media extraction helpers.
 
-mod file_types;
+pub(crate) mod file_types;
 mod permalink;
 
 use std::collections::HashSet;

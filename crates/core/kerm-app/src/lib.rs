@@ -53,9 +53,9 @@ pub use os::{open_file_in_os, open_target_in_os};
 pub use prefs::{UiConfigStore, UiPreferences};
 pub use presets::{ThemePreset, clamp_index, join_preset_names, parse_preset_name, wrap_index};
 pub use text::{
-    format_date, format_hhmm, init_local_offset, replace_home_prefix,
-    sanitize_display_multiline_text, sanitize_display_text, sanitize_pasted_text,
-    shorten_path_display, strip_http_scheme, with_timezone_override,
+    format_date, format_hhmm, init_local_offset, local_today, local_utc_offset_seconds,
+    replace_home_prefix, sanitize_display_multiline_text, sanitize_display_text,
+    sanitize_pasted_text, shorten_path_display, strip_http_scheme, with_timezone_override,
 };
 pub use theme::{
     NamedColor, PaletteEntry, PaletteRegistry, ParseThemeColorError, Rgb, ThemeColor,

@@ -4,7 +4,7 @@
 use std::{collections::BTreeMap, time::Duration};
 
 use kerm_chat_api::{
-    BearerToken, ChannelPostsQuery, ChatClient, HostResolver, PostPageCursor, SearchPostsPage,
+    BearerToken, ChannelPostsQuery, ChatClient, HostResolver, PostPageCursor, SearchOptions,
     Subdomain, ThreadListQuery, ThreadPostsQuery, UpsertDraftRequest,
     models::{
         channel::{UpdateChannelNotifyPropsRequest, compute_channel_unread},
@@ -332,15 +332,7 @@ async fn verify_thread_and_search(
     client.mark_all_threads_read(sub, team_id).await?;
 
     let found = client
-        .search_posts(
-            sub,
-            team_id,
-            "unique_needle_42",
-            SearchPostsPage {
-                page: 0,
-                per_page: 20,
-            },
-        )
+        .search_posts(sub, team_id, "unique_needle_42", SearchOptions::new(0, 20))
         .await?;
     assert!(found.order.contains(&post_id));
     Ok(())

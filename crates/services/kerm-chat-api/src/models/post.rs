@@ -8,74 +8,20 @@ use uuid::Uuid;
 
 pub use super::{
     attachment::{AttachmentField, MessageAttachment},
+    file::{FileInfo, FileTranscript, FileUploadResponse, TranscriptSegment},
     permalink::PermalinkEmbed,
 };
 use super::{
     attachment::{attachment_summary_from_props, parse_message_attachments},
     permalink::parse_permalink_embeds,
 };
-use crate::quirks::{
-    empty_array_or_map, has_limitation, null_or_default, optional_empty_array_or_object,
-    optional_non_negative_f64, optional_uuid,
-};
+use crate::quirks::{empty_array_or_map, has_limitation, null_or_default, optional_uuid};
 
 /// Mattermost/kChat post `type` value for ephemeral (only-visible-to-you) messages.
 pub const EPHEMERAL_POST_TYPE: &str = "system_ephemeral";
 
 /// Mattermost/kChat post `type` value for voice messages.
 pub const VOICE_POST_TYPE: &str = "custom_voice";
-
-/// Timed segment inside a voice message [`FileTranscript`].
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct TranscriptSegment {
-    /// Segment start offset in seconds.
-    #[serde(default, deserialize_with = "optional_non_negative_f64")]
-    pub start: Option<f64>,
-    /// Segment end offset in seconds.
-    #[serde(default, deserialize_with = "optional_non_negative_f64")]
-    pub end: Option<f64>,
-    /// Transcribed text for this segment.
-    #[serde(default, deserialize_with = "null_or_default")]
-    pub text: String,
-}
-
-/// Automatic speech transcription payload attached to a voice [`FileInfo`].
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-pub struct FileTranscript {
-    /// Full transcribed text, if available.
-    #[serde(default)]
-    pub text: Option<String>,
-    /// Timed transcript segments (handles `null` or missing field).
-    #[serde(default, deserialize_with = "null_or_default")]
-    pub segments: Vec<TranscriptSegment>,
-}
-
-/// Attachment metadata inside [`PostMetadata`].
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct FileInfo {
-    /// File identifier.
-    pub id: String,
-    /// Original filename.
-    pub name: String,
-    /// Optional file extension.
-    #[serde(default)]
-    pub extension: Option<String>,
-    /// File size in bytes.
-    #[serde(default)]
-    pub size: Option<u64>,
-    /// MIME type string.
-    #[serde(default)]
-    pub mime_type: Option<String>,
-    /// Whether a raster preview image exists.
-    #[serde(default, deserialize_with = "null_or_default")]
-    pub has_preview_image: bool,
-    /// Audio/video duration in seconds, if reported by kChat.
-    #[serde(default, deserialize_with = "optional_non_negative_f64")]
-    pub duration: Option<f64>,
-    /// Optional automatic speech transcript attached to a voice message (handles PHP `[]` and `null`).
-    #[serde(default, deserialize_with = "optional_empty_array_or_object")]
-    pub transcript: Option<FileTranscript>,
-}
 
 /// External embed entry inside [`PostMetadata`].
 #[derive(Debug, Clone, Deserialize)]
@@ -283,17 +229,6 @@ pub struct PostList {
     /// Whether history is truncated by the workspace's kSuite plan limit.
     #[serde(default, deserialize_with = "has_limitation")]
     pub has_limitation: bool,
-}
-
-/// Response returned by `POST /api/v4/files`.
-#[derive(Debug, Clone, Deserialize)]
-pub struct FileUploadResponse {
-    /// Uploaded file metadata records.
-    #[serde(default, deserialize_with = "null_or_default")]
-    pub file_infos: Vec<FileInfo>,
-    /// Client-supplied IDs echoed back by the server.
-    #[serde(default, deserialize_with = "null_or_default")]
-    pub client_ids: Vec<String>,
 }
 
 /// Request payload for `POST /api/v4/posts`.

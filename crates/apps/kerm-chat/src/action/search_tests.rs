@@ -1,8 +1,10 @@
 //! Unit tests for global workspace search, saved/flagged posts, and bookmark toggling.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use std::collections::BTreeMap;
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use kerm_chat_api::{
-    PostPageCursor,
+    PostPageCursor, PostSearchResults,
     models::{
         channel::{Channel, ChannelType},
         post::{Post, PostList},
@@ -24,6 +26,10 @@ fn ctrl(ch: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL)
 }
 
+fn backtab() -> KeyEvent {
+    KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT)
+}
+
 fn make_post(id: u128, channel_id: Uuid, user_id: Uuid, message: &str) -> Post {
     crate::test_helpers::test_post(Uuid::from_u128(id), channel_id, user_id, message)
 }
@@ -38,6 +44,25 @@ fn post_list(posts: Vec<Post>, has_limitation: bool) -> PostList {
         prev_post_id: None,
         has_next: false,
         has_limitation,
+    }
+}
+
+fn search_results(
+    posts: Vec<Post>,
+    has_next: bool,
+    has_limitation: bool,
+    matches: BTreeMap<Uuid, Vec<String>>,
+) -> PostSearchResults {
+    let order = posts.iter().map(|p| p.id).collect();
+    let map = posts.into_iter().map(|p| (p.id, p)).collect();
+    PostSearchResults {
+        order,
+        posts: map,
+        next_post_id: None,
+        prev_post_id: None,
+        has_next,
+        has_limitation,
+        matches,
     }
 }
 
@@ -141,29 +166,12 @@ fn search_submit_vs_jump_on_enter_and_stale_response_fencing()
     };
 
     // Stale request_id is ignored
-    let generation = state.workspace_generation;
     let p1 = make_post(100, ch_ops, alice_id, "deploy v2 ready");
-    let _ = reduce(
-        &mut state,
-        Action::Search(SearchAction::SearchLoaded {
-            generation,
-            request_id: req_id.wrapping_add(99),
-            posts: post_list(vec![p1.clone()], false),
-            users: Vec::new(),
-        }),
-    );
+    dispatch_search_loaded(&mut state, req_id.wrapping_add(99), vec![p1.clone()], false);
     assert!(matches!(&state.overlay, Overlay::Search(m) if m.loading && m.results.is_empty()));
 
     // Matching response populates results and stops spinner
-    let _ = reduce(
-        &mut state,
-        Action::Search(SearchAction::SearchLoaded {
-            generation,
-            request_id: req_id,
-            posts: post_list(vec![p1.clone()], true),
-            users: Vec::new(),
-        }),
-    );
+    dispatch_search_loaded(&mut state, req_id, vec![p1.clone()], true);
     assert!(matches!(
         &state.overlay,
         Overlay::Search(m) if !m.loading && m.results.len() == 1 && m.limitations.search
@@ -186,8 +194,8 @@ fn saved_tab_fuzzy_filters_and_ctrl_d_unsaves_without_hijacking_letter_d()
     let (mut state, ch_gen, ch_ops, alice_id) = seeded_state()?;
     let _ = reduce(&mut state, Action::Key(ctrl('f')));
 
-    // Tab switches to Saved and triggers LoadFlaggedPosts once
-    let effects = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    // Shift+Tab switches from Search to Saved and triggers LoadFlaggedPosts once
+    let effects = reduce(&mut state, Action::Key(backtab()));
     let req_id = match effects.first() {
         Some(Effect::Query(QueryEffect::LoadFlaggedPosts(p))) => p.request_id,
         other => return Err(format!("expected LoadFlaggedPosts, got {other:?}").into()),
@@ -234,9 +242,9 @@ fn saved_tab_fuzzy_filters_and_ctrl_d_unsaves_without_hijacking_letter_d()
         Effect::Post(PostEffect::SetPostFlagged(p)) if p.post_id == p1.id && !p.flagged
     )));
 
-    // Tab away and back does not re-fetch once saved_loaded == true
+    // Switch away to Search and back to Saved does not re-fetch once saved_loaded == true
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
-    let effects = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    let effects = reduce(&mut state, Action::Key(backtab()));
     assert_eq!(effects, Vec::new());
     Ok(())
 }
@@ -282,15 +290,7 @@ fn bookmark_key_toggles_and_rolls_back_on_error_and_guards_unavailable_channel()
         Overlay::Search(m) => m.request_id,
         _ => return Err("expected Search overlay".into()),
     };
-    let _ = reduce(
-        &mut state,
-        Action::Search(SearchAction::SearchLoaded {
-            generation,
-            request_id: req_id,
-            posts: post_list(vec![inaccessible], false),
-            users: Vec::new(),
-        }),
-    );
+    dispatch_search_loaded(&mut state, req_id, vec![inaccessible], false);
     let effects = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
     assert_eq!(effects, Vec::new());
     assert_eq!(state.overlay, Overlay::None);
@@ -314,7 +314,8 @@ fn research_clears_stale_results_and_enter_while_loading_is_noop()
         Action::Search(SearchAction::SearchLoaded {
             generation,
             request_id: req1,
-            posts: post_list(vec![p1], true),
+            page: 0,
+            results: Box::new(search_results(vec![p1], false, true, BTreeMap::new())),
             users: Vec::new(),
         }),
     );
@@ -468,7 +469,13 @@ fn dispatch_search_loaded(
         Action::Search(SearchAction::SearchLoaded {
             generation,
             request_id,
-            posts: post_list(posts, has_limitation),
+            page: 0,
+            results: Box::new(search_results(
+                posts,
+                false,
+                has_limitation,
+                BTreeMap::new(),
+            )),
             users: Vec::new(),
         }),
     );
@@ -569,7 +576,7 @@ fn editing_or_clearing_query_on_saved_tab_resets_stale_search_results_on_return(
     );
 
     // Switch to Saved, replace query with "ops", and switch back to Search
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    let _ = reduce(&mut state, Action::Key(backtab()));
     let _ = reduce(&mut state, Action::Key(ctrl('u')));
     for ch in "ops".chars() {
         let _ = reduce(&mut state, Action::Key(key(KeyCode::Char(ch))));
@@ -598,7 +605,7 @@ fn editing_or_clearing_query_on_saved_tab_resets_stale_search_results_on_return(
         false,
     );
 
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    let _ = reduce(&mut state, Action::Key(backtab()));
     let _ = reduce(&mut state, Action::Key(ctrl('u')));
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
     assert!(matches!(
@@ -623,7 +630,7 @@ fn tab_from_inflight_search_to_unloaded_saved_and_back_rearms_debounce()
     ));
 
     // Switch to unloaded Saved while Search is still in-flight
-    let effects = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    let effects = reduce(&mut state, Action::Key(backtab()));
     assert!(
         effects
             .iter()
@@ -646,7 +653,7 @@ fn tab_from_inflight_search_to_unloaded_saved_and_back_rearms_debounce()
         m.saved_loaded = true;
     }
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Enter))); // starts in-flight search
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab))); // to loaded Saved
+    let _ = reduce(&mut state, Action::Key(backtab())); // to loaded Saved
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab))); // back to Search
     assert!(matches!(
         &state.overlay,
@@ -673,7 +680,7 @@ fn abandoned_inflight_search_and_flagged_responses_are_fenced_after_tab_switch()
         }
         _ => return Err("expected Search overlay".into()),
     };
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    let _ = reduce(&mut state, Action::Key(backtab()));
     dispatch_search_loaded(
         &mut state,
         search_req,
@@ -990,5 +997,185 @@ fn bookmark_completion_updates_baseline_and_rapid_double_toggle_preserves_origin
     );
     assert!(state.flagged_post_ids.contains(&post.id));
     assert!(state.bookmark_requests.is_empty());
+    Ok(())
+}
+
+fn seed_search_page0(
+    state: &mut AppState,
+    ch_id: Uuid,
+    user_id: Uuid,
+    base_id: u128,
+    query: &str,
+) -> Result<Vec<Post>, Box<dyn std::error::Error>> {
+    let generation = state.workspace_generation;
+    let effects = submit_command(state, &format!("/search {query}"));
+    let req0 = match effects.first() {
+        Some(Effect::Query(QueryEffect::SearchPosts(p))) => {
+            assert_eq!(p.page, 0);
+            assert!(p.time_zone_offset.is_some());
+            p.request_id
+        }
+        other => return Err(format!("expected page 0 SearchPosts, got {other:?}").into()),
+    };
+    let posts: Vec<Post> = (0_u128..20)
+        .map(|i| make_post(base_id + i, ch_id, user_id, &format!("{query} item {i}")))
+        .collect();
+    let mut matches = BTreeMap::new();
+    matches.insert(posts[0].id, vec![query.to_owned()]);
+    let _ = reduce(
+        state,
+        Action::Search(SearchAction::SearchLoaded {
+            generation,
+            request_id: req0,
+            page: 0,
+            results: Box::new(search_results(posts.clone(), false, false, matches)),
+            users: Vec::new(),
+        }),
+    );
+    Ok(posts)
+}
+
+fn dispatch_search_page(
+    state: &mut AppState,
+    request_id: u64,
+    page: u32,
+    posts: Vec<Post>,
+    matches: BTreeMap<Uuid, Vec<String>>,
+) {
+    let generation = state.workspace_generation;
+    let _ = reduce(
+        state,
+        Action::Search(SearchAction::SearchLoaded {
+            generation,
+            request_id,
+            page,
+            results: Box::new(search_results(posts, false, false, matches)),
+            users: Vec::new(),
+        }),
+    );
+}
+
+#[test]
+fn search_pagination_prefetches_at_threshold_dedups_and_preserves_selection()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_gen, _, alice_id) = seeded_state()?;
+    let page0_posts = seed_search_page0(&mut state, ch_gen, alice_id, 1000, "deploy")?;
+
+    for _ in 0..15 {
+        assert_eq!(
+            reduce(&mut state, Action::Key(key(KeyCode::Down))),
+            Vec::new()
+        );
+    }
+    let fx = reduce(&mut state, Action::Key(key(KeyCode::Down)));
+    let req1 = match fx.as_slice() {
+        [Effect::Query(QueryEffect::SearchPosts(p))] if p.page == 1 && p.terms == "deploy" => {
+            p.request_id
+        }
+        other => return Err(format!("expected page 1 SearchPosts, got {other:?}").into()),
+    };
+    assert!(state.needs_tick());
+
+    let p_new = make_post(1020, ch_gen, alice_id, "deploy item 20");
+    dispatch_search_page(
+        &mut state,
+        req1.wrapping_add(5),
+        1,
+        vec![p_new.clone()],
+        BTreeMap::new(),
+    );
+    assert!(matches!(&state.overlay, Overlay::Search(m) if m.results.len() == 20));
+
+    let page1_matches = BTreeMap::from([(p_new.id, vec!["deploy".to_owned()])]);
+    dispatch_search_page(
+        &mut state,
+        req1,
+        1,
+        vec![page0_posts[19].clone(), p_new.clone(), p_new.clone()],
+        page1_matches,
+    );
+    assert!(matches!(
+        &state.overlay,
+        Overlay::Search(m)
+            if m.results.len() == 21
+                && m.pagination.page == 1
+                && m.selected == 16
+                && !m.pagination.has_more
+                && !m.pagination.loading_more
+                && m.matches.contains_key(&p_new.id)
+    ));
+    Ok(())
+}
+
+#[test]
+fn search_pagination_guards_non_es_duplicate_page_even_with_next_flags()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_gen, _, alice_id) = seeded_state()?;
+    let generation = state.workspace_generation;
+    let page0_posts = seed_search_page0(&mut state, ch_gen, alice_id, 2000, "alert")?;
+
+    let scroll_up = MouseEvent {
+        kind: MouseEventKind::ScrollUp,
+        column: 10,
+        row: 10,
+        modifiers: KeyModifiers::NONE,
+    };
+    let req1 = match reduce(&mut state, Action::Mouse(scroll_up)).as_slice() {
+        [Effect::Query(QueryEffect::SearchPosts(p))] if p.page == 1 => p.request_id,
+        other => return Err(format!("expected page 1 prefetch on wheel, got {other:?}").into()),
+    };
+
+    let mut dup_results = search_results(page0_posts, true, false, BTreeMap::new());
+    dup_results.next_post_id = Some(Uuid::from_u128(9999));
+    let _ = reduce(
+        &mut state,
+        Action::Search(SearchAction::SearchLoaded {
+            generation,
+            request_id: req1,
+            page: 1,
+            results: Box::new(dup_results),
+            users: Vec::new(),
+        }),
+    );
+    assert!(matches!(
+        &state.overlay,
+        Overlay::Search(m) if m.results.len() == 20 && !m.pagination.has_more
+    ));
+    Ok(())
+}
+
+#[test]
+fn search_pagination_failure_preserves_loaded_results_and_clears_has_more()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_gen, _, alice_id) = seeded_state()?;
+    let generation = state.workspace_generation;
+    let _ = seed_search_page0(&mut state, ch_gen, alice_id, 2100, "alert")?;
+
+    if let Overlay::Search(m) = &mut state.overlay {
+        m.selected = 17;
+    }
+    let req1 = match reduce(&mut state, Action::Key(key(KeyCode::Down))).as_slice() {
+        [Effect::Query(QueryEffect::SearchPosts(p))] => p.request_id,
+        other => return Err(format!("expected page 1 prefetch, got {other:?}").into()),
+    };
+    let _ = reduce(
+        &mut state,
+        Action::Search(SearchAction::SearchFailed {
+            generation,
+            request_id: req1,
+            message: "network error".to_owned(),
+        }),
+    );
+    assert!(matches!(
+        &state.overlay,
+        Overlay::Search(m)
+            if m.results.len() == 20 && !m.pagination.loading_more && !m.pagination.has_more
+    ));
+    assert!(
+        state
+            .banner
+            .as_ref()
+            .is_some_and(|b| b.text == "network error")
+    );
     Ok(())
 }

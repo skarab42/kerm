@@ -16,7 +16,7 @@ use super::{
     mute::cmd_mute,
     notify::cmd_notify,
     post_actions::toggle_pin_selected_post,
-    search::{open_saved_modal, open_search_modal},
+    search::{open_mentions_modal, open_saved_modal, open_search_modal},
     status_cmd::{cmd_mouse, cmd_status, cmd_theme},
     workspace::{open_channel_by_id, switch_to_workspace},
 };
@@ -54,6 +54,7 @@ fn execute_domain_command(
         DomainSlashCommand::Category(cmd) => cmd_category(state, &cmd),
         DomainSlashCommand::Unreads(arg) => cmd_unreads(state, arg),
         DomainSlashCommand::Search(arg) => open_search_modal(state, arg),
+        DomainSlashCommand::Mentions => open_mentions_modal(state),
         DomainSlashCommand::Saved => open_saved_modal(state),
         DomainSlashCommand::Pin => {
             toggle_pin_selected_post(state, matches!(target, ComposerTarget::Thread { .. }), true)

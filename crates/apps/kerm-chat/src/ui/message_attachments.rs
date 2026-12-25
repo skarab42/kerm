@@ -198,6 +198,10 @@ mod tests {
             has_preview_image: false,
             duration: None,
             transcript: None,
+            post_id: None,
+            channel_id: None,
+            user_id: None,
+            create_at: 0,
         }
     }
 

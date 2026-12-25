@@ -148,22 +148,11 @@ where
         where
             E: de::Error,
         {
-            match value {
-                0 => Ok(Some(false)),
-                1 => Ok(Some(true)),
-                other => Err(E::custom(format!(
-                    "expected 0 or 1 for boolean, got {other}"
-                ))),
-            }
+            parse_php_int_bool(value).map(Some)
         }
 
-        fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E>
-        where
-            E: de::Error,
-        {
-            u64::try_from(value)
-                .map_err(|_| E::custom(format!("expected 0 or 1 for boolean, got {value}")))
-                .and_then(|v| self.visit_u64(v))
+        fn visit_i64<E: de::Error>(self, value: i64) -> Result<Self::Value, E> {
+            parse_php_i64_bool(value).map(Some)
         }
 
         fn visit_none<E>(self) -> Result<Self::Value, E> {
@@ -178,12 +167,12 @@ where
     deserializer.deserialize_any(OptionalPhpBoolVisitor)
 }
 
-/// Deserializes kChat's `has_limitation` field, which may be a boolean, a PHP limitation
+/// Deserializes kChat's `has_limitation` field, which may be a boolean, `0`/`1`, a PHP limitation
 /// timestamp string, or `null`.
 ///
 /// # Errors
 ///
-/// Returns a deserialization error for unexpected JSON types.
+/// Returns a deserialization error for numbers other than `0` or `1`, or unexpected JSON types.
 pub fn has_limitation<'de, D>(deserializer: D) -> Result<bool, D::Error>
 where
     D: Deserializer<'de>,
@@ -194,11 +183,22 @@ where
         type Value = bool;
 
         fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-            formatter.write_str("a boolean, string, or null")
+            formatter.write_str("a boolean, 0, 1, string, or null")
         }
 
         fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
             Ok(value)
+        }
+
+        fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>
+        where
+            E: de::Error,
+        {
+            parse_php_int_bool(value)
+        }
+
+        fn visit_i64<E: de::Error>(self, value: i64) -> Result<Self::Value, E> {
+            parse_php_i64_bool(value)
         }
 
         fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
@@ -218,6 +218,38 @@ where
     }
 
     deserializer.deserialize_any(HasLimitationVisitor)
+}
+
+fn parse_php_int_bool<E: de::Error>(value: u64) -> Result<bool, E> {
+    match value {
+        0 => Ok(false),
+        1 => Ok(true),
+        other => Err(E::custom(format!(
+            "expected 0 or 1 for boolean, got {other}"
+        ))),
+    }
+}
+
+fn parse_php_i64_bool<E: de::Error>(value: i64) -> Result<bool, E> {
+    u64::try_from(value)
+        .map_err(|_| E::custom(format!("expected 0 or 1 for boolean, got {value}")))
+        .and_then(parse_php_int_bool)
+}
+
+/// Deserializes an optional string field where `null`, `""`, or whitespace-only maps to `None`.
+///
+/// # Errors
+///
+/// Returns a deserialization error for unexpected JSON types.
+pub fn optional_non_empty_string<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Option::<String>::deserialize(deserializer)?;
+    Ok(raw.and_then(|value| {
+        let trimmed = value.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_owned())
+    }))
 }
 
 /// Deserializes an optional UUID field where `null` or `""` maps to `None`.
@@ -315,7 +347,8 @@ mod tests {
 
     use super::{
         empty_array_or_map, has_limitation, optional_empty_array_or_object,
-        optional_non_negative_f64, optional_non_negative_u32, optional_uuid, php_bool,
+        optional_non_empty_string, optional_non_negative_f64, optional_non_negative_u32,
+        optional_uuid, php_bool,
     };
 
     #[derive(Debug, Deserialize)]
@@ -388,6 +421,37 @@ mod tests {
             serde_json::from_str::<LimitBox>(r#"{"has_limitation": ""}"#)
                 .is_ok_and(|b| !b.has_limitation)
         );
+        assert!(
+            serde_json::from_str::<LimitBox>(r#"{"has_limitation": 1}"#)
+                .is_ok_and(|b| b.has_limitation)
+        );
+        assert!(
+            serde_json::from_str::<LimitBox>(r#"{"has_limitation": 0}"#)
+                .is_ok_and(|b| !b.has_limitation)
+        );
+        assert!(serde_json::from_str::<LimitBox>(r#"{"has_limitation": 2}"#).is_err());
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct OptStrBox {
+        #[serde(default, deserialize_with = "optional_non_empty_string")]
+        cursor: Option<String>,
+    }
+
+    #[test]
+    fn optional_non_empty_string_coerces_blank_and_null_to_none() {
+        for (raw, expected) in [
+            (r#"{"cursor": null}"#, None),
+            (r#"{"cursor": ""}"#, None),
+            (r#"{"cursor": "   "}"#, None),
+            (r"{}", None),
+            (r#"{"cursor": " file-2 "}"#, Some("file-2")),
+        ] {
+            let parsed = serde_json::from_str::<OptStrBox>(raw)
+                .ok()
+                .and_then(|b| b.cursor);
+            assert_eq!(parsed.as_deref(), expected, "raw={raw}");
+        }
     }
 
     #[test]

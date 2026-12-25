@@ -71,10 +71,10 @@ fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
     if regions.sidebar_list.contains(pos) {
         return handle_sidebar_click(state, pos);
     }
-    if let Some(effects) = handle_threads_view_click(state, regions, pos) {
+    if let Some(effects) = handle_threads_view_click(state, &regions, pos) {
         return effects;
     }
-    if let Some(effects) = handle_drafts_view_click(state, regions, pos) {
+    if let Some(effects) = handle_drafts_view_click(state, &regions, pos) {
         return effects;
     }
     if regions.sidebar.contains(pos) {
@@ -111,7 +111,7 @@ fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
 
 fn handle_threads_view_click(
     state: &mut AppState,
-    regions: LayoutRegions,
+    regions: &LayoutRegions,
     pos: Position,
 ) -> Option<Vec<Effect>> {
     if regions.threads_tab_all.contains(pos) {
@@ -137,7 +137,7 @@ fn handle_threads_view_click(
 
 fn handle_drafts_view_click(
     state: &mut AppState,
-    regions: LayoutRegions,
+    regions: &LayoutRegions,
     pos: Position,
 ) -> Option<Vec<Effect>> {
     if regions.drafts_tab_drafts.contains(pos) {

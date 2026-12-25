@@ -14,6 +14,7 @@ use super::{
 const GLOBAL_SHARED: &[(ChatGlobalAction, &[&str])] = &[
     (ChatGlobalAction::OpenDmPicker, &["Ctrl+Shift+K"]),
     (ChatGlobalAction::Search, &["Ctrl+F"]),
+    (ChatGlobalAction::OpenMentions, &["Ctrl+Shift+M"]),
     (ChatGlobalAction::OpenThreads, &["Ctrl+T"]),
     (ChatGlobalAction::OpenDrafts, &["Alt+d"]),
     (ChatGlobalAction::OpenPinned, &["Alt+p"]),

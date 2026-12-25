@@ -36,7 +36,7 @@ const SOCKET_ID_HEADER: HeaderName = HeaderName::from_static("x-socket-id");
 use self::{retry::RetryMode, transport::execute_once};
 pub use self::{
     retry::RetryPolicy,
-    search::SearchPostsPage,
+    search::SearchOptions,
     threads::{ThreadListQuery, ThreadPostsQuery},
 };
 use crate::{ApiError, BearerToken, HostResolver, Subdomain};

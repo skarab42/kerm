@@ -76,6 +76,8 @@ pub enum SlashCommand {
     Unreads(UnreadsArg),
     /// `/search [query]` — open global workspace search (submitting `query` if provided).
     Search(Option<String>),
+    /// `/mentions` — open recent mentions across the workspace.
+    Mentions,
     /// `/saved` (alias `/flagged`) — open saved/flagged posts.
     Saved,
     /// `/pin` — pin or unpin the selected message in the active channel or thread.
@@ -160,6 +162,7 @@ pub fn parse_input(raw: &str) -> ParsedInput {
                 "category" => SlashCommand::Category(parse_category_args(args)),
                 "unreads" => SlashCommand::Unreads(parse_unreads_arg(args)),
                 "search" => SlashCommand::Search(opt_arg),
+                "mentions" => SlashCommand::Mentions,
                 "saved" => SlashCommand::Saved,
                 "pin" => SlashCommand::Pin,
                 "pins" => SlashCommand::Pins,
@@ -421,5 +424,18 @@ mod tests {
         assert!(super::is_persistable_command("/unreads"));
         assert!(super::is_persistable_command("/unreads on"));
         assert!(super::is_persistable_command("/unreads off"));
+    }
+
+    #[test]
+    fn parses_mentions_command_and_marks_it_persistable() {
+        assert_eq!(
+            parse_input("/mentions"),
+            ParsedInput::Command(SlashCommand::Mentions)
+        );
+        assert_eq!(
+            parse_input("  /MENTIONS  "),
+            ParsedInput::Command(SlashCommand::Mentions)
+        );
+        assert!(super::is_persistable_command("/mentions"));
     }
 }
