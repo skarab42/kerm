@@ -4,9 +4,16 @@
     reason = "loopback test servers ignore expected peer disconnects during teardown"
 )]
 
+#[path = "support/http.rs"]
+#[expect(
+    dead_code,
+    reason = "client_retry uses a multi-response server and only shares HTTP parsing and client helpers"
+)]
+mod http_harness;
+
 use std::{
-    io::{Read, Write},
-    net::{TcpListener, TcpStream},
+    io::Write,
+    net::TcpListener,
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -15,10 +22,8 @@ use std::{
     time::Duration,
 };
 
-use kerm_chat_api::{
-    ApiError, BearerToken, ChatClient, HostResolver, RetryPolicy, Subdomain,
-    models::post::CreatePostRequest,
-};
+use http_harness::{make_client_with_retry_policy, read_http_request};
+use kerm_chat_api::{ApiError, RetryPolicy, Subdomain, models::post::CreatePostRequest};
 use url::Url;
 use uuid::Uuid;
 
@@ -53,7 +58,7 @@ fn spawn_sequence_server(responses: Vec<String>) -> Result<ServerHandle, std::io
             let Ok((mut stream, _)) = listener.accept() else {
                 break;
             };
-            let body = read_http_body(&mut stream);
+            let body = read_http_request(&mut stream).body;
             seen_clone.fetch_add(1, Ordering::SeqCst);
             if let Ok(mut guard) = bodies_clone.lock() {
                 guard.push(body);
@@ -69,45 +74,6 @@ fn spawn_sequence_server(responses: Vec<String>) -> Result<ServerHandle, std::io
         requests_seen,
         captured_bodies,
     })
-}
-
-fn read_http_body(stream: &mut TcpStream) -> String {
-    let mut raw = Vec::new();
-    let mut buf = [0_u8; 4096];
-    let mut header_end = None;
-    let mut content_len = 0_usize;
-
-    while let Ok(n) = stream.read(&mut buf) {
-        if n == 0 {
-            break;
-        }
-        raw.extend_from_slice(&buf[..n]);
-        if header_end.is_none()
-            && let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n")
-        {
-            header_end = Some(pos + 4);
-            let header_text = String::from_utf8_lossy(&raw[..pos]);
-            content_len = header_text
-                .lines()
-                .find_map(|line| {
-                    let (name, value) = line.split_once(':')?;
-                    if name.eq_ignore_ascii_case("content-length") {
-                        value.trim().parse::<usize>().ok()
-                    } else {
-                        None
-                    }
-                })
-                .unwrap_or(0);
-        }
-        if let Some(end) = header_end
-            && raw.len() >= end + content_len
-        {
-            break;
-        }
-    }
-
-    let split = header_end.unwrap_or(raw.len());
-    String::from_utf8_lossy(&raw[split..]).into_owned()
 }
 
 fn http_response(status_line: &str, extra_headers: &str, body: &str) -> String {
@@ -126,12 +92,6 @@ fn fast_policy() -> RetryPolicy {
         .with_jitter(false)
 }
 
-fn make_retry_client(base_url: Url, policy: RetryPolicy) -> Result<ChatClient, ApiError> {
-    let token = BearerToken::parse("ik_test_token_retry")?;
-    let resolver = HostResolver::with_overrides(base_url.clone(), base_url);
-    Ok(ChatClient::with_resolver(&token, resolver)?.with_retry_policy(policy))
-}
-
 #[tokio::test]
 async fn retries_429_with_retry_after_within_cap_and_succeeds()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -139,7 +99,7 @@ async fn retries_429_with_retry_after_within_cap_and_succeeds()
         http_response("429 Too Many Requests", "Retry-After: 0\r\n", ""),
         http_response("200 OK", "", "[]"),
     ])?;
-    let client = make_retry_client(server.url.clone(), fast_policy())?;
+    let client = make_client_with_retry_policy(server.url.clone(), fast_policy())?;
 
     let servers = client.list_servers().await?;
     assert!(servers.is_empty());
@@ -153,7 +113,7 @@ async fn fails_fast_when_429_retry_after_exceeds_cap() -> Result<(), Box<dyn std
         http_response("429 Too Many Requests", "Retry-After: 60\r\n", ""),
         http_response("200 OK", "", "[]"),
     ])?;
-    let client = make_retry_client(server.url.clone(), fast_policy())?;
+    let client = make_client_with_retry_policy(server.url.clone(), fast_policy())?;
 
     let err = client.list_servers().await.err();
     assert!(matches!(
@@ -174,7 +134,7 @@ async fn retries_503_then_500_then_200_on_get_and_readonly_post()
         http_response("500 Internal Server Error", "", "oops"),
         http_response("200 OK", "", "[]"),
     ])?;
-    let get_client = make_retry_client(get_server.url.clone(), fast_policy())?;
+    let get_client = make_client_with_retry_policy(get_server.url.clone(), fast_policy())?;
     let servers = get_client.list_servers().await?;
     assert!(servers.is_empty());
     assert_eq!(get_server.request_count(), 3);
@@ -184,7 +144,7 @@ async fn retries_503_then_500_then_200_on_get_and_readonly_post()
         http_response("500 Internal Server Error", "", "oops"),
         http_response("200 OK", "", "[]"),
     ])?;
-    let post_client = make_retry_client(post_server.url.clone(), fast_policy())?;
+    let post_client = make_client_with_retry_policy(post_server.url.clone(), fast_policy())?;
     let sub = Subdomain::parse("acme")?;
     let user_id = Uuid::from_u128(99);
     let users = post_client.get_users_by_ids(&sub, &[user_id]).await?;
@@ -207,7 +167,7 @@ async fn exhausts_retry_budget_and_returns_final_error() -> Result<(), Box<dyn s
         http_response("503 Service Unavailable", "", "attempt-4"),
         http_response("200 OK", "", "[]"),
     ])?;
-    let client = make_retry_client(server.url.clone(), fast_policy())?;
+    let client = make_client_with_retry_policy(server.url.clone(), fast_policy())?;
 
     let err = client.list_servers().await.err();
     assert!(matches!(
@@ -229,7 +189,7 @@ async fn never_retries_non_retryable_4xx_statuses() -> Result<(), Box<dyn std::e
             http_response(status_line, "", r#"{"message":"nope"}"#),
             http_response("200 OK", "", "[]"),
         ])?;
-        let client = make_retry_client(server.url.clone(), fast_policy())?;
+        let client = make_client_with_retry_policy(server.url.clone(), fast_policy())?;
         let err = client.list_servers().await.err();
         if expect_unauthorized {
             assert!(matches!(err, Some(ApiError::Unauthorized { .. })));
@@ -265,7 +225,7 @@ async fn never_retries_mutations_or_broadcasting_auth() -> Result<(), Box<dyn st
             http_response(status_line, extra, ""),
             http_response("200 OK", "", "{}"),
         ])?;
-        let client = make_retry_client(server.url.clone(), fast_policy())?;
+        let client = make_client_with_retry_policy(server.url.clone(), fast_policy())?;
         let res = client.create_post(&sub, &req).await;
         assert!(res.is_err());
         assert_eq!(
@@ -279,7 +239,7 @@ async fn never_retries_mutations_or_broadcasting_auth() -> Result<(), Box<dyn st
         http_response("503 Service Unavailable", "", "down"),
         http_response("200 OK", "", r#"{"auth":"tok"}"#),
     ])?;
-    let auth_client = make_retry_client(auth_server.url.clone(), fast_policy())?;
+    let auth_client = make_client_with_retry_policy(auth_server.url.clone(), fast_policy())?;
     let auth_err = auth_client
         .authorize_broadcasting_channel(&sub, "123.456", "private-user")
         .await

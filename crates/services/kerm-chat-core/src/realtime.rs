@@ -303,30 +303,28 @@ pub fn extract_deleted_post_target(data: &Value) -> Option<(Uuid, Uuid)> {
     Some((channel_id, post_id))
 }
 
-fn extract_nested_uuid(
-    data: &Value,
-    top_key: &str,
-    obj_key: &str,
-    nested_key: &str,
-) -> Option<Uuid> {
-    parse_uuid_field(data, top_key).or_else(|| {
-        let nested = parse_embedded_json(data, obj_key)?;
-        parse_uuid_field(&nested, nested_key)
-    })
+fn parse_nested_uuid(data: &Value, obj_key: &str, nested_key: &str) -> Option<Uuid> {
+    let nested = parse_embedded_json(data, obj_key)?;
+    parse_uuid_field(&nested, nested_key)
 }
 
-/// Extracts the target `channel_id` from a Pusher v7 post/channel event payload, falling back to
-/// `data.post.channel_id` (including double-encoded JSON strings).
+/// Extracts the target `channel_id` from a Pusher v7 post or channel event payload.
+///
+/// Checks top-level `data.channel_id` and falls back to nested or double-encoded
+/// `data.post.channel_id`, `data.channel.id`, and `data.channelMember.channel_id`.
 #[must_use]
 pub fn extract_event_channel_id(data: &Value) -> Option<Uuid> {
-    extract_nested_uuid(data, "channel_id", "post", "channel_id")
+    parse_uuid_field(data, "channel_id")
+        .or_else(|| parse_nested_uuid(data, "post", "channel_id"))
+        .or_else(|| parse_nested_uuid(data, "channel", "id"))
+        .or_else(|| parse_nested_uuid(data, "channelMember", "channel_id"))
 }
 
 /// Extracts the target `user_id` from a Pusher v7 user/status event payload, supporting both
 /// top-level `data.user_id` and nested/double-encoded `data.user.id` objects.
 #[must_use]
 pub fn extract_event_user_id(data: &Value) -> Option<Uuid> {
-    extract_nested_uuid(data, "user_id", "user", "id")
+    parse_uuid_field(data, "user_id").or_else(|| parse_nested_uuid(data, "user", "id"))
 }
 
 #[cfg(test)]
@@ -550,6 +548,56 @@ mod tests {
             "post": { "channel_id": ch, "message": 42 }
         });
         assert!(extract_ephemeral_post(&invalid_message, fallback_now).is_none());
+    }
+
+    #[test]
+    fn extracts_event_channel_id_from_top_level_post_channel_and_member_payloads() {
+        let ch = Uuid::from_u128(55);
+        assert_eq!(
+            extract_event_channel_id(&json!({ "channel_id": ch })),
+            Some(ch)
+        );
+        assert_eq!(
+            extract_event_channel_id(&json!({ "post": { "channel_id": ch } })),
+            Some(ch)
+        );
+        assert_eq!(
+            extract_event_channel_id(&json!({
+                "post": json!({ "channel_id": ch }).to_string()
+            })),
+            Some(ch)
+        );
+        assert_eq!(
+            extract_event_channel_id(&json!({ "channel": { "id": ch, "name": "ops" } })),
+            Some(ch)
+        );
+        assert_eq!(
+            extract_event_channel_id(&json!({
+                "channel": json!({ "id": ch, "name": "ops" }).to_string()
+            })),
+            Some(ch)
+        );
+        assert_eq!(
+            extract_event_channel_id(&json!({
+                "channelMember": { "channel_id": ch, "roles": "channel_user" }
+            })),
+            Some(ch)
+        );
+        assert_eq!(
+            extract_event_channel_id(&json!({
+                "channelMember": json!({ "channel_id": ch, "roles": "channel_user" }).to_string()
+            })),
+            Some(ch)
+        );
+        assert_eq!(
+            extract_event_channel_id(&json!({ "channel": "{bad" })),
+            None
+        );
+        assert_eq!(
+            extract_event_channel_id(&json!({ "channelMember": "{bad" })),
+            None
+        );
+        assert_eq!(extract_event_channel_id(&json!({})), None);
     }
 
     #[test]
