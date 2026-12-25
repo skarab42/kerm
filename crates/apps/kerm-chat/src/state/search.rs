@@ -89,6 +89,12 @@ impl AppState {
     /// Resolves a display target (`#channel`, `🔒 private`, `@dm`) for `channel_id`.
     #[must_use]
     pub(crate) fn channel_display_target(&self, channel_id: Uuid) -> String {
+        if let Some(ch) = self.preview_channel.as_ref().filter(|c| c.id == channel_id) {
+            return format!(
+                "#{}",
+                kerm_chat_core::channel_lifecycle::channel_display_name(ch)
+            );
+        }
         lookup::channel_display_target(&self.channel_entries, &self.channels, channel_id)
     }
 

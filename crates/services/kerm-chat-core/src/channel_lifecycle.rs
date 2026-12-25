@@ -8,7 +8,7 @@ mod validation;
 
 pub use self::{
     browse::{
-        BrowseChannelFilter, BrowseChannelRow, filter_browsed_channels,
+        BrowseChannelFilter, BrowseChannelRow, channel_display_name, filter_browsed_channels,
         filtered_unjoined_public_channels, is_lifecycle_manageable_channel,
         toggled_channel_privacy,
     },

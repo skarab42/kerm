@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::{ChannelCatalog, apply_channel_catalog, decode_custom_status, open_channel_by_id};
 use crate::{
-    action::{Effect, QueryEffect, WorkspaceAction, notify},
+    action::{Effect, QueryEffect, SessionEffect, WorkspaceAction, notify},
     state::AppState,
 };
 
@@ -108,18 +108,52 @@ fn apply_channels_refresh(
     state.insert_users(snapshot.users);
     state.statuses.extend(snapshot.statuses);
     state.rebuild_sidebar();
-    let mut effects = fallback_if_active_channel_removed(state);
+    let mut effects = promote_joined_preview_channel(state);
+    effects.extend(fallback_if_active_channel_removed(state));
     if let Some(title) = notify::sync_window_title(state) {
         effects.push(title);
     }
     effects
 }
 
+fn promote_joined_preview_channel(state: &mut AppState) -> Vec<Effect> {
+    let Some(preview_id) = state
+        .preview_channel
+        .as_ref()
+        .map(|ch| ch.id)
+        .filter(|&id| state.has_channel_entry(id))
+    else {
+        return Vec::new();
+    };
+    state.preview_channel = None;
+    state.preview_return_channel_id = None;
+    if state.joining_channel_id == Some(preview_id) {
+        state.joining_channel_id = None;
+    }
+    state.suppress_channel_read_receipt = false;
+    state.sync_composer_placeholder();
+    state.sync_composer_focus();
+    if state.active_channel_id == Some(preview_id)
+        && let Some(server) = state.active_server()
+    {
+        return vec![Effect::Session(SessionEffect::WatchChannel {
+            subdomain: server.name.clone(),
+            channel_id: preview_id,
+        })];
+    }
+    Vec::new()
+}
+
 fn fallback_if_active_channel_removed(state: &mut AppState) -> Vec<Effect> {
     let Some(active_id) = state.active_channel_id else {
         return Vec::new();
     };
-    if state.has_channel_entry(active_id) {
+    if state.has_channel_entry(active_id)
+        || state
+            .preview_channel
+            .as_ref()
+            .is_some_and(|ch| ch.id == active_id)
+    {
         return Vec::new();
     }
     state.active_channel_id = None;

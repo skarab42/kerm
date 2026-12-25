@@ -41,6 +41,7 @@ show_more = "Voir plus (+%{count})"
 
 [channel]
 no_unread = "Aucun canal non lu."
+joined_notice = "Canal #%{name} rejoint."
 
 [messages]
 title = "Messages"
@@ -260,6 +261,7 @@ key_direct_focus = "Focus · Écrire · Plan · Horiz."
 key_messages = "Thread · Édit/Supp/Réag/Cop/Sauv/Ép/Rappel"
 key_post_actions = "Aller/Non lu/Lien/ID/Voc·DM·?"
 cmd_join = "Rejoindre un canal de l'espace actif"
+cmd_browse = "Parcourir et découvrir les canaux de l'espace"
 cmd_msg = "Sélecteur d'utilisateurs ou démarrer un DM"
 cmd_msg_me = "DM · action italique · appel kMeet"
 cmd_me = "Envoyer une action en italique"
@@ -304,8 +306,36 @@ close = "Fermer"
 title = "Quick Switcher"
 placeholder = "Filtrer les canaux et DM..."
 empty = "Aucun canal ou DM correspondant."
+loading = "Recherche de canaux..."
 cancel = "Annuler"
 new_dm = "Nouveau DM"
+join_channel = "Rejoindre"
+
+[browse]
+title = "Parcourir les canaux"
+placeholder = "Rechercher des canaux..."
+filter_all = "Tous"
+filter_public = "Publics"
+filter_private = "Privés"
+filter_archived = "Archivés"
+hide_joined = "Masquer rejoints (^H)"
+loading = "Chargement des canaux..."
+empty = "Aucun canal correspondant."
+badge_joined = "Rejoint"
+badge_archived = "Archivé"
+hint_filter = "Filtre"
+action_preview = "Aperçu"
+action_archived = "Archivé"
+action_private = "Privé"
+archived_notice = "Ce canal est archivé."
+private_invite_required = "Les canaux privés nécessitent une invitation."
+
+[preview]
+header_badge = "Aperçu"
+banner_title = "Aperçu de #%{name} — rejoignez pour écrire ou réagir"
+joining_banner = "Connexion à #%{name}…"
+banner_actions = "[Entrée] Rejoindre le canal   [Échap] Fermer l'aperçu"
+read_only_notice = "Mode aperçu en lecture seule — appuyez sur Entrée pour rejoindre."
 
 [dm_picker]
 title = "Nouveau message direct"

@@ -29,9 +29,9 @@ impl AppState {
             .any(|entry| entry.channel.id == channel_id)
     }
 
-    /// Returns the currently active channel entry, even if its sidebar section is collapsed.
+    /// Returns the currently active joined channel entry, even if its sidebar section is collapsed.
     #[must_use]
-    pub(crate) fn active_channel(&self) -> Option<&ChannelEntry> {
+    pub(crate) fn active_channel_entry(&self) -> Option<&ChannelEntry> {
         let id = self.active_channel_id?;
         self.channel_entries.iter().find(|e| e.channel.id == id)
     }

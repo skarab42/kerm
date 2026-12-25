@@ -53,6 +53,8 @@ pub enum UnreadsArg {
 pub enum SlashCommand {
     /// `/join <channel>` — jump to a channel in the active workspace.
     Join(Option<String>),
+    /// `/browse` (alias `/channels`) — open the workspace channel browser modal.
+    Browse,
     /// `/msg [user] [text]` — open the DM user picker or open/create a DM and optionally send `text`.
     Msg {
         /// Optional target username or display query.
@@ -153,6 +155,7 @@ pub fn parse_input(raw: &str) -> ParsedInput {
             let opt_arg = non_empty(args);
             let command = match canonical {
                 "join" => SlashCommand::Join(opt_arg),
+                "browse" => SlashCommand::Browse,
                 "msg" => parse_msg_args(args),
                 "meet" => SlashCommand::Meet(opt_arg),
                 "me" => SlashCommand::Me(opt_arg),
@@ -437,5 +440,27 @@ mod tests {
             ParsedInput::Command(SlashCommand::Mentions)
         );
         assert!(super::is_persistable_command("/mentions"));
+    }
+
+    #[test]
+    fn parses_browse_command_and_alias_and_marks_them_persistable() {
+        assert_eq!(
+            parse_input("/browse"),
+            ParsedInput::Command(SlashCommand::Browse)
+        );
+        assert_eq!(
+            parse_input("  /BROWSE  "),
+            ParsedInput::Command(SlashCommand::Browse)
+        );
+        assert_eq!(
+            parse_input("/channels"),
+            ParsedInput::Command(SlashCommand::Browse)
+        );
+        assert_eq!(
+            parse_input("  /CHANNELS  "),
+            ParsedInput::Command(SlashCommand::Browse)
+        );
+        assert!(super::is_persistable_command("/browse"));
+        assert!(super::is_persistable_command("/channels"));
     }
 }

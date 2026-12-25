@@ -6,11 +6,16 @@ use std::{
 };
 
 use kerm_app::fuzzy::{FuzzyMatcher, FuzzyQuery};
-use kerm_chat_api::models::{channel::ChannelType, user::User};
+use kerm_chat_api::models::{
+    channel::{Channel, ChannelType},
+    user::User,
+};
 use uuid::Uuid;
 
 use super::filtered_switcher_entries;
-use crate::{domain::ChannelEntry, model::dm_peer_id};
+use crate::{
+    channel_lifecycle::filtered_unjoined_public_channels, domain::ChannelEntry, model::dm_peer_id,
+};
 
 /// Resolved candidate row inside the `/msg` DM picker.
 #[derive(Debug, Clone, Copy)]
@@ -21,11 +26,14 @@ pub struct DmCandidate<'a> {
     pub existing_dm_id: Option<Uuid>,
 }
 
-/// Entry displayed in the `Ctrl+K` Quick Switcher (existing channel/DM or new DM user).
+/// Entry displayed in the `Ctrl+K` Quick Switcher (existing channel/DM, unjoined public channel,
+/// or new DM user).
 #[derive(Debug, Clone, Copy)]
 pub enum SwitcherItem<'a> {
     /// Existing sidebar channel or DM.
     Channel(&'a ChannelEntry),
+    /// Non-archived public channel in the workspace that the user has not joined yet.
+    UnjoinedChannel(&'a Channel),
     /// Cached workspace user without an existing sidebar DM.
     NewDm(&'a User),
 }
@@ -91,11 +99,14 @@ pub fn dm_picker_candidates<'a, S: BuildHasher>(
     rank_user_candidates(merged, raw_query, &dm_by_peer)
 }
 
-/// Returns Quick Switcher items: all matching channels/DMs first, followed by matching
-/// cached workspace users who do not yet have an open DM in the sidebar.
+/// Returns Quick Switcher items in deterministic priority order:
+/// 1. Matching joined channels and DMs ([`SwitcherItem::Channel`]),
+/// 2. Matching unjoined non-archived public channels ([`SwitcherItem::UnjoinedChannel`]),
+/// 3. Matching cached workspace users without an existing DM ([`SwitcherItem::NewDm`]).
 #[must_use]
 pub fn filtered_switcher_items<'a, S: BuildHasher>(
     entries: &'a [ChannelEntry],
+    unjoined_channels: &'a [Channel],
     users: &'a HashMap<Uuid, User, S>,
     me_id: Option<Uuid>,
     raw_query: &str,
@@ -104,6 +115,12 @@ pub fn filtered_switcher_items<'a, S: BuildHasher>(
         .into_iter()
         .map(SwitcherItem::Channel)
         .collect();
+    let joined_ids: HashSet<Uuid> = entries.iter().map(|entry| entry.channel.id).collect();
+    items.extend(
+        filtered_unjoined_public_channels(unjoined_channels, &joined_ids, raw_query)
+            .into_iter()
+            .map(SwitcherItem::UnjoinedChannel),
+    );
     let existing_peers: HashSet<Uuid> = dm_map_by_peer(entries, me_id).into_keys().collect();
     let empty_dm_map = HashMap::new();
     let eligible: Vec<&User> = users

@@ -139,7 +139,7 @@ impl AppState {
         if in_thread && let Some(thread) = self.thread.as_deref() {
             author_ids.extend(thread.stream.buffer.posts.iter().map(|post| post.user_id));
         }
-        if let Some(entry) = self.active_channel()
+        if let Some(entry) = self.active_channel_entry()
             && entry.channel.kind == ChannelType::Direct
             && let Some(peer_id) = dm_peer_id(&entry.channel.name, self.me.as_ref().map(|m| m.id))
         {

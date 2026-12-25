@@ -7,6 +7,7 @@ mod bootstrap;
 mod category_tasks;
 #[cfg(test)]
 mod category_tests;
+mod channel_lifecycle_tasks;
 mod config_effects;
 mod context;
 mod dm_tasks;

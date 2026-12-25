@@ -60,6 +60,8 @@ pub(super) struct RuntimeContext {
     pub(super) pin_tasks: SerializedWriteQueue<PinTaskKey>,
     pub(super) category_tasks: SerializedWriteQueue<CategoryTaskKey>,
     pub(super) mention_search_task: Option<JoinHandle<()>>,
+    pub(super) browse_channels_task: Option<JoinHandle<()>>,
+    pub(super) switcher_channels_task: Option<JoinHandle<()>>,
     #[cfg(test)]
     pub(super) fake_io: bool,
 }
@@ -109,6 +111,8 @@ impl RuntimeContext {
             pin_tasks: SerializedWriteQueue::new(),
             category_tasks: SerializedWriteQueue::new(),
             mention_search_task: None,
+            browse_channels_task: None,
+            switcher_channels_task: None,
             #[cfg(test)]
             fake_io: true,
         }
@@ -128,6 +132,12 @@ impl RuntimeContext {
         self.thread_refresh = RefreshCoalescer::default();
         self.threads_list_refresh = RefreshCoalescer::default();
         if let Some(handle) = self.mention_search_task.take() {
+            handle.abort();
+        }
+        if let Some(handle) = self.browse_channels_task.take() {
+            handle.abort();
+        }
+        if let Some(handle) = self.switcher_channels_task.take() {
             handle.abort();
         }
     }

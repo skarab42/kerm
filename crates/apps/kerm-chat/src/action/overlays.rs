@@ -11,8 +11,9 @@ use kerm_tui::{
 
 pub(super) use self::list_nav::{ListModalNav, dispatch_list_modal_nav};
 use super::{
-    Effect, PostEffect,
+    Effect, PostEffect, QueryEffect,
     broadcast_confirm::handle_broadcast_confirm_key,
+    browse_channels::{dismiss_overlay_with_cancel, handle_browse_channels_key},
     category_crud::{handle_category_delete_confirm_key, handle_category_input_key},
     category_manage::{confirm_move_channel_picker, move_channel_picker},
     category_ops::{
@@ -40,7 +41,9 @@ use super::{
 };
 pub(super) use super::{
     preset_pickers::{confirm_preset_picker, move_keymap_picker, move_theme_picker},
-    switcher::{confirm_switcher_selection, move_switcher_selection},
+    switcher::{
+        confirm_switcher_selection, move_switcher_selection, trigger_switcher_query_search,
+    },
 };
 use crate::{
     keymap::ChatModalAction,
@@ -77,6 +80,7 @@ pub(super) fn apply_filterable_picker_outcome(
 /// Dispatches keyboard input for a filterable modal (`QuickSwitcher` / `ReactionPicker`) whose
 /// query change simply resets `selected = 0`.
 fn handle_simple_filterable_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let is_switcher = matches!(state.overlay, Overlay::QuickSwitcher(_));
     let (query, selected, confirm, move_sel): (_, _, PickerConfirmFn, PickerMoveFn) =
         match &mut state.overlay {
             Overlay::QuickSwitcher(sw) => (
@@ -94,9 +98,17 @@ fn handle_simple_filterable_picker_key(state: &mut AppState, key: KeyEvent) -> V
             _ => return Vec::new(),
         };
     let action = kerm_tui::handle_filterable_picker_key(&mut state.keymap.common, query, key);
+    if action == ListPickerAction::Cancel && is_switcher {
+        state.dismiss_overlay();
+        return vec![Effect::Query(QueryEffect::CancelSwitcherChannelSearch)];
+    }
     if action == ListPickerAction::QueryChanged {
         *selected = 0;
-        return Vec::new();
+        return if is_switcher {
+            trigger_switcher_query_search(state)
+        } else {
+            Vec::new()
+        };
     }
     apply_filterable_picker_outcome(state, action, confirm, move_sel, |_| Vec::new())
 }
@@ -106,14 +118,15 @@ pub(super) fn handle_overlay_key(
     key: KeyEvent,
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
-    if handle_overlay_global_dismiss(state, common_outcome) {
-        return Vec::new();
+    if let Some(effects) = handle_overlay_global_dismiss(state, common_outcome) {
+        return effects;
     }
     match state.overlay {
         Overlay::Help => handle_help_modal_key(state, key),
         Overlay::QuickSwitcher(_) | Overlay::ReactionPicker(_) => {
             handle_simple_filterable_picker_key(state, key)
         }
+        Overlay::BrowseChannels(_) => handle_browse_channels_key(state, key),
         Overlay::ThemePicker(_) => handle_theme_picker_key(state, key, common_outcome),
         Overlay::KeymapPicker(_) => handle_keymap_picker_key(state, key, common_outcome),
         Overlay::StatusPicker(_) => handle_status_picker_key(state, key, common_outcome),
@@ -182,20 +195,20 @@ fn handle_secondary_overlay_key(
 fn handle_overlay_global_dismiss(
     state: &mut AppState,
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
-) -> bool {
+) -> Option<Vec<Effect>> {
     match common_outcome {
-        DispatchOutcome::Pending(_) => true,
+        DispatchOutcome::Pending(_) => Some(Vec::new()),
         DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => {
             if state.keymap.pending_prefix().is_some() {
                 state.keymap.reset_pending();
+                Some(Vec::new())
             } else if matches!(state.overlay, Overlay::Search(_)) {
-                return false;
+                None
             } else {
-                state.dismiss_overlay();
+                Some(dismiss_overlay_with_cancel(state))
             }
-            true
         }
-        DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => false,
+        DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => None,
     }
 }
 

@@ -1,6 +1,6 @@
 //! Modal overlay, picker, confirmation, and media preview state types.
 
-use kerm_chat_api::models::user::PresenceState;
+use kerm_chat_api::models::{channel::Channel, user::PresenceState};
 pub(crate) use kerm_tui::{
     KeymapPickerState, NotifySettingsState, ThemePickerState, UpdateModalState, WhatsNewModalState,
 };
@@ -43,6 +43,7 @@ pub(crate) enum Overlay {
     None,
     Help,
     QuickSwitcher(QuickSwitcherState),
+    BrowseChannels(Box<super::BrowseChannelsModalState>),
     ThemePicker(ThemePickerState),
     KeymapPicker(KeymapPickerState),
     StatusPicker(StatusPickerState),
@@ -108,6 +109,9 @@ pub(crate) const fn clamp_list_index(selected: &mut usize, len: usize) {
 pub(crate) struct QuickSwitcherState {
     pub(crate) query: String,
     pub(crate) selected: usize,
+    pub(crate) unjoined_channels: Vec<Channel>,
+    pub(crate) loading_unjoined: bool,
+    pub(crate) search_gen: u64,
 }
 
 impl super::AppState {
@@ -143,6 +147,12 @@ impl super::AppState {
         }
         if matches!(previous, Overlay::DmPicker(_)) {
             self.next_dm_search_request_id();
+        }
+        if matches!(previous, Overlay::BrowseChannels(_)) {
+            self.next_browse_channels_gen();
+        }
+        if matches!(previous, Overlay::QuickSwitcher(_)) {
+            self.next_switcher_channels_gen();
         }
         self.keymap.reset_pending();
         self.sync_composer_focus();

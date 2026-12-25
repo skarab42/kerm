@@ -15,6 +15,13 @@ pub const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "",
     },
     CommandDef {
+        name: "browse",
+        aliases: &["channels"],
+        usage: "/browse",
+        takes_arg: false,
+        description_key: "",
+    },
+    CommandDef {
         name: "msg",
         aliases: &[],
         usage: "/msg [user] [text]",

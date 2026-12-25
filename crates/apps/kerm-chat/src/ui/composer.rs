@@ -208,7 +208,9 @@ pub(super) fn render_typing_line(frame: &mut Frame<'_>, area: Rect, activity: &s
 
 /// Computes active slash-command or inline `@mention`/`:emoji:` completions for the current frame.
 pub(super) fn active_completions(state: &AppState) -> Vec<SlashCompletion> {
-    if !state.is_composer_focused() || state.completion_visibility != CompletionVisibility::Visible
+    if state.is_previewing_channel()
+        || !state.is_composer_focused()
+        || state.completion_visibility != CompletionVisibility::Visible
     {
         return Vec::new();
     }

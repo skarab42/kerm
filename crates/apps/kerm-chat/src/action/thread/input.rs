@@ -7,6 +7,7 @@ use super::maybe_prefetch_older_thread_posts;
 use crate::{
     action::{
         Effect,
+        channel_preview::{guard_preview_mutation, is_preview_blocked_message_action},
         drafts::close_thread_with_draft_sync,
         focus::focus_pane,
         jump::jump_to_selected_permalink,
@@ -83,6 +84,13 @@ pub(in crate::action) fn handle_thread_messages_key(
         ChatMessagesAction::SearchLocal => open_search_modal(state, None),
         ChatMessagesAction::OpenHelp => {
             state.open_overlay(Overlay::Help);
+            Vec::new()
+        }
+        other
+            if state.is_thread_previewing()
+                && is_preview_blocked_message_action(other)
+                && guard_preview_mutation(state) =>
+        {
             Vec::new()
         }
         other => handle_thread_post_action(state, other),

@@ -1,6 +1,6 @@
 //! Composer keyboard handling: slash completion, history navigation, editing, and typing.
 
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_core::typing::TypingScope;
 use kerm_tui::{ComposerContext, ComposerStyle, DispatchOutcome, is_bare_printable_char};
 use uuid::Uuid;
@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::{
     Effect, PostEffect, SessionEffect,
     attach::clipboard_read_effect,
+    channel_preview::{guard_preview_mutation, join_previewed_channel},
     composer_submit::submit_composer,
     drafts::{sync_channel_draft, sync_thread_draft},
     mention_search::{cancel_mention_search_effect, sync_mention_search_effect},
@@ -18,11 +19,28 @@ use crate::{
 };
 
 pub(super) fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    if state.is_previewing_channel() {
+        return handle_preview_composer_key(state, key);
+    }
     match state.keymap.composer.dispatch(key) {
         DispatchOutcome::Matched(action) => handle_composer_action(state, action, key),
         DispatchOutcome::Pending(_) => Vec::new(),
         DispatchOutcome::Unmatched => handle_composer_fallback_key(state, key),
     }
+}
+
+pub(super) fn handle_preview_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    if matches!(
+        state.keymap.composer.dispatch(key),
+        DispatchOutcome::Matched(ChatComposerAction::Send)
+    ) || (key.code == KeyCode::Enter && key.modifiers == KeyModifiers::NONE)
+    {
+        return join_previewed_channel(state);
+    }
+    if is_bare_printable_char(key) {
+        guard_preview_mutation(state);
+    }
+    Vec::new()
 }
 
 fn handle_composer_action(

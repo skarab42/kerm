@@ -1,6 +1,7 @@
 //! Channel header rendering with topic truncation and scroll-position badge.
 
-use kerm_chat_api::models::channel::ChannelType;
+use kerm_chat_api::models::channel::{Channel, ChannelType};
+use kerm_chat_core::channel_lifecycle::channel_display_name;
 use kerm_tui::{Theme, format_inline_text, render_horizontal_divider};
 use ratatui::{
     Frame,
@@ -12,7 +13,10 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::sidebar::truncate_to_width;
-use crate::state::{AppState, ChannelEntry, FocusPane, Overlay, channel_kind_glyph};
+use crate::{
+    format::sanitize_terminal_text,
+    state::{AppState, ChannelEntry, FocusPane, Overlay, channel_kind_glyph},
+};
 
 /// Renders the clean channel header + thin bottom rule into `area`.
 pub(super) fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -37,7 +41,17 @@ fn build_header_line(state: &AppState, focused: bool, width: usize) -> Line<'sta
         .fg(title_color)
         .add_modifier(Modifier::BOLD);
 
-    let Some(entry) = state.active_channel() else {
+    let (mut spans, channel) = if let Some(entry) = state.active_channel_entry() {
+        (
+            build_channel_title_spans(state, entry, title_style, &state.theme),
+            &entry.channel,
+        )
+    } else if let Some(preview) = state.preview_channel.as_ref() {
+        (
+            build_preview_title_spans(preview, title_style, &state.theme),
+            preview,
+        )
+    } else {
         return Line::from(Span::styled(
             format!("  {}", t!("messages.title")),
             title_style,
@@ -46,11 +60,9 @@ fn build_header_line(state: &AppState, focused: bool, width: usize) -> Line<'sta
 
     let scroll_badge = build_scroll_badge(state);
     let badge_w = scroll_badge.as_ref().map_or(0, |s| s.width() + 3);
-
-    let mut spans = build_channel_title_spans(state, entry, title_style, &state.theme);
     let left_w: usize = spans.iter().map(Span::width).sum();
 
-    if let Some(topic) = extract_channel_topic(entry) {
+    if let Some(topic) = extract_channel_topic(channel) {
         let topic_budget = width.saturating_sub(left_w + badge_w + 3);
         if topic_budget >= 4 {
             let trimmed = truncate_to_width(&topic, topic_budget);
@@ -70,6 +82,22 @@ fn build_header_line(state: &AppState, focused: bool, width: usize) -> Line<'sta
         }
     }
     Line::from(spans)
+}
+
+fn build_preview_title_spans(
+    channel: &Channel,
+    title_style: Style,
+    theme: &Theme,
+) -> Vec<Span<'static>> {
+    let label = sanitize_terminal_text(channel_display_name(channel));
+    let glyph = channel_kind_glyph(channel.kind);
+    let badge = format!(" {} ", t!("preview.header_badge"));
+    vec![
+        Span::raw("  "),
+        Span::styled(format!("{glyph} {label}"), title_style),
+        Span::raw("  "),
+        Span::styled(badge, theme.badge_style(theme.accent_secondary)),
+    ]
 }
 
 fn build_scroll_badge(state: &AppState) -> Option<Span<'static>> {
@@ -109,13 +137,67 @@ fn build_channel_title_spans(
     spans
 }
 
-fn extract_channel_topic(entry: &ChannelEntry) -> Option<String> {
-    entry
-        .channel
+fn extract_channel_topic(channel: &Channel) -> Option<String> {
+    channel
         .header
         .as_deref()
-        .or(entry.channel.purpose.as_deref())
+        .or(channel.purpose.as_deref())
         .map(format_inline_text)
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
+}
+
+/// Renders the frameless left-accent (`┃`) Join banner replacing the composer in Public Channel
+/// Preview Mode.
+pub(super) fn render_preview_banner(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    focused: bool,
+) {
+    let Some(channel) = state.preview_channel.as_ref() else {
+        return;
+    };
+    let theme = &state.theme;
+    let accent_color = if focused {
+        theme.accent
+    } else {
+        theme.border_inactive
+    };
+    let bar = Span::styled(
+        " ┃ ",
+        Style::default()
+            .fg(accent_color)
+            .add_modifier(Modifier::BOLD),
+    );
+    let safe_name = sanitize_terminal_text(channel_display_name(channel));
+    let budget = usize::from(area.width).saturating_sub(4);
+
+    let line1_text = if state.joining_channel_id == Some(channel.id) {
+        let spinner = super::spinner_glyph(state.spinner_frame);
+        format!(
+            "{spinner} {}",
+            t!("preview.joining_banner", name = safe_name.as_str())
+        )
+    } else {
+        t!("preview.banner_title", name = safe_name.as_str()).into_owned()
+    };
+    let line1 = Line::from(vec![
+        bar.clone(),
+        Span::styled(
+            truncate_to_width(&line1_text, budget),
+            Style::default().fg(theme.text).add_modifier(Modifier::BOLD),
+        ),
+    ]);
+
+    let hint = t!("preview.banner_actions").into_owned();
+    let line2 = Line::from(vec![
+        bar,
+        Span::styled(
+            truncate_to_width(&hint, budget),
+            Style::default().fg(theme.accent_secondary),
+        ),
+    ]);
+
+    frame.render_widget(Paragraph::new(vec![line1, line2]), area);
 }

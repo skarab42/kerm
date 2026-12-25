@@ -3,6 +3,9 @@
 mod broadcast_confirm;
 #[cfg(test)]
 mod broadcast_confirm_tests;
+mod browse_channels;
+#[cfg(test)]
+mod browse_channels_tests;
 mod category_crud;
 #[cfg(test)]
 mod category_crud_tests;
@@ -219,7 +222,12 @@ fn render_threads_workspace(
 }
 
 fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let composer_height = kerm_tui::composer_height(&state.composer);
+    let previewing = state.is_previewing_channel();
+    let composer_height = if previewing {
+        2
+    } else {
+        kerm_tui::composer_height(&state.composer)
+    };
 
     // Fixed-height transient slot (sections[2]) prevents message stream jumping when
     // typing indicators, toasts, or slash completions appear and disappear.
@@ -230,7 +238,7 @@ fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
             Constraint::Min(6),                  // author-grouped message stream
             Constraint::Length(1),               // fixed transient slot (typing)
             Constraint::Length(1),               // thin rule above composer
-            Constraint::Length(composer_height), // open composer
+            Constraint::Length(composer_height), // open composer or preview banner
         ])
         .split(area);
 
@@ -241,8 +249,13 @@ fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     composer::render_transient_overlays(frame, sections[1], sections[2], state, &completions);
 
     let composer_focused = state.is_composer_focused();
-    composer::render_composer_divider(frame, sections[3], state, false, composer_focused);
-    composer::render_composer(frame, sections[4], state, &completions);
+    if previewing {
+        render_horizontal_divider(frame, sections[3], &state.theme, composer_focused);
+        messages_header::render_preview_banner(frame, sections[4], state, composer_focused);
+    } else {
+        composer::render_composer_divider(frame, sections[3], state, false, composer_focused);
+        composer::render_composer(frame, sections[4], state, &completions);
+    }
 }
 
 fn record_chat_regions(state: &AppState, messages: Rect, composer: Rect) {

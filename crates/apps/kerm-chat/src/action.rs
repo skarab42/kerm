@@ -4,6 +4,9 @@ mod attach;
 mod broadcast_confirm;
 #[cfg(test)]
 mod broadcast_confirm_tests;
+mod browse_channels;
+#[cfg(test)]
+pub(crate) mod browse_channels_tests;
 pub(crate) mod category_crud;
 #[cfg(test)]
 mod category_crud_tests;
@@ -16,6 +19,7 @@ mod category_ops_tests;
 mod channel_notify;
 #[cfg(test)]
 mod channel_notify_tests;
+mod channel_preview;
 mod commands;
 mod composer_input;
 mod composer_submit;
@@ -118,6 +122,7 @@ mod workspace;
 
 pub(crate) use self::{
     broadcast_confirm::format_broadcast_mentions,
+    channel_preview::ChannelLifecycleAction,
     drafts::{DraftClearPolicy, DraftDeleteFailure, flush_active_drafts},
     effects::{
         Effect, MediaEffect, PostEffect, QueryEffect, SendAttachmentsParams, SessionEffect,
@@ -158,6 +163,7 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::Media(action) => media::reduce_media(state, action),
         Action::Search(action) => search::reduce_search(state, action),
         Action::Dm(action) => dm::reduce_dm(state, action),
+        Action::ChannelLifecycle(a) => channel_preview::reduce_channel_lifecycle(state, a),
         Action::MentionSearch(action) => mention_search::reduce_mention_search(state, action),
         Action::Meet(action) => meet::reduce_meet(state, action),
         Action::Scheduled(action) => scheduled::reduce_scheduled(state, action),

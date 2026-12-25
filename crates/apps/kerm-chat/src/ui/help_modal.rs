@@ -16,7 +16,7 @@ use crate::{
 const HELP_CMD_OVERRIDES: &[(&str, &str, Option<&str>)] = &[
     (
         "join",
-        "/join | /ws | /fav | /category | /unreads",
+        "/join|/browse|/ws|/fav|/category|/unreads",
         Some("help_modal.cmd_join_ws"),
     ),
     ("msg", "/msg | /me | /meet", Some("help_modal.cmd_msg_me")),
@@ -288,7 +288,9 @@ fn help_command_rows() -> Vec<(String, String)> {
         .filter(|spec| {
             !matches!(
                 spec.name,
-                "ws" | "me"
+                "browse"
+                    | "ws"
+                    | "me"
                     | "meet"
                     | "unmute"
                     | "fav"

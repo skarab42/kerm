@@ -155,6 +155,7 @@ fn navigate_channel_to_post(
     }
 
     let mut effects = flush_active_drafts(state);
+    let jumping_within_preview = prepare_preview_for_jump(state, channel_id);
     let selection = state.select_channel_by_id(channel_id);
     effects.extend(super::mute::category_collapse_effects(
         state,
@@ -167,20 +168,15 @@ fn navigate_channel_to_post(
     let subdomain = server.name.clone();
     let generation = state.workspace_generation;
 
-    state.set_active_channel_and_sync_filter(channel_id);
-    state.reset_active_channel_state();
-    state.capture_unread_divider(channel_id);
-    state.load_status = LoadStatus::LoadingMessages;
-    state.clear_banner();
-    state.sync_composer_placeholder();
-    state.restore_channel_draft(channel_id);
-    state.pending_jump_post_id = Some(target_post_id);
+    reset_channel_for_jump(state, channel_id, target_post_id, jumping_within_preview);
     let request_id = state.next_posts_request_id();
 
-    effects.push(Effect::Session(SessionEffect::WatchChannel {
-        subdomain: subdomain.clone(),
-        channel_id,
-    }));
+    if !jumping_within_preview {
+        effects.push(Effect::Session(SessionEffect::WatchChannel {
+            subdomain: subdomain.clone(),
+            channel_id,
+        }));
+    }
     effects.push(Effect::Query(QueryEffect::LoadChannelPosts(
         PostLoadParams {
             generation,
@@ -192,6 +188,40 @@ fn navigate_channel_to_post(
         },
     )));
     effects
+}
+
+fn prepare_preview_for_jump(state: &mut AppState, channel_id: Uuid) -> bool {
+    let within = state
+        .preview_channel
+        .as_ref()
+        .is_some_and(|ch| ch.id == channel_id);
+    if !within {
+        state.preview_channel = None;
+        state.preview_return_channel_id = None;
+    }
+    within
+}
+
+fn reset_channel_for_jump(
+    state: &mut AppState,
+    channel_id: Uuid,
+    target_post_id: Uuid,
+    jumping_within_preview: bool,
+) {
+    state.set_active_channel_and_sync_filter(channel_id);
+    state.reset_active_channel_state();
+    if jumping_within_preview {
+        state.suppress_channel_read_receipt = true;
+    } else {
+        state.capture_unread_divider(channel_id);
+    }
+    state.load_status = LoadStatus::LoadingMessages;
+    state.clear_banner();
+    state.sync_composer_placeholder();
+    if !jumping_within_preview {
+        state.restore_channel_draft(channel_id);
+    }
+    state.pending_jump_post_id = Some(target_post_id);
 }
 
 fn select_loaded_channel_post(

@@ -31,10 +31,9 @@ pub(super) fn render_status_strip(frame: &mut Frame<'_>, area: Rect, state: &App
         || t!("app.name").into_owned(),
         |s| sanitize_terminal_text(&s.display_name),
     );
-    let channel = state.active_channel().map_or_else(
-        || "—".to_owned(),
-        |c| sanitize_terminal_text(&c.display_target()),
-    );
+    let channel = state
+        .active_channel_display_target()
+        .map_or_else(|| "—".to_owned(), |target| sanitize_terminal_text(&target));
     let target = truncate_to_width(&format!("{workspace} / {channel}"), target_budget);
 
     let mut spans = vec![

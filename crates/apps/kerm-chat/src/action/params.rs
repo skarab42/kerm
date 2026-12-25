@@ -5,6 +5,7 @@ use kerm_chat_core::{domain::ThreadsFilter, drafts::DraftClearPolicy};
 use uuid::Uuid;
 
 mod category;
+mod channel_lifecycle;
 mod command;
 mod dm;
 mod post_actions;
@@ -17,6 +18,7 @@ pub(crate) use self::{
         CategoryUpdateOrigin, CategoryUpdateParams, CreateCategoryParams, DeleteCategoryParams,
         MarkChannelsReadParams, SetShowUnreadSectionParams,
     },
+    channel_lifecycle::{BrowseChannelsParams, SwitcherChannelsParams},
     command::ExecuteCommandParams,
     dm::{CreateDirectChannelParams, SearchMentionUsersParams, SearchUsersParams},
     post_actions::{

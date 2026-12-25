@@ -1495,7 +1495,7 @@ fn workspace_generation_fences_stale_refreshes_and_zero_channel_workspace_resets
             }),
         }),
     );
-    assert!(state.channels.is_empty());
+    assert_eq!(state.channels, []);
     Ok(())
 }
 
@@ -3500,6 +3500,7 @@ fn single_line_inputs_handle_alt_del_and_reject_alt_or_control_chars()
     state.overlay = Overlay::QuickSwitcher(crate::state::QuickSwitcherState {
         query: "dev ops team".to_owned(),
         selected: 2,
+        ..crate::state::QuickSwitcherState::default()
     });
     send_alt_del_and_guarded_chars(&mut state);
     assert!(matches!(

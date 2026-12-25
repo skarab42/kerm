@@ -1,6 +1,7 @@
 //! Cross-platform mouse hit-testing for pane focus, channel selection, scrolling, and modals.
 
 mod overlay;
+mod overlay_chrome;
 
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_tui::hit_list_row;
@@ -79,7 +80,33 @@ fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
     }
     if regions.sidebar.contains(pos) {
         set_focus(state, FocusPane::Sidebar);
-    } else if regions.messages.contains(pos) {
+        return Vec::new();
+    }
+    if regions.composer.contains(pos) || regions.thread_composer.contains(pos) {
+        let is_main = regions.composer.contains(pos);
+        let pane = if is_main {
+            FocusPane::Composer
+        } else {
+            FocusPane::ThreadComposer
+        };
+        set_focus(state, pane);
+        let previewing = if is_main {
+            state.is_previewing_channel()
+        } else {
+            state.is_thread_previewing()
+        };
+        return if previewing {
+            super::channel_preview::join_previewed_channel(state)
+        } else {
+            Vec::new()
+        };
+    }
+    handle_stream_pane_click(state, &regions, pos);
+    Vec::new()
+}
+
+fn handle_stream_pane_click(state: &mut AppState, regions: &LayoutRegions, pos: Position) {
+    if regions.messages.contains(pos) {
         set_focus(state, FocusPane::Messages);
         if regions.messages_stream.contains(pos) {
             handle_stream_click(
@@ -89,10 +116,6 @@ fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
                 regions.stream_top_line,
             );
         }
-    } else if regions.composer.contains(pos) {
-        set_focus(state, FocusPane::Composer);
-    } else if regions.thread_composer.contains(pos) {
-        set_focus(state, FocusPane::ThreadComposer);
     } else if regions.thread_area.contains(pos) {
         set_focus(state, FocusPane::ThreadMessages);
         if regions.thread_stream.contains(pos)
@@ -106,7 +129,6 @@ fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
             );
         }
     }
-    Vec::new()
 }
 
 fn handle_threads_view_click(

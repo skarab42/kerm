@@ -41,6 +41,7 @@ show_more = "Show more (+%{count})"
 
 [channel]
 no_unread = "No unread channels."
+joined_notice = "Joined #%{name}."
 
 [messages]
 title = "Messages"
@@ -260,6 +261,7 @@ key_direct_focus = "Focus · Write · Sched · Pan"
 key_messages = "Thread · Edit/Del/React/Copy/Save/Pin/Remind"
 key_post_actions = "Jump/Unread/Link/ID/Voc·DM·Help"
 cmd_join = "Jump to a channel in the active workspace"
+cmd_browse = "Browse and discover workspace channels"
 cmd_msg = "Open user picker or start/open a DM [text]"
 cmd_msg_me = "DM · italic action · kMeet call"
 cmd_me = "Send an italic action message"
@@ -304,8 +306,36 @@ close = "Close"
 title = "Quick Switcher"
 placeholder = "Filter channels and DMs..."
 empty = "No matching channel or DM."
+loading = "Searching channels..."
 cancel = "Cancel"
 new_dm = "New DM"
+join_channel = "Join"
+
+[browse]
+title = "Browse Channels"
+placeholder = "Search channels..."
+filter_all = "All"
+filter_public = "Public"
+filter_private = "Private"
+filter_archived = "Archived"
+hide_joined = "Hide joined (^H)"
+loading = "Loading channels..."
+empty = "No matching channels."
+badge_joined = "Joined"
+badge_archived = "Archived"
+hint_filter = "Filter"
+action_preview = "Preview"
+action_archived = "Archived"
+action_private = "Private"
+archived_notice = "This channel is archived."
+private_invite_required = "Private channels require an invitation to join."
+
+[preview]
+header_badge = "Preview"
+banner_title = "Previewing #%{name} — join to send messages or react"
+joining_banner = "Joining #%{name}…"
+banner_actions = "[Enter] Join channel   [Esc] Close preview"
+read_only_notice = "Preview mode is read-only — press Enter to join this channel."
 
 [dm_picker]
 title = "New Direct Message"

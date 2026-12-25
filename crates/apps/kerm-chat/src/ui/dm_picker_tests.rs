@@ -129,7 +129,7 @@ fn quick_switcher_renders_new_dm_badge_at_80x24_and_120x36() -> Result<(), std::
     let mut state = sample_state();
     state.open_overlay(Overlay::QuickSwitcher(QuickSwitcherState {
         query: "bob".to_owned(),
-        selected: 0,
+        ..QuickSwitcherState::default()
     }));
     for (w, h) in [(80, 24), (120, 36)] {
         let rendered = render_checked_modal(&state, w, h)?;
@@ -179,7 +179,7 @@ fn self_dm_renders_localized_suffix_in_sidebar_header_switcher_and_dm_picker()
 
     state.open_overlay(Overlay::QuickSwitcher(QuickSwitcherState {
         query: "me".to_owned(),
-        selected: 0,
+        ..QuickSwitcherState::default()
     }));
     let sw = render_checked_modal(&state, 80, 24)?;
     assert!(sw.contains("(you)"), "missing (you) in switcher");

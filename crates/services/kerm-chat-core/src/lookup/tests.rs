@@ -130,7 +130,7 @@ fn self_dm_appears_as_new_dm_in_switcher_until_existing_channel_present()
     let mut cached = HashMap::new();
     cached.insert(me_id, me_user);
 
-    let switcher_new = filtered_switcher_items(&[], &cached, Some(me_id), "alice_me");
+    let switcher_new = filtered_switcher_items(&[], &[], &cached, Some(me_id), "alice_me");
     assert!(matches!(
         switcher_new.as_slice(),
         [SwitcherItem::NewDm(u)] if u.id == me_id
@@ -143,11 +143,53 @@ fn self_dm_appears_as_new_dm_in_switcher_until_existing_channel_present()
         existing_dm_for_user(&entries, Some(me_id), me_id),
         Some(entries[0].channel.id)
     );
-    let switcher_existing = filtered_switcher_items(&entries, &cached, Some(me_id), "alice_me");
+    let switcher_existing =
+        filtered_switcher_items(&entries, &[], &cached, Some(me_id), "alice_me");
     assert!(matches!(
         switcher_existing.as_slice(),
         [SwitcherItem::Channel(e)] if e.channel.id == entries[0].channel.id
     ));
+    Ok(())
+}
+
+#[test]
+fn filtered_switcher_items_ranks_joined_then_unjoined_public_then_new_dm()
+-> Result<(), serde_json::Error> {
+    let me_id = Uuid::from_u128(1);
+    let bob_id = Uuid::from_u128(2);
+    let bob: User = serde_json::from_value(json!({
+        "id": bob_id,
+        "username": "ops_bob",
+        "delete_at": 0,
+    }))?;
+    let mut cached = HashMap::new();
+    cached.insert(bob_id, bob);
+
+    let joined_entry = make_entry(10, "ops-core", "Ops Core");
+    let entries = [joined_entry.clone()];
+
+    let mut unjoined_public = make_entry(11, "ops-public", "Ops Public").channel;
+    unjoined_public.kind = ChannelType::Public;
+    let mut unjoined_private = make_entry(12, "ops-secret", "Ops Secret").channel;
+    unjoined_private.kind = ChannelType::Private;
+    let mut unjoined_archived = make_entry(13, "ops-old", "Ops Old").channel;
+    unjoined_archived.kind = ChannelType::Public;
+    unjoined_archived.delete_at = 1_700_000_000_000;
+
+    let remote_channels = [
+        joined_entry.channel.clone(),
+        unjoined_public.clone(),
+        unjoined_private,
+        unjoined_archived,
+    ];
+
+    let items = filtered_switcher_items(&entries, &remote_channels, &cached, Some(me_id), "ops");
+    assert_eq!(items.len(), 3);
+    assert!(
+        matches!(items[0], SwitcherItem::Channel(e) if e.channel.id == joined_entry.channel.id)
+    );
+    assert!(matches!(items[1], SwitcherItem::UnjoinedChannel(c) if c.id == unjoined_public.id));
+    assert!(matches!(items[2], SwitcherItem::NewDm(u) if u.id == bob_id));
     Ok(())
 }
 

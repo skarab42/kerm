@@ -2,7 +2,10 @@
 
 use kerm_chat_api::{
     BearerToken, Subdomain,
-    models::user::{CustomStatus, PresenceState},
+    models::{
+        channel::Channel,
+        user::{CustomStatus, PresenceState},
+    },
 };
 use kerm_chat_core::{attachments::PendingAttachment, config::NotificationConfig};
 use kerm_chat_rt::WorkspaceSubscription;
@@ -14,17 +17,18 @@ use super::{
     drafts::DraftClearPolicy,
     meet::MeetEffect,
     params::{
-        CategoriesUpdateParams, CategoryOrderUpdateParams, CategoryUpdateParams,
-        ChannelNotifyPropsParams, CopyKind, CreateCategoryParams, CreateDirectChannelParams,
-        CreateScheduledPostParams, DeleteCategoryParams, DeleteDraftParams, DeleteReminderParams,
-        DeleteScheduledPostParams, DownloadAttachmentParams, ExecuteCommandParams,
-        FlaggedPostsParams, LoadPinnedPostsParams, LoadRemindersParams, MarkAllReadParams,
-        MarkChannelsReadParams, MarkPostUnreadParams, MarkThreadReadParams, MarkThreadUnreadParams,
-        NewerPostsParams, OlderPostsParams, PostLoadParams, ReactionParams,
-        SearchMentionUsersParams, SearchPostsParams, SearchUsersParams, SendScheduledNowParams,
-        SetPostFlaggedParams, SetPostPinnedParams, SetPostReminderParams,
-        SetShowUnreadSectionParams, SetThreadFollowingParams, ThreadLoadParams, ThreadReplyParams,
-        ThreadsListLoadParams, UpdateScheduledPostParams, UpsertDraftParams,
+        BrowseChannelsParams, CategoriesUpdateParams, CategoryOrderUpdateParams,
+        CategoryUpdateParams, ChannelNotifyPropsParams, CopyKind, CreateCategoryParams,
+        CreateDirectChannelParams, CreateScheduledPostParams, DeleteCategoryParams,
+        DeleteDraftParams, DeleteReminderParams, DeleteScheduledPostParams,
+        DownloadAttachmentParams, ExecuteCommandParams, FlaggedPostsParams, LoadPinnedPostsParams,
+        LoadRemindersParams, MarkAllReadParams, MarkChannelsReadParams, MarkPostUnreadParams,
+        MarkThreadReadParams, MarkThreadUnreadParams, NewerPostsParams, OlderPostsParams,
+        PostLoadParams, ReactionParams, SearchMentionUsersParams, SearchPostsParams,
+        SearchUsersParams, SendScheduledNowParams, SetPostFlaggedParams, SetPostPinnedParams,
+        SetPostReminderParams, SetShowUnreadSectionParams, SetThreadFollowingParams,
+        SwitcherChannelsParams, ThreadLoadParams, ThreadReplyParams, ThreadsListLoadParams,
+        UpdateScheduledPostParams, UpsertDraftParams,
     },
     types::ClipboardTarget,
 };
@@ -91,6 +95,13 @@ pub(crate) enum SessionEffect {
     SwitchWorkspace {
         subdomain: Subdomain,
         request_id: u64,
+    },
+    JoinChannel {
+        generation: u64,
+        subdomain: Subdomain,
+        channel: Box<Channel>,
+        user_id: Uuid,
+        open_after_join: bool,
     },
     SaveWorkspacePreference(Subdomain),
     SaveTheme(String),
@@ -213,6 +224,10 @@ pub(crate) enum QueryEffect {
     SearchMentionUsers(SearchMentionUsersParams),
     CancelMentionSearch,
     CreateDirectChannel(CreateDirectChannelParams),
+    BrowseChannels(BrowseChannelsParams),
+    CancelBrowseChannels,
+    LoadSwitcherPublicChannels(SwitcherChannelsParams),
+    CancelSwitcherChannelSearch,
 }
 
 /// Post, thread, reaction, and read-receipt mutation effects.

@@ -60,7 +60,7 @@ pub(super) fn render_filterable_modal_shell(
     }
 }
 
-fn render_filter_input(
+pub(super) fn render_filter_input(
     frame: &mut Frame<'_>,
     area: Rect,
     query: &str,
@@ -99,6 +99,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::None => {}
         Overlay::Help => super::help_modal::render(frame, area, state),
         Overlay::QuickSwitcher(sw) => super::switcher::render(frame, area, state, sw),
+        Overlay::BrowseChannels(m) => super::browse_channels::render(frame, area, state, m),
         Overlay::ThemePicker(_) | Overlay::KeymapPicker(_) => {
             render_named_picker_overlay(frame, area, state);
         }

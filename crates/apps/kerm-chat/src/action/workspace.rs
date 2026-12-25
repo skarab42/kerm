@@ -185,6 +185,9 @@ fn decode_custom_status(me: &kerm_chat_api::models::user::CurrentUser) -> Option
 
 fn reset_workspace_channel_state(state: &mut AppState) {
     state.active_channel_id = None;
+    state.preview_channel = None;
+    state.preview_return_channel_id = None;
+    state.joining_channel_id = None;
     state.main_view = MainView::Channel;
     if matches!(state.focus, FocusPane::ThreadsList | FocusPane::DraftsList) {
         state.focus = FocusPane::Composer;
@@ -219,7 +222,10 @@ fn reset_workspace_channel_state(state: &mut AppState) {
 }
 
 pub(super) fn maybe_emit_read_receipt(state: &mut AppState) -> Vec<Effect> {
-    if !state.terminal_focused || state.main_view != MainView::Channel {
+    if !state.terminal_focused
+        || state.main_view != MainView::Channel
+        || state.is_previewing_channel()
+    {
         return Vec::new();
     }
     let Some((channel_id, post_id)) = state.take_pending_read_receipt() else {
@@ -295,6 +301,8 @@ fn open_channel(state: &mut AppState, channel_id: Uuid) -> Vec<Effect> {
 }
 
 fn activate_channel_view(state: &mut AppState, channel_id: Uuid) {
+    state.preview_channel = None;
+    state.preview_return_channel_id = None;
     state.main_view = MainView::Channel;
     if matches!(state.focus, FocusPane::ThreadsList | FocusPane::DraftsList) {
         state.focus = FocusPane::Composer;

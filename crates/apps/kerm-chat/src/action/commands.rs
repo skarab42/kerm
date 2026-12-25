@@ -45,6 +45,7 @@ fn execute_domain_command(
 ) -> Vec<Effect> {
     match cmd {
         DomainSlashCommand::Join(arg) => cmd_join(state, target, arg),
+        DomainSlashCommand::Browse => super::browse_channels::open_browse_channels(state),
         DomainSlashCommand::Msg { target: who, text } => cmd_msg(state, who.as_deref(), text),
         DomainSlashCommand::Meet(arg) => cmd_meet(state, target, arg.as_deref()),
         DomainSlashCommand::Me(arg) => cmd_me(state, target, arg),

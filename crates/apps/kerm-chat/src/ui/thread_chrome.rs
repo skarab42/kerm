@@ -85,10 +85,9 @@ fn record_thread_close_btn(state: &AppState, header_row: Rect, hint: &str) {
 fn build_header_title(state: &AppState, thread: &ThreadState, is_narrow: bool) -> String {
     let thread_word = t!("thread.title");
     if is_narrow {
-        let ch = state.active_channel().map_or_else(
-            || "#".to_owned(),
-            |entry| sanitize_terminal_text(&entry.display_target()),
-        );
+        let ch = state
+            .active_channel_display_target()
+            .map_or_else(|| "#".to_owned(), |target| sanitize_terminal_text(&target));
         format!("← {ch} / {thread_word}")
     } else {
         let count = thread.reply_count();

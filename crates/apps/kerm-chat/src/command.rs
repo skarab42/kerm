@@ -115,6 +115,7 @@ pub(crate) fn command_specs() -> &'static [CommandDef] {
 fn domain_description_key(name: &str) -> &'static str {
     match name {
         "join" => "help_modal.cmd_join",
+        "browse" => "help_modal.cmd_browse",
         "msg" => "help_modal.cmd_msg",
         "meet" => "help_modal.cmd_meet",
         "me" => "help_modal.cmd_me",

@@ -201,11 +201,16 @@ pub const fn toggled_channel_privacy(kind: ChannelType) -> Option<ChannelType> {
     }
 }
 
-fn sort_label(channel: &Channel) -> String {
-    let base = if channel.display_name.trim().is_empty() {
+/// Returns `channel.display_name` when non-blank, falling back to `channel.name`.
+#[must_use]
+pub fn channel_display_name(channel: &Channel) -> &str {
+    if channel.display_name.trim().is_empty() {
         channel.name.as_str()
     } else {
         channel.display_name.as_str()
-    };
-    base.to_lowercase()
+    }
+}
+
+fn sort_label(channel: &Channel) -> String {
+    channel_display_name(channel).to_lowercase()
 }

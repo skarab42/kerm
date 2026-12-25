@@ -45,7 +45,7 @@ pub enum ChannelType {
 }
 
 /// Channel metadata returned by `GET /api/v4/users/me/teams/:teamId/channels`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Channel {
     /// Channel UUID.
     pub id: Uuid,

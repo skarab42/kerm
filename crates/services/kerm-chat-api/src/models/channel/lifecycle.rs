@@ -241,7 +241,7 @@ mod tests {
         assert_eq!(wrapped_channels[0].id, ch_id);
 
         let null_wrapped: SearchChannelsResponse = serde_json::from_str(r#"{"channels":null}"#)?;
-        assert!(null_wrapped.into_channels().is_empty());
+        assert_eq!(null_wrapped.into_channels(), []);
         Ok(())
     }
 }
