@@ -874,12 +874,8 @@ fn custom_common_global_dismiss_closes_all_overlays_and_reverts_theme_preview() 
         Overlay::NotifySettings(crate::state::NotifySettingsState::open(0)),
         Overlay::ChannelNotify(Box::new(sample_channel_notify_state())),
         Overlay::DmPicker(Box::new(crate::state::DmPickerState {
-            query: String::new(),
-            selected: 0,
-            loading: false,
             request_id: 1,
-            results: Vec::new(),
-            pending_message: None,
+            ..crate::state::DmPickerState::default()
         })),
         Overlay::ReactionPicker(crate::state::ReactionPickerState {
             post_id: Uuid::from_u128(3),

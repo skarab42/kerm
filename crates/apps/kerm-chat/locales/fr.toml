@@ -422,11 +422,20 @@ header_too_long = "L'en-tête du canal ne peut pas dépasser %{max} caractères.
 closed_notice = "Conversation %{name} fermée."
 
 [dm_picker]
-title = "Nouveau message direct"
-placeholder = "Rechercher par nom ou @pseudo..."
+title = "Message direct / de groupe"
+title_count = "Message direct / de groupe (%{count}/%{max})"
+placeholder = "Rechercher utilisateurs ou groupes..."
 loading = "Recherche d'utilisateurs..."
 empty = "Aucun utilisateur correspondant."
+nav = "Nav"
 open = "Ouvrir DM"
+open_item = "Ouvrir"
+select = "Sélectionner"
+toggle = "Basculer"
+create_gm = "Créer groupe (%{count})"
+group_tag = "Groupe"
+limit_reached = "Maximum %{max} autres utilisateurs dans un groupe."
+self_not_allowed_gm = "Tu es déjà inclus dans les messages de groupe."
 
 [theme_picker]
 title = "Thème"

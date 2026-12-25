@@ -16,7 +16,7 @@ use super::{
 };
 use crate::state::{AppState, BannerKind, DmPickerState, FocusPane, Overlay, QuickSwitcherState};
 
-fn key(code: KeyCode) -> Action {
+pub(super) fn key(code: KeyCode) -> Action {
     Action::Key(KeyEvent::new(code, KeyModifiers::NONE))
 }
 
@@ -27,7 +27,7 @@ fn type_and_enter(state: &mut AppState, text: &str) -> Vec<Effect> {
     reduce(state, key(KeyCode::Enter))
 }
 
-fn make_user(id: u128, username: &str, nick: Option<&str>, delete_at: u64) -> User {
+pub(super) fn make_user(id: u128, username: &str, nick: Option<&str>, delete_at: u64) -> User {
     User {
         id: Uuid::from_u128(id),
         user_id: None,
@@ -41,7 +41,7 @@ fn make_user(id: u128, username: &str, nick: Option<&str>, delete_at: u64) -> Us
     }
 }
 
-fn make_channel(id: u128, kind: ChannelType, name: &str, display_name: &str) -> Channel {
+pub(super) fn make_channel(id: u128, kind: ChannelType, name: &str, display_name: &str) -> Channel {
     Channel {
         id: Uuid::from_u128(id),
         team_id: Some(Uuid::from_u128(1)),
@@ -59,7 +59,7 @@ fn make_channel(id: u128, kind: ChannelType, name: &str, display_name: &str) -> 
     }
 }
 
-fn setup_state() -> (AppState, Uuid, Uuid) {
+pub(super) fn setup_state() -> (AppState, Uuid, Uuid) {
     let mut state = AppState::new(ThemePreset::Charm);
     let team_id = Uuid::from_u128(1);
     let me_id = Uuid::from_u128(10);
@@ -467,15 +467,13 @@ fn dm_picker_failed_clears_loading_and_mouse_scroll_moves_selection() {
     let (mut state, _me_id, _dm_alice) = setup_state();
     let req_id = state.next_dm_search_request_id();
     state.open_overlay(Overlay::DmPicker(Box::new(DmPickerState {
-        query: String::new(),
-        selected: 0,
         loading: true,
         request_id: req_id,
         results: vec![
             make_user(12, "bob", Some("Bob"), 0),
             make_user(13, "carol", Some("Carol"), 0),
         ],
-        pending_message: None,
+        ..DmPickerState::default()
     })));
 
     let generation = state.workspace_generation;
@@ -516,41 +514,43 @@ fn dm_picker_failed_clears_loading_and_mouse_scroll_moves_selection() {
     assert_eq!(state.overlay, Overlay::None);
 }
 
+fn assert_has_user_search_for_team(effects: &[Effect], effective_team: Uuid) {
+    assert!(effects.iter().any(|e| matches!(
+        e,
+        Effect::Query(QueryEffect::SearchUsers(SearchUsersParams { team_id, .. }))
+            if *team_id == effective_team
+    )));
+}
+
 #[test]
 fn dm_effects_use_server_effective_team_id_when_different_from_server_id() {
     let (mut state, me_id, _dm_alice) = setup_state();
-    let server_id = Uuid::from_u128(1);
     let effective_team = Uuid::from_u128(999);
     state.servers = vec![
         serde_json::from_value::<Server>(serde_json::json!({
-            "id": server_id,
-            "team_id": effective_team,
-            "name": "acme",
-            "display_name": "Acme"
+            "id": Uuid::from_u128(1), "team_id": effective_team, "name": "acme", "display_name": "Acme"
         }))
         .unwrap_or_else(|e| unreachable!("{e}")),
     ];
 
-    let list_eff = type_and_enter(&mut state, "/msg");
-    assert!(list_eff.iter().any(|e| matches!(
+    assert!(type_and_enter(&mut state, "/msg").iter().any(|e| matches!(
         e,
         Effect::Query(QueryEffect::ListTeamUsers { team_id, .. }) if *team_id == effective_team
     )));
 
     let picker_search = reduce(&mut state, key(KeyCode::Char('z')));
-    assert!(matches!(
-        &picker_search[..],
-        [Effect::Query(QueryEffect::SearchUsers(SearchUsersParams { team_id, .. }))]
-            if *team_id == effective_team
-    ));
+    assert_has_user_search_for_team(&picker_search, effective_team);
+    assert!(
+        picker_search
+            .iter()
+            .any(|e| matches!(e, Effect::Query(QueryEffect::SearchGroupChannels(_))))
+    );
 
     state.dismiss_overlay();
-    let direct_search = type_and_enter(&mut state, "/msg unknown_user");
-    assert!(direct_search.iter().any(|e| matches!(
-        e,
-        Effect::Query(QueryEffect::SearchUsers(SearchUsersParams { team_id, .. }))
-            if *team_id == effective_team
-    )));
+    assert_has_user_search_for_team(
+        &type_and_enter(&mut state, "/msg unknown_user"),
+        effective_team,
+    );
 
     let dm = make_channel(
         205,
@@ -658,11 +658,10 @@ fn confirm_dm_picker_is_noop_when_candidates_are_empty() {
     let (mut state, _me_id, _dm_alice) = setup_state();
     state.open_overlay(Overlay::DmPicker(Box::new(DmPickerState {
         query: "zzz_none".to_owned(),
-        selected: 0,
         loading: true,
         request_id: 5,
-        results: Vec::new(),
         pending_message: Some("keep me".to_owned()),
+        ..DmPickerState::default()
     })));
 
     let effects = reduce(&mut state, key(KeyCode::Enter));

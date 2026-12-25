@@ -45,6 +45,8 @@ mod focus;
 #[cfg(test)]
 mod focus_tests;
 #[cfg(test)]
+mod gm_picker_tests;
+#[cfg(test)]
 mod inline_complete_tests;
 mod input;
 mod jump;

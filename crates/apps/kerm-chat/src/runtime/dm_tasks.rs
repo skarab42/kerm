@@ -4,15 +4,16 @@ use std::time::Duration;
 
 use kerm_chat_api::ChatClient;
 use kerm_chat_core::loader::{
-    LoadError, create_direct_channel, list_team_users, search_users, set_conversation_visibility,
+    LoadError, create_direct_channel, create_group_channel, list_team_users, search_group_channels,
+    search_users, set_conversation_visibility,
 };
 
 use super::{RuntimeContext, load_error_to_action_with, send_action, unauthorized_action};
 use crate::action::{
     Action, DmAction, MentionSearchAction, QueryEffect,
     params::{
-        CreateDirectChannelParams, SearchMentionUsersParams, SearchUsersParams,
-        SetConversationVisibilityParams,
+        CreateDirectChannelParams, CreateGroupChannelParams, SearchGroupChannelsParams,
+        SearchMentionUsersParams, SearchUsersParams, SetConversationVisibilityParams,
     },
 };
 
@@ -102,8 +103,16 @@ async fn execute_dm_query(
             Some(p.request_id),
             run_search_users(api, p).await,
         ),
+        QueryEffect::SearchGroupChannels(p) => (
+            p.generation,
+            Some(p.request_id),
+            run_search_group_channels(api, p).await,
+        ),
         QueryEffect::CreateDirectChannel(p) => {
             (p.generation, None, run_create_direct_channel(api, p).await)
+        }
+        QueryEffect::CreateGroupChannel(p) => {
+            (p.generation, None, run_create_group_channel(api, p).await)
         }
         _ => return None,
     };
@@ -133,6 +142,30 @@ async fn run_create_direct_channel(
 ) -> Result<DmAction, LoadError> {
     let channel = create_direct_channel(api, &p.subdomain, p.my_user_id, p.target_user_id).await?;
     Ok(DmAction::DirectChannelCreated {
+        generation: p.generation,
+        channel: Box::new(channel),
+        pending_message: p.pending_message,
+    })
+}
+
+async fn run_search_group_channels(
+    api: &ChatClient,
+    p: SearchGroupChannelsParams,
+) -> Result<DmAction, LoadError> {
+    let channels = search_group_channels(api, &p.subdomain, &p.term).await?;
+    Ok(DmAction::GroupChannelsSearched {
+        generation: p.generation,
+        request_id: p.request_id,
+        channels,
+    })
+}
+
+async fn run_create_group_channel(
+    api: &ChatClient,
+    p: CreateGroupChannelParams,
+) -> Result<DmAction, LoadError> {
+    let channel = create_group_channel(api, &p.subdomain, &p.user_ids).await?;
+    Ok(DmAction::GroupChannelCreated {
         generation: p.generation,
         channel: Box::new(channel),
         pending_message: p.pending_message,

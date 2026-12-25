@@ -422,11 +422,20 @@ header_too_long = "Channel header must be at most %{max} characters."
 closed_notice = "Closed conversation %{name}."
 
 [dm_picker]
-title = "New Direct Message"
-placeholder = "Search users by name or @username..."
+title = "Direct / Group Message"
+title_count = "Direct / Group Message (%{count}/%{max})"
+placeholder = "Search users or group messages..."
 loading = "Searching users..."
 empty = "No matching user."
+nav = "Nav"
 open = "Open DM"
+open_item = "Open"
+select = "Select"
+toggle = "Toggle"
+create_gm = "Create GM (%{count})"
+group_tag = "Group"
+limit_reached = "Maximum %{max} other users in a group message."
+self_not_allowed_gm = "You are already included in group messages."
 
 [theme_picker]
 title = "Theme"

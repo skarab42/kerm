@@ -13,11 +13,13 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{
-    CUSTOM_STATUS_MAX_CHARS, SavedPostLookupContext, StatusCommandArg, SwitcherItem,
-    apply_pinned_post_edit, channel_display_target, dm_picker_candidates, existing_dm_for_user,
-    existing_dm_in_channels, filtered_saved_posts, filtered_servers, filtered_switcher_entries,
-    filtered_switcher_items, find_channel_by_query, find_channel_or_dm, find_exact_cached_user,
-    ordered_pinned_posts, parse_status_command_arg, remove_pinned_post,
+    CUSTOM_STATUS_MAX_CHARS, DmPickerItem, DmPickerLookupContext, SavedPostLookupContext,
+    StatusCommandArg, SwitcherItem, ToggleGmPeerOutcome, apply_pinned_post_edit,
+    build_gm_participant_ids, channel_display_target, dm_picker_candidates, dm_picker_items,
+    existing_dm_for_user, existing_dm_in_channels, filtered_saved_posts, filtered_servers,
+    filtered_switcher_entries, filtered_switcher_items, find_channel_by_query, find_channel_or_dm,
+    find_exact_cached_user, ordered_pinned_posts, parse_status_command_arg, remove_pinned_post,
+    toggle_gm_peer,
 };
 use crate::domain::ChannelEntry;
 
@@ -643,4 +645,121 @@ fn existing_dm_in_channels_matches_peer_and_self_dm_only() {
         None
     );
     assert_eq!(existing_dm_in_channels(&channels, None, alice_id), None);
+}
+
+#[test]
+fn toggle_gm_peer_enforces_add_remove_self_and_max_limit() {
+    let me_id = Uuid::from_u128(1);
+    let mut selected = Vec::new();
+
+    assert_eq!(
+        toggle_gm_peer(&mut selected, me_id, Some(me_id)),
+        ToggleGmPeerOutcome::SelfNotAllowed
+    );
+    assert_eq!(selected, Vec::<Uuid>::new());
+
+    for idx in 2..=8_u128 {
+        assert_eq!(
+            toggle_gm_peer(&mut selected, Uuid::from_u128(idx), Some(me_id)),
+            ToggleGmPeerOutcome::Added
+        );
+    }
+    assert_eq!(selected.len(), crate::model::MAX_GM_PEERS);
+
+    let eighth = Uuid::from_u128(9);
+    assert_eq!(
+        toggle_gm_peer(&mut selected, eighth, Some(me_id)),
+        ToggleGmPeerOutcome::LimitReached
+    );
+    assert_eq!(selected.len(), crate::model::MAX_GM_PEERS);
+
+    let third = Uuid::from_u128(4);
+    assert_eq!(
+        toggle_gm_peer(&mut selected, third, Some(me_id)),
+        ToggleGmPeerOutcome::Removed
+    );
+    assert_eq!(selected.len(), crate::model::MAX_GM_PEERS - 1);
+    assert!(!selected.contains(&third));
+
+    assert_eq!(
+        toggle_gm_peer(&mut selected, eighth, Some(me_id)),
+        ToggleGmPeerOutcome::Added
+    );
+    assert_eq!(selected.len(), crate::model::MAX_GM_PEERS);
+}
+
+#[test]
+fn build_gm_participant_ids_prepends_me_and_deduplicates_preserving_order() {
+    let me = Uuid::from_u128(1);
+    let a = Uuid::from_u128(2);
+    let b = Uuid::from_u128(3);
+    let c = Uuid::from_u128(4);
+
+    assert_eq!(
+        build_gm_participant_ids(me, &[a, me, b, a, c, b]),
+        vec![me, a, b, c]
+    );
+}
+
+fn make_gm_channel(
+    id: u128,
+    name: &str,
+    display: &str,
+    last_post_at: u64,
+    delete_at: u64,
+) -> Channel {
+    let mut ch = make_entry(id, name, display).channel;
+    ch.kind = ChannelType::Group;
+    ch.last_post_at = last_post_at;
+    ch.delete_at = delete_at;
+    ch
+}
+
+#[test]
+fn dm_picker_items_merges_dedups_ranks_and_gates_group_messages() -> Result<(), serde_json::Error> {
+    let alice: User =
+        serde_json::from_value(json!({ "id": Uuid::from_u128(2), "username": "alice" }))?;
+    let cached = HashMap::from([(alice.id, alice)]);
+    let gm_recent = make_gm_channel(20, "gm-recent", "alice, bob", 500, 0);
+    let gm_older = make_gm_channel(21, "gm-older", "alice, carol", 100, 0);
+    let gm_archived = make_gm_channel(22, "gm-archived", "alice, dave", 900, 1_700_000_000_000);
+    let gm_remote_only = make_gm_channel(23, "gm-remote", "alice, eve", 300, 0);
+    let public_ch = make_entry(24, "alice-public", "alice public").channel;
+
+    let remote_groups = [gm_recent.clone(), gm_remote_only];
+    let local_channels = [gm_recent, gm_older, gm_archived, public_ch];
+    let ctx = DmPickerLookupContext {
+        remote_users: &[],
+        cached_users: &cached,
+        entries: &[],
+        remote_groups: &remote_groups,
+        local_channels: &local_channels,
+        me_id: Some(Uuid::from_u128(1)),
+    };
+
+    let gm_ids: Vec<Uuid> = dm_picker_items(&ctx, "", true)
+        .into_iter()
+        .filter_map(|item| match item {
+            DmPickerItem::GroupMessage(ch) => Some(ch.id),
+            DmPickerItem::User(_) => None,
+        })
+        .collect();
+    assert_eq!(
+        gm_ids,
+        vec![
+            Uuid::from_u128(20),
+            Uuid::from_u128(23),
+            Uuid::from_u128(21)
+        ]
+    );
+    assert!(matches!(
+        dm_picker_items(&ctx, "eve", true).as_slice(),
+        [DmPickerItem::GroupMessage(ch)] if ch.id == Uuid::from_u128(23)
+    ));
+    assert!(
+        dm_picker_items(&ctx, "", false)
+            .iter()
+            .all(|item| matches!(item, DmPickerItem::User(_)))
+    );
+    Ok(())
 }

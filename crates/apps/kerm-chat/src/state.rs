@@ -74,7 +74,7 @@ pub(crate) use self::{
         CreateChannelField, CreateChannelModalState,
     },
     channel_notify::ChannelNotifyState,
-    dm_picker::{DmCandidate, DmPickerState, SwitcherItem},
+    dm_picker::{DmCandidate, DmPickerItem, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey, DraftStore},
     drafts_view::{DraftsTab, DraftsViewState, ScheduledPostEntry, ScheduledStore},
     move_channel::MoveChannelModalState,

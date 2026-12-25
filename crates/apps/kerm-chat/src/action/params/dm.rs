@@ -50,6 +50,32 @@ pub(crate) struct CreateDirectChannelParams {
     pub(crate) pending_message: Option<String>,
 }
 
+/// Parameters for searching group message channels (`POST /api/v4/channels/group/search`).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SearchGroupChannelsParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Request fencing ID.
+    pub(crate) request_id: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Search term.
+    pub(crate) term: String,
+}
+
+/// Parameters for creating or retrieving a group message channel (`POST /api/v4/channels/group`).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct CreateGroupChannelParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Ordered, deduplicated participant user IDs (`[me_id, peers...]`).
+    pub(crate) user_ids: Vec<Uuid>,
+    /// Optional message to send immediately once the GM opens.
+    pub(crate) pending_message: Option<String>,
+}
+
 /// Parameters for updating DM or Group Message sidebar visibility via user preferences.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct SetConversationVisibilityParams {

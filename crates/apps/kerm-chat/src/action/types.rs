@@ -311,6 +311,16 @@ pub(crate) enum DmAction {
         channel: Box<Channel>,
         pending_message: Option<String>,
     },
+    GroupChannelsSearched {
+        generation: u64,
+        request_id: u64,
+        channels: Vec<Channel>,
+    },
+    GroupChannelCreated {
+        generation: u64,
+        channel: Box<Channel>,
+        pending_message: Option<String>,
+    },
     ConversationVisibilityUpdated {
         generation: u64,
         visible: bool,

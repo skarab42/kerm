@@ -70,11 +70,9 @@ fn sample_state() -> AppState {
 fn open_dm_picker(state: &mut AppState, query: &str, loading: bool, request_id: u64) {
     state.open_overlay(Overlay::DmPicker(Box::new(DmPickerState {
         query: query.to_owned(),
-        selected: 0,
         loading,
         request_id,
-        results: Vec::new(),
-        pending_message: None,
+        ..DmPickerState::default()
     })));
 }
 
@@ -234,5 +232,51 @@ fn deactivated_dm_renders_read_only_indicator_in_channel_and_thread_composers()
 
     let thread_screen = render_screen(&state, 120, 36)?;
     assert!(thread_screen.matches("Read-only").count() >= 2);
+    Ok(())
+}
+
+#[test]
+fn dm_picker_renders_group_rows_multi_select_chips_and_limit_notice_at_80x24_and_120x36()
+-> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = sample_state();
+    let (alice_id, bob_id) = (Uuid::from_u128(11), Uuid::from_u128(12));
+    let gm_id = Uuid::from_u128(200);
+    let team_id = Uuid::from_u128(1);
+    let gm_json = format!(
+        r#"{{"id":"{gm_id}","team_id":"{team_id}","type":"G","display_name":"alice, bob","name":"gm-hash","last_post_at":500}}"#
+    );
+    state
+        .channels
+        .push(serde_json::from_str(&gm_json).unwrap_or_else(|e| unreachable!("{e}")));
+    state.rebuild_sidebar();
+
+    // 0-selected: shows users + existing GM row with Group tag.
+    open_dm_picker(&mut state, "", false, 10);
+    for (w, h) in [(80, 24), (120, 36)] {
+        let rendered = render_checked_modal(&state, w, h)?;
+        assert!(
+            rendered.contains("Direct / Group Message"),
+            "title at {w}x{h}"
+        );
+        assert!(rendered.contains("alice, bob"), "GM row at {w}x{h}");
+        assert!(rendered.contains("Group"), "Group tag at {w}x{h}");
+    }
+
+    // 2 selected peers + inline limit notice: chip bar, (2/7) title, Create GM (3) footer, notice.
+    state.open_overlay(Overlay::DmPicker(Box::new(DmPickerState {
+        selected_peers: vec![alice_id, bob_id],
+        limit_notice: Some("Maximum 7 other users in a group message.".to_owned()),
+        ..DmPickerState::default()
+    })));
+    for (w, h) in [(80, 24), (120, 36)] {
+        let rendered = render_checked_modal(&state, w, h)?;
+        assert!(rendered.contains("(2/7)"), "title count at {w}x{h}");
+        assert!(rendered.contains("[× alice]"), "alice chip at {w}x{h}");
+        assert!(rendered.contains("[× bob]"), "bob chip at {w}x{h}");
+        assert!(rendered.contains("✓"), "checked badge at {w}x{h}");
+        assert!(rendered.contains("Create GM (3)"), "GM footer at {w}x{h}");
+        assert!(rendered.contains("Maximum 7"), "limit notice at {w}x{h}");
+    }
     Ok(())
 }
