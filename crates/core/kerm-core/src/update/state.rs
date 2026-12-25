@@ -79,7 +79,7 @@ pub fn load_update_state(path: &Path) -> UpdateState {
         Err(err) if err.kind() == io::ErrorKind::NotFound => return UpdateState::default(),
         Err(err) => {
             warn!(
-                path = %path.display(),
+                filename = %crate::log_filename(path),
                 error = %err,
                 "failed to read update-state.json; using defaults"
             );
@@ -90,7 +90,7 @@ pub fn load_update_state(path: &Path) -> UpdateState {
         Ok(state) => state,
         Err(err) => {
             warn!(
-                path = %path.display(),
+                filename = %crate::log_filename(path),
                 error = %err,
                 "malformed update-state.json; using defaults"
             );
@@ -133,7 +133,7 @@ pub fn take_startup_changelog(
     let changelog = state.take_pending_changelog_for(current_version)?;
     if let Err(err) = save_update_state(state_path, &state) {
         warn!(
-            path = %state_path.display(),
+            filename = %crate::log_filename(state_path),
             error = %err,
             "failed to clear pending_changelog in update-state.json"
         );
@@ -159,7 +159,7 @@ pub fn record_update_check(state_path: &Path, result: &UpdateCheckResult) {
     });
     if let Err(err) = save_update_state(state_path, &state) {
         warn!(
-            path = %state_path.display(),
+            filename = %crate::log_filename(state_path),
             error = %err,
             "failed to persist update check timestamp in update-state.json"
         );
@@ -176,7 +176,7 @@ pub fn stage_pending_changelog(state_path: &Path, release: &ReleaseInfo) {
     });
     if let Err(err) = save_update_state(state_path, &state) {
         warn!(
-            path = %state_path.display(),
+            filename = %crate::log_filename(state_path),
             error = %err,
             "failed to stage pending_changelog in update-state.json"
         );

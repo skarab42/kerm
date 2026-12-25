@@ -208,7 +208,7 @@ pub fn install_update_from_bytes(
     let replace_result = self_replace::self_replace(&tmp_path);
     if let Err(err) = fs::remove_file(&tmp_path) {
         warn!(
-            path = %tmp_path.display(),
+            filename = %crate::log_filename(&tmp_path),
             error = %err,
             "failed to remove temporary staged update binary"
         );

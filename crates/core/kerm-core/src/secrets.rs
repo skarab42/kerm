@@ -336,7 +336,7 @@ impl SecretStore {
             Ok(map) => map.contains_key(svc_key),
             Err(err) => {
                 warn!(
-                    path = %self.paths.env_path().display(),
+                    filename = %crate::log_filename(&self.paths.env_path()),
                     error = %err,
                     "failed to inspect .env while selecting keyring key"
                 );
@@ -353,7 +353,7 @@ impl SecretStore {
     fn cleanup_dotenv_after_keyring_save(&self, key: &str) {
         if let Err(err) = remove_dotenv_keys(&self.paths.env_path(), &[key]) {
             warn!(
-                path = %self.paths.env_path().display(),
+                filename = %crate::log_filename(&self.paths.env_path()),
                 error = %err,
                 "token saved to OS keyring, but failed to clean up stale .env entry"
             );

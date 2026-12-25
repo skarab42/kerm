@@ -67,7 +67,7 @@ pub fn run_cli() -> Result<()> {
         keymap = ?tui_prefs.keymap,
         has_initial_token = initial_token.is_some(),
         has_endpoint_override = endpoints.is_overridden(),
-        log_path = %log_path.display(),
+        log_file = %kerm_core::log_filename(&log_path),
         "starting kerm-chat"
     );
 

@@ -214,7 +214,7 @@ impl KermPaths {
             Ok(table) => table,
             Err(err) => {
                 warn!(
-                    path = %self.config_path().display(),
+                    filename = %crate::log_filename(&self.config_path()),
                     error = %err,
                     "failed to load config.toml; using defaults"
                 );
@@ -267,7 +267,7 @@ impl KermPaths {
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Vec::new(),
             Err(err) => {
                 warn!(
-                    path = %path.display(),
+                    filename = %crate::log_filename(&path),
                     error = %err,
                     "failed to read command history; starting empty"
                 );

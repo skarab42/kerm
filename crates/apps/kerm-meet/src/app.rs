@@ -62,7 +62,7 @@ pub fn run_cli() -> Result<()> {
         has_initial_room = launch.initial_room.is_some(),
         has_endpoint_override = launch.endpoints.is_overridden(),
         from_chat = launch.from_chat,
-        log_path = %log_path.display(),
+        log_file = %kerm_core::log_filename(&log_path),
         "starting kerm-meet"
     );
 

@@ -56,7 +56,7 @@ impl KeymapFile {
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Self::default(),
             Err(err) => {
                 warn!(
-                    path = %path.display(),
+                    filename = %kerm_core::log_filename(path),
                     error = %err,
                     "failed to read custom keymap; using preset defaults"
                 );

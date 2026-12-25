@@ -7,6 +7,17 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
+/// Returns a privacy-safe basename for structured logging (never a full local path).
+///
+/// Falls back to `"<unnamed>"` for empty paths, root paths, or non-UTF-8 filenames.
+#[must_use]
+pub fn log_filename(path: &Path) -> &str {
+    path.file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .filter(|name| !name.is_empty())
+        .unwrap_or("<unnamed>")
+}
+
 /// Restricts directory permissions to owner-only (`0700`) on Unix platforms.
 ///
 /// # Errors
@@ -134,18 +145,53 @@ impl Drop for TempFileGuard<'_> {
             && let Err(err) = std::fs::remove_file(self.path)
             && err.kind() != io::ErrorKind::NotFound
         {
-            tracing::debug!(path = %self.path.display(), error = %err, "failed to clean up temp file");
+            tracing::debug!(
+                filename = %log_filename(self.path),
+                error = %err,
+                "failed to clean up temp file"
+            );
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
+    use std::{io::Write, path::Path};
 
     use super::{
-        open_private_append_file, restrict_dir_permissions, write_file_atomic, write_secret_file,
+        log_filename, open_private_append_file, restrict_dir_permissions, write_file_atomic,
+        write_secret_file,
     };
+
+    #[test]
+    fn log_filename_returns_basename_or_fallback() {
+        assert_eq!(
+            log_filename(Path::new("/home/alice/.config/kerm/config.toml")),
+            "config.toml"
+        );
+        assert_eq!(
+            log_filename(Path::new("/home/alice/.config/kerm/themes/")),
+            "themes"
+        );
+        assert_eq!(log_filename(Path::new("state.json")), "state.json");
+        assert_eq!(log_filename(Path::new("")), "<unnamed>");
+        assert_eq!(log_filename(Path::new("/")), "<unnamed>");
+        assert_eq!(log_filename(Path::new("..")), "<unnamed>");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let non_utf8 = std::ffi::OsStr::from_bytes(b"/tmp/bad-\xff.log");
+            assert_eq!(log_filename(Path::new(non_utf8)), "<unnamed>");
+        }
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStringExt;
+            let non_utf8 = std::ffi::OsString::from_wide(&[0xD800]);
+            assert_eq!(log_filename(Path::new(&non_utf8)), "<unnamed>");
+        }
+    }
 
     #[test]
     fn write_and_append_private_files_and_restrict_dir() -> std::io::Result<()> {

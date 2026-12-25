@@ -183,7 +183,7 @@ fn remove_temp_file(path: &std::path::Path) {
     if let Err(err) = std::fs::remove_file(path)
         && err.kind() != std::io::ErrorKind::NotFound
     {
-        let filename = super::log_filename(path);
+        let filename = kerm_core::log_filename(path);
         tracing::debug!(
             %filename,
             error = %err,
@@ -206,7 +206,7 @@ fn read_and_cleanup_temp_png(
         return Err(ClipboardImageError::Unavailable);
     }
     let bytes = std::fs::read(path).map_err(|err| {
-        let filename = super::log_filename(path);
+        let filename = kerm_core::log_filename(path);
         tracing::debug!(
             %filename,
             error = %err,

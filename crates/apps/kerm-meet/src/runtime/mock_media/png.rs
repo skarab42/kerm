@@ -45,7 +45,11 @@ pub(super) fn load_demo_portraits(dir: &Path) -> BTreeMap<String, RgbaFrame> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(err) => {
-            warn!(path = %dir.display(), error = %err, "cannot read demo video directory");
+            warn!(
+                filename = %kerm_core::log_filename(dir),
+                error = %err,
+                "cannot read demo video directory"
+            );
             return BTreeMap::new();
         }
     };
@@ -54,7 +58,11 @@ pub(super) fn load_demo_portraits(dir: &Path) -> BTreeMap<String, RgbaFrame> {
         let entry = match entry_res {
             Ok(entry) => entry,
             Err(err) => {
-                warn!(path = %dir.display(), error = %err, "skipping unreadable directory entry");
+                warn!(
+                    filename = %kerm_core::log_filename(dir),
+                    error = %err,
+                    "skipping unreadable directory entry"
+                );
                 continue;
             }
         };
@@ -81,7 +89,11 @@ fn load_single_portrait(path: &Path) -> Option<(String, RgbaFrame)> {
     match decode_png_bytes(&bytes) {
         Ok(frame) => Some((stem, frame)),
         Err(err) => {
-            warn!(path = %path.display(), error = %err, "skipping invalid demo portrait PNG");
+            warn!(
+                filename = %kerm_core::log_filename(path),
+                error = %err,
+                "skipping invalid demo portrait PNG"
+            );
             None
         }
     }
@@ -91,18 +103,26 @@ fn read_bounded_png(path: &Path) -> Option<Vec<u8>> {
     let file = match File::open(path) {
         Ok(file) => file,
         Err(err) => {
-            warn!(path = %path.display(), error = %err, "failed to open demo portrait PNG");
+            warn!(
+                filename = %kerm_core::log_filename(path),
+                error = %err,
+                "failed to open demo portrait PNG"
+            );
             return None;
         }
     };
     let mut bytes = Vec::new();
     if let Err(err) = file.take(MAX_DEMO_PNG_BYTES + 1).read_to_end(&mut bytes) {
-        warn!(path = %path.display(), error = %err, "failed to read demo portrait PNG");
+        warn!(
+            filename = %kerm_core::log_filename(path),
+            error = %err,
+            "failed to read demo portrait PNG"
+        );
         return None;
     }
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_DEMO_PNG_BYTES {
         warn!(
-            path = %path.display(),
+            filename = %kerm_core::log_filename(path),
             max_bytes = MAX_DEMO_PNG_BYTES,
             "skipping oversized demo portrait PNG"
         );
