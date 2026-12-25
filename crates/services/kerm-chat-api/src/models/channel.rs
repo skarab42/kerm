@@ -2,6 +2,7 @@
 
 mod category;
 mod lifecycle;
+mod members;
 mod notify_props;
 
 use std::collections::BTreeMap;
@@ -10,7 +11,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-pub(crate) use self::lifecycle::SearchChannelsResponse;
 pub use self::{
     category::{
         BatchUpdatedCategory, CategorySorting, ChannelCategoriesResponse, ChannelCategory,
@@ -20,12 +20,14 @@ pub use self::{
         ConvertGroupMessageRequest, CreateChannelRequest, PatchChannelRequest,
         SearchChannelsRequest, UpdateChannelPrivacyRequest,
     },
+    members::{ChannelGroup, PendingGuestInvite, UpdateSchemeRolesRequest},
     notify_props::{
         ChannelAutoFollowThreads, ChannelIgnoreMentions, ChannelMarkUnread, ChannelNotifyLevel,
         ChannelNotifyProps, ChannelThreadNotify, UpdateChannelNotifyPropsRequest,
     },
 };
-use crate::quirks::{empty_array_or_map, null_or_default, optional_uuid};
+pub(crate) use self::{lifecycle::SearchChannelsResponse, members::ChannelGroupsResponse};
+use crate::quirks::{empty_array_or_map, null_or_default, optional_uuid, php_bool};
 
 /// Mattermost/kChat channel kind (`O`, `P`, `D`, `G`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -121,6 +123,18 @@ pub struct ChannelMember {
     /// Notification properties (handles PHP empty array `[]`).
     #[serde(default, deserialize_with = "empty_array_or_map")]
     pub notify_props: BTreeMap<String, Value>,
+    /// Space-separated Mattermost/kChat role names (e.g. `"channel_user channel_admin"`).
+    #[serde(default, deserialize_with = "null_or_default")]
+    pub roles: String,
+    /// Whether the member has the default channel scheme user role.
+    #[serde(default, deserialize_with = "php_bool")]
+    pub scheme_user: bool,
+    /// Whether the member has the channel scheme admin role.
+    #[serde(default, deserialize_with = "php_bool")]
+    pub scheme_admin: bool,
+    /// Whether the member has the channel scheme guest role.
+    #[serde(default, deserialize_with = "php_bool")]
+    pub scheme_guest: bool,
 }
 
 impl ChannelMember {
@@ -134,6 +148,28 @@ impl ChannelMember {
     #[must_use]
     pub fn parsed_notify_props(&self) -> ChannelNotifyProps {
         ChannelNotifyProps::from_map(&self.notify_props)
+    }
+
+    /// Returns `true` when the member holds channel administrator privileges via `scheme_admin`
+    /// or the `"channel_admin"` role token in `roles`.
+    #[must_use]
+    pub fn is_channel_admin(&self) -> bool {
+        self.scheme_admin
+            || self
+                .roles
+                .split_whitespace()
+                .any(|role| role == "channel_admin")
+    }
+
+    /// Returns `true` when the member is a guest via `scheme_guest` or the `"channel_guest"` /
+    /// `"system_guest"` role tokens in `roles`.
+    #[must_use]
+    pub fn is_guest(&self) -> bool {
+        self.scheme_guest
+            || self
+                .roles
+                .split_whitespace()
+                .any(|role| matches!(role, "channel_guest" | "system_guest"))
     }
 }
 
@@ -221,37 +257,103 @@ pub struct ChannelStats {
     /// Total number of members in the channel.
     #[serde(default, deserialize_with = "null_or_default")]
     pub member_count: u64,
+    /// Number of guest members in the channel.
+    #[serde(default, deserialize_with = "null_or_default")]
+    pub guest_count: u64,
+    /// Number of pinned posts in the channel.
+    #[serde(default, deserialize_with = "null_or_default")]
+    pub pinnedpost_count: u64,
+    /// Number of files shared in the channel.
+    #[serde(default, deserialize_with = "null_or_default")]
+    pub files_count: u64,
 }
 
 #[cfg(test)]
 mod tests {
     use uuid::Uuid;
 
-    use super::ChannelStats;
+    use super::{ChannelMember, ChannelStats};
 
     #[test]
-    fn channel_stats_deserializes_standard_and_nullable_member_count()
-    -> Result<(), serde_json::Error> {
+    fn channel_stats_deserializes_all_counts_and_nullable_defaults() -> Result<(), serde_json::Error>
+    {
         let ch_id = Uuid::from_u128(42);
         let full: ChannelStats = serde_json::from_str(&format!(
-            r#"{{"channel_id":"{ch_id}","member_count":17,"guest_count":2,"pinnedpost_count":1}}"#
+            r#"{{"channel_id":"{ch_id}","member_count":17,"guest_count":2,"pinnedpost_count":3,"files_count":9}}"#
         ))?;
         assert_eq!(
             full,
             ChannelStats {
                 channel_id: ch_id,
                 member_count: 17,
+                guest_count: 2,
+                pinnedpost_count: 3,
+                files_count: 9,
             }
         );
 
         let missing: ChannelStats =
             serde_json::from_str(&format!(r#"{{"channel_id":"{ch_id}"}}"#))?;
-        assert_eq!(missing.member_count, 0);
+        assert_eq!(
+            missing,
+            ChannelStats {
+                channel_id: ch_id,
+                member_count: 0,
+                guest_count: 0,
+                pinnedpost_count: 0,
+                files_count: 0,
+            }
+        );
 
-        let null_count: ChannelStats = serde_json::from_str(&format!(
-            r#"{{"channel_id":"{ch_id}","member_count":null}}"#
+        let null_counts: ChannelStats = serde_json::from_str(&format!(
+            r#"{{"channel_id":"{ch_id}","member_count":null,"guest_count":null,"pinnedpost_count":null,"files_count":null}}"#
         ))?;
-        assert_eq!(null_count.member_count, 0);
+        assert_eq!(null_counts, missing);
+        Ok(())
+    }
+
+    #[test]
+    fn channel_member_deserializes_roles_and_scheme_flags_with_php_quirks()
+    -> Result<(), serde_json::Error> {
+        let ch_id = Uuid::from_u128(1);
+        let user_id = Uuid::from_u128(2);
+
+        let admin_by_scheme: ChannelMember = serde_json::from_str(&format!(
+            r#"{{"channel_id":"{ch_id}","user_id":"{user_id}","roles":null,"scheme_user":1,"scheme_admin":1,"scheme_guest":0}}"#
+        ))?;
+        assert!(admin_by_scheme.scheme_user);
+        assert!(admin_by_scheme.scheme_admin);
+        assert!(!admin_by_scheme.scheme_guest);
+        assert!(admin_by_scheme.is_channel_admin());
+        assert!(!admin_by_scheme.is_guest());
+
+        let admin_by_roles: ChannelMember = serde_json::from_str(&format!(
+            r#"{{"channel_id":"{ch_id}","user_id":"{user_id}","roles":"channel_user channel_admin","scheme_admin":false}}"#
+        ))?;
+        assert!(admin_by_roles.is_channel_admin());
+        assert!(!admin_by_roles.is_guest());
+
+        let guest_by_scheme: ChannelMember = serde_json::from_str(&format!(
+            r#"{{"channel_id":"{ch_id}","user_id":"{user_id}","scheme_guest":1}}"#
+        ))?;
+        assert!(!guest_by_scheme.is_channel_admin());
+        assert!(guest_by_scheme.is_guest());
+
+        let guest_by_roles: ChannelMember = serde_json::from_str(&format!(
+            r#"{{"channel_id":"{ch_id}","user_id":"{user_id}","roles":"channel_guest"}}"#
+        ))?;
+        assert!(guest_by_roles.is_guest());
+
+        let system_guest: ChannelMember = serde_json::from_str(&format!(
+            r#"{{"channel_id":"{ch_id}","user_id":"{user_id}","roles":"system_guest"}}"#
+        ))?;
+        assert!(system_guest.is_guest());
+
+        let regular: ChannelMember = serde_json::from_str(&format!(
+            r#"{{"channel_id":"{ch_id}","user_id":"{user_id}","roles":"channel_user","scheme_user":true,"scheme_admin":null,"scheme_guest":null}}"#
+        ))?;
+        assert!(!regular.is_channel_admin());
+        assert!(!regular.is_guest());
         Ok(())
     }
 }

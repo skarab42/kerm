@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use kerm_chat_api::{Subdomain, models::broadcast::BroadcastAuth};
 use kerm_chat_rt::{
-    EVENT_CHANNEL_RESTORED, EVENT_EPHEMERAL_MESSAGE,
+    EVENT_CHANNEL_GROUP_ADDED, EVENT_CHANNEL_GROUP_REMOVED, EVENT_CHANNEL_RESTORED,
+    EVENT_EPHEMERAL_MESSAGE,
     backoff::ReconnectBackoff,
     event::{EventScope, classify_event_scope, normalize_event_name},
     protocol::{
@@ -87,6 +88,10 @@ fn classifies_kchat_pusher_events_and_ignores_control_frames() {
         ("channel_viewed", Some(EventScope::Channels)),
         (EVENT_CHANNEL_RESTORED, Some(EventScope::Channels)),
         (".channel_restored", Some(EventScope::Channels)),
+        (EVENT_CHANNEL_GROUP_ADDED, Some(EventScope::Channels)),
+        (".Channel_Group_Added", Some(EventScope::Channels)),
+        (EVENT_CHANNEL_GROUP_REMOVED, Some(EventScope::Channels)),
+        (".channel_group_removed", Some(EventScope::Channels)),
         ("emoji_added", Some(EventScope::Channels)),
         ("preference_changed", Some(EventScope::Channels)),
         ("preferences_changed", Some(EventScope::Channels)),
