@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.12](https://github.com/skarab42/kerm/compare/v0.1.11...v0.1.12) - 2026-12-26
+
+### Added
+
+- *(platform)* support Kitty keyboard protocol, Mode 2027, and OSC 9;4 progress bar ([#273](https://github.com/skarab42/kerm/pull/273))
+- *(platform)* support NO_MOTION / REDUCED_MOTION accessibility mode ([#271](https://github.com/skarab42/kerm/pull/271))
+- *(chat)* persist message priority in drafts and scheduled posts ([#266](https://github.com/skarab42/kerm/pull/266))
+- *(chat)* message priority (Important/Urgent), acknowledgements, and persistent notifications ([#264](https://github.com/skarab42/kerm/pull/264))
+- *(chat)* Channel Info & Members panel (Ctrl+Alt+I) ([#258](https://github.com/skarab42/kerm/pull/258))
+- *(chat)* group messages, GM search, hide/close DM/GM, and convert GM to private channel ([#255](https://github.com/skarab42/kerm/pull/255))
+- *(chat)* channel lifecycle — create, browse & public preview mode, edit, archive/unarchive, Public<->Private ([#254](https://github.com/skarab42/kerm/pull/254))
+- *(chat)* advanced search — infinite pagination, File Search, operator autocomplete, and Recent Mentions ([#252](https://github.com/skarab42/kerm/pull/252))
+- *(studio)* add offline mock servers, studio/ media pipeline, and cross-platform xtask studio runner ([#251](https://github.com/skarab42/kerm/pull/251))
+- *(chat)* contextual sidebar help bar and keyboard Actions modal ([#243](https://github.com/skarab42/kerm/pull/243))
+- *(chat)* manage sidebar categories from the TUI (CRUD, reorder, move, favorites, mark read, UNREADS, sort) ([#236](https://github.com/skarab42/kerm/pull/236))
+
+### Fixed
+
+- *(chat)* route clipboard copy by environment (local vs SSH) ([#270](https://github.com/skarab42/kerm/pull/270))
+- *(chat)* resume Tokio clock before loopback HTTP in user_updated batch test ([#269](https://github.com/skarab42/kerm/pull/269))
+- *(chat)* handle real kChat response payload on batch PUT update_channel_categories ([#242](https://github.com/skarab42/kerm/pull/242))
+
+### Other
+
+- *(kerm-app)* promote reduced-motion, current_unix_ms, and CLI update helpers to Layer 1 ([#274](https://github.com/skarab42/kerm/pull/274))
+- *(chat)* share loopback HTTP test harness and Pusher channel-event helpers ([#261](https://github.com/skarab42/kerm/pull/261))
+- *(chat)* headless-core hygiene, bounded text preview, boxed FileInfo, and workspace path-log privacy ([#256](https://github.com/skarab42/kerm/pull/256))
+- *(core)* promote highlight range matching to kerm-app and EndpointOverrides to kerm-chat-core ([#253](https://github.com/skarab42/kerm/pull/253))
+- *(platform)* make LocaleGuard fail-fast on re-entrancy and add nextest timeout ([#238](https://github.com/skarab42/kerm/pull/238))
+
 ## [0.1.11](https://github.com/skarab42/kerm/compare/v0.1.10...v0.1.11) - 2026-12-24
 
 ### Added
