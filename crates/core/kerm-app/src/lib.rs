@@ -71,6 +71,6 @@ pub use theme::{
 };
 pub use update::{
     UpdatePhase, apply_update_check_outcome, apply_update_event, apply_update_install_outcome,
-    format_update_badge,
+    format_cli_update_line, format_update_badge, run_cli_update_printed,
 };
 pub use url::{find_any_url_ranges, find_http_urls, first_http_url, is_http_url};

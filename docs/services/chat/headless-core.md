@@ -64,7 +64,7 @@ Mechanically enforced by `xtask/` (`cargo xtask check` / `cargo xtask boundaries
 | `media` (`RgbaFrame { width, height, rgba }`) | `kerm-app::media` | Shared decoded RGBA8 image/video frame primitive (re-exported by `kerm-tui::graphics`). |
 | `motion` (`reduced_motion`, `resolve_reduced_motion`) | `kerm-app::motion` | Reduced-motion accessibility mode detection (`NO_MOTION` / `REDUCED_MOTION`) and config/env resolution. |
 | `brand` (`BrandIcon` 7×7 pixel matrices & serial codes) | `kerm-app::brand` | Pure pixel data; Ratatui rendering stays in `kerm-tui::components::brand`. |
-| `update` (`UpdatePhase`, `format_update_badge`, `apply_update_event`, `apply_update_check_outcome`, `apply_update_install_outcome`) | `kerm-app::update` | UI-agnostic update state machine (no scroll); `kerm-tui::components::update_modal` wraps it with TUI scroll/rendering. |
+| `update` (`UpdatePhase`, `format_update_badge`, `apply_update_event`, `apply_update_check_outcome`, `apply_update_install_outcome`, `format_cli_update_line`, `run_cli_update_printed`) | `kerm-app::update` | UI-agnostic update state machine (no scroll) and non-interactive `--update` CLI status formatting/printing; `kerm-tui::components::update_modal` wraps `UpdatePhase` with TUI scroll/rendering. |
 | `presets` (`ThemePreset`, `join_preset_names`, `parse_preset_name`, `wrap_index`) | `kerm-app::presets` | `KeymapPreset` (with `clap::ValueEnum`) lives in `kerm-tui::keymap::preset`. |
 | `cli`, `config` (`[tui]`), `terminal`, `graphics`, `keymap` (`keybinds`/`crossterm`), `components/*`, `text_wrap`, Ratatui `theme` adapter | **Stays in `kerm-tui`** | Terminal & CLI primitives. |
 

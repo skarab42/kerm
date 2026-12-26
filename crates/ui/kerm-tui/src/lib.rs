@@ -20,7 +20,6 @@ pub mod text_highlight;
 pub mod text_scroll;
 pub mod text_wrap;
 pub mod theme;
-pub mod update;
 
 pub use cli::{CommonCliArgs, save_if_overridden};
 pub use clipboard::{
@@ -123,7 +122,7 @@ pub use i18n::{
 };
 pub use kerm_app::{
     UiConfigStore, UiPreferences, brand, fuzzy, history, i18n, logging, markdown_scan, motion, os,
-    prefs, presets, url,
+    prefs, presets, update, url,
 };
 pub use keymap::{
     CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction, CommonNavAction,
