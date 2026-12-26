@@ -10,8 +10,9 @@ use super::{
     handle_whats_new_modal_key, render_markdown_body, render_update_modal, render_whats_new_modal,
 };
 use crate::{
-    CommonGlobalAction, CommonKeymap, DispatchOutcome, KeymapFile, KeymapPreset, Theme,
-    ThemePreset, components::modal::tests::render_modal_test, spinner_glyph,
+    CommonGlobalAction, CommonKeymap, DispatchOutcome, KeymapFile, KeymapPreset,
+    STATIC_SPINNER_GLYPH, SpinnerFrame, Theme, ThemePreset,
+    components::modal::tests::render_modal_test, spinner_glyph,
 };
 
 const fn key(code: KeyCode) -> KeyEvent {
@@ -64,7 +65,7 @@ fn long_markdown() -> String {
 
 fn render_update(
     state: &UpdateModalState,
-    spinner: u8,
+    spinner: SpinnerFrame,
     common: &CommonKeymap,
 ) -> Result<(String, UpdateModalLayout, Option<String>), std::convert::Infallible> {
     let theme = Theme::from_preset(ThemePreset::default());
@@ -92,11 +93,16 @@ fn update_modal_renders_spinner_and_status_phases_at_80x24() -> Result<(), std::
     let checking = UpdateModalState::checking();
     assert!(checking.is_busy());
     assert!(!checking.can_install());
-    let (rendered, layout, cancel_slice) = render_update(&checking, 3, &common)?;
-    assert!(rendered.contains(spinner_glyph(3)));
+    let (rendered, layout, cancel_slice) =
+        render_update(&checking, SpinnerFrame::Animated(3), &common)?;
+    assert!(rendered.contains(spinner_glyph(SpinnerFrame::Animated(3))));
     assert!(rendered.contains("Checking for updates..."));
     assert_eq!(cancel_slice.as_deref(), Some("[Esc] Close"));
     assert_eq!(layout.max_scroll, 0);
+
+    let (rendered_static, _, _) = render_update(&checking, SpinnerFrame::Static, &common)?;
+    assert!(rendered_static.contains(STATIC_SPINNER_GLYPH));
+    assert!(rendered_static.contains("Checking for updates..."));
 
     let up_to_date = UpdateModalState {
         phase: UpdateModalPhase::UpToDate {
@@ -105,7 +111,7 @@ fn update_modal_renders_spinner_and_status_phases_at_80x24() -> Result<(), std::
         scroll: 0,
     };
     assert!(!up_to_date.is_busy());
-    let (rendered, _, _) = render_update(&up_to_date, 0, &common)?;
+    let (rendered, _, _) = render_update(&up_to_date, SpinnerFrame::Animated(0), &common)?;
     assert!(rendered.contains("Already up to date"));
     assert!(rendered.contains("v0.1.5"));
 
@@ -116,10 +122,15 @@ fn update_modal_renders_spinner_and_status_phases_at_80x24() -> Result<(), std::
         scroll: 0,
     };
     assert!(installing.is_busy());
-    let (rendered, _, _) = render_update(&installing, 5, &common)?;
-    assert!(rendered.contains(spinner_glyph(5)));
+    let (rendered, _, _) = render_update(&installing, SpinnerFrame::Animated(5), &common)?;
+    assert!(rendered.contains(spinner_glyph(SpinnerFrame::Animated(5))));
     assert!(rendered.contains("Installing update..."));
     assert!(rendered.contains("v0.1.5"));
+
+    let (rendered_static_install, _, _) =
+        render_update(&installing, SpinnerFrame::Static, &common)?;
+    assert!(rendered_static_install.contains(STATIC_SPINNER_GLYPH));
+    assert!(rendered_static_install.contains("Installing update..."));
     Ok(())
 }
 
@@ -134,7 +145,7 @@ fn update_modal_renders_installed_and_error_phases_at_80x24() -> Result<(), std:
         },
         scroll: 0,
     };
-    let (rendered, _, _) = render_update(&installed, 0, &common)?;
+    let (rendered, _, _) = render_update(&installed, SpinnerFrame::Animated(0), &common)?;
     assert!(rendered.contains("Updated to v0.1.5 — restart kerm-chat to apply"));
 
     let errored = UpdateModalState {
@@ -143,7 +154,7 @@ fn update_modal_renders_installed_and_error_phases_at_80x24() -> Result<(), std:
         },
         scroll: 0,
     };
-    let (rendered, _, _) = render_update(&errored, 0, &common)?;
+    let (rendered, _, _) = render_update(&errored, SpinnerFrame::Animated(0), &common)?;
     assert!(rendered.contains("network timeout"));
     Ok(())
 }
@@ -162,7 +173,8 @@ fn update_modal_available_distinguishes_self_updatable_and_managed()
         scroll: 0,
     };
     assert!(self_updatable.can_install());
-    let (rendered, layout, cancel_slice) = render_update(&self_updatable, 0, &common)?;
+    let (rendered, layout, cancel_slice) =
+        render_update(&self_updatable, SpinnerFrame::Animated(0), &common)?;
     assert!(rendered.contains("v0.1.4 → v0.1.5"));
     assert!(rendered.contains("Highlights"));
     assert!(rendered.contains("[↑/↓] Scroll"));
@@ -180,7 +192,7 @@ fn update_modal_available_distinguishes_self_updatable_and_managed()
         scroll: 0,
     };
     assert!(!managed.can_install());
-    let (rendered, _, _) = render_update(&managed, 0, &common)?;
+    let (rendered, _, _) = render_update(&managed, SpinnerFrame::Animated(0), &common)?;
     assert!(rendered.contains("v0.1.4 → v0.1.5"));
     assert!(rendered.contains("brew upgrade kerm"));
     assert!(!rendered.contains("[↵] Install"));

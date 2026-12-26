@@ -12,10 +12,43 @@ use crate::Theme;
 
 const SPINNER_FRAMES: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
-/// Returns the Braille spinner glyph for `frame`.
+/// Single-cell static fallback glyph rendered by spinners in reduced-motion mode.
+pub const STATIC_SPINNER_GLYPH: &str = "⋯";
+
+/// Spinner animation state passed to [`spinner_glyph`] and spinner-rendering components.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpinnerFrame {
+    /// Animated Braille spinner indexed by the current tick counter.
+    Animated(usize),
+    /// Static single-cell fallback glyph for reduced-motion mode ([`STATIC_SPINNER_GLYPH`]).
+    Static,
+}
+
+impl SpinnerFrame {
+    /// Builds a [`SpinnerFrame`] from a tick counter and reduced-motion flag.
+    #[must_use]
+    pub const fn from_state(frame: usize, reduced_motion: bool) -> Self {
+        if reduced_motion {
+            Self::Static
+        } else {
+            Self::Animated(frame)
+        }
+    }
+
+    /// Returns the single-cell spinner glyph for this state.
+    #[must_use]
+    pub const fn glyph(self) -> &'static str {
+        match self {
+            Self::Animated(frame) => SPINNER_FRAMES[frame % SPINNER_FRAMES.len()],
+            Self::Static => STATIC_SPINNER_GLYPH,
+        }
+    }
+}
+
+/// Returns the spinner glyph for `frame` (Braille frame when animated, [`STATIC_SPINNER_GLYPH`] when static).
 #[must_use]
-pub const fn spinner_glyph(frame: usize) -> &'static str {
-    SPINNER_FRAMES[frame % SPINNER_FRAMES.len()]
+pub const fn spinner_glyph(frame: SpinnerFrame) -> &'static str {
+    frame.glyph()
 }
 
 /// Renders a single-row horizontal rule (`━` in `theme.accent` when focused, `─` otherwise).
@@ -75,20 +108,20 @@ pub fn render_horizontal_divider_with_right_label(
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-/// Renders a vertically and horizontally centered single-row Braille spinner with a muted label.
+/// Renders a vertically and horizontally centered single-row spinner with a muted label.
 pub fn render_centered_spinner(
     frame: &mut Frame<'_>,
     area: Rect,
-    spinner_frame: usize,
+    spinner: SpinnerFrame,
     label: &str,
     theme: &Theme,
 ) {
     if area.is_empty() {
         return;
     }
-    let spinner = spinner_glyph(spinner_frame);
+    let glyph = spinner_glyph(spinner);
     let line = Line::from(vec![
-        Span::styled(format!("{spinner} "), Style::default().fg(theme.accent)),
+        Span::styled(format!("{glyph} "), Style::default().fg(theme.accent)),
         Span::styled(label.to_owned(), Style::default().fg(theme.text_muted)),
     ]);
     let row = Rect::new(
@@ -113,7 +146,10 @@ pub fn render_vertical_divider(frame: &mut Frame<'_>, area: Rect, theme: &Theme)
 mod tests {
     use ratatui::{Terminal, backend::TestBackend, layout::Rect, style::Style};
 
-    use super::render_horizontal_divider_with_right_label;
+    use super::{
+        STATIC_SPINNER_GLYPH, SpinnerFrame, render_centered_spinner,
+        render_horizontal_divider_with_right_label, spinner_glyph,
+    };
     use crate::{Theme, ThemePreset};
 
     fn render_row(
@@ -150,6 +186,36 @@ mod tests {
         assert_eq!(render_row(8, false, Some((" 10/12 ", style)))?, "─ 10/12 ");
         let narrow = render_row(5, true, Some((" 10/12 ", style)))?;
         assert_eq!(narrow.chars().count(), 5);
+        Ok(())
+    }
+
+    #[test]
+    fn spinner_frame_from_state_and_centered_spinner_respect_reduced_motion()
+    -> Result<(), std::convert::Infallible> {
+        assert_eq!(
+            SpinnerFrame::from_state(3, false),
+            SpinnerFrame::Animated(3)
+        );
+        assert_eq!(SpinnerFrame::from_state(3, true), SpinnerFrame::Static);
+        assert_eq!(spinner_glyph(SpinnerFrame::Animated(0)), "⠋");
+        assert_eq!(spinner_glyph(SpinnerFrame::Animated(3)), "⠸");
+        assert_eq!(spinner_glyph(SpinnerFrame::Static), STATIC_SPINNER_GLYPH);
+
+        let theme = Theme::from_preset(ThemePreset::Charm);
+        let render = |spinner: SpinnerFrame| -> Result<String, std::convert::Infallible> {
+            let backend = TestBackend::new(30, 3);
+            let mut terminal = Terminal::new(backend)?;
+            terminal.draw(|frame| {
+                render_centered_spinner(frame, Rect::new(0, 0, 30, 3), spinner, "Loading", &theme);
+            })?;
+            let buf = terminal.backend().buffer();
+            Ok((0..30).map(|x| buf[(x, 1)].symbol()).collect::<String>())
+        };
+
+        let animated = render(SpinnerFrame::Animated(2))?;
+        assert!(animated.contains("⠹ Loading"));
+        let static_row = render(SpinnerFrame::Static)?;
+        assert!(static_row.contains(&format!("{STATIC_SPINNER_GLYPH} Loading")));
         Ok(())
     }
 }

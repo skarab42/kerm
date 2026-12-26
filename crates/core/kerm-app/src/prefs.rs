@@ -1,4 +1,5 @@
-//! Shared `[ui]` configuration preferences (`theme`, `lang`, `update_check`) across all `kerm` apps.
+//! Shared `[ui]` configuration preferences (`theme`, `lang`, `update_check`, `reduced_motion`)
+//! across all `kerm` apps.
 
 use kerm_core::{
     CoreError, KermPaths, SECTION_UI, UiConfig, UpdateCheckFrequency, merge_toml_section,
@@ -16,6 +17,8 @@ pub struct UiPreferences {
     pub lang: Option<String>,
     /// Automatic background update check cadence (defaults to [`UpdateCheckFrequency::Daily`]).
     pub update_check: UpdateCheckFrequency,
+    /// Whether reduced-motion accessibility mode is enabled (defaults to `false`).
+    pub reduced_motion: bool,
 }
 
 impl Default for UiPreferences {
@@ -24,6 +27,7 @@ impl Default for UiPreferences {
             theme: ThemePreset::default().as_str().to_owned(),
             lang: None,
             update_check: UpdateCheckFrequency::Daily,
+            reduced_motion: false,
         }
     }
 }
@@ -39,6 +43,7 @@ impl UiPreferences {
     pub fn load_from_table(table: &toml::Table) -> Self {
         let ui: UiConfig = parse_toml_section(table, SECTION_UI);
         let update_check = ui.update_check_frequency();
+        let reduced_motion = ui.reduced_motion_enabled();
         Self {
             theme: ui
                 .theme
@@ -47,6 +52,7 @@ impl UiPreferences {
                 .unwrap_or_else(|| ThemePreset::default().as_str().to_owned()),
             lang: ui.lang,
             update_check,
+            reduced_motion,
         }
     }
 
@@ -60,12 +66,16 @@ impl UiPreferences {
             theme: Some(self.theme.clone()),
             lang: self.lang.clone(),
             update_check: Some(self.update_check),
+            reduced_motion: self.reduced_motion.then_some(true),
         };
         merge_toml_section(table, SECTION_UI, &ui)?;
-        if self.lang.is_none()
-            && let Some(toml::Value::Table(section)) = table.get_mut(SECTION_UI)
-        {
-            section.remove("lang");
+        if let Some(toml::Value::Table(section)) = table.get_mut(SECTION_UI) {
+            if self.lang.is_none() {
+                section.remove("lang");
+            }
+            if !self.reduced_motion {
+                section.remove("reduced_motion");
+            }
         }
         Ok(())
     }
@@ -146,6 +156,7 @@ mod tests {
             theme: "laurent".to_owned(),
             lang: Some("fr".to_owned()),
             update_check: UpdateCheckFrequency::Weekly,
+            reduced_motion: true,
         };
         prefs.write_to_table(&mut table)?;
 
@@ -173,6 +184,7 @@ mod tests {
                 theme: "my-custom".to_owned(),
                 lang: Some("en".to_owned()),
                 update_check: UpdateCheckFrequency::Daily,
+                reduced_motion: false,
             }
         );
         loaded.write_to_table(&mut table)?;
@@ -203,22 +215,30 @@ mod tests {
             theme: "tokyo".to_owned(),
             lang: Some("fr".to_owned()),
             update_check: UpdateCheckFrequency::Weekly,
+            reduced_motion: true,
         };
         with_lang.write_to_table(&mut table)?;
         assert_eq!(
             UiPreferences::load_from_table(&table).lang.as_deref(),
             Some("fr")
         );
+        assert!(UiPreferences::load_from_table(&table).reduced_motion);
 
         let cleared = UiPreferences {
             lang: None,
+            reduced_motion: false,
             ..with_lang
         };
         cleared.write_to_table(&mut table)?;
 
         let reloaded = UiPreferences::load_from_table(&table);
         assert_eq!(reloaded.lang, None);
+        assert!(!reloaded.reduced_motion);
         assert_eq!(reloaded, cleared);
+        assert_eq!(
+            table.get(SECTION_UI).and_then(|v| v.get("reduced_motion")),
+            None
+        );
         assert_eq!(
             table
                 .get(SECTION_UI)
@@ -235,6 +255,7 @@ mod tests {
             theme: "charm".to_owned(),
             lang: Some("en".to_owned()),
             update_check: UpdateCheckFrequency::Daily,
+            reduced_motion: false,
         };
 
         assert!(!prefs.apply_overrides(None, None));
@@ -271,6 +292,7 @@ mod tests {
             theme: "tokyo".to_owned(),
             lang: Some("fr".to_owned()),
             update_check: UpdateCheckFrequency::Startup,
+            reduced_motion: false,
         }
         .write_to_table(&mut initial)?;
         paths.save_toml_table(&initial)?;
@@ -284,6 +306,7 @@ mod tests {
                 theme: "tokyo".to_owned(),
                 lang: Some("fr".to_owned()),
                 update_check: UpdateCheckFrequency::Weekly,
+                reduced_motion: false,
             }
         );
 

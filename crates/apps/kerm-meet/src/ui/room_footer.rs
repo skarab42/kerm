@@ -220,9 +220,10 @@ fn format_mic_status(state: &AppState, muted: bool) -> (String, Color) {
 const fn connection_dot(state: &AppState) -> (&'static str, Color) {
     match state.connection {
         ConnectionState::Connected => ("●", state.theme.status_online),
-        ConnectionState::Connecting => {
-            (spinner_glyph(state.spinner_frame), state.theme.status_away)
-        }
+        ConnectionState::Connecting => (
+            spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame)),
+            state.theme.status_away,
+        ),
         ConnectionState::Disconnected => ("○", state.theme.error),
     }
 }

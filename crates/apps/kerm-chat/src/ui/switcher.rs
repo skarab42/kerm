@@ -53,7 +53,7 @@ fn render_switcher_results(
         let text = if sw.loading_unjoined {
             format!(
                 "  {} {}",
-                super::spinner_glyph(state.spinner_frame),
+                super::spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame)),
                 t!("switcher.loading")
             )
         } else {

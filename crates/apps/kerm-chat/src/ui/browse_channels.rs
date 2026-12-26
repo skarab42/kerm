@@ -174,7 +174,7 @@ fn render_results(
     if modal.loading {
         let msg = format!(
             "  {} {}",
-            spinner_glyph(state.spinner_frame),
+            spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame)),
             t!("browse.loading")
         );
         frame.render_widget(Paragraph::new(Line::from(Span::styled(msg, muted))), area);

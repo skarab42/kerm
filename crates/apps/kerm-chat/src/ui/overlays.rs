@@ -153,7 +153,7 @@ fn render_secondary_overlay(frame: &mut Frame<'_>, area: Rect, state: &AppState)
             frame,
             area,
             state,
-            UpdateOverlayRef::Update(m, state.spinner_frame),
+            UpdateOverlayRef::Update(m, kerm_tui::SpinnerFrame::Animated(state.spinner_frame)),
         ),
         Overlay::WhatsNew(m) => {
             render_update_or_whats_new(frame, area, state, UpdateOverlayRef::WhatsNew(m));

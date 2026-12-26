@@ -151,7 +151,7 @@ fn render_status_area(
     let line = if modal.saving {
         let text = format!(
             "{} {}",
-            spinner_glyph(state.spinner_frame),
+            spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame)),
             t!("channel_notify.saving")
         );
         Line::from(Span::styled(

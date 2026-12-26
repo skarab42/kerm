@@ -81,7 +81,10 @@ pub(crate) async fn run(
     registries: (kerm_tui::ThemeRegistry, kerm_tui::KeymapRegistry),
     launch: LaunchOptions,
 ) -> Result<()> {
-    let mut session = TerminalSession::enter_with_mouse(config.tui.mouse_capture)?;
+    let mut session = TerminalSession::enter_with_options(kerm_tui::TerminalOptions {
+        mouse_capture: config.tui.mouse_capture,
+        reduced_motion: false,
+    })?;
     run_loop(&mut session, store, config, registries, launch).await
 }
 

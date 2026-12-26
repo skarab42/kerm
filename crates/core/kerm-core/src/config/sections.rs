@@ -37,6 +37,9 @@ pub struct UiConfig {
     /// Automatic background update check cadence (defaults to [`UpdateCheckFrequency::Daily`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_check: Option<UpdateCheckFrequency>,
+    /// Whether reduced-motion accessibility mode is enabled (`false` when omitted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reduced_motion: Option<bool>,
 }
 
 impl UiConfig {
@@ -48,5 +51,11 @@ impl UiConfig {
         } else {
             UpdateCheckFrequency::Daily
         }
+    }
+
+    /// Returns whether reduced-motion mode is enabled (`false` when omitted).
+    #[must_use]
+    pub const fn reduced_motion_enabled(&self) -> bool {
+        matches!(self.reduced_motion, Some(true))
     }
 }

@@ -1,14 +1,16 @@
 //! Unit tests for `kerm_tui::terminal` key normalization and wheel-burst coalescing.
 
-use std::{collections::VecDeque, io};
+use std::{collections::VecDeque, io, sync::atomic::AtomicBool};
 
-use crossterm::event::{
-    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+use crossterm::{
+    cursor::SetCursorStyle,
+    event::{Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind},
 };
 
 use super::{
     ACTIVE_UI_THREAD, MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, TerminalEvent,
-    TerminalSession, drain_wheel_burst, map_terminal_event, normalize_altgr_key,
+    TerminalOptions, TerminalSession, apply_steady_cursor_if_requested, drain_wheel_burst,
+    map_terminal_event, normalize_altgr_key, reset_cursor_style_if_modified,
     wheel_scroll_direction,
 };
 
@@ -161,7 +163,7 @@ fn enter_with_init_error_propagates_and_attempts_restore() {
             restored = true;
             Err(io::Error::other("restore failed"))
         },
-        true,
+        TerminalOptions::default(),
     );
 
     assert!(restored, "expected restore cleanup to run on init failure");
@@ -183,4 +185,66 @@ fn maps_focus_gained_and_focus_lost_events() {
         map_terminal_event(Some(Ok(Event::FocusLost))),
         TerminalEvent::FocusLost
     );
+}
+
+#[test]
+fn terminal_options_defaults_to_mouse_capture_without_reduced_motion() {
+    assert_eq!(
+        TerminalOptions::default(),
+        TerminalOptions {
+            mouse_capture: true,
+            reduced_motion: false,
+        }
+    );
+}
+
+#[test]
+fn steady_cursor_tracking_only_emits_and_resets_when_reduced_motion_enabled() {
+    let modified = AtomicBool::new(false);
+    let mut emitted = Vec::new();
+
+    assert!(!apply_steady_cursor_if_requested(
+        false,
+        &modified,
+        |style| {
+            emitted.push(style);
+            Ok(())
+        }
+    ));
+    assert_eq!(emitted, Vec::new());
+    assert!(!reset_cursor_style_if_modified(&modified, |style| {
+        emitted.push(style);
+        Ok(())
+    }));
+    assert_eq!(emitted, Vec::new());
+
+    assert!(!apply_steady_cursor_if_requested(true, &modified, |_| {
+        Err(io::Error::other("tty write failed"))
+    }));
+    assert!(!reset_cursor_style_if_modified(&modified, |style| {
+        emitted.push(style);
+        Ok(())
+    }));
+    assert_eq!(emitted, Vec::new());
+
+    assert!(apply_steady_cursor_if_requested(true, &modified, |style| {
+        emitted.push(style);
+        Ok(())
+    }));
+    assert_eq!(emitted, vec![SetCursorStyle::SteadyBar]);
+
+    assert!(reset_cursor_style_if_modified(&modified, |style| {
+        emitted.push(style);
+        Ok(())
+    }));
+    assert_eq!(
+        emitted,
+        vec![SetCursorStyle::SteadyBar, SetCursorStyle::DefaultUserShape]
+    );
+
+    assert!(!reset_cursor_style_if_modified(&modified, |style| {
+        emitted.push(style);
+        Ok(())
+    }));
+    assert_eq!(emitted.len(), 2);
 }

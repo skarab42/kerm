@@ -8,7 +8,10 @@ mod vt_fix;
 
 use std::{
     io::{Stdout, Write, stdout},
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     thread::ThreadId,
     time::Duration,
 };
@@ -16,7 +19,7 @@ use std::{
 #[cfg(windows)]
 use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
 use crossterm::{
-    cursor::{Hide, Show},
+    cursor::{Hide, SetCursorStyle, Show},
     event::{DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange},
     execute,
     terminal::{
@@ -39,12 +42,36 @@ pub use self::{
 };
 
 static ACTIVE_UI_THREAD: Mutex<Option<ThreadId>> = Mutex::new(None);
+static CURSOR_STYLE_MODIFIED: AtomicBool = AtomicBool::new(false);
 
 /// UI animation / spinner / status tick interval shared across `kerm` TUI runtimes.
 pub const UI_TICK_INTERVAL: Duration = Duration::from_millis(150);
 
+/// Configuration options for initializing a [`TerminalSession`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TerminalOptions {
+    /// Whether terminal mouse capture is enabled.
+    pub mouse_capture: bool,
+    /// Whether reduced-motion mode is active (sets a steady non-blinking cursor on enter/resume).
+    pub reduced_motion: bool,
+}
+
+impl TerminalOptions {
+    /// Default terminal options: mouse capture enabled, reduced motion disabled.
+    pub const DEFAULT: Self = Self {
+        mouse_capture: true,
+        reduced_motion: false,
+    };
+}
+
+impl Default for TerminalOptions {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
 /// RAII terminal session managing Ratatui raw/alternate screen, bracketed paste, focus tracking,
-/// and mouse capture.
+/// mouse capture, and optional steady cursor style.
 ///
 /// Automatically restores terminal state on drop, including during UI-thread panic unwinds.
 /// Background-thread panics are logged via `tracing` without corrupting the active alternate screen.
@@ -54,33 +81,34 @@ pub const UI_TICK_INTERVAL: Duration = Duration::from_millis(150);
 )]
 pub struct TerminalSession {
     terminal: DefaultTerminal,
-    mouse_capture: bool,
+    options: TerminalOptions,
     suspended: bool,
 }
 
 impl TerminalSession {
-    /// Enters raw mode, alternate screen, bracketed paste, and mouse capture.
+    /// Enters raw mode, alternate screen, bracketed paste, and mouse capture using
+    /// [`TerminalOptions::default()`].
     ///
     /// # Errors
     ///
     /// Returns any I/O error raised while initializing raw mode or the alternate screen.
     pub fn enter() -> std::io::Result<Self> {
-        Self::enter_with_mouse(true)
+        Self::enter_with_options(TerminalOptions::default())
     }
 
-    /// Enters raw mode, alternate screen, bracketed paste, and optional mouse capture.
+    /// Enters raw mode, alternate screen, bracketed paste, and configured terminal options.
     ///
     /// # Errors
     ///
     /// Returns any I/O error raised while initializing raw mode or the alternate screen.
-    pub fn enter_with_mouse(mouse_capture: bool) -> std::io::Result<Self> {
-        Self::enter_with_init(ratatui::try_init, ratatui::try_restore, mouse_capture)
+    pub fn enter_with_options(options: TerminalOptions) -> std::io::Result<Self> {
+        Self::enter_with_init(ratatui::try_init, ratatui::try_restore, options)
     }
 
     fn enter_with_init(
         init: impl FnOnce() -> std::io::Result<DefaultTerminal>,
         restore: impl FnOnce() -> std::io::Result<()>,
-        mouse_capture: bool,
+        options: TerminalOptions,
     ) -> std::io::Result<Self> {
         let terminal = match init() {
             Ok(terminal) => terminal,
@@ -112,10 +140,10 @@ impl TerminalSession {
                 None => prev_hook(info),
             }
         }));
-        enable_terminal_modes(mouse_capture);
+        enable_terminal_modes(options);
         Ok(Self {
             terminal,
-            mouse_capture,
+            options,
             suspended: false,
         })
     }
@@ -126,7 +154,7 @@ impl TerminalSession {
     ///
     /// Returns any I/O error raised when toggling mouse tracking on stdout/console.
     pub fn set_mouse_capture(&mut self, enabled: bool) -> std::io::Result<()> {
-        self.mouse_capture = enabled;
+        self.options.mouse_capture = enabled;
         if enabled {
             enable_mouse_tracking()
         } else {
@@ -170,7 +198,7 @@ impl TerminalSession {
         let mut out = stdout();
         execute!(out, EnterAlternateScreen, Hide)?;
         out.flush()?;
-        enable_terminal_modes(self.mouse_capture);
+        enable_terminal_modes(self.options);
         self.terminal.clear()?;
         self.suspended = false;
         Ok(())
@@ -226,20 +254,28 @@ impl Drop for TerminalSession {
     }
 }
 
-fn enable_terminal_modes(mouse_capture: bool) {
+fn enable_terminal_modes(options: TerminalOptions) {
     if let Err(err) = execute!(stdout(), EnableBracketedPaste) {
         tracing::warn!(error = %err, "failed to enable bracketed paste");
     }
     if let Err(err) = execute!(stdout(), EnableFocusChange) {
         tracing::warn!(error = %err, "failed to enable focus change reporting");
     }
-    if mouse_capture && let Err(err) = enable_mouse_tracking() {
+    if options.mouse_capture
+        && let Err(err) = enable_mouse_tracking()
+    {
         tracing::warn!(error = %err, "failed to enable mouse tracking");
     }
+    let _ =
+        apply_steady_cursor_if_requested(options.reduced_motion, &CURSOR_STYLE_MODIFIED, |style| {
+            execute!(stdout(), style)
+        });
 }
 
 fn disable_terminal_modes() {
     crate::notify::reset_window_title_if_modified();
+    let _ =
+        reset_cursor_style_if_modified(&CURSOR_STYLE_MODIFIED, |style| execute!(stdout(), style));
     if let Err(err) = disable_mouse_tracking() {
         tracing::warn!(error = %err, "failed to disable mouse tracking");
     }
@@ -249,6 +285,35 @@ fn disable_terminal_modes() {
     if let Err(err) = execute!(stdout(), DisableBracketedPaste) {
         tracing::warn!(error = %err, "failed to disable bracketed paste");
     }
+}
+
+fn apply_steady_cursor_if_requested(
+    reduced_motion: bool,
+    modified: &AtomicBool,
+    emit: impl FnOnce(SetCursorStyle) -> std::io::Result<()>,
+) -> bool {
+    if !reduced_motion {
+        return false;
+    }
+    if let Err(err) = emit(SetCursorStyle::SteadyBar) {
+        tracing::warn!(error = %err, "failed to set steady cursor style");
+        return false;
+    }
+    modified.store(true, Ordering::Release);
+    true
+}
+
+fn reset_cursor_style_if_modified(
+    modified: &AtomicBool,
+    emit: impl FnOnce(SetCursorStyle) -> std::io::Result<()>,
+) -> bool {
+    if !modified.swap(false, Ordering::AcqRel) {
+        return false;
+    }
+    if let Err(err) = emit(SetCursorStyle::DefaultUserShape) {
+        tracing::warn!(error = %err, "failed to reset cursor style");
+    }
+    true
 }
 
 #[cfg(windows)]

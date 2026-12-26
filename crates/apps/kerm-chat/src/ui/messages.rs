@@ -64,7 +64,7 @@ pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState)
 }
 
 fn render_loading_notice(frame: &mut Frame<'_>, area: Rect, message: &str, state: &AppState) {
-    let spin = crate::ui::spinner_glyph(state.spinner_frame);
+    let spin = crate::ui::spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame));
     let lines = vec![
         Line::raw(""),
         Line::from(vec![

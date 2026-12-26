@@ -196,7 +196,7 @@ fn render_members_status(
     }
     let msg = format!(
         "  {} {}",
-        spinner_glyph(state.spinner_frame),
+        spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame)),
         t!("channel_info.loading")
     );
     frame.render_widget(
@@ -247,7 +247,7 @@ fn render_add_member_candidates(
     if add.loading {
         let msg = format!(
             "  {} {}",
-            spinner_glyph(state.spinner_frame),
+            spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame)),
             t!("channel_info.searching_users")
         );
         frame.render_widget(Paragraph::new(Line::from(Span::styled(msg, muted))), area);

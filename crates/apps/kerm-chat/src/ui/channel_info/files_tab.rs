@@ -62,7 +62,7 @@ fn render_files_body(
     if modal.files.loading || (!modal.files.loaded && modal.files.error.is_none()) {
         let text = format!(
             "  {} {}",
-            spinner_glyph(state.spinner_frame),
+            spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame)),
             t!("channel_info.files_loading")
         );
         render_notice(frame, area, text, state.theme.text_muted);
@@ -129,7 +129,7 @@ fn render_notice(frame: &mut Frame<'_>, area: Rect, text: String, color: ratatui
 
 fn files_status_footer(state: &AppState, modal: &ChannelInfoModalState) -> Option<String> {
     if modal.files.loading_more {
-        let spinner = spinner_glyph(state.spinner_frame);
+        let spinner = spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame));
         Some(format!("  · {spinner} {}", t!("search.loading_more")))
     } else if modal.files.has_limitation {
         Some(format!("  · {}", t!("messages.plan_limit")))

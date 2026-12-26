@@ -203,7 +203,7 @@ fn render_results_area(
         let text = if picker.loading || picker.group_loading {
             format!(
                 "  {} {}",
-                spinner_glyph(state.spinner_frame),
+                spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame)),
                 t!("dm_picker.loading")
             )
         } else {

@@ -265,7 +265,7 @@ fn push_thread_replies(
 
 fn push_thread_notice(builder: &mut StreamBuilder<'_>, loading: bool, state: &AppState) {
     let line = if loading {
-        let spin = spinner_glyph(state.spinner_frame);
+        let spin = spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame));
         Line::from(vec![
             Span::styled(
                 format!("  {spin} "),

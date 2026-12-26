@@ -227,7 +227,7 @@ fn render_load_more_row(
     let text = if modal.loading_more {
         format!(
             "  {} {}",
-            spinner_glyph(state.spinner_frame),
+            spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame)),
             t!("channel_info.loading_more")
         )
     } else {

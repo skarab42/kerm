@@ -111,7 +111,13 @@ fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &Me
 
 fn render_loading_body(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let label = t!("media.preview_loading");
-    kerm_tui::render_centered_spinner(frame, area, state.spinner_frame, &label, &state.theme);
+    kerm_tui::render_centered_spinner(
+        frame,
+        area,
+        kerm_tui::SpinnerFrame::Animated(state.spinner_frame),
+        &label,
+        &state.theme,
+    );
 }
 
 fn render_subtitle(

@@ -155,7 +155,7 @@ fn render_custom_disabled_section(
     ]);
     frame.render_widget(Paragraph::new(label_line), label_area);
     let note_line = if submitting {
-        let spinner = spinner_glyph(state.spinner_frame);
+        let spinner = spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame));
         Line::from(Span::styled(
             format!("{spinner} {}", t!("reminders.submitting")),
             Style::default().fg(theme.accent_secondary),
@@ -178,7 +178,7 @@ fn render_custom_feedback(
 ) {
     let theme = &state.theme;
     let feedback_line = if modal.submitting {
-        let spinner = spinner_glyph(state.spinner_frame);
+        let spinner = spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame));
         Line::from(Span::styled(
             format!("{spinner} {}", t!("reminders.submitting")),
             Style::default().fg(theme.accent_secondary),

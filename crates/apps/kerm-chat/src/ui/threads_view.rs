@@ -142,7 +142,7 @@ fn header_right_span(state: &AppState) -> Option<Span<'static>> {
     let inbox = &state.threads_view.inbox;
     let body_shows_loading = inbox.is_loading() && inbox.threads.is_empty();
     if state.is_threads_view_loading() && !body_shows_loading {
-        let spin = spinner_glyph(state.spinner_frame);
+        let spin = spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame));
         return Some(Span::styled(
             format!("{spin} "),
             Style::default().fg(state.theme.accent),
@@ -240,7 +240,7 @@ fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 }
 
 fn render_loading(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let spin = spinner_glyph(state.spinner_frame);
+    let spin = spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame));
     let line = Line::from(vec![
         Span::styled(
             format!("  {spin} "),

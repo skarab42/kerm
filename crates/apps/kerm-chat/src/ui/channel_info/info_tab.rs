@@ -128,7 +128,7 @@ fn build_stats_line(
     let Some(snapshot) = &modal.snapshot else {
         let msg = format!(
             "  {} {}",
-            spinner_glyph(state.spinner_frame),
+            spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame)),
             t!("channel_info.loading")
         );
         return Line::from(Span::styled(msg, Style::default().fg(theme.text_muted)));

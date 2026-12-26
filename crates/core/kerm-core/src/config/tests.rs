@@ -16,15 +16,28 @@ backend = "auto"
         theme: Some("laurent".to_owned()),
         lang: Some("fr".to_owned()),
         update_check: Some(UpdateCheckFrequency::Weekly),
+        reduced_motion: Some(true),
     };
     assert_eq!(ui.update_check_frequency(), UpdateCheckFrequency::Weekly);
+    assert!(ui.reduced_motion_enabled());
     assert_eq!(
         UiConfig::default().update_check_frequency(),
         UpdateCheckFrequency::Daily
     );
+    assert!(!UiConfig::default().reduced_motion_enabled());
+    assert!(
+        !UiConfig {
+            reduced_motion: Some(false),
+            ..UiConfig::default()
+        }
+        .reduced_motion_enabled()
+    );
     let encoded = toml::to_string_pretty(&ui).unwrap_or_default();
     let decoded: UiConfig = toml::from_str(&encoded)?;
     assert_eq!(decoded, ui);
+
+    let default_encoded = toml::to_string_pretty(&UiConfig::default()).unwrap_or_default();
+    assert!(!default_encoded.contains("reduced_motion"));
 
     let paths = KermPaths::from_dir(std::path::PathBuf::from("/tmp/kerm-test"), false);
     assert_eq!(paths.cache_dir(), std::path::Path::new("/tmp/kerm-test"));
@@ -75,6 +88,7 @@ fn parse_toml_section_handles_valid_missing_and_malformed_sections() {
             theme: Some("tokyo".to_owned()),
             lang: Some("fr".to_owned()),
             update_check: None,
+            reduced_motion: None,
         }
     );
 
@@ -117,6 +131,7 @@ fn write_toml_section_roundtrips_and_preserves_unrelated_sections() -> Result<()
         theme: Some("charm".to_owned()),
         lang: Some("en".to_owned()),
         update_check: None,
+        reduced_motion: None,
     };
     write_toml_section(&mut initial, "ui", &initial_ui)?;
     paths.save_toml_table(&initial)?;
@@ -126,6 +141,7 @@ fn write_toml_section_roundtrips_and_preserves_unrelated_sections() -> Result<()
         theme: Some("tokyo".to_owned()),
         lang: None,
         update_check: Some(UpdateCheckFrequency::Off),
+        reduced_motion: Some(true),
     };
     let auth_cfg = AuthConfig {
         backend: AuthBackend::Auto,

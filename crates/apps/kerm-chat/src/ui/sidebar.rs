@@ -63,7 +63,7 @@ fn render_unread_filter_chip(frame: &mut Frame<'_>, area: Rect, state: &AppState
 
 fn render_channel_list(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     if state.load_status == LoadStatus::LoadingWorkspace {
-        let spin = crate::ui::spinner_glyph(state.spinner_frame);
+        let spin = crate::ui::spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame));
         let loading = Paragraph::new(Line::from(vec![
             Span::styled(
                 format!("  {spin} "),

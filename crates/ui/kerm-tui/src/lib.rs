@@ -13,6 +13,7 @@ pub mod graphics;
 pub mod hyperlinks;
 pub mod keymap;
 pub mod markdown;
+pub mod motion;
 pub mod notify;
 pub mod terminal;
 pub mod text;
@@ -51,7 +52,7 @@ pub use components::{
         render_open_composer, replace_composer_text, set_composer_cursor, step_composer_history,
     },
     dividers::{
-        render_centered_spinner, render_horizontal_divider,
+        STATIC_SPINNER_GLYPH, SpinnerFrame, render_centered_spinner, render_horizontal_divider,
         render_horizontal_divider_with_right_label, render_vertical_divider, spinner_glyph,
     },
     help_bar::{
@@ -140,6 +141,7 @@ pub use markdown::{
     LinkedSpan, MarkdownLine, MarkdownLineKind, MarkdownOptions, highlight_code_lines,
     render_markdown, render_markdown_with_links, render_markdown_with_options,
 };
+pub use motion::{reduced_motion, resolve_reduced_motion};
 pub use notify::{
     BEL, NotifyCapabilities, NotifyTerminalHint, NotifyTransport, apply_window_title,
     dispatch_notification, encode_osc0_title, encode_osc9, encode_osc99, encode_osc777,
@@ -149,7 +151,7 @@ pub use notify::{
 pub use os::{open_file_in_os, open_target_in_os};
 pub use terminal::{
     BorderCell, FrameFixes, MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, RectRowClear,
-    SplitRowReanchor, TerminalEvent, TerminalSession, UI_TICK_INTERVAL,
+    SplitRowReanchor, TerminalEvent, TerminalOptions, TerminalSession, UI_TICK_INTERVAL,
     collect_rect_interior_clears, collect_rect_line_tails, collect_split_reanchors,
     drain_wheel_burst, flush_interior_clears, flush_line_tails, flush_split_reanchors,
     map_terminal_event, normalize_altgr_key, poll_ready_terminal_event, wheel_scroll_direction,

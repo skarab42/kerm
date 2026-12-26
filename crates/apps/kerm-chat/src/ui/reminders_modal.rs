@@ -123,7 +123,9 @@ fn build_reminder_header(entry: &ReminderEntry, deleting: bool, state: &AppState
     let mut header = parts.join("  ·  ");
     if deleting {
         header.push_str("  ");
-        header.push_str(spinner_glyph(state.spinner_frame));
+        header.push_str(spinner_glyph(kerm_tui::SpinnerFrame::Animated(
+            state.spinner_frame,
+        )));
     }
     header
 }

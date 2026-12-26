@@ -7,7 +7,7 @@ use super::{
     UpdateModalLayout, UpdateModalPhase, UpdateModalState, WhatsNewModalState, render_update_modal,
     render_whats_new_modal,
 };
-use crate::{CommonKeymap, Theme};
+use crate::{CommonKeymap, SpinnerFrame, Theme};
 
 /// Localized copy passed into [`render_update_modal`] (keeps `kerm-tui` locale-agnostic).
 #[derive(Debug, Clone, Copy)]
@@ -48,8 +48,8 @@ pub struct WhatsNewModalLabels<'a> {
 /// Borrowed reference to either an [`UpdateModalState`] or [`WhatsNewModalState`] for shared rendering.
 #[derive(Debug, Clone, Copy)]
 pub enum UpdateOverlayRef<'a> {
-    /// Interactive `/update` modal paired with the current spinner frame counter.
-    Update(&'a UpdateModalState, usize),
+    /// Interactive `/update` modal paired with the current spinner frame state.
+    Update(&'a UpdateModalState, SpinnerFrame),
     /// Post-update one-time "What's new" changelog modal.
     WhatsNew(&'a WhatsNewModalState),
 }
@@ -83,11 +83,11 @@ pub fn render_update_overlay_with(
 pub fn render_update_modal_with(
     frame: &mut Frame<'_>,
     area: Rect,
-    content: (&UpdateModalState, usize, &str),
+    content: (&UpdateModalState, SpinnerFrame, &str),
     l10n: (&str, &str, impl Fn(&str) -> String),
     ctx: (&Theme, &CommonKeymap),
 ) -> UpdateModalLayout {
-    let (modal, spinner_frame, app_name) = content;
+    let (modal, spinner, app_name) = content;
     let (scroll_key, close_key, tr) = l10n;
 
     let title = tr("update.title");
@@ -125,7 +125,6 @@ pub fn render_update_modal_with(
         install: &install,
         close: &close,
     };
-    let spinner = u8::try_from(spinner_frame % usize::from(u8::MAX)).unwrap_or(0);
     render_update_modal(frame, area, (modal, spinner), &labels, ctx)
 }
 

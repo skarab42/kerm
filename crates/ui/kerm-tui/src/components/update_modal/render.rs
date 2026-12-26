@@ -14,8 +14,8 @@ use super::{
     WhatsNewModalState, render_markdown_body,
 };
 use crate::{
-    CommonGlobalAction, CommonKeymap, CommonNavAction, ModalFrame, ModalFrameSpec, Theme,
-    build_help_bar_line, modal_footer_key_rect, render_modal_frame_with_padding,
+    CommonGlobalAction, CommonKeymap, CommonNavAction, ModalFrame, ModalFrameSpec, SpinnerFrame,
+    Theme, build_help_bar_line, modal_footer_key_rect, render_modal_frame_with_padding,
     sanitize_terminal_text, spinner_glyph,
 };
 
@@ -37,11 +37,11 @@ struct ModalShell<'a> {
 pub fn render_update_modal(
     frame: &mut Frame<'_>,
     area: Rect,
-    content: (&UpdateModalState, u8),
+    content: (&UpdateModalState, SpinnerFrame),
     labels: &UpdateModalLabels<'_>,
     ctx: (&Theme, &CommonKeymap),
 ) -> UpdateModalLayout {
-    let (state, spinner_frame) = content;
+    let (state, spinner) = content;
     let (theme, common) = ctx;
     let shell = ModalShell {
         title: labels.title,
@@ -53,7 +53,7 @@ pub fn render_update_modal(
         },
     };
     render_scrollable_modal_shell(frame, area, &shell, (theme, common), |width| {
-        build_update_body(&state.phase, spinner_frame, labels, theme, width)
+        build_update_body(&state.phase, spinner, labels, theme, width)
     })
 }
 
@@ -140,12 +140,12 @@ fn render_scrollable_modal_shell(
 
 fn build_update_body(
     phase: &UpdateModalPhase,
-    spinner_frame: u8,
+    spinner: SpinnerFrame,
     labels: &UpdateModalLabels<'_>,
     theme: &Theme,
     width: u16,
 ) -> Text<'static> {
-    let glyph = spinner_glyph(usize::from(spinner_frame));
+    let glyph = spinner_glyph(spinner);
     match phase {
         UpdateModalPhase::Checking => spinner_line(glyph, labels.checking, theme).into(),
         UpdateModalPhase::UpToDate { current } => {

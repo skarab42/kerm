@@ -59,7 +59,7 @@ fn render_two_line_list_body<T>(
     append_item: impl FnMut(&mut Vec<Line<'static>>, &T, bool, usize),
 ) {
     if spec.loading {
-        let spinner = spinner_glyph(state.spinner_frame);
+        let spinner = spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame));
         let msg = Line::from(Span::styled(
             format!("  {spinner} {}", spec.loading_label),
             Style::default().fg(state.theme.text_muted),
