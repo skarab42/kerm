@@ -40,8 +40,15 @@ pub(super) fn spawn_send_message_with_attachments(
         attachments: params.attachments,
         priority: params.priority,
     };
+    if ctx.api.is_none() {
+        return;
+    }
+    let progress = ctx.begin_progress();
     ctx.spawn_api_result_or(
-        move |api| async move { send_post_with_attachments(&api, request).await },
+        move |api| async move {
+            let _progress = progress;
+            send_post_with_attachments(&api, request).await
+        },
         move |post| post_or_reply_sent_action(generation, reply_origin, post, draft_policy),
         move |err, env| {
             root_post_id.map_or_else(
@@ -71,7 +78,12 @@ pub(super) fn spawn_read_clipboard_image(ctx: &RuntimeContext, target: Clipboard
 }
 
 pub(super) fn spawn_download_attachment(ctx: &RuntimeContext, params: DownloadAttachmentParams) {
+    if ctx.api.is_none() {
+        return;
+    }
+    let progress = ctx.begin_progress();
     ctx.spawn_api_action(move |api, env_display| async move {
+        let _progress = progress;
         let action = match download_file(&api, &params.subdomain, &params.file_id).await {
             Ok(bytes) => {
                 finish_attachment_transfer(params.filename, bytes, params.open_after).await

@@ -52,6 +52,7 @@ struct RuntimeContext {
     endpoints: EndpointOverrides,
     mock_video_dir: Option<PathBuf>,
     notify_caps: NotifyCapabilities,
+    progress: kerm_tui::ProgressTracker,
     tx: mpsc::Sender<Action>,
     session_generation: u64,
     voice_generation: u64,

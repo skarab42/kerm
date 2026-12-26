@@ -1,27 +1,23 @@
 //! Terminal session RAII lifecycle, synchronized drawing, Windows `AltGr` normalization,
-//! bounded mouse-wheel burst coalescing, and VT100 render post-passes.
+//! bounded mouse-wheel burst coalescing, native progress reporting, and VT100 render post-passes.
 
 mod capabilities;
 mod events;
+mod modes;
+mod progress;
 #[cfg(test)]
 mod tests;
 mod vt_fix;
 
 use std::{
     io::{Stdout, Write, stdout},
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Mutex,
     thread::ThreadId,
     time::Duration,
 };
 
-#[cfg(windows)]
-use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
 use crossterm::{
-    cursor::{Hide, SetCursorStyle, Show},
-    event::{DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange},
+    cursor::{Hide, Show},
     execute,
     terminal::{
         BeginSynchronizedUpdate, EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen,
@@ -30,11 +26,18 @@ use crossterm::{
 };
 use ratatui::{DefaultTerminal, Frame};
 
+use self::modes::{
+    disable_mouse_tracking, disable_terminal_modes, enable_mouse_tracking, enable_terminal_modes,
+};
 pub use self::{
     capabilities::TerminalCapabilities,
     events::{
         MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, TerminalEvent, drain_wheel_burst,
         map_terminal_event, normalize_altgr_key, poll_ready_terminal_event, wheel_scroll_direction,
+    },
+    progress::{
+        ProgressGuard, ProgressTracker, TerminalProgress, encode_osc9_progress,
+        reset_terminal_progress_if_active, set_terminal_progress,
     },
     vt_fix::{
         BorderCell, FrameFixes, RectRowClear, SplitRowReanchor, collect_rect_interior_clears,
@@ -44,7 +47,6 @@ pub use self::{
 };
 
 static ACTIVE_UI_THREAD: Mutex<Option<ThreadId>> = Mutex::new(None);
-static CURSOR_STYLE_MODIFIED: AtomicBool = AtomicBool::new(false);
 
 /// UI animation / spinner / status tick interval shared across `kerm` TUI runtimes.
 pub const UI_TICK_INTERVAL: Duration = Duration::from_millis(150);
@@ -72,9 +74,10 @@ impl Default for TerminalOptions {
     }
 }
 
-/// RAII terminal session managing Ratatui raw/alternate screen, bracketed paste, focus tracking,
-/// mouse capture, and optional steady cursor style.
+/// RAII terminal session managing Ratatui raw/alternate screen and active terminal protocol modes.
 ///
+/// Manages bracketed paste, focus tracking, mouse capture, Kitty Keyboard Protocol, Mode 2027
+/// (Unicode Core), `OSC 9;4` progress teardown reset, and optional steady cursor style.
 /// Automatically restores terminal state on drop, including during UI-thread panic unwinds.
 /// Background-thread panics are logged via `tracing` without corrupting the active alternate screen.
 #[expect(
@@ -167,8 +170,9 @@ impl TerminalSession {
     /// Temporarily suspends the TUI session so an interactive child process (e.g. `kerm-meet`)
     /// can own the terminal cleanly.
     ///
-    /// Disables mouse capture, focus reporting, and bracketed paste, leaves the alternate screen,
-    /// restores cursor visibility, disables raw mode, and flushes stdout.
+    /// Disables terminal modes (progress bar reset, window title reset, cursor style, Mode 2027,
+    /// Kitty keyboard flags, mouse capture, focus reporting, bracketed paste), leaves the
+    /// alternate screen, restores cursor visibility, disables raw mode, and flushes stdout.
     ///
     /// # Errors
     ///
@@ -197,12 +201,12 @@ impl TerminalSession {
             return Ok(());
         }
         enable_raw_mode()?;
+        self.suspended = false;
         let mut out = stdout();
         execute!(out, EnterAlternateScreen, Hide)?;
         out.flush()?;
         enable_terminal_modes(self.options);
         self.terminal.clear()?;
-        self.suspended = false;
         Ok(())
     }
 
@@ -254,95 +258,4 @@ impl Drop for TerminalSession {
             ratatui::restore();
         }
     }
-}
-
-fn enable_terminal_modes(options: TerminalOptions) {
-    if let Err(err) = execute!(stdout(), EnableBracketedPaste) {
-        tracing::warn!(error = %err, "failed to enable bracketed paste");
-    }
-    if let Err(err) = execute!(stdout(), EnableFocusChange) {
-        tracing::warn!(error = %err, "failed to enable focus change reporting");
-    }
-    if options.mouse_capture
-        && let Err(err) = enable_mouse_tracking()
-    {
-        tracing::warn!(error = %err, "failed to enable mouse tracking");
-    }
-    let _ =
-        apply_steady_cursor_if_requested(options.reduced_motion, &CURSOR_STYLE_MODIFIED, |style| {
-            execute!(stdout(), style)
-        });
-}
-
-fn disable_terminal_modes() {
-    crate::notify::reset_window_title_if_modified();
-    let _ =
-        reset_cursor_style_if_modified(&CURSOR_STYLE_MODIFIED, |style| execute!(stdout(), style));
-    if let Err(err) = disable_mouse_tracking() {
-        tracing::warn!(error = %err, "failed to disable mouse tracking");
-    }
-    if let Err(err) = execute!(stdout(), DisableFocusChange) {
-        tracing::warn!(error = %err, "failed to disable focus change reporting");
-    }
-    if let Err(err) = execute!(stdout(), DisableBracketedPaste) {
-        tracing::warn!(error = %err, "failed to disable bracketed paste");
-    }
-}
-
-fn apply_steady_cursor_if_requested(
-    reduced_motion: bool,
-    modified: &AtomicBool,
-    emit: impl FnOnce(SetCursorStyle) -> std::io::Result<()>,
-) -> bool {
-    if !reduced_motion {
-        return false;
-    }
-    if let Err(err) = emit(SetCursorStyle::SteadyBar) {
-        tracing::warn!(error = %err, "failed to set steady cursor style");
-        return false;
-    }
-    modified.store(true, Ordering::Release);
-    true
-}
-
-fn reset_cursor_style_if_modified(
-    modified: &AtomicBool,
-    emit: impl FnOnce(SetCursorStyle) -> std::io::Result<()>,
-) -> bool {
-    if !modified.swap(false, Ordering::AcqRel) {
-        return false;
-    }
-    if let Err(err) = emit(SetCursorStyle::DefaultUserShape) {
-        tracing::warn!(error = %err, "failed to reset cursor style");
-    }
-    true
-}
-
-#[cfg(windows)]
-fn enable_mouse_tracking() -> std::io::Result<()> {
-    // On Windows, crossterm reads Win32 `MOUSE_EVENT_RECORD` via `SetConsoleMode(ENABLE_MOUSE_INPUT)`
-    // rather than VT escape sequences; `EnableMouseCapture` delegates to WinAPI and never emits `?1003h`.
-    execute!(stdout(), EnableMouseCapture)
-}
-
-#[cfg(not(windows))]
-fn enable_mouse_tracking() -> std::io::Result<()> {
-    // Normal click/wheel + SGR extended coordinates only (`?1000h ?1006h`). `crossterm`'s
-    // `EnableMouseCapture` additionally enables `?1003h` any-motion tracking, which floods
-    // terminals like Warp with one event per cursor pixel under load.
-    let mut out = stdout();
-    write!(out, "\x1b[?1000h\x1b[?1006h")?;
-    out.flush()
-}
-
-#[cfg(windows)]
-fn disable_mouse_tracking() -> std::io::Result<()> {
-    execute!(stdout(), DisableMouseCapture)
-}
-
-#[cfg(not(windows))]
-fn disable_mouse_tracking() -> std::io::Result<()> {
-    let mut out = stdout();
-    write!(out, "\x1b[?1006l\x1b[?1000l")?;
-    out.flush()
 }

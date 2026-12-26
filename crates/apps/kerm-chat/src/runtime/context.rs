@@ -11,7 +11,7 @@ use kerm_chat_core::{
     loader::{ExternalImageClient, LoadError},
     sync::{DebouncedBatcher, RefreshCoalescer, SerializedWriteQueue},
 };
-use kerm_tui::{NotifyCapabilities, TuiPreferences};
+use kerm_tui::{NotifyCapabilities, ProgressGuard, ProgressTracker, TuiPreferences};
 use tokio::{sync::mpsc, task::JoinHandle};
 use uuid::Uuid;
 
@@ -42,6 +42,7 @@ pub(super) struct RuntimeContext {
     pub(super) user_config: UserConfig,
     pub(super) tui_prefs: TuiPreferences,
     pub(super) notify_caps: NotifyCapabilities,
+    pub(super) progress: ProgressTracker,
     pub(super) tx: mpsc::Sender<Action>,
     pub(super) realtime: Option<RealtimeHandle>,
     pub(super) channels_refresh: RefreshCoalescer<RefreshChannelsJob>,
@@ -75,16 +76,14 @@ impl RuntimeContext {
         notify_caps: NotifyCapabilities,
     ) -> Self {
         let external_http =
-            match ExternalImageClient::new(concat!("kerm-chat/", env!("CARGO_PKG_VERSION"))) {
-                Ok(client) => Some(client),
-                Err(err) => {
+            ExternalImageClient::new(concat!("kerm-chat/", env!("CARGO_PKG_VERSION")))
+                .inspect_err(|err| {
                     tracing::warn!(
                         error = %err,
                         "failed to build external HTTP client; external image previews disabled"
                     );
-                    None
-                }
-            };
+                })
+                .ok();
         Self {
             api,
             endpoints,
@@ -93,6 +92,11 @@ impl RuntimeContext {
             user_config,
             tui_prefs,
             notify_caps,
+            progress: if cfg!(test) {
+                ProgressTracker::disabled()
+            } else {
+                ProgressTracker::new(notify_caps.in_tmux)
+            },
             tx,
             realtime: None,
             channels_refresh: RefreshCoalescer::default(),
@@ -150,6 +154,10 @@ impl RuntimeContext {
 
     pub(super) fn env_display(&self) -> String {
         self.store.env_path().display().to_string()
+    }
+
+    pub(super) fn begin_progress(&self) -> ProgressGuard {
+        self.progress.begin_indeterminate()
     }
 
     /// Spawns an API task when a client is configured and forwards any returned [`Action`].

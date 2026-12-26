@@ -248,7 +248,17 @@ pub(super) fn dispatch_update_or_notify_effect(ctx: &mut RuntimeContext, effect:
             kerm_core::update::spawn_manual_update_check(app, path, ctx.tx.clone(), wrap);
         }
         SessionEffect::InstallUpdate(release) => {
-            kerm_core::update::spawn_install_update(app, path, release, ctx.tx.clone(), wrap);
+            let progress = ctx.begin_progress();
+            kerm_core::update::spawn_install_update(
+                app,
+                path,
+                release,
+                ctx.tx.clone(),
+                move |ev| {
+                    drop(progress);
+                    wrap(ev)
+                },
+            );
         }
         SessionEffect::Notify {
             title,

@@ -147,27 +147,9 @@ async fn session_effects_use_the_same_occupant_for_join_updates_and_leave()
     let cfg = room_probe_config(listener.local_addr()?)?;
     let server = spawn_room_probe_server(listener, CONFIRM_JOIN);
 
-    let (_dir, store) = isolated_config_store()?;
-    let (tx, mut rx) = mpsc::channel(32);
-    let handle = spawn_session_handle(cfg, 1, tx.clone());
-    let mut ctx = RuntimeContext {
-        store,
-        config: test_meet_config(),
-        endpoints: super::EndpointOverrides::default(),
-        mock_video_dir: None,
-        notify_caps: kerm_tui::NotifyCapabilities::detect_from_env(|_| None),
-        tx,
-        session_generation: 1,
-        voice_generation: 1,
-        video_muted: true,
-        active_session: Some(handle),
-        active_voice: None,
-        local_preview: None,
-        mock_media: None,
-        pending_initial_jwt: None,
-        fake_io: true,
-        last_connect_jwt: None,
-    };
+    let (_dir, _state, mut ctx, mut rx) = default_runtime_session().await?;
+    ctx.session_generation = 1;
+    ctx.active_session = Some(spawn_session_handle(cfg, 1, ctx.tx.clone()));
 
     timeout(Duration::from_secs(3), async {
         while let Some(action) = rx.recv().await {
@@ -1003,5 +985,34 @@ async fn loopback_override_skips_hardware_and_remote_code_resolution()
             result: Err(_)
         }
     ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn install_update_activates_and_clears_progress() -> Result<(), Box<dyn std::error::Error>> {
+    let (_dir, _state, mut ctx, mut rx) = default_runtime_session().await?;
+    ctx.fake_io = false;
+    let release = Box::new(kerm_core::update::ReleaseInfo {
+        version: "9.9.9".to_owned(),
+        tag_name: "v9.9.9".to_owned(),
+        html_url: "https://github.com/skarab42/kerm/releases/tag/v9.9.9".to_owned(),
+        body: String::new(),
+        asset_name: "kerm-meet.zip".to_owned(),
+        asset_url: "http://invalid.test/kerm-meet.zip".to_owned(),
+        checksum_url: "http://invalid.test/kerm-meet.zip.sha256".to_owned(),
+    });
+
+    assert_eq!(ctx.progress.active_count(), 0);
+    dispatch_effects(&mut ctx, vec![Effect::InstallUpdate(release)]).await;
+    assert_eq!(ctx.progress.active_count(), 1);
+
+    let action = timeout(Duration::from_secs(3), rx.recv()).await?;
+    assert!(matches!(
+        action,
+        Some(Action::Update(kerm_core::UpdateEvent::InstallCompleted(
+            Err(_)
+        )))
+    ));
+    assert_eq!(ctx.progress.active_count(), 0);
     Ok(())
 }
