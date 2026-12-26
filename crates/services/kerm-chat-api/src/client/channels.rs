@@ -117,12 +117,11 @@ impl ChatClient {
         team_id: Uuid,
         category: &UpdateChannelCategoryRequest,
     ) -> Result<ChannelCategory, ApiError> {
-        let category_id = validate_category_id(&category.id)?;
-        let path = format!("/api/v4/users/me/teams/{team_id}/channels/categories");
-        let mut url = self.resolver.workspace_url(subdomain, &path)?;
-        if let Ok(mut segments) = url.path_segments_mut() {
-            segments.push(category_id);
-        }
+        let url = self.workspace_url_with_segment(
+            subdomain,
+            &format!("/api/v4/users/me/teams/{team_id}/channels/categories"),
+            validate_category_id(&category.id)?,
+        )?;
         self.send_json(self.http.put(url).json(category)).await
     }
 
@@ -166,18 +165,16 @@ impl ChatClient {
     /// characters, or [`ApiError`] on transport or HTTP status failure.
     pub async fn delete_channel_category(
         &self,
-        subdomain: &Subdomain,
+        sub: &Subdomain,
         team_id: Uuid,
         category_id: &str,
     ) -> Result<(), ApiError> {
-        let category_id = validate_category_id(category_id)?;
-        let path = format!("/api/v4/users/me/teams/{team_id}/channels/categories");
-        let mut url = self.resolver.workspace_url(subdomain, &path)?;
-        if let Ok(mut segments) = url.path_segments_mut() {
-            segments.push(category_id);
-        }
-        self.send_bytes(self.http.delete(url)).await?;
-        Ok(())
+        let url = self.workspace_url_with_segment(
+            sub,
+            &format!("/api/v4/users/me/teams/{team_id}/channels/categories"),
+            validate_category_id(category_id)?,
+        )?;
+        self.delete_url_discard(url).await
     }
 
     /// Updates the display order of sidebar channel categories

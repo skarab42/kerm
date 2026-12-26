@@ -83,8 +83,8 @@ impl ChatClient {
         channel_id: Uuid,
         user_id: Uuid,
     ) -> Result<(), ApiError> {
-        let url = self.channel_member_url(subdomain, channel_id, user_id, "")?;
-        self.send_bytes(self.http.delete(url)).await.map(|_| ())
+        self.delete_url_discard(self.channel_member_url(subdomain, channel_id, user_id, "")?)
+            .await
     }
 
     /// Updates scheme roles (`scheme_user`, `scheme_admin`) for `user_id` in `channel_id`

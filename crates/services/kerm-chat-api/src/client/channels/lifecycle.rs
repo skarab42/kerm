@@ -134,15 +134,9 @@ impl ChatClient {
     /// # Errors
     ///
     /// Returns [`ApiError`] on transport or HTTP status failure.
-    pub async fn archive_channel(
-        &self,
-        subdomain: &Subdomain,
-        channel_id: Uuid,
-    ) -> Result<(), ApiError> {
-        let path = format!("/api/v4/channels/{channel_id}");
-        let url = self.resolver.workspace_url(subdomain, &path)?;
-        self.send_bytes(self.http.delete(url)).await?;
-        Ok(())
+    pub async fn archive_channel(&self, sub: &Subdomain, id: Uuid) -> Result<(), ApiError> {
+        self.delete_discard(sub, &format!("/api/v4/channels/{id}"))
+            .await
     }
 
     /// Restores an archived channel (`POST /api/v4/channels/:channelId/restore`).

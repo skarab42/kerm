@@ -70,13 +70,9 @@ impl ChatClient {
     /// # Errors
     ///
     /// Returns [`ApiError`] on transport or HTTP status failure.
-    pub async fn delete_scheduled_post(
-        &self,
-        subdomain: &Subdomain,
-        id: Uuid,
-    ) -> Result<(), ApiError> {
-        let url = self.schedule_url(subdomain, &format!("/{id}"))?;
-        self.send_bytes(self.http.delete(url)).await.map(|_| ())
+    pub async fn delete_scheduled_post(&self, sub: &Subdomain, id: Uuid) -> Result<(), ApiError> {
+        self.delete_url_discard(self.schedule_url(sub, &format!("/{id}"))?)
+            .await
     }
 
     async fn send_scheduled_json<B: serde::Serialize + Sync>(
