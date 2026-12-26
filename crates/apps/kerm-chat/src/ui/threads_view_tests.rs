@@ -127,7 +127,7 @@ fn threads_view_loading_state_shows_single_spinner_without_header_duplicate()
     state.threads_view.inbox.load_phase = crate::state::ThreadsLoadPhase::Loading;
     let _guard = crate::i18n::TestLocaleGuard::set("en");
     let out = render_to_string(&state, 120, 28)?;
-    let spinner = crate::ui::spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame));
+    let spinner = state.spinner_glyph();
     let count = out.matches(spinner).count();
     assert_eq!(
         count, 1,

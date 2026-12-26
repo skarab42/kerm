@@ -1,10 +1,63 @@
 //! Room chat message retention and scroll-offset helpers on [`AppState`].
 
 use kerm_meet_rt::{Participant, RoomMessage};
+use kerm_tui::{CompletionVisibility, ComposerStyle, SlashCompletion, Theme};
+use ratatui_textarea::TextArea;
 
-use super::{AppState, transcript::MAX_CHAT_MESSAGES};
+use super::{AppState, Overlay, RoomFocus, Screen, transcript::MAX_CHAT_MESSAGES};
 
 impl AppState {
+    /// Returns `true` when the in-room chat composer currently owns keyboard focus.
+    #[must_use]
+    pub(crate) const fn is_composer_focused(&self) -> bool {
+        matches!(self.screen, Screen::Room)
+            && matches!(self.room_focus, RoomFocus::Chat)
+            && matches!(self.overlay, Overlay::None)
+    }
+
+    /// Returns the localized placeholder text for the in-room chat composer.
+    #[must_use]
+    pub(crate) fn composer_placeholder() -> String {
+        rust_i18n::t!("room.chat_placeholder").into_owned()
+    }
+
+    /// Updates the composer cursor visibility to reflect whether the composer is focused.
+    pub(crate) fn sync_composer_focus(&mut self) {
+        let focused = self.is_composer_focused();
+        kerm_tui::set_composer_cursor(&mut self.composer, &self.theme, focused);
+    }
+
+    /// Returns the composer's current text joined with newlines.
+    #[must_use]
+    pub(crate) fn composer_text(&self) -> String {
+        self.composer.lines().join("\n")
+    }
+
+    /// Replaces the composer with a fresh empty [`TextArea`].
+    pub(crate) fn clear_composer(&mut self) {
+        self.composer = Self::new_composer(&self.theme, self.is_composer_focused());
+        self.completion_visibility = CompletionVisibility::Visible;
+    }
+
+    pub(super) fn new_composer(theme: &Theme, focused: bool) -> TextArea<'static> {
+        let placeholder = Self::composer_placeholder();
+        kerm_tui::new_composer_textarea(ComposerStyle::new(theme, &placeholder, focused))
+    }
+
+    /// Replaces the composer contents and moves the cursor to the end of the text.
+    pub(crate) fn replace_composer_text(&mut self, text: &str) {
+        let placeholder = Self::composer_placeholder();
+        let style = ComposerStyle::new(&self.theme, &placeholder, self.is_composer_focused());
+        kerm_tui::replace_composer_text(&mut self.composer, style, text, false);
+    }
+
+    /// Returns active slash-command completion candidates for the current composer buffer.
+    #[must_use]
+    pub(crate) fn slash_completions(&self) -> Vec<SlashCompletion> {
+        let input = self.composer_text();
+        crate::command::complete_slash(&input, &self.theme_registry, &self.keymap_registry)
+    }
+
     /// Appends a room chat message, evicting the oldest entry past [`MAX_CHAT_MESSAGES`].
     pub(crate) fn push_message(&mut self, msg: RoomMessage) {
         self.push_message_capped(msg, MAX_CHAT_MESSAGES);

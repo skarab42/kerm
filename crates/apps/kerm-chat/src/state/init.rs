@@ -25,6 +25,12 @@ use super::{
 use crate::keymap::ChatKeymap;
 
 impl AppState {
+    /// Returns the single-cell spinner glyph respecting `reduced_motion`.
+    #[must_use]
+    pub(crate) const fn spinner_glyph(&self) -> &'static str {
+        self.spinner().glyph()
+    }
+
     /// Creates an initial loading state for the chat screen with the chosen [`ThemePreset`].
     #[must_use]
     pub(crate) fn new(preset: ThemePreset) -> Self {
@@ -67,6 +73,7 @@ impl AppState {
             graphics_protocol: GraphicsProtocol::Halfblocks,
             osc8_hyperlinks: false,
             hyperlink_regions: RefCell::new(Vec::new()),
+            reduced_motion: false,
             spinner_frame: 0,
             screen,
             main_view: MainView::Channel,

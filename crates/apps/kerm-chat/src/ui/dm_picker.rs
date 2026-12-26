@@ -15,9 +15,7 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use self::rows::{group_row_line, user_row_line};
-use super::{
-    overlays::render_filter_input, render_modal_footer, sidebar::truncate_to_width, spinner_glyph,
-};
+use super::{overlays::render_filter_input, render_modal_footer, sidebar::truncate_to_width};
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, DmPickerItem, DmPickerState},
@@ -201,11 +199,7 @@ fn render_results_area(
     let items = state.dm_picker_items(picker);
     if items.is_empty() {
         let text = if picker.loading || picker.group_loading {
-            format!(
-                "  {} {}",
-                spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame)),
-                t!("dm_picker.loading")
-            )
+            format!("  {} {}", state.spinner_glyph(), t!("dm_picker.loading"))
         } else {
             format!("  {}", t!("dm_picker.empty"))
         };

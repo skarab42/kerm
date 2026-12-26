@@ -151,10 +151,11 @@ pub use notify::{
 pub use os::{open_file_in_os, open_target_in_os};
 pub use terminal::{
     BorderCell, FrameFixes, MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, RectRowClear,
-    SplitRowReanchor, TerminalEvent, TerminalOptions, TerminalSession, UI_TICK_INTERVAL,
-    collect_rect_interior_clears, collect_rect_line_tails, collect_split_reanchors,
-    drain_wheel_burst, flush_interior_clears, flush_line_tails, flush_split_reanchors,
-    map_terminal_event, normalize_altgr_key, poll_ready_terminal_event, wheel_scroll_direction,
+    SplitRowReanchor, TerminalCapabilities, TerminalEvent, TerminalOptions, TerminalSession,
+    UI_TICK_INTERVAL, collect_rect_interior_clears, collect_rect_line_tails,
+    collect_split_reanchors, drain_wheel_burst, flush_interior_clears, flush_line_tails,
+    flush_split_reanchors, map_terminal_event, normalize_altgr_key, poll_ready_terminal_event,
+    wheel_scroll_direction,
 };
 pub use text::{
     format_date, format_hhmm, init_local_offset, local_today, local_utc_offset_seconds,

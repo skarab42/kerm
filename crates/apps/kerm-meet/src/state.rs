@@ -16,8 +16,8 @@ use kerm_core::UpdateCheckFrequency;
 use kerm_meet_media::{AudioDeviceStatus, AudioLevelSnapshot, CameraDeviceStatus, VoiceState};
 use kerm_meet_rt::{ConnectionState, ExtDiscoService, MediaFlags, Participant, RoomMessage};
 use kerm_tui::{
-    BannerKind, CompletionVisibility, ComposerStyle, GraphicsProtocol, InputHistory,
-    NotifyCapabilities, SlashCompletion, Theme, ThemePreset, ThemeRegistry,
+    BannerKind, CompletionVisibility, GraphicsProtocol, InputHistory, NotifyCapabilities,
+    SpinnerFrame, Theme, ThemePreset, ThemeRegistry,
 };
 use ratatui_textarea::TextArea;
 
@@ -70,6 +70,10 @@ pub(crate) enum RoomFocus {
 }
 
 /// Complete renderable state of `kerm-meet`.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "top-level TEA AppState holds orthogonal runtime and capability flags"
+)]
 #[derive(Debug)]
 pub(crate) struct AppState {
     pub(crate) screen: Screen,
@@ -138,6 +142,7 @@ pub(crate) struct AppState {
     // Transient toast banner & spinner
     pub(crate) banner: Option<String>,
     pub(crate) banner_kind: BannerKind,
+    pub(crate) reduced_motion: bool,
     pub(crate) spinner_frame: usize,
     pub(crate) update_check: UpdateCheckFrequency,
     pub(crate) available_update_version: Option<String>,
@@ -212,6 +217,7 @@ impl AppState {
             last_notify_at: HashMap::new(),
             banner: None,
             banner_kind: BannerKind::Error,
+            reduced_motion: false,
             spinner_frame: 0,
             update_check: UpdateCheckFrequency::default(),
             available_update_version: None,
@@ -219,9 +225,24 @@ impl AppState {
         }
     }
 
+    /// Returns the active [`SpinnerFrame`] respecting `reduced_motion`.
+    #[must_use]
+    pub(crate) const fn spinner(&self) -> SpinnerFrame {
+        SpinnerFrame::from_state(self.spinner_frame, self.reduced_motion)
+    }
+
+    /// Returns the single-cell spinner glyph respecting `reduced_motion`.
+    #[must_use]
+    pub(crate) const fn spinner_glyph(&self) -> &'static str {
+        self.spinner().glyph()
+    }
+
     /// Returns `true` only while a connecting, video-waiting, or update spinner needs periodic ticks.
     #[must_use]
     pub(crate) fn needs_tick(&self) -> bool {
+        if self.reduced_motion {
+            return false;
+        }
         let update_busy = matches!(&self.overlay, Overlay::Update(u) if u.is_busy());
         self.launch.resolving_code
             || matches!(self.connection, ConnectionState::Connecting)
@@ -230,57 +251,6 @@ impl AppState {
                 .active_video_source()
                 .is_some_and(|src| self.active_video_frame(&src).is_none())
             || update_busy
-    }
-
-    /// Returns `true` when the in-room chat composer currently owns keyboard focus.
-    #[must_use]
-    pub(crate) const fn is_composer_focused(&self) -> bool {
-        matches!(self.screen, Screen::Room)
-            && matches!(self.room_focus, RoomFocus::Chat)
-            && matches!(self.overlay, Overlay::None)
-    }
-
-    /// Returns the localized placeholder text for the in-room chat composer.
-    #[must_use]
-    pub(crate) fn composer_placeholder() -> String {
-        rust_i18n::t!("room.chat_placeholder").into_owned()
-    }
-
-    /// Updates the composer cursor visibility to reflect whether the composer is focused.
-    pub(crate) fn sync_composer_focus(&mut self) {
-        let focused = self.is_composer_focused();
-        kerm_tui::set_composer_cursor(&mut self.composer, &self.theme, focused);
-    }
-
-    /// Returns the composer's current text joined with newlines.
-    #[must_use]
-    pub(crate) fn composer_text(&self) -> String {
-        self.composer.lines().join("\n")
-    }
-
-    /// Replaces the composer with a fresh empty [`TextArea`].
-    pub(crate) fn clear_composer(&mut self) {
-        self.composer = Self::new_composer(&self.theme, self.is_composer_focused());
-        self.completion_visibility = CompletionVisibility::Visible;
-    }
-
-    fn new_composer(theme: &Theme, focused: bool) -> TextArea<'static> {
-        let placeholder = Self::composer_placeholder();
-        kerm_tui::new_composer_textarea(ComposerStyle::new(theme, &placeholder, focused))
-    }
-
-    /// Replaces the composer contents and moves the cursor to the end of the text.
-    pub(crate) fn replace_composer_text(&mut self, text: &str) {
-        let placeholder = Self::composer_placeholder();
-        let style = ComposerStyle::new(&self.theme, &placeholder, self.is_composer_focused());
-        kerm_tui::replace_composer_text(&mut self.composer, style, text, false);
-    }
-
-    /// Returns active slash-command completion candidates for the current composer buffer.
-    #[must_use]
-    pub(crate) fn slash_completions(&self) -> Vec<SlashCompletion> {
-        let input = self.composer_text();
-        crate::command::complete_slash(&input, &self.theme_registry, &self.keymap_registry)
     }
 
     /// Returns `true` when `sid` matches the currently active Jingle session.

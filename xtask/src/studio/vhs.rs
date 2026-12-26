@@ -11,7 +11,7 @@ use super::{
     process::{ChildGuard, TempDirGuard, assert_tools_available, spawn_string_drain},
 };
 
-pub(crate) const SCRUB_ENV_KEYS: [&str; 7] = [
+pub(crate) const SCRUB_ENV_KEYS: [&str; 9] = [
     "KERM_API_TOKEN",
     "KERM_CHAT_API_TOKEN",
     "KERM_MEET_API_TOKEN",
@@ -19,6 +19,8 @@ pub(crate) const SCRUB_ENV_KEYS: [&str; 7] = [
     "IK_AGENT_API_TOKEN",
     "KERM_MEET_JWT",
     "NO_COLOR",
+    "NO_MOTION",
+    "REDUCED_MOTION",
 ];
 
 pub(crate) struct VhsJob {

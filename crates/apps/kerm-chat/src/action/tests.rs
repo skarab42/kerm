@@ -8251,3 +8251,74 @@ fn sidebar_show_more_advances_past_contiguous_unread_channels()
     assert_eq!(state.selected_channel_id(), Some(ids[35]));
     Ok(())
 }
+
+#[test]
+fn reduced_motion_suppresses_decorative_ticks_and_freezes_spinner_and_gif_preview()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    state.reduced_motion = true;
+    state.spinner_frame = 3;
+
+    state.load_status = crate::state::LoadStatus::LoadingMessages;
+    assert!(!state.needs_tick());
+    reduce(&mut state, Action::Tick);
+    assert_eq!(state.spinner_frame, 3);
+
+    state.load_status = crate::state::LoadStatus::Ready;
+    state.overlay = Overlay::Update(kerm_tui::UpdateModalState::checking());
+    assert!(!state.needs_tick());
+
+    let mut preview = crate::state::MediaPreviewState {
+        request_id: 1,
+        subdomain: kerm_chat_api::Subdomain::parse("team")?,
+        gallery: Vec::new(),
+        gallery_index: 0,
+        title: "anim.gif".to_owned(),
+        subtitle: String::new(),
+        content: crate::state::MediaPreviewContent::Loading,
+        open_file: None,
+        open_url: None,
+        text_cache: crate::state::MediaPreviewTextCache::default(),
+    };
+    state.overlay = Overlay::MediaPreview(Box::new(preview.clone()));
+    assert!(!state.needs_tick());
+
+    preview.content = sample_animated_preview_image();
+    state.overlay = Overlay::MediaPreview(Box::new(preview));
+    assert_eq!(state.animated_preview_frame(), None);
+    Ok(())
+}
+
+#[test]
+fn reduced_motion_preserves_functional_typing_and_debounce_ticks()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ..) = seeded_chat_state()?;
+    let ch_id = state.active_channel_id.ok_or("active channel")?;
+    state.reduced_motion = true;
+    state.spinner_frame = 3;
+
+    state.typing.record(
+        kerm_chat_core::typing::TypingScope::channel(ch_id),
+        Uuid::from_u128(10),
+    );
+    assert!(state.needs_tick());
+    reduce(&mut state, Action::Tick);
+    assert_eq!(state.spinner_frame, 3);
+    state.typing.clear();
+
+    let mut search = crate::state::SearchModalState::open_search("deploy", &state.theme);
+    search.debounce_ticks = crate::state::SEARCH_DEBOUNCE_TICKS;
+    state.overlay = Overlay::Search(Box::new(search));
+    assert!(state.needs_tick());
+
+    let mut info = crate::state::ChannelInfoModalState::open(
+        ch_id,
+        kerm_chat_core::channel_info::ChannelInfoTab::Members,
+    );
+    let mut add = crate::state::AddMemberPickerState::open(2);
+    add.debounce_ticks = crate::state::ADD_MEMBER_DEBOUNCE_TICKS;
+    info.add_member = Some(add);
+    state.overlay = Overlay::ChannelInfo(Box::new(info));
+    assert!(state.needs_tick());
+    Ok(())
+}

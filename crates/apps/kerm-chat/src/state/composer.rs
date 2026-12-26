@@ -8,7 +8,7 @@ use rust_i18n::t;
 
 use super::{
     AppState, CompletionVisibility, FocusPane, LoadStatus, MainView, MediaPreviewContent, Overlay,
-    ThreadState,
+    SearchTab, ThreadState,
 };
 
 impl AppState {
@@ -21,11 +21,17 @@ impl AppState {
         )
     }
 
-    /// Returns `true` when the runtime loop should wake periodically for typing expiry or spinners.
+    /// Returns `true` when the runtime loop should wake periodically for typing expiry,
+    /// search/member debounce timers, or (unless `reduced_motion` is active) decorative spinners.
     #[must_use]
     pub(crate) fn needs_tick(&self) -> bool {
-        !self.typing.is_empty()
-            || self.is_loading()
+        if self.has_functional_tick() {
+            return true;
+        }
+        if self.reduced_motion {
+            return false;
+        }
+        self.is_loading()
             || self.is_thread_loading()
             || self.is_threads_view_loading()
             || self.is_search_loading()
@@ -33,6 +39,22 @@ impl AppState {
             || self.is_browse_channels_loading()
             || self.joining_channel_id.is_some()
             || self.overlay_needs_tick()
+    }
+
+    fn has_functional_tick(&self) -> bool {
+        if !self.typing.is_empty() {
+            return true;
+        }
+        match &self.overlay {
+            Overlay::Search(s) => {
+                matches!(s.tab, SearchTab::Search | SearchTab::Files) && s.debounce_ticks > 0
+            }
+            Overlay::ChannelInfo(m) => m
+                .add_member
+                .as_ref()
+                .is_some_and(|add| add.debounce_ticks > 0),
+            _ => false,
+        }
     }
 
     fn overlay_needs_tick(&self) -> bool {
@@ -61,6 +83,9 @@ impl AppState {
     /// Returns `(request_id, frame_idx, delay)` for the active animated media preview frame, if any.
     #[must_use]
     pub(crate) fn animated_preview_frame(&self) -> Option<(u64, usize, std::time::Duration)> {
+        if self.reduced_motion {
+            return None;
+        }
         match &self.overlay {
             Overlay::MediaPreview(p) => p.animated_frame_delay(),
             _ => None,

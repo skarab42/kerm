@@ -11,7 +11,7 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use super::{render_modal_footer, sidebar::truncate_to_width, spinner_glyph};
+use super::{render_modal_footer, sidebar::truncate_to_width};
 use crate::{
     action::reminder_preset_label,
     format::sanitize_terminal_text,
@@ -155,7 +155,7 @@ fn render_custom_disabled_section(
     ]);
     frame.render_widget(Paragraph::new(label_line), label_area);
     let note_line = if submitting {
-        let spinner = spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame));
+        let spinner = state.spinner_glyph();
         Line::from(Span::styled(
             format!("{spinner} {}", t!("reminders.submitting")),
             Style::default().fg(theme.accent_secondary),
@@ -178,7 +178,7 @@ fn render_custom_feedback(
 ) {
     let theme = &state.theme;
     let feedback_line = if modal.submitting {
-        let spinner = spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame));
+        let spinner = state.spinner_glyph();
         Line::from(Span::styled(
             format!("{spinner} {}", t!("reminders.submitting")),
             Style::default().fg(theme.accent_secondary),

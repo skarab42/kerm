@@ -51,11 +51,7 @@ fn render_switcher_results(
     let items = state.filtered_switcher_items(&sw.query, &sw.unjoined_channels);
     if items.is_empty() {
         let text = if sw.loading_unjoined {
-            format!(
-                "  {} {}",
-                super::spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame)),
-                t!("switcher.loading")
-            )
+            format!("  {} {}", state.spinner_glyph(), t!("switcher.loading"))
         } else {
             format!("  {}", t!("switcher.empty"))
         };

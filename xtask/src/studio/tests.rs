@@ -306,7 +306,7 @@ fn classifies_bare_filename_tapes_with_empty_parent_as_current_dir() -> Result<(
 }
 
 #[test]
-fn scrub_env_keys_cover_all_host_tokens_and_no_color() {
+fn scrub_env_keys_cover_all_host_tokens_and_accessibility_flags() {
     for key in [
         "KERM_API_TOKEN",
         "KERM_CHAT_API_TOKEN",
@@ -315,6 +315,8 @@ fn scrub_env_keys_cover_all_host_tokens_and_no_color() {
         "IK_AGENT_API_TOKEN",
         "KERM_MEET_JWT",
         "NO_COLOR",
+        "NO_MOTION",
+        "REDUCED_MOTION",
     ] {
         assert!(
             SCRUB_ENV_KEYS.contains(&key),

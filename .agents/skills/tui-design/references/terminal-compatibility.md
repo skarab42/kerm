@@ -107,7 +107,7 @@ Rules:
 | `VTE_VERSION` | VTE-based emulator (GNOME Terminal and friends) |
 | `SSH_TTY` | Remote session — the remote terminfo entry may be missing; keep fallbacks |
 | `NO_COLOR` | Present **and non-empty** (`no-color.org`): disable all colors (bold/reverse emphasis still fine) |
-| `NO_MOTION` / `REDUCED_MOTION` | Present and non-empty: disable animated spinners/tickers and blinking cursors |
+| `NO_MOTION` / `REDUCED_MOTION` | Present and non-empty (or `[ui] reduced_motion = true` in `config.toml`): replace animated spinners with static `⋯` (`SpinnerFrame::Static`), suppress decorative ticks, freeze animated image previews on frame 0, and use a steady non-blinking cursor |
 | `CLICOLOR` / `CLICOLOR_FORCE` | BSD-style color opt-out / opt-in |
 
 ### Color tier ladder

@@ -15,7 +15,6 @@ use super::{
         render_composer_divider, render_editing_line, render_typing_line,
     },
     message_item::PostRenderOptions,
-    spinner_glyph,
     stream::{BuiltStream, StreamBuilder, StreamViewport, centered_divider, render_cached_stream},
     thread_chrome::{format_replies_label, render_composer, render_header},
 };
@@ -265,7 +264,7 @@ fn push_thread_replies(
 
 fn push_thread_notice(builder: &mut StreamBuilder<'_>, loading: bool, state: &AppState) {
     let line = if loading {
-        let spin = spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame));
+        let spin = state.spinner_glyph();
         Line::from(vec![
             Span::styled(
                 format!("  {spin} "),

@@ -15,7 +15,7 @@ use rust_i18n::t;
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, ChannelInfoModalState, ChannelMembersDisplayRow, MembersSectionKind},
-    ui::{presence_dot, spinner_glyph},
+    ui::presence_dot,
 };
 
 pub(super) fn render_display_row(
@@ -227,7 +227,7 @@ fn render_load_more_row(
     let text = if modal.loading_more {
         format!(
             "  {} {}",
-            spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame)),
+            state.spinner_glyph(),
             t!("channel_info.loading_more")
         )
     } else {

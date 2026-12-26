@@ -2638,3 +2638,47 @@ fn empty_device_pickers_ignore_mouse_clicks() -> Result<(), Box<dyn std::error::
     assert!(matches!(state.overlay, Overlay::CameraPicker(_)));
     Ok(())
 }
+
+#[test]
+fn reduced_motion_disables_ticks_and_freezes_spinner_frame() {
+    use kerm_meet_media::VoiceState;
+    use kerm_meet_rt::{ConnectionState, MediaFlags, Participant};
+
+    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    state.reduced_motion = true;
+    state.spinner_frame = 4;
+
+    state.launch.resolving_code = true;
+    assert!(!state.needs_tick());
+    state.launch.resolving_code = false;
+
+    state.begin_room_join("standup-dev".to_owned());
+    state.connection = ConnectionState::Connecting;
+    assert!(!state.needs_tick());
+
+    state.connection = ConnectionState::Connected;
+    state.voice_state = VoiceState::Connecting;
+    assert!(!state.needs_tick());
+
+    state.voice_state = VoiceState::Connected { relayed: false };
+    state.upsert_participant(Participant {
+        endpoint_id: "remote1".to_owned(),
+        nick: "Bob".to_owned(),
+        media: MediaFlags {
+            audio_muted: false,
+            video_muted: false,
+            raised_hand: false,
+        },
+        role: None,
+        is_self: false,
+    });
+    assert!(state.active_video_source().is_some());
+    assert!(!state.needs_tick());
+
+    state.overlay = Overlay::Update(kerm_tui::UpdateModalState::checking());
+    assert!(!state.needs_tick());
+
+    let fx = reduce(&mut state, Action::Tick);
+    assert_eq!(fx, Vec::new());
+    assert_eq!(state.spinner_frame, 4);
+}

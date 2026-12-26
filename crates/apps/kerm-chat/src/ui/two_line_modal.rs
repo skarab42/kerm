@@ -9,7 +9,7 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
-use super::{overlays::render_two_line_modal_rows, render_modal_footer, spinner_glyph};
+use super::{overlays::render_two_line_modal_rows, render_modal_footer};
 use crate::{format::sanitize_terminal_text, state::AppState};
 
 /// Display parameters for [`render_two_line_list_modal`].
@@ -59,7 +59,7 @@ fn render_two_line_list_body<T>(
     append_item: impl FnMut(&mut Vec<Line<'static>>, &T, bool, usize),
 ) {
     if spec.loading {
-        let spinner = spinner_glyph(kerm_tui::SpinnerFrame::Animated(state.spinner_frame));
+        let spinner = state.spinner_glyph();
         let msg = Line::from(Span::styled(
             format!("  {spinner} {}", spec.loading_label),
             Style::default().fg(state.theme.text_muted),

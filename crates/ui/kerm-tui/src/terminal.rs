@@ -1,6 +1,7 @@
 //! Terminal session RAII lifecycle, synchronized drawing, Windows `AltGr` normalization,
 //! bounded mouse-wheel burst coalescing, and VT100 render post-passes.
 
+mod capabilities;
 mod events;
 #[cfg(test)]
 mod tests;
@@ -30,6 +31,7 @@ use crossterm::{
 use ratatui::{DefaultTerminal, Frame};
 
 pub use self::{
+    capabilities::TerminalCapabilities,
     events::{
         MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, TerminalEvent, drain_wheel_burst,
         map_terminal_event, normalize_altgr_key, poll_ready_terminal_event, wheel_scroll_direction,

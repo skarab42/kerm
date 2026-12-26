@@ -7,7 +7,6 @@ use rust_i18n::t;
 
 use super::{
     message_item::resolve_author,
-    spinner_glyph,
     two_line_modal::{TwoLineListModalSpec, append_two_line_modal_row, render_two_line_list_modal},
 };
 use crate::{
@@ -123,9 +122,7 @@ fn build_reminder_header(entry: &ReminderEntry, deleting: bool, state: &AppState
     let mut header = parts.join("  ·  ");
     if deleting {
         header.push_str("  ");
-        header.push_str(spinner_glyph(kerm_tui::SpinnerFrame::Animated(
-            state.spinner_frame,
-        )));
+        header.push_str(state.spinner_glyph());
     }
     header
 }
