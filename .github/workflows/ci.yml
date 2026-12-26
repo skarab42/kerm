@@ -37,10 +37,18 @@ jobs:
     name: ${{ matrix.os }}
     if: github.event_name != 'schedule'
     runs-on: ${{ matrix.os }}
+    # macOS runners are best-effort on PRs (hosted arm64 pool contention), but strict on main/dispatch.
+    continue-on-error: ${{ matrix.best_effort && github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+            best_effort: false
+          - os: windows-latest
+            best_effort: false
+          - os: macos-15
+            best_effort: true
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@nightly
