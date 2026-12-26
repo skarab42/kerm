@@ -103,6 +103,7 @@ fn alt_m_opens_in_main_composer_and_blocks_thread_and_edit_modes() -> TestResult
     assert_eq!(state.overlay, Overlay::None);
     state.editing_post = None;
 
+    // Root scheduled post edit allows opening the priority picker.
     state.editing_scheduled = Some(ScheduledPostEntry::from_api(serde_json::from_value(
         json!({
             "id": Uuid::from_u128(90), "user_id": Uuid::from_u128(10),
@@ -110,7 +111,9 @@ fn alt_m_opens_in_main_composer_and_blocks_thread_and_edit_modes() -> TestResult
         }),
     )?));
     let _ = press(&mut state, KeyCode::Char('m'), KeyModifiers::ALT);
-    assert_eq!(state.overlay, Overlay::None);
+    assert!(matches!(state.overlay, Overlay::PriorityPicker(_)));
+    state.dismiss_overlay();
+    state.editing_scheduled = None;
     Ok(())
 }
 
@@ -383,5 +386,105 @@ fn ctrl_u_and_channel_switch_reset_priority_while_broadcast_confirm_preserves_it
         .set_level(PostPriorityLevel::Important);
     let _ = super::workspace::open_channel_by_id(&mut state, ch2);
     assert!(state.composer_priority.is_standard());
+    Ok(())
+}
+
+#[test]
+fn channel_draft_saves_and_restores_priority_without_textless_drafts() -> TestResult {
+    let _locale = TestLocaleGuard::set("en");
+    let (mut state, ch1, ch2) = setup_state()?;
+    let urgent = PostPriority {
+        priority: PostPriorityLevel::Urgent,
+        requested_ack: true,
+        persistent_notifications: true,
+    };
+
+    let _ = press(&mut state, KeyCode::Char('m'), KeyModifiers::ALT);
+    for code in [KeyCode::Char('j'), KeyCode::Char(' '), KeyCode::Enter] {
+        let fx = press(&mut state, code, KeyModifiers::NONE);
+        assert!(
+            !fx.iter()
+                .any(|e| matches!(e, Effect::Post(PostEffect::UpsertDraft(_))))
+        );
+    }
+    assert!(!state.has_channel_draft(ch1));
+
+    state.replace_composer_text("Deploy checklist");
+    let _ = press(&mut state, KeyCode::Char('m'), KeyModifiers::ALT);
+    for code in [
+        KeyCode::Char('j'),
+        KeyCode::Char(' '),
+        KeyCode::Down,
+        KeyCode::Char(' '),
+        KeyCode::End,
+        KeyCode::Char(' '),
+    ] {
+        let _ = press(&mut state, code, KeyModifiers::NONE);
+    }
+    let fx = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpsertDraft(p))
+            if p.channel_id == ch1
+                && p.root_id.is_none()
+                && p.message == "Deploy checklist"
+                && p.priority.as_ref() == Some(&urgent)
+    )));
+
+    let _ = super::workspace::open_channel_by_id(&mut state, ch2);
+    assert!(state.composer_priority.is_standard());
+    let _ = super::workspace::open_channel_by_id(&mut state, ch1);
+    assert_eq!(state.composer.lines().join("\n"), "Deploy checklist");
+    assert_eq!(state.composer_priority.to_api_priority(), Some(urgent));
+    Ok(())
+}
+
+#[test]
+fn channel_draft_failed_delete_rollback_preserves_priority() -> TestResult {
+    let _locale = TestLocaleGuard::set("en");
+    let (mut state, ch1, _) = setup_state()?;
+    let urgent = PostPriority {
+        priority: PostPriorityLevel::Urgent,
+        requested_ack: true,
+        persistent_notifications: true,
+    };
+    state.drafts.upsert_local(
+        ch1,
+        None,
+        "Deploy checklist".to_owned(),
+        Some(urgent.clone()),
+    );
+
+    let del_fx = super::drafts::clear_draft_and_emit(&mut state, ch1, None);
+    let del = del_fx
+        .into_iter()
+        .find_map(|e| match e {
+            Effect::Post(PostEffect::DeleteDraft(p)) => Some(p),
+            _ => None,
+        })
+        .ok_or("expected DeleteDraft effect")?;
+    assert_eq!(del.priority, Some(urgent.clone()));
+
+    let _ = reduce(
+        &mut state,
+        Action::Post(super::PostAction::DraftDeleteFailed(Box::new(
+            super::DraftDeleteFailure {
+                generation: del.generation,
+                subdomain: del.subdomain,
+                user_id: del.user_id,
+                channel_id: del.channel_id,
+                root_id: del.root_id,
+                message: del.message,
+                priority: del.priority,
+                update_at: del.update_at,
+            },
+        ))),
+    );
+    let restored = state
+        .drafts
+        .get(ch1, None)
+        .ok_or("missing rolled-back draft")?;
+    assert!(restored.delete_failed);
+    assert_eq!(restored.priority, Some(urgent));
     Ok(())
 }

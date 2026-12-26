@@ -9,11 +9,12 @@ use super::{
     Effect, PostEffect, SessionEffect,
     attach::clipboard_read_effect,
     channel_preview::{guard_preview_mutation, join_previewed_channel},
-    composer_submit::submit_composer,
+    composer_submit::{ComposerTarget, submit_composer},
     drafts::{sync_channel_draft, sync_thread_draft},
     mention_search::{cancel_mention_search_effect, sync_mention_search_effect},
 };
 use crate::{
+    command::{DomainSlashCommand, ParsedInput, SlashCommand, parse_input},
     keymap::ChatComposerAction,
     state::{AppState, CompletionVisibility, EditingPost, FocusPane},
 };
@@ -269,6 +270,7 @@ pub(super) fn enter_edit_mode(
         state.replace_thread_composer_text(body);
     } else {
         state.focus = FocusPane::Composer;
+        state.composer_priority.reset();
         state.replace_composer_text(body);
     }
     state.sync_composer_focus();
@@ -283,11 +285,30 @@ pub(super) fn try_submit_active_edit(
     if let Some(editing) = state.editing_post.filter(|e| e.in_thread == in_thread) {
         return Some(submit_post_edit(state, editing, trimmed));
     }
-    if state
+    if let Some(entry) = state
         .editing_scheduled
         .as_ref()
-        .is_some_and(|e| e.root_id.is_some() == in_thread)
+        .filter(|e| e.root_id.is_some() == in_thread)
     {
+        if let ParsedInput::Command(SlashCommand::Domain(DomainSlashCommand::Priority(arg))) =
+            parse_input(trimmed)
+        {
+            let target = entry
+                .root_id
+                .map_or(ComposerTarget::Channel, |root_post_id| {
+                    ComposerTarget::Thread {
+                        channel_id: entry.channel_id,
+                        root_post_id,
+                    }
+                });
+            let body = entry.message.clone();
+            if in_thread {
+                state.replace_thread_composer_text(&body);
+            } else {
+                state.replace_composer_text(&body);
+            }
+            return Some(super::priority::cmd_priority(state, target, arg.as_deref()));
+        }
         if trimmed.is_empty() {
             return Some(Vec::new());
         }
@@ -295,7 +316,7 @@ pub(super) fn try_submit_active_edit(
             return Some(Vec::new());
         }
         if let Some(entry) = state.editing_scheduled.take() {
-            return Some(super::schedule_modal::submit_scheduled_edit(
+            return Some(super::scheduled::submit_scheduled_edit(
                 state, entry, trimmed,
             ));
         }

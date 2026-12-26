@@ -1,6 +1,9 @@
 //! Parameter payload structs carried by TEA effect variants.
 
-use kerm_chat_api::{PostPageCursor, Subdomain, models::channel::UpdateChannelNotifyPropsRequest};
+use kerm_chat_api::{
+    PostPageCursor, Subdomain,
+    models::{channel::UpdateChannelNotifyPropsRequest, post::PostPriority},
+};
 use kerm_chat_core::{domain::ThreadsFilter, drafts::DraftClearPolicy};
 use uuid::Uuid;
 
@@ -238,6 +241,8 @@ pub(crate) struct UpsertDraftParams {
     pub(crate) root_id: Option<Uuid>,
     /// Draft message text.
     pub(crate) message: String,
+    /// Optional normalized message priority (`None` for standard or thread drafts).
+    pub(crate) priority: Option<PostPriority>,
 }
 
 /// Parameters for deleting a server-synced channel or thread draft.
@@ -255,6 +260,8 @@ pub(crate) struct DeleteDraftParams {
     pub(crate) root_id: Option<Uuid>,
     /// Draft message text retained for rollback on failure.
     pub(crate) message: String,
+    /// Optional normalized message priority retained for rollback on failure.
+    pub(crate) priority: Option<PostPriority>,
     /// Draft `update_at` timestamp retained for rollback on failure.
     pub(crate) update_at: u64,
 }

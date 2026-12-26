@@ -64,7 +64,7 @@ impl DraftWrite {
                         user_id: params.user_id,
                         key: (params.channel_id, params.root_id),
                         message: &params.message,
-                        priority: None,
+                        priority: params.priority,
                     },
                 )
                 .await,
@@ -83,6 +83,7 @@ impl DraftWrite {
                             channel_id: params.channel_id,
                             root_id: params.root_id,
                             message: params.message,
+                            priority: params.priority,
                             update_at: params.update_at,
                         },
                     )))

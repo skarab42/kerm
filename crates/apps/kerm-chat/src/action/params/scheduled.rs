@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use kerm_chat_api::Subdomain;
+use kerm_chat_api::{Subdomain, models::post::PostPriority};
 use kerm_chat_core::attachments::PendingAttachment;
 use uuid::Uuid;
 
@@ -25,6 +25,8 @@ pub(crate) struct CreateScheduledPostParams {
     pub(crate) message: String,
     /// Pending local attachments to upload before scheduling.
     pub(crate) attachments: Vec<PendingAttachment>,
+    /// Optional normalized message priority (`None` for standard or thread scheduled posts).
+    pub(crate) priority: Option<PostPriority>,
     /// Target delivery timestamp in Unix milliseconds.
     pub(crate) scheduled_at: u64,
     /// Originating composer or command so it can be cleared on success.
@@ -52,6 +54,8 @@ pub(crate) struct UpdateScheduledPostParams {
     pub(crate) file_ids: Vec<String>,
     /// Existing post properties.
     pub(crate) props: BTreeMap<String, serde_json::Value>,
+    /// Optional normalized message priority (`None` for standard or thread scheduled posts).
+    pub(crate) priority: Option<PostPriority>,
     /// Updated delivery timestamp in Unix milliseconds.
     pub(crate) scheduled_at: u64,
 }
@@ -84,4 +88,6 @@ pub(crate) struct SendScheduledNowParams {
     pub(crate) message: String,
     /// Existing attached file IDs.
     pub(crate) file_ids: Vec<String>,
+    /// Optional normalized message priority (`None` for standard or thread scheduled posts).
+    pub(crate) priority: Option<PostPriority>,
 }

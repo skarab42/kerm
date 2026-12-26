@@ -1,8 +1,12 @@
 //! Schedule modal keyboard/paste handling and `/schedule` slash command.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use kerm_chat_core::scheduled::{
-    ScheduleCommandArg, ScheduleTimeParseError, ScheduledPostEntry, parse_schedule_command_arg_now,
+use kerm_chat_core::{
+    messages::normalize_scoped_priority,
+    scheduled::{
+        ScheduleCommandArg, ScheduleTimeParseError, ScheduledPostEntry,
+        parse_schedule_command_arg_now,
+    },
 };
 use kerm_tui::CommonNavAction;
 use rust_i18n::t;
@@ -40,11 +44,13 @@ pub(super) fn open_schedule_modal_from_composer(
     if !super::composer_submit::ensure_post_length_within_limit(state, message.trim()) {
         return Vec::new();
     }
+    let priority = normalize_scoped_priority(root_id, state.composer_priority.to_api_priority());
     let modal = ScheduleModalState::open_create(ScheduleModalMode::Create {
         channel_id,
         root_id,
         message,
         attachments,
+        priority,
         source,
     });
     state.open_overlay(Overlay::ScheduleModal(Box::new(modal)));
@@ -116,6 +122,8 @@ fn build_slash_schedule_effect(
     } else {
         state.pending_attachments.clone()
     };
+    let priority =
+        normalize_scoped_priority(target.root_id(), state.composer_priority.to_api_priority());
     vec![Effect::Post(PostEffect::CreateScheduledPost(Box::new(
         CreateScheduledPostParams {
             generation: state.workspace_generation,
@@ -125,43 +133,9 @@ fn build_slash_schedule_effect(
             root_id: target.root_id(),
             message,
             attachments,
+            priority,
             scheduled_at: scheduled_at_ms,
             source: Some(ScheduleSource::SlashCommand),
-        },
-    )))]
-}
-
-/// Submits an in-composer edit for an existing scheduled post's message body.
-pub(super) fn submit_scheduled_edit(
-    state: &mut AppState,
-    entry: ScheduledPostEntry,
-    trimmed: &str,
-) -> Vec<Effect> {
-    if trimmed.is_empty() {
-        return Vec::new();
-    }
-    if !super::composer_submit::ensure_post_length_within_limit(state, trimmed) {
-        state.editing_scheduled = Some(entry);
-        return Vec::new();
-    }
-    let in_thread = entry.root_id.is_some();
-    state.exit_edit_mode(in_thread);
-    state.clear_banner();
-    let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
-        return Vec::new();
-    };
-    vec![Effect::Post(PostEffect::UpdateScheduledPost(Box::new(
-        UpdateScheduledPostParams {
-            generation: state.workspace_generation,
-            subdomain: server.name.clone(),
-            id: entry.id,
-            user_id: me.id,
-            channel_id: entry.channel_id,
-            root_id: entry.root_id,
-            message: trimmed.to_owned(),
-            file_ids: entry.file_ids,
-            props: entry.props,
-            scheduled_at: entry.scheduled_at,
         },
     )))]
 }
@@ -278,6 +252,7 @@ fn build_schedule_confirm_effect(
             root_id,
             message,
             attachments,
+            priority,
             source,
         } => Effect::Post(PostEffect::CreateScheduledPost(Box::new(
             CreateScheduledPostParams {
@@ -288,6 +263,7 @@ fn build_schedule_confirm_effect(
                 root_id,
                 message,
                 attachments,
+                priority,
                 scheduled_at,
                 source: Some(source),
             },
@@ -303,6 +279,7 @@ fn build_schedule_confirm_effect(
                 message: entry.message,
                 file_ids: entry.file_ids,
                 props: entry.props,
+                priority: entry.priority,
                 scheduled_at,
             }),
         )),

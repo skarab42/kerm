@@ -1,6 +1,7 @@
 //! Server-synced composer draft state and sidebar selection helpers on [`AppState`].
 
 use kerm_chat_api::models::draft::Draft;
+use kerm_chat_core::messages::ComposerPriority;
 pub(crate) use kerm_chat_core::{
     domain::{DraftEntry, DraftKey},
     drafts::DraftStore,
@@ -105,14 +106,20 @@ impl AppState {
         if self.is_editing_in(in_thread) {
             return;
         }
-        let message = self
+        let restored = self
             .drafts
-            .restorable_message(channel_id, root_id)
-            .map(str::to_owned);
-        match (in_thread, message) {
-            (false, Some(msg)) => self.replace_composer_text(&msg),
-            (false, None) => self.clear_composer(),
-            (true, Some(msg)) => self.replace_thread_composer_text(&msg),
+            .restorable_draft(channel_id, root_id)
+            .map(|entry| (entry.message.clone(), entry.priority.clone()));
+        match (in_thread, restored) {
+            (false, Some((msg, priority))) => {
+                self.replace_composer_text(&msg);
+                self.composer_priority = ComposerPriority::from_api_priority(priority.as_ref());
+            }
+            (false, None) => {
+                self.clear_composer();
+                self.composer_priority.reset();
+            }
+            (true, Some((msg, _))) => self.replace_thread_composer_text(&msg),
             (true, None) => self.clear_thread_composer(),
         }
     }

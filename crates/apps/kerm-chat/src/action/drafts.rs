@@ -1,8 +1,8 @@
 //! Server-synced composer draft flush, restore, open, and delete action helpers.
 
-use kerm_chat_api::Subdomain;
+use kerm_chat_api::{Subdomain, models::post::PostPriority};
 pub(crate) use kerm_chat_core::drafts::DraftClearPolicy;
-use kerm_chat_core::drafts::DraftSyncAction;
+use kerm_chat_core::{drafts::DraftSyncAction, messages::normalize_scoped_priority};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -23,6 +23,7 @@ pub(crate) struct DraftDeleteFailure {
     pub(crate) channel_id: Uuid,
     pub(crate) root_id: Option<Uuid>,
     pub(crate) message: String,
+    pub(crate) priority: Option<PostPriority>,
     pub(crate) update_at: u64,
 }
 
@@ -37,7 +38,8 @@ pub(super) fn sync_channel_draft(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     };
     let text = state.composer.lines().join("\n");
-    let sync = state.drafts.sync_channel_value(channel_id, &text, None);
+    let priority = state.composer_priority.to_api_priority();
+    let sync = state.drafts.sync_channel_value(channel_id, &text, priority);
     apply_draft_sync_action(state, channel_id, None, sync)
 }
 
@@ -125,6 +127,7 @@ fn emit_delete_draft(
         channel_id,
         root_id,
         message: removed.message,
+        priority: removed.priority,
         update_at: removed.update_at,
     }))]
 }
@@ -149,7 +152,7 @@ pub(super) fn handle_draft_delete_failed(
         channel_id: failure.channel_id,
         root_id: failure.root_id,
         message: failure.message,
-        priority: None,
+        priority: normalize_scoped_priority(failure.root_id, failure.priority),
         update_at: failure.update_at,
         delete_failed: true,
     };
@@ -183,6 +186,7 @@ pub(super) fn clear_matching_composer(state: &mut AppState, draft: &DraftEntry) 
         None => {
             if state.active_channel_id == Some(draft.channel_id) && !state.is_editing_in(false) {
                 state.clear_composer();
+                state.composer_priority.reset();
             }
         }
         Some(root_id) => {
@@ -209,10 +213,7 @@ fn apply_draft_sync_action(
             state.rebuild_sidebar();
             emit_delete_draft(state, channel_id, root_id, removed)
         }
-        DraftSyncAction::Upsert {
-            message,
-            priority: _,
-        } => {
+        DraftSyncAction::Upsert { message, priority } => {
             state.rebuild_sidebar();
             let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
                 return Vec::new();
@@ -224,6 +225,7 @@ fn apply_draft_sync_action(
                 channel_id,
                 root_id,
                 message,
+                priority,
             }))]
         }
     }

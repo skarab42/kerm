@@ -6,7 +6,7 @@ use kerm_chat_core::messages::{ComposerPriority, PriorityParseError, parse_prior
 use kerm_tui::{CommonNavAction, DispatchOutcome};
 use rust_i18n::t;
 
-use super::{Effect, composer_submit::ComposerTarget};
+use super::{Effect, composer_submit::ComposerTarget, drafts::sync_channel_draft};
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, Overlay, PriorityPickerState},
@@ -54,12 +54,13 @@ pub(super) fn cmd_priority(
         Ok(priority) => {
             state.composer_priority = priority;
             state.set_info(format_priority_applied_notice(priority));
+            sync_channel_draft(state)
         }
         Err(err) => {
             state.set_error(format_priority_parse_error(&err));
+            Vec::new()
         }
     }
-    Vec::new()
 }
 
 /// Handles keyboard input while [`Overlay::PriorityPicker`] is open.
@@ -78,7 +79,7 @@ pub(super) fn handle_priority_picker_key(state: &mut AppState, key: KeyEvent) ->
         CommonNavAction::MoveDown => move_priority_picker(state, 1),
         CommonNavAction::JumpTop => jump_priority_picker(state, true),
         CommonNavAction::JumpBottom => jump_priority_picker(state, false),
-        CommonNavAction::Confirm => apply_priority_picker(state),
+        CommonNavAction::Confirm => return apply_priority_picker(state),
         CommonNavAction::Cancel => state.dismiss_overlay(),
         _ => {}
     }
@@ -129,12 +130,13 @@ pub(super) const fn click_priority_picker_row(state: &mut AppState, idx: usize) 
     }
 }
 
-fn apply_priority_picker(state: &mut AppState) {
+fn apply_priority_picker(state: &mut AppState) -> Vec<Effect> {
     let Overlay::PriorityPicker(modal) = state.take_overlay() else {
-        return;
+        return Vec::new();
     };
     state.composer_priority = modal.draft;
     state.set_info(format_priority_applied_notice(modal.draft));
+    sync_channel_draft(state)
 }
 
 fn guard_composer_priority_access(state: &mut AppState, target: ComposerTarget) -> bool {
@@ -150,7 +152,7 @@ fn guard_composer_priority_access(state: &mut AppState, target: ComposerTarget) 
         state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
         return false;
     }
-    if state.is_editing_in(false) {
+    if state.editing_post.is_some_and(|e| !e.in_thread) {
         state.set_info(t!("priority.editing_unsupported").into_owned());
         return false;
     }

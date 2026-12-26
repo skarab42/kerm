@@ -169,26 +169,23 @@ fn schedule_modal_renders_presets_custom_input_and_validation_error_at_80x24_and
 -> Result<(), Box<dyn std::error::Error>> {
     let _guard = TestLocaleGuard::set("en");
     let (mut state, ch_id) = setup_state()?;
-    let presets = vec![
-        SchedulePreset {
-            kind: SchedulePresetKind::In30Minutes,
-            scheduled_at_ms: 1_797_670_800_000,
-        },
-        SchedulePreset {
-            kind: SchedulePresetKind::In1Hour,
-            scheduled_at_ms: 1_797_672_600_000,
-        },
-        SchedulePreset {
-            kind: SchedulePresetKind::TomorrowMorning,
-            scheduled_at_ms: 1_797_757_200_000,
-        },
-    ];
+    let presets = [
+        (SchedulePresetKind::In30Minutes, 1_797_670_800_000),
+        (SchedulePresetKind::In1Hour, 1_797_672_600_000),
+        (SchedulePresetKind::TomorrowMorning, 1_797_757_200_000),
+    ]
+    .map(|(kind, scheduled_at_ms)| SchedulePreset {
+        kind,
+        scheduled_at_ms,
+    })
+    .to_vec();
     let mut modal = ScheduleModalState::with_presets(
         ScheduleModalMode::Create {
             channel_id: ch_id,
             root_id: None,
             message: "Ship v0.2".to_owned(),
             attachments: Vec::new(),
+            priority: None,
             source: ScheduleSource::ChannelComposer,
         },
         presets,
@@ -197,13 +194,17 @@ fn schedule_modal_renders_presets_custom_input_and_validation_error_at_80x24_and
 
     for (w, h) in [(80, 24), (120, 36)] {
         let out = render_to_string(&state, w, h)?;
-        assert!(out.contains("Schedule Message"), "at {w}x{h}:\n{out}");
-        assert!(out.contains("In 30 minutes"), "at {w}x{h}:\n{out}");
-        assert!(out.contains("Tomorrow at 09:00"), "at {w}x{h}:\n{out}");
-        assert!(
-            out.contains("2026-12-20 09:00"),
-            "custom_hint tail clipped at {w}x{h}:\n{out}"
-        );
+        for expected in [
+            "Schedule Message",
+            "In 30 minutes",
+            "Tomorrow at 09:00",
+            "2026-12-20 09:00",
+        ] {
+            assert!(
+                out.contains(expected),
+                "missing {expected} at {w}x{h}:\n{out}"
+            );
+        }
     }
 
     // Switch to custom input with full invalid-time validation error
@@ -211,13 +212,11 @@ fn schedule_modal_renders_presets_custom_input_and_validation_error_at_80x24_and
     modal.custom_input = "not-a-date".to_owned();
     modal.error = Some(rust_i18n::t!("scheduled.error_invalid_time").into_owned());
     state.open_overlay(Overlay::ScheduleModal(Box::new(modal)));
-
     for (w, h) in [(80, 24), (120, 36)] {
         let out = render_to_string(&state, w, h)?;
-        assert!(out.contains("not-a-date"), "at {w}x{h}:\n{out}");
         assert!(
-            out.contains("YYYY-MM-DD HH:MM."),
-            "error_invalid_time tail clipped at {w}x{h}:\n{out}"
+            out.contains("not-a-date") && out.contains("YYYY-MM-DD HH:MM."),
+            "at {w}x{h}:\n{out}"
         );
     }
     Ok(())
@@ -343,5 +342,63 @@ fn odd_height_drafts_list_trailing_blank_row_click_is_noop()
     assert_eq!(state.drafts_view.selected_index, 0);
     assert_eq!(state.main_view, MainView::Drafts);
     assert!(state.editing_scheduled.is_none());
+    Ok(())
+}
+
+#[test]
+fn drafts_and_scheduled_rows_render_priority_badges_and_ack_at_80x24_and_no_color()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::models::post::{PostPriority, PostPriorityLevel};
+    use kerm_chat_core::messages::ComposerPriority;
+    use kerm_tui::Theme;
+
+    let _guard = TestLocaleGuard::set("en");
+    let (mut state, ch_id) = setup_state()?;
+    state.main_view = MainView::Drafts;
+    state.focus = FocusPane::DraftsList;
+
+    let important_ack = PostPriority {
+        priority: PostPriorityLevel::Important,
+        requested_ack: true,
+        persistent_notifications: false,
+    };
+    let urgent_ack = PostPriority {
+        priority: PostPriorityLevel::Urgent,
+        requested_ack: true,
+        persistent_notifications: true,
+    };
+    state.drafts.upsert_local(
+        ch_id,
+        None,
+        "Important draft body".to_owned(),
+        Some(important_ack),
+    );
+    let mut sched = sample_scheduled(205, ch_id, "Urgent scheduled body", "", Vec::new());
+    sched.priority = Some(urgent_ack.clone());
+    state.scheduled.upsert(sched.clone());
+    state.rebuild_sidebar();
+
+    for theme in [Theme::from_preset(ThemePreset::Charm), Theme::monochrome()] {
+        state.theme = theme;
+        state.drafts_view.tab = DraftsTab::Drafts;
+        let out_d = render_to_string(&state, 80, 24)?;
+        assert!(out_d.contains("IMPORTANT"), "missing IMPORTANT:\n{out_d}");
+        assert!(out_d.contains('✓'), "missing ack marker:\n{out_d}");
+
+        state.drafts_view.tab = DraftsTab::Scheduled;
+        let out_s = render_to_string(&state, 80, 24)?;
+        assert!(out_s.contains("URGENT"), "missing URGENT:\n{out_s}");
+        assert!(out_s.contains('✓'), "missing ack marker:\n{out_s}");
+    }
+
+    // Editing a root scheduled post with priority shows priority badge + [↵]/[Esc] at 80x24.
+    state.main_view = MainView::Channel;
+    state.focus = FocusPane::Composer;
+    state.editing_scheduled = Some(sched);
+    state.composer_priority = ComposerPriority::from_api_priority(Some(&urgent_ack));
+    let out_edit = render_to_string(&state, 80, 24)?;
+    assert!(out_edit.contains("URGENT"), "missing URGENT:\n{out_edit}");
+    assert!(out_edit.contains("[↵]"), "missing [↵]:\n{out_edit}");
+    assert!(out_edit.contains("[Esc]"), "missing [Esc]:\n{out_edit}");
     Ok(())
 }

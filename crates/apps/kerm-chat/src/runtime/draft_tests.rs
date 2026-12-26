@@ -166,6 +166,7 @@ fn draft_save(subdomain: Subdomain, text: &str) -> Effect {
         channel_id: CHANNEL,
         root_id: Some(ROOT),
         message: text.to_owned(),
+        priority: None,
     }))
 }
 
@@ -177,6 +178,7 @@ fn draft_delete(subdomain: Subdomain) -> Effect {
         channel_id: CHANNEL,
         root_id: Some(ROOT),
         message: "old".to_owned(),
+        priority: None,
         update_at: 1,
     }))
 }
@@ -892,6 +894,7 @@ fn draft_delete_failure_ignores_stale_scope_and_preserves_newer_draft() -> TestR
                 channel_id: CHANNEL,
                 root_id: None,
                 message: message.to_owned(),
+                priority: None,
                 update_at: 10,
             },
         )))
