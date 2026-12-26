@@ -25,7 +25,7 @@
 
 For the full 4-layer workspace tree and dependency direction, see [`docs/architecture.md` §1](../../architecture.md#1-4-layer-workspace-layout). Within the chat stack:
 
-- **`kerm-app` (`crates/core/kerm-app`):** UI-agnostic utilities (`brand`, `clipboard`, `completion`, `custom_file`, `emoji`, `fuzzy`, `history`, `i18n`, `logging`, `markdown_scan`, `media`, `notify`, `os`, `prefs`, `presets`, `text`, `text_highlight`, `theme`, `update`, `url`).
+- **`kerm-app` (`crates/core/kerm-app`):** UI-agnostic utilities (`brand`, `clipboard`, `completion`, `custom_file`, `emoji`, `fuzzy`, `history`, `i18n`, `logging`, `markdown_scan`, `media`, `motion`, `notify`, `os`, `prefs`, `presets`, `text`, `text_highlight`, `theme`, `update`, `url`).
 - **`kerm-chat-core` (`crates/services/kerm-chat-core`):** Depends on `kerm-core`, `kerm-app`, `kerm-chat-api`, and `kerm-chat-rt`; owns `attachments`, `channel_info`, `channel_lifecycle`, `command`, `config`, `domain`, `drafts`, `endpoints`, `loader`, `lookup`, `markdown`, `messages`, `model`, `notify`, `onboarding`, `permalink`, `reactions`, `realtime`, `reminders`, `scheduled`, `search`, `sidebar`, `sync`, `thread`, `threads_view`, `typing`, and `validation`.
 - **`kerm-chat` (`crates/apps/kerm-chat`):** Thin TUI shell assembling `kerm-chat-core` and `kerm-tui` (Ratatui views, `TextArea`, `Keymap`, mouse hit-testing, TEA loop, `locales/{en,fr}.toml`).
 
@@ -62,6 +62,7 @@ Mechanically enforced by `xtask/` (`cargo xtask check` / `cargo xtask boundaries
 | `url` (`is_http_url`, `find_http_urls`, `first_http_url`, `find_any_url_ranges`) | `kerm-app::url` | Single-source-of-truth `linkify`-backed HTTP(S) and scheme-prefixed URL/email detection. |
 | `os` (`open_file_in_os`, `open_target_in_os`) | `kerm-app::os` | OS launcher (`open`/`xdg-open`/PowerShell `Start-Process` with `CREATE_NO_WINDOW` on Windows). |
 | `media` (`RgbaFrame { width, height, rgba }`) | `kerm-app::media` | Shared decoded RGBA8 image/video frame primitive (re-exported by `kerm-tui::graphics`). |
+| `motion` (`reduced_motion`, `resolve_reduced_motion`) | `kerm-app::motion` | Reduced-motion accessibility mode detection (`NO_MOTION` / `REDUCED_MOTION`) and config/env resolution. |
 | `brand` (`BrandIcon` 7×7 pixel matrices & serial codes) | `kerm-app::brand` | Pure pixel data; Ratatui rendering stays in `kerm-tui::components::brand`. |
 | `update` (`UpdatePhase`, `format_update_badge`, `apply_update_event`, `apply_update_check_outcome`, `apply_update_install_outcome`) | `kerm-app::update` | UI-agnostic update state machine (no scroll); `kerm-tui::components::update_modal` wraps it with TUI scroll/rendering. |
 | `presets` (`ThemePreset`, `join_preset_names`, `parse_preset_name`, `wrap_index`) | `kerm-app::presets` | `KeymapPreset` (with `clap::ValueEnum`) lives in `kerm-tui::keymap::preset`. |

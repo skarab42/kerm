@@ -13,7 +13,6 @@ pub mod graphics;
 pub mod hyperlinks;
 pub mod keymap;
 pub mod markdown;
-pub mod motion;
 pub mod notify;
 pub mod terminal;
 pub mod text;
@@ -123,8 +122,8 @@ pub use i18n::{
     find_french_formal_register_violations, normalize_locale,
 };
 pub use kerm_app::{
-    UiConfigStore, UiPreferences, brand, fuzzy, history, i18n, logging, markdown_scan, os, prefs,
-    presets, url,
+    UiConfigStore, UiPreferences, brand, fuzzy, history, i18n, logging, markdown_scan, motion, os,
+    prefs, presets, url,
 };
 pub use keymap::{
     CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction, CommonNavAction,

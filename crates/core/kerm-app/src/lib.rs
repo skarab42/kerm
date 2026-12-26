@@ -14,6 +14,7 @@ pub mod i18n;
 pub mod logging;
 pub mod markdown_scan;
 pub mod media;
+pub mod motion;
 pub mod notify;
 pub mod os;
 pub mod prefs;
@@ -45,6 +46,7 @@ pub use i18n::{
 };
 pub use markdown_scan::{ChatTokenKind, ChatTokenMatch, find_chat_tokens};
 pub use media::RgbaFrame;
+pub use motion::{reduced_motion, resolve_reduced_motion};
 pub use notify::{
     MAX_NOTIFY_BODY_CHARS, MAX_NOTIFY_TITLE_CHARS, sanitize_notification_field,
     sanitize_notification_payload, send_native_os_notification,
