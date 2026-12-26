@@ -1,11 +1,8 @@
 //! Headless composer draft store, sorting, clear policy, and channel draft protection.
 
-use std::{
-    cmp::Reverse,
-    collections::HashMap,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{cmp::Reverse, collections::HashMap};
 
+use kerm_app::current_unix_ms;
 use kerm_chat_api::models::{draft::Draft, post::PostPriority};
 use uuid::Uuid;
 
@@ -259,12 +256,6 @@ impl DraftStore {
         sorted.sort_by_key(|d| (Reverse(d.update_at), d.channel_id, d.root_id));
         sorted
     }
-}
-
-fn current_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 #[cfg(test)]

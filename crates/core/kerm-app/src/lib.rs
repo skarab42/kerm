@@ -14,6 +14,7 @@ pub mod i18n;
 pub mod logging;
 pub mod markdown_scan;
 pub mod media;
+pub mod motion;
 pub mod notify;
 pub mod os;
 pub mod prefs;
@@ -45,6 +46,7 @@ pub use i18n::{
 };
 pub use markdown_scan::{ChatTokenKind, ChatTokenMatch, find_chat_tokens};
 pub use media::RgbaFrame;
+pub use motion::{reduced_motion, resolve_reduced_motion};
 pub use notify::{
     MAX_NOTIFY_BODY_CHARS, MAX_NOTIFY_TITLE_CHARS, sanitize_notification_field,
     sanitize_notification_payload, send_native_os_notification,
@@ -54,9 +56,10 @@ pub use os::{open_file_in_os, open_target_in_os};
 pub use prefs::{UiConfigStore, UiPreferences};
 pub use presets::{ThemePreset, clamp_index, join_preset_names, parse_preset_name, wrap_index};
 pub use text::{
-    format_date, format_hhmm, init_local_offset, local_today, local_utc_offset_seconds,
-    replace_home_prefix, sanitize_display_multiline_text, sanitize_display_text,
-    sanitize_pasted_text, shorten_path_display, strip_http_scheme, with_timezone_override,
+    current_unix_ms, format_date, format_hhmm, init_local_offset, local_today,
+    local_utc_offset_seconds, replace_home_prefix, sanitize_display_multiline_text,
+    sanitize_display_text, sanitize_pasted_text, shorten_path_display, strip_http_scheme,
+    with_timezone_override,
 };
 pub use text_highlight::find_highlight_ranges;
 pub use theme::{
@@ -68,6 +71,6 @@ pub use theme::{
 };
 pub use update::{
     UpdatePhase, apply_update_check_outcome, apply_update_event, apply_update_install_outcome,
-    format_update_badge,
+    format_cli_update_line, format_update_badge, run_cli_update_printed,
 };
 pub use url::{find_any_url_ranges, find_http_urls, first_http_url, is_http_url};
