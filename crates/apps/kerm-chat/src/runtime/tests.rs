@@ -2091,7 +2091,9 @@ async fn user_updated_burst_batches_into_single_users_ids_request()
     }
 
     tokio::time::advance(super::refresh_tasks::USER_REFRESH_DEBOUNCE).await;
-    let action = rx.recv().await;
+    tokio::task::yield_now().await;
+    tokio::time::resume();
+    let action = timeout(Duration::from_secs(5), rx.recv()).await?;
     assert!(matches!(
         action,
         Some(Action::Workspace(WorkspaceAction::UsersRefreshed {
