@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::quirks::{empty_array_or_map, null_or_default, optional_uuid};
+use crate::{
+    models::post::{PostPriority, deserialize_optional_post_priority},
+    quirks::{empty_array_or_map, null_or_default, optional_uuid},
+};
 
 /// Server-synced channel or thread draft returned by kChat `/api/v4/.../drafts` endpoints.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -42,6 +45,9 @@ pub struct Draft {
     /// Arbitrary draft properties (handles PHP `[]`).
     #[serde(default, deserialize_with = "empty_array_or_map")]
     pub props: BTreeMap<String, Value>,
+    /// Optional message priority and acknowledgement/persistent-notification flags.
+    #[serde(default, deserialize_with = "deserialize_optional_post_priority")]
+    pub priority: Option<PostPriority>,
 }
 
 impl Draft {
@@ -69,4 +75,120 @@ pub struct UpsertDraftRequest {
     pub file_ids: Vec<String>,
     /// Arbitrary draft properties.
     pub props: BTreeMap<String, Value>,
+    /// Optional message priority and acknowledgement/persistent-notification flags.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<PostPriority>,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::{Draft, UpsertDraftRequest};
+    use crate::models::post::{PostPriority, PostPriorityLevel};
+
+    fn base_draft_json(priority: Option<serde_json::Value>) -> serde_json::Value {
+        let mut obj = json!({
+            "user_id": Uuid::from_u128(1),
+            "channel_id": Uuid::from_u128(2),
+            "message": "hello draft",
+        });
+        if let Some(p) = priority
+            && let Some(map) = obj.as_object_mut()
+        {
+            map.insert("priority".to_owned(), p);
+        }
+        obj
+    }
+
+    #[test]
+    fn draft_priority_handles_php_quirks_and_rejects_non_empty_array()
+    -> Result<(), serde_json::Error> {
+        for raw in [
+            base_draft_json(None),
+            base_draft_json(Some(json!(null))),
+            base_draft_json(Some(json!([]))),
+            base_draft_json(Some(json!({}))),
+            base_draft_json(Some(json!({
+                "priority": "",
+                "requested_ack": false,
+                "persistent_notifications": false
+            }))),
+            base_draft_json(Some(json!({
+                "priority": null,
+                "requested_ack": 0,
+                "persistent_notifications": null
+            }))),
+        ] {
+            let draft: Draft = serde_json::from_value(raw.clone())?;
+            assert_eq!(draft.priority, None, "raw={raw}");
+        }
+
+        let urgent: Draft = serde_json::from_value(base_draft_json(Some(json!({
+            "priority": "urgent",
+            "requested_ack": 1,
+            "persistent_notifications": 1
+        }))))?;
+        assert_eq!(
+            urgent.priority,
+            Some(PostPriority {
+                priority: PostPriorityLevel::Urgent,
+                requested_ack: true,
+                persistent_notifications: true,
+            })
+        );
+
+        let non_empty_array: Result<Draft, _> =
+            serde_json::from_value(base_draft_json(Some(json!(["urgent"]))));
+        assert!(non_empty_array.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn textless_priority_only_draft_is_not_active() -> Result<(), serde_json::Error> {
+        let draft: Draft = serde_json::from_value(json!({
+            "user_id": Uuid::from_u128(1),
+            "channel_id": Uuid::from_u128(2),
+            "message": "   ",
+            "priority": { "priority": "urgent", "requested_ack": true }
+        }))?;
+        assert!(draft.priority.is_some());
+        assert!(!draft.is_active_draft());
+        Ok(())
+    }
+
+    #[test]
+    fn upsert_draft_request_skips_none_priority_and_serializes_some()
+    -> Result<(), serde_json::Error> {
+        let mut req = UpsertDraftRequest {
+            user_id: Uuid::from_u128(1),
+            channel_id: Uuid::from_u128(2),
+            root_id: String::new(),
+            message: "hello".to_owned(),
+            file_ids: Vec::new(),
+            props: BTreeMap::new(),
+            priority: None,
+        };
+        let encoded_none = serde_json::to_value(&req)?;
+        assert!(encoded_none.get("priority").is_none());
+
+        req.priority = Some(PostPriority {
+            priority: PostPriorityLevel::Important,
+            requested_ack: true,
+            persistent_notifications: false,
+        });
+        let encoded_some = serde_json::to_value(&req)?;
+        assert_eq!(
+            encoded_some.get("priority"),
+            Some(&json!({
+                "priority": "important",
+                "requested_ack": true,
+                "persistent_notifications": false
+            }))
+        );
+        Ok(())
+    }
 }

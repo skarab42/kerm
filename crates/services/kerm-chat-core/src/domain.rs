@@ -3,10 +3,12 @@
 use kerm_chat_api::models::{
     channel::{Channel, ChannelType, ChannelUnreadSummary},
     draft::Draft,
-    post::PostList,
+    post::{PostList, PostPriority},
     user::{PresenceState, User},
 };
 use uuid::Uuid;
+
+use crate::messages::normalize_scoped_priority;
 
 /// Number of threads requested per page in the dedicated Threads view.
 pub const THREADS_PAGE_SIZE: u16 = 30;
@@ -84,6 +86,8 @@ pub struct DraftEntry {
     pub root_id: Option<Uuid>,
     /// Draft message body.
     pub message: String,
+    /// Optional normalized message priority (always `None` for thread reply drafts).
+    pub priority: Option<PostPriority>,
     /// Last modification timestamp in Unix milliseconds.
     pub update_at: u64,
     /// `true` when this entry was restored after a failed server `DELETE` and is awaiting retry.
@@ -94,10 +98,12 @@ impl DraftEntry {
     /// Builds a [`DraftEntry`] from a server [`Draft`] payload.
     #[must_use]
     pub fn from_api(draft: Draft) -> Self {
+        let priority = normalize_scoped_priority(draft.root_id, draft.priority);
         Self {
             channel_id: draft.channel_id,
             root_id: draft.root_id,
             message: draft.message,
+            priority,
             update_at: draft.update_at.max(draft.create_at),
             delete_failed: false,
         }

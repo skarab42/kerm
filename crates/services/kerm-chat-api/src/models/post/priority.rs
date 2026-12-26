@@ -96,9 +96,10 @@ impl PostPriority {
     }
 }
 
-/// Deserializes `PostMetadata.priority`, tolerating omitted, `null`, empty PHP array `[]`,
-/// empty object `{}`, and all-standard objects as `None` while rejecting non-empty arrays.
-pub(super) fn deserialize_optional_post_priority<'de, D>(
+/// Deserializes an optional wire `priority` field (`PostMetadata.priority`, `Draft.priority`,
+/// `ScheduledPost.priority`), tolerating omitted, `null`, empty PHP array `[]`, empty object `{}`,
+/// and all-standard objects as `None` while rejecting non-empty arrays.
+pub(crate) fn deserialize_optional_post_priority<'de, D>(
     deserializer: D,
 ) -> Result<Option<PostPriority>, D::Error>
 where

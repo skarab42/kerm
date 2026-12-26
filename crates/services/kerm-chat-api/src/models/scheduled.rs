@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::quirks::{empty_array_or_map, null_or_default, optional_uuid};
+use crate::{
+    models::post::{PostPriority, deserialize_optional_post_priority},
+    quirks::{empty_array_or_map, null_or_default, optional_uuid},
+};
 
 /// Scheduled post returned by kChat `/api/v4/posts/schedule*` endpoints.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -29,6 +32,9 @@ pub struct ScheduledPost {
     /// Arbitrary post properties (handles PHP `[]` and `null`).
     #[serde(default, deserialize_with = "empty_array_or_map")]
     pub props: BTreeMap<String, Value>,
+    /// Optional message priority and acknowledgement/persistent-notification flags.
+    #[serde(default, deserialize_with = "deserialize_optional_post_priority")]
+    pub priority: Option<PostPriority>,
     /// Creation timestamp in Unix milliseconds.
     #[serde(default, deserialize_with = "null_or_default")]
     pub create_at: u64,
@@ -94,6 +100,9 @@ pub struct CreateScheduledPostRequest {
     pub props: BTreeMap<String, Value>,
     /// Target delivery timestamp in Unix milliseconds.
     pub scheduled_at: u64,
+    /// Optional message priority and acknowledgement/persistent-notification flags.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<PostPriority>,
 }
 
 /// Request payload for `PUT /api/v4/posts/schedule/{id}`.
@@ -115,4 +124,131 @@ pub struct UpdateScheduledPostRequest {
     pub props: BTreeMap<String, Value>,
     /// Target delivery timestamp in Unix milliseconds.
     pub scheduled_at: u64,
+    /// Optional message priority and acknowledgement/persistent-notification flags.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<PostPriority>,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::{CreateScheduledPostRequest, ScheduledPost, UpdateScheduledPostRequest};
+    use crate::models::post::{PostPriority, PostPriorityLevel};
+
+    fn base_scheduled_json(priority: Option<serde_json::Value>) -> serde_json::Value {
+        let mut obj = json!({
+            "id": Uuid::from_u128(10),
+            "user_id": Uuid::from_u128(11),
+            "channel_id": Uuid::from_u128(12),
+            "message": "scheduled msg",
+            "scheduled_at": 1_700_050_000_000_u64,
+        });
+        if let Some(p) = priority
+            && let Some(map) = obj.as_object_mut()
+        {
+            map.insert("priority".to_owned(), p);
+        }
+        obj
+    }
+
+    #[test]
+    fn scheduled_post_priority_handles_php_quirks_and_rejects_non_empty_array()
+    -> Result<(), serde_json::Error> {
+        for raw in [
+            base_scheduled_json(None),
+            base_scheduled_json(Some(json!(null))),
+            base_scheduled_json(Some(json!([]))),
+            base_scheduled_json(Some(json!({}))),
+            base_scheduled_json(Some(json!({
+                "priority": "",
+                "requested_ack": false,
+                "persistent_notifications": false
+            }))),
+            base_scheduled_json(Some(json!({
+                "priority": null,
+                "requested_ack": 0,
+                "persistent_notifications": 0
+            }))),
+        ] {
+            let post: ScheduledPost = serde_json::from_value(raw.clone())?;
+            assert_eq!(post.priority, None, "raw={raw}");
+        }
+
+        let important: ScheduledPost = serde_json::from_value(base_scheduled_json(Some(json!({
+            "priority": "important",
+            "requested_ack": 1,
+            "persistent_notifications": 0
+        }))))?;
+        assert_eq!(
+            important.priority,
+            Some(PostPriority {
+                priority: PostPriorityLevel::Important,
+                requested_ack: true,
+                persistent_notifications: false,
+            })
+        );
+
+        let non_empty_array: Result<ScheduledPost, _> =
+            serde_json::from_value(base_scheduled_json(Some(json!(["important"]))));
+        assert!(non_empty_array.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn create_and_update_scheduled_requests_skip_none_priority_and_serialize_some()
+    -> Result<(), serde_json::Error> {
+        let urgent = PostPriority {
+            priority: PostPriorityLevel::Urgent,
+            requested_ack: true,
+            persistent_notifications: true,
+        };
+
+        let mut create_req = CreateScheduledPostRequest {
+            user_id: Uuid::from_u128(1),
+            channel_id: Uuid::from_u128(2),
+            root_id: String::new(),
+            message: "ship".to_owned(),
+            file_ids: Vec::new(),
+            props: BTreeMap::new(),
+            scheduled_at: 1_700_050_000_000,
+            priority: None,
+        };
+        assert!(serde_json::to_value(&create_req)?.get("priority").is_none());
+        create_req.priority = Some(urgent.clone());
+        assert_eq!(
+            serde_json::to_value(&create_req)?.get("priority"),
+            Some(&json!({
+                "priority": "urgent",
+                "requested_ack": true,
+                "persistent_notifications": true
+            }))
+        );
+
+        let mut update_req = UpdateScheduledPostRequest {
+            id: Uuid::from_u128(3),
+            user_id: Uuid::from_u128(1),
+            channel_id: Uuid::from_u128(2),
+            root_id: String::new(),
+            message: "ship later".to_owned(),
+            file_ids: Vec::new(),
+            props: BTreeMap::new(),
+            scheduled_at: 1_700_060_000_000,
+            priority: None,
+        };
+        assert!(serde_json::to_value(&update_req)?.get("priority").is_none());
+        update_req.priority = Some(urgent);
+        assert_eq!(
+            serde_json::to_value(&update_req)?.get("priority"),
+            Some(&json!({
+                "priority": "urgent",
+                "requested_ack": true,
+                "persistent_notifications": true
+            }))
+        );
+        Ok(())
+    }
 }

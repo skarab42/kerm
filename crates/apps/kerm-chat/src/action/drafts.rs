@@ -37,7 +37,7 @@ pub(super) fn sync_channel_draft(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     };
     let text = state.composer.lines().join("\n");
-    let sync = state.drafts.sync_channel_value(channel_id, &text);
+    let sync = state.drafts.sync_channel_value(channel_id, &text, None);
     apply_draft_sync_action(state, channel_id, None, sync)
 }
 
@@ -57,7 +57,9 @@ pub(super) fn sync_thread_draft(state: &mut AppState) -> Vec<Effect> {
     }) else {
         return Vec::new();
     };
-    let sync = state.drafts.sync_value(channel_id, Some(root_id), &text);
+    let sync = state
+        .drafts
+        .sync_value(channel_id, Some(root_id), &text, None);
     apply_draft_sync_action(state, channel_id, Some(root_id), sync)
 }
 
@@ -147,6 +149,7 @@ pub(super) fn handle_draft_delete_failed(
         channel_id: failure.channel_id,
         root_id: failure.root_id,
         message: failure.message,
+        priority: None,
         update_at: failure.update_at,
         delete_failed: true,
     };
@@ -206,7 +209,10 @@ fn apply_draft_sync_action(
             state.rebuild_sidebar();
             emit_delete_draft(state, channel_id, root_id, removed)
         }
-        DraftSyncAction::Upsert(message) => {
+        DraftSyncAction::Upsert {
+            message,
+            priority: _,
+        } => {
             state.rebuild_sidebar();
             let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
                 return Vec::new();

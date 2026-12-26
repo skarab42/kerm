@@ -393,6 +393,7 @@ async fn verify_drafts(
                 message: "Drafting RFC notes".to_owned(),
                 file_ids: Vec::new(),
                 props: BTreeMap::new(),
+                priority: None,
             },
         )
         .await?;

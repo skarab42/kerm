@@ -49,7 +49,7 @@ pub use self::{
         TEAM_USERS_PER_PAGE, create_direct_channel, create_group_channel, list_team_users,
         search_group_channels, search_users, set_conversation_visibility,
     },
-    drafts::{delete_draft, load_drafts, upsert_draft},
+    drafts::{DraftUpsert, delete_draft, load_drafts, upsert_draft},
     errors::{LoadError, LoadErrorKind, LoadErrorReason, classify_api_error, log_and_format_error},
     external_image::{ExternalImageClient, ExternalImageError, MAX_EXTERNAL_IMAGE_BYTES},
     files::{
@@ -404,32 +404,37 @@ mod tests {
         assert_eq!(classify_api_error(&http_err), LoadErrorReason::Unexpected);
     }
 
-    fn http_json_response(status: &str, body: &str) -> String {
+    pub(super) fn http_json_response(status: &str, body: &str) -> String {
         format!(
             "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         )
     }
 
-    struct MockApi {
-        api: ChatClient,
-        sub: Subdomain,
-        requests: Arc<AtomicUsize>,
+    pub(super) struct MockApi {
+        pub(super) api: ChatClient,
+        pub(super) sub: Subdomain,
+        pub(super) requests: Arc<AtomicUsize>,
+        pub(super) recorded: std::sync::mpsc::Receiver<String>,
     }
 
-    fn spawn_mock_api(responses: Vec<String>) -> Result<MockApi, Box<dyn std::error::Error>> {
+    pub(super) fn spawn_mock_api(
+        responses: Vec<String>,
+    ) -> Result<MockApi, Box<dyn std::error::Error>> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let addr = listener.local_addr()?;
         let requests = Arc::new(AtomicUsize::new(0));
         let reqs_bg = Arc::clone(&requests);
+        let (tx, recorded) = std::sync::mpsc::channel();
         thread::spawn(move || {
             for resp in responses {
                 let Ok((mut stream, _)) = listener.accept() else {
                     return;
                 };
-                if read_http_request(&mut stream).is_err() {
+                let Ok(raw) = read_http_request(&mut stream) else {
                     return;
-                }
+                };
+                drop(tx.send(raw));
                 reqs_bg.fetch_add(1, Ordering::SeqCst);
                 if stream.write_all(resp.as_bytes()).is_ok() {
                     drop(stream.flush());
@@ -442,7 +447,12 @@ mod tests {
         let api =
             ChatClient::with_resolver(&token, HostResolver::with_overrides(url.clone(), url))?;
         let sub = Subdomain::parse("acme")?;
-        Ok(MockApi { api, sub, requests })
+        Ok(MockApi {
+            api,
+            sub,
+            requests,
+            recorded,
+        })
     }
 
     #[tokio::test]

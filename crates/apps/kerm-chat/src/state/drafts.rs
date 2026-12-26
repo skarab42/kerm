@@ -37,7 +37,7 @@ impl AppState {
         root_id: Option<Uuid>,
         message: String,
     ) -> bool {
-        if !self.drafts.upsert_local(channel_id, root_id, message) {
+        if !self.drafts.upsert_local(channel_id, root_id, message, None) {
             return false;
         }
         self.rebuild_sidebar();

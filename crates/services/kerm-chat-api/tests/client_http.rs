@@ -1029,6 +1029,7 @@ async fn upsert_and_delete_drafts_encode_expected_requests()
         message: "thread draft".to_owned(),
         file_ids: Vec::new(),
         props: BTreeMap::new(),
+        priority: None,
     };
     let saved = make_client(url)?.upsert_draft(&sub, &body).await?;
     assert_eq!(saved.message, "thread draft");
@@ -1531,6 +1532,7 @@ async fn create_scheduled_post_encodes_and_maps_403_forbidden()
         file_ids: Vec::new(),
         props: BTreeMap::new(),
         scheduled_at: 1_700_050_000_000,
+        priority: None,
     };
     let created_json = serde_json::json!({
         "id": post_id, "user_id": user_id, "channel_id": ch_id, "root_id": "",
@@ -1581,6 +1583,7 @@ async fn update_and_delete_scheduled_posts_handle_200_and_204()
         file_ids: Vec::new(),
         props: BTreeMap::new(),
         scheduled_at: 1_700_060_000_000,
+        priority: None,
     };
     let updated_json = serde_json::json!({
         "id": post_id, "user_id": user_id, "channel_id": ch_id,

@@ -30,7 +30,7 @@ pub mod validation;
 
 pub use messages::{
     ACK_UNACK_WINDOW_MS, AckActionState, ComposerPriority, PriorityParseError, can_unacknowledge,
-    parse_priority_command_arg, resolve_ack_action,
+    normalize_scoped_priority, parse_priority_command_arg, resolve_ack_action,
 };
 pub use sidebar::{SIDEBAR_SECTION_EXPAND_STEP, SIDEBAR_SECTION_INITIAL_LIMIT};
 pub use validation::{

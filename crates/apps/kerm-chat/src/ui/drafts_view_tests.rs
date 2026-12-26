@@ -66,6 +66,7 @@ fn sample_scheduled(
         message: message.to_owned(),
         file_ids,
         props: BTreeMap::new(),
+        priority: None,
         scheduled_at: 1_797_670_800_000,
         update_at: 1_797_600_000_000,
         processed_at: 0,

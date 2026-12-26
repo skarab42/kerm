@@ -163,6 +163,7 @@ fn oversized_scheduled_post_modal_slash_and_edit_are_blocked_and_preserve_text()
         update_at: 0,
         file_ids: Vec::new(),
         props: BTreeMap::new(),
+        priority: None,
         error_code: String::new(),
     });
     state.replace_composer_text("0123456789x");

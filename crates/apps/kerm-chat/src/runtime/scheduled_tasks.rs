@@ -158,6 +158,7 @@ async fn run_update_scheduled(
         file_ids: p.file_ids,
         props: p.props,
         scheduled_at: p.scheduled_at,
+        priority: None,
     };
     let out = apply_scheduled_post_mutation(
         api,
@@ -197,6 +198,7 @@ async fn run_create_scheduled(
         file_ids,
         props: BTreeMap::new(),
         scheduled_at: p.scheduled_at,
+        priority: None,
     };
     let out = apply_scheduled_post_mutation(api, &p.subdomain, ScheduledPostMutation::Create(body))
         .await?;

@@ -8,8 +8,11 @@ use tracing::{error, info};
 use uuid::Uuid;
 
 use super::{LoadError, LoadErrorReason, log_and_format_error};
-use crate::attachments::{
-    AttachmentSizeError, AttachmentSource, PendingAttachment, check_attachment_size,
+use crate::{
+    attachments::{
+        AttachmentSizeError, AttachmentSource, PendingAttachment, check_attachment_size,
+    },
+    messages::normalize_scoped_priority,
 };
 
 /// Domain request payload for [`send_post_with_attachments`].
@@ -67,12 +70,7 @@ pub async fn send_post_with_attachments(
     )
     .await?;
 
-    let metadata = request
-        .root_post_id
-        .is_none()
-        .then_some(request.priority)
-        .flatten()
-        .and_then(PostPriority::normalized)
+    let metadata = normalize_scoped_priority(request.root_post_id, request.priority)
         .map(|priority| CreatePostMetadata { priority });
     let body = CreatePostRequest {
         channel_id: request.channel_id,

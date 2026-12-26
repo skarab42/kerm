@@ -6,10 +6,13 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use kerm_chat_api::models::draft::Draft;
+use kerm_chat_api::models::{draft::Draft, post::PostPriority};
 use uuid::Uuid;
 
-use crate::domain::{DraftEntry, DraftKey};
+use crate::{
+    domain::{DraftEntry, DraftKey},
+    messages::normalize_scoped_priority,
+};
 
 /// Controls whether a successful post send should delete the target's saved draft.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,8 +40,13 @@ impl DraftClearPolicy {
 pub enum DraftSyncAction {
     /// No local or remote change is needed.
     None,
-    /// Local draft changed; caller should persist `message` remotely.
-    Upsert(String),
+    /// Local draft changed; caller should persist `message` and `priority` remotely.
+    Upsert {
+        /// Draft markdown message body.
+        message: String,
+        /// Optional normalized message priority (`None` for standard or thread drafts).
+        priority: Option<PostPriority>,
+    },
     /// Local draft was removed; caller should delete it remotely (with rollback info).
     Delete(DraftEntry),
 }
@@ -107,12 +115,18 @@ impl DraftStore {
             .map(|entry| entry.message.as_str())
     }
 
-    /// Returns the stored draft message if present and not awaiting a retryable failed delete.
+    /// Returns the stored draft entry if present and not awaiting a retryable failed delete.
     #[must_use]
-    pub fn restorable_message(&self, channel_id: Uuid, root_id: Option<Uuid>) -> Option<&str> {
+    pub fn restorable_draft(&self, channel_id: Uuid, root_id: Option<Uuid>) -> Option<&DraftEntry> {
         self.entries
             .get(&(channel_id, root_id))
             .filter(|entry| !entry.delete_failed)
+    }
+
+    /// Returns the stored draft message if present and not awaiting a retryable failed delete.
+    #[must_use]
+    pub fn restorable_message(&self, channel_id: Uuid, root_id: Option<Uuid>) -> Option<&str> {
+        self.restorable_draft(channel_id, root_id)
             .map(|entry| entry.message.as_str())
     }
 
@@ -124,31 +138,31 @@ impl DraftStore {
             .is_some_and(|entry| entry.delete_failed)
     }
 
-    /// Updates or inserts a local draft when `message` differs from the stored value.
-    /// Returns `true` if the stored draft changed.
+    /// Updates or inserts a local draft when `message` or normalized `priority` differs from the
+    /// stored value. Returns `true` if the stored draft changed.
     pub fn upsert_local(
         &mut self,
         channel_id: Uuid,
         root_id: Option<Uuid>,
         message: String,
+        priority: Option<PostPriority>,
     ) -> bool {
-        self.upsert_local_at(channel_id, root_id, message, current_unix_ms())
+        self.upsert_local_at((channel_id, root_id), message, priority, current_unix_ms())
     }
 
     /// Deterministic variant of [`Self::upsert_local`] taking an explicit Unix millisecond timestamp.
     pub fn upsert_local_at(
         &mut self,
-        channel_id: Uuid,
-        root_id: Option<Uuid>,
+        key: DraftKey,
         message: String,
+        priority: Option<PostPriority>,
         update_at: u64,
     ) -> bool {
-        let key = (channel_id, root_id);
-        if self
-            .entries
-            .get(&key)
-            .is_some_and(|existing| !existing.delete_failed && existing.message == message)
-        {
+        let (channel_id, root_id) = key;
+        let priority = normalize_scoped_priority(root_id, priority);
+        if self.entries.get(&key).is_some_and(|existing| {
+            !existing.delete_failed && existing.message == message && existing.priority == priority
+        }) {
             return false;
         }
         self.entries.insert(
@@ -157,6 +171,7 @@ impl DraftStore {
                 channel_id,
                 root_id,
                 message,
+                priority,
                 update_at,
                 delete_failed: false,
             },
@@ -196,21 +211,28 @@ impl DraftStore {
         }
     }
 
-    /// Syncs a channel-level composer value, respecting `protected_channel_draft`.
-    pub fn sync_channel_value(&mut self, channel_id: Uuid, text: &str) -> DraftSyncAction {
+    /// Syncs a channel-level composer value and optional priority, respecting
+    /// `protected_channel_draft`.
+    pub fn sync_channel_value(
+        &mut self,
+        channel_id: Uuid,
+        text: &str,
+        priority: Option<PostPriority>,
+    ) -> DraftSyncAction {
         if text.trim().is_empty() && self.protected_channel_draft == Some(channel_id) {
             return DraftSyncAction::None;
         }
         self.protected_channel_draft = None;
-        self.sync_value(channel_id, None, text)
+        self.sync_value(channel_id, None, text, priority)
     }
 
-    /// Syncs a channel or thread composer value into local draft state.
+    /// Syncs a channel or thread composer value and optional priority into local draft state.
     pub fn sync_value(
         &mut self,
         channel_id: Uuid,
         root_id: Option<Uuid>,
         text: &str,
+        priority: Option<PostPriority>,
     ) -> DraftSyncAction {
         if text.trim().is_empty() {
             if self.is_failed_delete(channel_id, root_id) {
@@ -220,10 +242,14 @@ impl DraftStore {
                 .take_local(channel_id, root_id)
                 .map_or(DraftSyncAction::None, DraftSyncAction::Delete);
         }
-        if !self.upsert_local(channel_id, root_id, text.to_owned()) {
+        let normalized = normalize_scoped_priority(root_id, priority);
+        if !self.upsert_local(channel_id, root_id, text.to_owned(), normalized.clone()) {
             return DraftSyncAction::None;
         }
-        DraftSyncAction::Upsert(text.to_owned())
+        DraftSyncAction::Upsert {
+            message: text.to_owned(),
+            priority: normalized,
+        }
     }
 
     /// Returns all stored drafts sorted by `update_at` descending, then `(channel_id, root_id)`.
@@ -243,6 +269,7 @@ fn current_unix_ms() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use kerm_chat_api::models::post::{PostPriority, PostPriorityLevel};
     use uuid::Uuid;
 
     use super::{DraftClearPolicy, DraftStore, DraftSyncAction};
@@ -251,15 +278,21 @@ mod tests {
     fn protected_channel_draft_prevents_empty_flush_delete() {
         let ch = Uuid::from_u128(1);
         let mut store = DraftStore::new();
-        assert!(store.upsert_local_at(ch, None, "keep me".to_owned(), 100));
+        assert!(store.upsert_local_at((ch, None), "keep me".to_owned(), None, 100));
         store.protected_channel_draft = Some(ch);
 
-        assert_eq!(store.sync_channel_value(ch, "   "), DraftSyncAction::None);
+        assert_eq!(
+            store.sync_channel_value(ch, "   ", None),
+            DraftSyncAction::None
+        );
         assert_eq!(store.message(ch, None), Some("keep me"));
 
         assert_eq!(
-            store.sync_channel_value(ch, "updated"),
-            DraftSyncAction::Upsert("updated".to_owned())
+            store.sync_channel_value(ch, "updated", None),
+            DraftSyncAction::Upsert {
+                message: "updated".to_owned(),
+                priority: None,
+            }
         );
         assert_eq!(store.protected_channel_draft, None);
     }
@@ -269,8 +302,8 @@ mod tests {
         let ch1 = Uuid::from_u128(1);
         let ch2 = Uuid::from_u128(2);
         let mut store = DraftStore::new();
-        store.upsert_local_at(ch1, None, "older".to_owned(), 10);
-        store.upsert_local_at(ch2, None, "newer".to_owned(), 20);
+        store.upsert_local_at((ch1, None), "older".to_owned(), None, 10);
+        store.upsert_local_at((ch2, None), "newer".to_owned(), None, 20);
 
         let sorted = store.sorted_entries();
         assert_eq!(
@@ -288,5 +321,198 @@ mod tests {
                 .is_some()
         );
         assert_eq!(store.len(), 1);
+    }
+
+    #[test]
+    fn sync_triggers_upsert_when_priority_changes_and_normalizes_flags() {
+        let ch = Uuid::from_u128(10);
+        let mut store = DraftStore::new();
+        let important_raw = PostPriority {
+            priority: PostPriorityLevel::Important,
+            requested_ack: true,
+            persistent_notifications: true,
+        };
+        let important = PostPriority {
+            priority: PostPriorityLevel::Important,
+            requested_ack: true,
+            persistent_notifications: false,
+        };
+
+        assert_eq!(
+            store.sync_channel_value(ch, "deploy soon", None),
+            DraftSyncAction::Upsert {
+                message: "deploy soon".to_owned(),
+                priority: None,
+            }
+        );
+        // Standard priority normalizes to None -> no-op.
+        assert_eq!(
+            store.sync_channel_value(
+                ch,
+                "deploy soon",
+                Some(PostPriority {
+                    priority: PostPriorityLevel::Standard,
+                    requested_ack: true,
+                    persistent_notifications: false,
+                })
+            ),
+            DraftSyncAction::None
+        );
+        // Priority-only change triggers Upsert with normalized flags; identical sync is a no-op.
+        assert_eq!(
+            store.sync_channel_value(ch, "deploy soon", Some(important_raw)),
+            DraftSyncAction::Upsert {
+                message: "deploy soon".to_owned(),
+                priority: Some(important.clone()),
+            }
+        );
+        assert_eq!(
+            store.sync_channel_value(ch, "deploy soon", Some(important)),
+            DraftSyncAction::None
+        );
+    }
+
+    #[test]
+    fn restorable_draft_returns_priority_and_empty_text_deletes_even_with_priority() {
+        let ch = Uuid::from_u128(10);
+        let mut store = DraftStore::new();
+        let urgent = PostPriority {
+            priority: PostPriorityLevel::Urgent,
+            requested_ack: true,
+            persistent_notifications: true,
+        };
+
+        assert_eq!(
+            store.sync_channel_value(ch, "outage", Some(urgent.clone())),
+            DraftSyncAction::Upsert {
+                message: "outage".to_owned(),
+                priority: Some(urgent.clone()),
+            }
+        );
+        assert!(
+            store
+                .restorable_draft(ch, None)
+                .is_some_and(|d| d.message == "outage" && d.priority == Some(urgent.clone()))
+        );
+        // Clearing priority while keeping text triggers Upsert with None.
+        assert_eq!(
+            store.sync_channel_value(ch, "outage", None),
+            DraftSyncAction::Upsert {
+                message: "outage".to_owned(),
+                priority: None,
+            }
+        );
+        // Clearing text deletes draft even if a priority is passed (no textless drafts).
+        assert!(matches!(
+            store.sync_channel_value(ch, "   ", Some(urgent)),
+            DraftSyncAction::Delete(_)
+        ));
+        assert!(store.restorable_draft(ch, None).is_none());
+    }
+
+    #[test]
+    fn thread_draft_strips_priority_and_failed_delete_is_not_restorable() {
+        let ch = Uuid::from_u128(11);
+        let root = Uuid::from_u128(12);
+        let mut store = DraftStore::new();
+        let urgent = PostPriority {
+            priority: PostPriorityLevel::Urgent,
+            requested_ack: true,
+            persistent_notifications: true,
+        };
+
+        assert_eq!(
+            store.sync_value(ch, Some(root), "thread reply", Some(urgent)),
+            DraftSyncAction::Upsert {
+                message: "thread reply".to_owned(),
+                priority: None,
+            }
+        );
+        assert_eq!(
+            store
+                .restorable_draft(ch, Some(root))
+                .and_then(|d| d.priority.clone()),
+            None
+        );
+
+        let mut failed =
+            store
+                .take_local(ch, Some(root))
+                .unwrap_or_else(|| crate::domain::DraftEntry {
+                    channel_id: ch,
+                    root_id: Some(root),
+                    message: String::new(),
+                    priority: None,
+                    update_at: 0,
+                    delete_failed: false,
+                });
+        failed.delete_failed = true;
+        assert!(store.restore_failed_delete(failed));
+        assert!(store.restorable_draft(ch, Some(root)).is_none());
+    }
+
+    fn sample_api_draft(
+        ch: u128,
+        root: Option<u128>,
+        msg: &str,
+        priority: Option<PostPriority>,
+    ) -> kerm_chat_api::models::draft::Draft {
+        kerm_chat_api::models::draft::Draft {
+            id: None,
+            user_id: Uuid::from_u128(1),
+            channel_id: Uuid::from_u128(ch),
+            root_id: root.map(Uuid::from_u128),
+            message: msg.to_owned(),
+            create_at: 10,
+            update_at: 20,
+            delete_at: None,
+            scheduled_at: None,
+            file_ids: Vec::new(),
+            props: std::collections::BTreeMap::new(),
+            priority,
+        }
+    }
+
+    #[test]
+    fn set_from_api_normalizes_channel_priority_strips_thread_and_skips_textless() {
+        let all_flags = |level| {
+            Some(PostPriority {
+                priority: level,
+                requested_ack: true,
+                persistent_notifications: true,
+            })
+        };
+        let mut store = DraftStore::new();
+        store.set_from_api(vec![
+            sample_api_draft(10, None, "imp", all_flags(PostPriorityLevel::Important)),
+            sample_api_draft(11, None, "std", all_flags(PostPriorityLevel::Standard)),
+            sample_api_draft(12, Some(99), "reply", all_flags(PostPriorityLevel::Urgent)),
+            sample_api_draft(13, None, "   ", all_flags(PostPriorityLevel::Urgent)),
+        ]);
+
+        assert_eq!(store.len(), 3);
+        assert_eq!(
+            store
+                .get(Uuid::from_u128(10), None)
+                .and_then(|d| d.priority.clone()),
+            Some(PostPriority {
+                priority: PostPriorityLevel::Important,
+                requested_ack: true,
+                persistent_notifications: false,
+            })
+        );
+        assert_eq!(
+            store
+                .get(Uuid::from_u128(11), None)
+                .and_then(|d| d.priority.clone()),
+            None
+        );
+        assert_eq!(
+            store
+                .get(Uuid::from_u128(12), Some(Uuid::from_u128(99)))
+                .and_then(|d| d.priority.clone()),
+            None
+        );
+        assert!(store.get(Uuid::from_u128(13), None).is_none());
     }
 }

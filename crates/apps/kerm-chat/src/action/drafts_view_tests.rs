@@ -60,6 +60,7 @@ fn sample_scheduled_api_post(id: u128, user_id: Uuid, channel_id: Uuid) -> Sched
         message: "Deploy at 18:00".to_owned(),
         file_ids: Vec::new(),
         props: BTreeMap::new(),
+        priority: None,
         create_at: 100,
         update_at: 100,
         delete_at: None,
@@ -422,10 +423,10 @@ fn async_sent_draft_removal_clamps_drafts_view_selection() -> Result<(), Box<dyn
     let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
     state
         .drafts
-        .upsert_local_at(ch_id, None, "First draft".into(), 200);
+        .upsert_local_at((ch_id, None), "First draft".into(), None, 200);
     state
         .drafts
-        .upsert_local_at(ch2, None, "Second draft".into(), 100);
+        .upsert_local_at((ch2, None), "Second draft".into(), None, 100);
     state.drafts_view.selected_index = 1;
     assert_eq!(state.drafts.len(), 2);
 
@@ -459,7 +460,7 @@ fn vim_pending_nav_chord_in_drafts_list_cancels_on_escape_without_leaving()
     let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
     state
         .drafts
-        .upsert_local(Uuid::from_u128(21), None, "Keep me".into());
+        .upsert_local(Uuid::from_u128(21), None, "Keep me".into(), None);
     assert_eq!(state.main_view, MainView::Drafts);
 
     // Start `g g` chord, then cancel with Esc -> must stay in Drafts view.

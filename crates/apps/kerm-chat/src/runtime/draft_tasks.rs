@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use kerm_chat_api::{ChatClient, Subdomain};
 use kerm_chat_core::{
-    loader::{LoadError, delete_draft, upsert_draft},
+    loader::{DraftUpsert, LoadError, delete_draft, upsert_draft},
     sync::WriteBarrier,
 };
 use tokio::sync::mpsc;
@@ -60,9 +60,12 @@ impl DraftWrite {
                 upsert_draft(
                     &api,
                     &params.subdomain,
-                    params.user_id,
-                    (params.channel_id, params.root_id),
-                    &params.message,
+                    DraftUpsert {
+                        user_id: params.user_id,
+                        key: (params.channel_id, params.root_id),
+                        message: &params.message,
+                        priority: None,
+                    },
                 )
                 .await,
                 None,

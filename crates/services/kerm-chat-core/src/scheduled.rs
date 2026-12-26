@@ -7,7 +7,7 @@ mod tests;
 use std::collections::{BTreeMap, HashMap};
 
 use jiff::{ToSpan, Zoned, civil::Weekday};
-use kerm_chat_api::models::scheduled::ScheduledPost;
+use kerm_chat_api::models::{post::PostPriority, scheduled::ScheduledPost};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -15,6 +15,7 @@ pub use self::parse::{
     ScheduleCommandArg, ScheduleTimeParseError, parse_schedule_command_arg,
     parse_schedule_command_arg_now, parse_schedule_time, parse_schedule_time_now,
 };
+use crate::messages::normalize_scoped_priority;
 
 /// Local representation of a server-synced scheduled post.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +32,8 @@ pub struct ScheduledPostEntry {
     pub file_ids: Vec<String>,
     /// Arbitrary post properties preserved across updates.
     pub props: BTreeMap<String, Value>,
+    /// Optional normalized message priority (always `None` for thread replies).
+    pub priority: Option<PostPriority>,
     /// Target delivery timestamp in Unix milliseconds.
     pub scheduled_at: u64,
     /// Last modification timestamp in Unix milliseconds.
@@ -45,6 +48,7 @@ impl ScheduledPostEntry {
     /// Builds a [`ScheduledPostEntry`] from a server [`ScheduledPost`] payload.
     #[must_use]
     pub fn from_api(post: ScheduledPost) -> Self {
+        let priority = normalize_scoped_priority(post.root_id, post.priority);
         Self {
             id: post.id,
             channel_id: post.channel_id,
@@ -52,6 +56,7 @@ impl ScheduledPostEntry {
             message: post.message,
             file_ids: post.file_ids,
             props: post.props,
+            priority,
             scheduled_at: post.scheduled_at,
             update_at: post.update_at.max(post.create_at),
             processed_at: post.processed_at,

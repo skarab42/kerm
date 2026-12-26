@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+pub(crate) use self::priority::deserialize_optional_post_priority;
 pub use self::priority::{
     CreatePostMetadata, PostAcknowledgement, PostPriority, PostPriorityLevel,
 };
