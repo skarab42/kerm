@@ -1,12 +1,14 @@
 //! Responsive bottom help bar and bracketed modal footer builders.
 
 use ratatui::{
+    Frame,
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
+    widgets::Paragraph,
 };
 
-use crate::Theme;
+use crate::{CommonGlobalAction, CommonKeymap, CommonNavAction, Theme};
 
 const BARE_LEAD: &str = "  ";
 const BARE_GAP_WIDE: &str = "  ";
@@ -111,6 +113,88 @@ pub fn modal_footer_key_rect(
         x_offset += item_w;
     }
     None
+}
+
+/// Formats a complementary key pair compactly (e.g. `Alt+↑` + `Alt+↓` -> `Alt+↑/↓`, `k` + `j` -> `k/j`).
+#[must_use]
+pub fn pair_key(first: Option<String>, second: Option<String>) -> Option<String> {
+    match (first, second) {
+        (Some(a), Some(b)) => {
+            if let (Some((pa, ka)), Some((pb, kb))) = (a.rsplit_once('+'), b.rsplit_once('+'))
+                && pa == pb
+            {
+                return Some(format!("{pa}+{ka}/{kb}"));
+            }
+            Some(format!("{a}/{b}"))
+        }
+        (Some(a), None) | (None, Some(a)) => Some(a),
+        (None, None) => None,
+    }
+}
+
+/// Resolves the primary modal cancel/dismiss key (`Dismiss`, falling back to `Cancel`).
+#[must_use]
+pub fn modal_cancel_key(common: &CommonKeymap) -> Option<String> {
+    common
+        .global
+        .primary_key(CommonGlobalAction::Dismiss)
+        .or_else(|| common.nav.primary_key(CommonNavAction::Cancel))
+}
+
+/// Resolves the primary modal confirm key (`Confirm`).
+#[must_use]
+pub fn modal_confirm_key(common: &CommonKeymap) -> Option<String> {
+    common.nav.primary_key(CommonNavAction::Confirm)
+}
+
+/// Renders a bracketed modal footer bar and returns the hit-test rectangle of `cancel_key`.
+pub(crate) fn render_modal_footer_bar(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    owned_bindings: &[(String, &str)],
+    cancel_key: Option<&str>,
+    theme: &Theme,
+) -> Option<Rect> {
+    let bindings: Vec<(&str, &str)> = owned_bindings
+        .iter()
+        .map(|(k, v)| (k.as_str(), *v))
+        .collect();
+    let cancel_btn = cancel_key.and_then(|key| modal_footer_key_rect(area, &bindings, key));
+    frame.render_widget(Paragraph::new(build_help_bar_line(&bindings, theme)), area);
+    cancel_btn
+}
+
+/// Resolves the primary vertical navigation key pair (`MoveUp`/`MoveDown`).
+#[must_use]
+pub fn modal_nav_ud_key(common: &CommonKeymap) -> Option<String> {
+    nav_pair(common, CommonNavAction::MoveUp, CommonNavAction::MoveDown)
+}
+
+/// Resolves the primary horizontal navigation key pair (`MoveLeft`/`MoveRight`).
+#[must_use]
+pub fn modal_nav_lr_key(common: &CommonKeymap) -> Option<String> {
+    nav_pair(
+        common,
+        CommonNavAction::MoveLeft,
+        CommonNavAction::MoveRight,
+    )
+}
+
+fn nav_pair(
+    common: &CommonKeymap,
+    first: CommonNavAction,
+    second: CommonNavAction,
+) -> Option<String> {
+    pair_key(
+        common.nav.primary_key(first),
+        common.nav.primary_key(second),
+    )
+}
+
+/// Resolves the primary focus-cycle key (`FocusNext`).
+#[must_use]
+pub fn modal_focus_next_key(common: &CommonKeymap) -> Option<String> {
+    common.global.primary_key(CommonGlobalAction::FocusNext)
 }
 
 fn bracket_item_parts(key: &str, action: &str) -> (String, String) {
@@ -254,5 +338,41 @@ mod tests {
         // Even if the tail key appears in drop_priority or width is very narrow, tail stays pinned.
         let narrow = build_responsive_help_bar(bindings, 16, &["Ctrl+C", "a", "w"], &theme);
         assert_eq!(narrow.to_string(), "  Ctrl+C Quit");
+    }
+
+    #[test]
+    fn modal_key_helpers_resolve_defaults_overrides_and_unbinding() {
+        let default = crate::CommonKeymap::from_preset(crate::KeymapPreset::Default);
+        assert_eq!(super::modal_cancel_key(&default).as_deref(), Some("Esc"));
+        assert_eq!(super::modal_confirm_key(&default).as_deref(), Some("↵"));
+        assert_eq!(super::modal_nav_ud_key(&default).as_deref(), Some("↑/↓"));
+        assert_eq!(super::modal_nav_lr_key(&default).as_deref(), Some("←/→"));
+        assert_eq!(
+            super::modal_focus_next_key(&default).as_deref(),
+            Some("Tab")
+        );
+
+        let vim = crate::CommonKeymap::from_preset(crate::KeymapPreset::Vim);
+        assert_eq!(super::modal_nav_ud_key(&vim).as_deref(), Some("k/j"));
+        assert_eq!(super::modal_nav_lr_key(&vim).as_deref(), Some("h/l"));
+
+        assert_eq!(
+            super::pair_key(Some("Alt+↑".to_owned()), Some("Alt+↓".to_owned())).as_deref(),
+            Some("Alt+↑/↓")
+        );
+        assert_eq!(
+            super::pair_key(Some("k".to_owned()), None).as_deref(),
+            Some("k")
+        );
+        assert_eq!(super::pair_key(None, None), None);
+
+        let fallback = crate::CommonKeymap::load(
+            crate::KeymapPreset::Default,
+            &crate::KeymapFile::parse_toml(
+                "[common.global]\ndismiss = []\nfocus_next = []\n[common.nav]\ncancel = \"q\"\n",
+            ),
+        );
+        assert_eq!(super::modal_cancel_key(&fallback).as_deref(), Some("q"));
+        assert_eq!(super::modal_focus_next_key(&fallback), None);
     }
 }

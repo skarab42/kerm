@@ -4,7 +4,10 @@ mod message_hints;
 mod sidebar_hints;
 
 pub(crate) use kerm_tui::build_help_bar_line;
-use kerm_tui::{CommonGlobalAction, build_responsive_help_bar, modal_footer_esc_rect};
+pub(super) use kerm_tui::pair_key;
+use kerm_tui::{
+    CommonGlobalAction, build_responsive_help_bar, modal_cancel_key, modal_footer_key_rect,
+};
 use ratatui::{Frame, layout::Rect, widgets::Paragraph};
 use rust_i18n::t;
 
@@ -235,24 +238,8 @@ fn push_key(items: &mut Vec<(String, String)>, key: Option<String>, i18n_key: &s
     }
 }
 
-/// Formats a complementary key pair compactly (e.g. `Alt+↑` + `Alt+↓` -> `Alt+↑/↓`, `k` + `j` -> `k/j`).
-pub(super) fn pair_key(first: Option<String>, second: Option<String>) -> Option<String> {
-    match (first, second) {
-        (Some(a), Some(b)) => {
-            if let (Some((pa, ka)), Some((pb, kb))) = (a.rsplit_once('+'), b.rsplit_once('+'))
-                && pa == pb
-            {
-                return Some(format!("{pa}+{ka}/{kb}"));
-            }
-            Some(format!("{a}/{b}"))
-        }
-        (Some(a), None) | (None, Some(a)) => Some(a),
-        (None, None) => None,
-    }
-}
-
-/// Renders a modal footer help bar, dropping intermediate hints before the trailing `"Esc"`
-/// cue on narrow widths, and records the `"Esc"` cue's hit-rect in `modal_cancel_btn`.
+/// Renders a modal footer help bar, dropping intermediate hints before the trailing cancel
+/// cue on narrow widths, and records the active cancel cue's hit-rect in `modal_cancel_btn`.
 pub(crate) fn render_modal_footer(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -266,10 +253,11 @@ pub(crate) fn render_modal_footer(
         fitted.remove(fitted.len() - 2);
         line = build_help_bar_line(&fitted, &state.theme);
     }
-    if let Some(rect) = modal_footer_esc_rect(area, &fitted) {
-        let mut regions = state.layout.get();
-        regions.modal_cancel_btn = rect;
-        state.layout.set(regions);
-    }
+    let rect = modal_cancel_key(&state.keymap.common)
+        .as_deref()
+        .and_then(|key| modal_footer_key_rect(area, &fitted, key));
+    let mut regions = state.layout.get();
+    regions.modal_cancel_btn = rect.unwrap_or_default();
+    state.layout.set(regions);
     frame.render_widget(Paragraph::new(line), area);
 }

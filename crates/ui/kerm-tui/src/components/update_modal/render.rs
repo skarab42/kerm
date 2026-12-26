@@ -14,9 +14,9 @@ use super::{
     WhatsNewModalState, render_markdown_body,
 };
 use crate::{
-    CommonGlobalAction, CommonKeymap, CommonNavAction, ModalFrame, ModalFrameSpec, SpinnerFrame,
-    Theme, build_help_bar_line, modal_footer_key_rect, render_modal_frame_with_padding,
-    sanitize_terminal_text, spinner_glyph,
+    CommonKeymap, ModalFrame, ModalFrameSpec, SpinnerFrame, Theme,
+    components::help_bar::render_modal_footer_bar, modal_cancel_key, modal_confirm_key,
+    modal_nav_ud_key, render_modal_frame_with_padding, sanitize_terminal_text, spinner_glyph,
 };
 
 const MODAL_SIZE: (u16, u16) = (76, 22);
@@ -119,16 +119,12 @@ fn render_scrollable_modal_shell(
     );
 
     let (owned_bindings, close_key) = build_footer_bindings(common, &shell.footer, max_scroll > 0);
-    let bindings: Vec<(&str, &str)> = owned_bindings
-        .iter()
-        .map(|(k, v)| (k.as_str(), *v))
-        .collect();
-    let cancel_btn = close_key
-        .as_deref()
-        .and_then(|key| modal_footer_key_rect(chunks[2], &bindings, key));
-    frame.render_widget(
-        Paragraph::new(build_help_bar_line(&bindings, theme)),
+    let cancel_btn = render_modal_footer_bar(
+        frame,
         chunks[2],
+        &owned_bindings,
+        close_key.as_deref(),
+        theme,
     );
 
     UpdateModalLayout {
@@ -307,36 +303,21 @@ fn error_body(message: &str, theme: &Theme) -> Text<'static> {
     ])])
 }
 
-fn scroll_cue(common: &CommonKeymap) -> Option<String> {
-    let up = common.nav.primary_key(CommonNavAction::MoveUp);
-    let down = common.nav.primary_key(CommonNavAction::MoveDown);
-    match (up, down) {
-        (Some(u), Some(d)) if u == "↑" && d == "↓" => Some("↑/↓".to_owned()),
-        (Some(u), Some(d)) => Some(format!("{u}/{d}")),
-        (Some(u), None) => Some(u),
-        (None, Some(d)) => Some(d),
-        (None, None) => None,
-    }
-}
-
 fn build_footer_bindings<'a>(
     common: &CommonKeymap,
     footer: &FooterSpec<'a>,
     scrollable: bool,
 ) -> (Vec<(String, &'a str)>, Option<String>) {
     let mut bindings = Vec::with_capacity(3);
-    if scrollable && let Some(cue) = scroll_cue(common) {
+    if scrollable && let Some(cue) = modal_nav_ud_key(common) {
         bindings.push((cue, footer.scroll));
     }
     if let Some(install_label) = footer.install
-        && let Some(confirm) = common.nav.primary_key(CommonNavAction::Confirm)
+        && let Some(confirm) = modal_confirm_key(common)
     {
         bindings.push((confirm, install_label));
     }
-    let close_key = common
-        .global
-        .primary_key(CommonGlobalAction::Dismiss)
-        .or_else(|| common.nav.primary_key(CommonNavAction::Cancel));
+    let close_key = modal_cancel_key(common);
     if let Some(close) = &close_key {
         bindings.push((close.clone(), footer.close));
     }

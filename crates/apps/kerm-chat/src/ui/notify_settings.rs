@@ -53,7 +53,7 @@ pub(super) fn render(
             ("notify.backend_native", "notify.backend_ssh"),
             |k| t!(k).into_owned(),
         ),
-        &state.theme,
+        (&state.theme, &state.keymap.common),
     );
 
     let mut regions = state.layout.get();

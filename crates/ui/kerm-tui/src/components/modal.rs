@@ -10,7 +10,7 @@ use ratatui::{
 
 use crate::{
     CommonGlobalAction, CommonKeymap, CommonNavAction, Theme, build_help_bar_line,
-    modal_footer_key_rect,
+    modal_cancel_key, modal_confirm_key, modal_footer_key_rect,
 };
 
 /// Outer and inner rectangles returned by [`render_modal_frame`] and
@@ -214,13 +214,10 @@ fn picker_footer_bindings<'a>(
     if let Some(nav) = picker_nav_cue(common) {
         bindings.push((nav, labels.navigate));
     }
-    if let Some(confirm) = common.nav.primary_key(CommonNavAction::Confirm) {
+    if let Some(confirm) = modal_confirm_key(common) {
         bindings.push((confirm, labels.confirm));
     }
-    let cancel_key = common
-        .global
-        .primary_key(CommonGlobalAction::Dismiss)
-        .or_else(|| common.nav.primary_key(CommonNavAction::Cancel));
+    let cancel_key = modal_cancel_key(common);
     if let Some(cancel) = &cancel_key {
         bindings.push((cancel.clone(), labels.cancel));
     }

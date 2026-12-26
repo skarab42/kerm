@@ -1,6 +1,8 @@
 //! Centered confirmation modal for deleting an own post (`d`).
 
-use kerm_tui::{ModalFrameSpec, render_modal_frame_with_padding};
+use kerm_tui::{
+    ModalFrameSpec, modal_cancel_key, modal_confirm_key, render_modal_frame_with_padding,
+};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -157,7 +159,7 @@ pub(super) struct TextConfirmModalSpec<'a> {
     pub(super) confirm_color: Color,
 }
 
-/// Renders a centered bold-body confirmation modal with standard `[Esc]` / `[↵]` footer buttons.
+/// Renders a centered bold-body confirmation modal with dynamic cancel/confirm footer buttons.
 pub(super) fn render_text_confirm_modal(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -203,7 +205,7 @@ pub(super) fn render_text_confirm_modal(
     );
 }
 
-/// Renders a `[Esc] Cancel  [↵] <confirm>` confirmation modal footer and records hit regions.
+/// Renders a confirmation modal footer with dynamically resolved cancel/confirm keys and records hit regions.
 pub(super) fn render_confirm_footer(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -212,43 +214,69 @@ pub(super) fn render_confirm_footer(
     confirm_color: Color,
 ) {
     let theme = &state.theme;
-    let cancel = t!("switcher.cancel").into_owned();
-    let cancel_w = u16::try_from(Span::raw(&cancel).width() + 6).unwrap_or(0);
-    let confirm_w = u16::try_from(Span::raw(confirm).width() + 4).unwrap_or(0);
+    let cancel_label = t!("switcher.cancel").into_owned();
+    let cancel_key = modal_cancel_key(&state.keymap.common);
+    let confirm_key = modal_confirm_key(&state.keymap.common);
+    let mut spans = vec![Span::raw(" ")];
+    let mut cursor_x = area.x.saturating_add(1);
+
+    let cancel_styles = (
+        Style::default()
+            .fg(theme.accent_secondary)
+            .add_modifier(Modifier::BOLD),
+        Style::default().fg(theme.text_muted),
+    );
+    let (cancel_rect, next_x) = push_confirm_button(
+        &mut spans,
+        (cursor_x, area),
+        (cancel_key.as_deref(), &cancel_label),
+        cancel_styles,
+    );
+    cursor_x = next_x.saturating_add(2);
+    spans.push(Span::raw("  "));
+
+    let confirm_style = Style::default()
+        .fg(confirm_color)
+        .add_modifier(Modifier::BOLD);
+    let (confirm_rect, _) = push_confirm_button(
+        &mut spans,
+        (cursor_x, area),
+        (confirm_key.as_deref(), confirm),
+        (confirm_style, confirm_style),
+    );
+
     let mut regions = state.layout.get();
-    regions.modal_cancel_btn = Rect::new(area.x.saturating_add(1), area.y, cancel_w, 1);
-    regions.modal_confirm_btn = Rect::new(
-        area.x.saturating_add(1 + cancel_w + 2),
+    regions.modal_cancel_btn = cancel_rect;
+    regions.modal_confirm_btn = confirm_rect;
+    state.layout.set(regions);
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+fn push_confirm_button(
+    spans: &mut Vec<Span<'static>>,
+    (cursor_x, area): (u16, Rect),
+    (key, label): (Option<&str>, &str),
+    (key_style, label_style): (Style, Style),
+) -> (Rect, u16) {
+    let width = if let Some(key) = key {
+        let keycap = format!("[{key}]");
+        let text = format!(" {label}");
+        let w = Span::raw(&keycap).width() + Span::raw(&text).width();
+        spans.push(Span::styled(keycap, key_style));
+        spans.push(Span::styled(text, label_style));
+        w
+    } else {
+        let text = label.to_owned();
+        let w = Span::raw(&text).width();
+        spans.push(Span::styled(text, label_style));
+        w
+    };
+    let w = u16::try_from(width).unwrap_or(u16::MAX);
+    let rect = Rect::new(
+        cursor_x,
         area.y,
-        confirm_w,
+        w.min(area.right().saturating_sub(cursor_x)),
         1,
     );
-    state.layout.set(regions);
-
-    let line = Line::from(vec![
-        Span::raw(" "),
-        Span::styled(
-            "[Esc]",
-            Style::default()
-                .fg(theme.accent_secondary)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            format!(" {cancel}  "),
-            Style::default().fg(theme.text_muted),
-        ),
-        Span::styled(
-            "[↵]",
-            Style::default()
-                .fg(confirm_color)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            format!(" {confirm}"),
-            Style::default()
-                .fg(confirm_color)
-                .add_modifier(Modifier::BOLD),
-        ),
-    ]);
-    frame.render_widget(Paragraph::new(line), area);
+    (rect, cursor_x.saturating_add(w))
 }

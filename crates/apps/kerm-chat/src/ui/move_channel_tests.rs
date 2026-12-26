@@ -116,3 +116,51 @@ fn help_modal_displays_category_reorder_and_sidebar_actions_at_80x24()
     }
     Ok(())
 }
+
+#[test]
+fn simple_picker_footer_resolves_custom_keymap_and_unbinding_in_en_and_fr()
+-> Result<(), std::convert::Infallible> {
+    let custom_file = kerm_tui::KeymapFile::parse_toml(
+        "[common.global]\ndismiss = [\"Ctrl+G\"]\n\
+         [common.nav]\nconfirm = [\"Ctrl+Y\"]\ncancel = []\n",
+    );
+    let unbound_file = kerm_tui::KeymapFile::parse_toml(
+        "[common.global]\ndismiss = []\n\
+         [common.nav]\ncancel = []\n",
+    );
+
+    for (locale, confirm_lbl, cancel_lbl) in
+        [("en", "Move", "Cancel"), ("fr", "Déplacer", "Annuler")]
+    {
+        let _locale = crate::i18n::TestLocaleGuard::set(locale);
+        let mut state = state_with_move_modal("general");
+        state.keymap =
+            crate::keymap::ChatKeymap::load(kerm_tui::KeymapPreset::Default, &custom_file);
+
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24))?;
+        terminal.draw(|frame| crate::ui::draw(frame, &state))?;
+        let regions = state.layout.get();
+        let buf = terminal.backend().buffer();
+        let cancel_slice: String = (regions.modal_cancel_btn.x..regions.modal_cancel_btn.right())
+            .map(|x| buf[(x, regions.modal_cancel_btn.y)].symbol())
+            .collect();
+        assert_eq!(cancel_slice, format!("[Ctrl+G] {cancel_lbl}"));
+        let text = render_app_to_string(&state, 80, 24)?;
+        assert!(
+            text.contains(&format!("[Ctrl+Y] {confirm_lbl}"))
+                && text.contains(&format!("[Ctrl+G] {cancel_lbl}")),
+            "expected custom footer in {locale}:\n{text}"
+        );
+        assert!(!text.contains("[Esc]") && !text.contains("[↵]"));
+
+        state.keymap =
+            crate::keymap::ChatKeymap::load(kerm_tui::KeymapPreset::Default, &unbound_file);
+        let unbound_text = render_app_to_string(&state, 80, 24)?;
+        assert_eq!(
+            state.layout.get().modal_cancel_btn,
+            ratatui::layout::Rect::default()
+        );
+        assert!(!unbound_text.contains(cancel_lbl));
+    }
+    Ok(())
+}

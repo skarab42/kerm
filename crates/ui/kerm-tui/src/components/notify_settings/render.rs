@@ -13,8 +13,9 @@ use super::{
     format_notify_backend,
 };
 use crate::{
-    NotifyCapabilities, Theme, build_help_bar_line, modal_footer_esc_rect,
-    render_horizontal_divider, render_modal_frame, truncate_to_width,
+    CommonKeymap, CommonModalAction, NotifyCapabilities, Theme,
+    components::help_bar::render_modal_footer_bar, modal_cancel_key, render_horizontal_divider,
+    render_modal_frame, truncate_to_width,
 };
 
 /// Translates key-based [`NotifySettingsLabels`] via `translate` and renders the 56×17 modal.
@@ -34,7 +35,7 @@ pub fn render_notify_settings_modal_with(
         (&str, &str),
         impl Fn(&str) -> String,
     ),
-    theme: &Theme,
+    ctx: (&Theme, &CommonKeymap),
 ) -> NotifySettingsLayout {
     let (state, values, caps) = view;
     let (key_labels, (native_key, ssh_key), tr) = keys;
@@ -63,7 +64,7 @@ pub fn render_notify_settings_modal_with(
         hint_test: &hint_test,
         hint_close: &hint_close,
     };
-    render_notify_settings_modal(frame, area, (state, values), &resolved, theme)
+    render_notify_settings_modal(frame, area, (state, values), &resolved, ctx)
 }
 
 /// Renders the canonical 56×17 `/notify` interactive settings modal centered over `area`.
@@ -72,9 +73,10 @@ pub fn render_notify_settings_modal(
     area: Rect,
     view: (NotifySettingsState, NotifySettingsValues),
     labels: &NotifySettingsLabels<'_>,
-    theme: &Theme,
+    ctx: (&Theme, &CommonKeymap),
 ) -> NotifySettingsLayout {
     let (state, values) = view;
+    let (theme, common) = ctx;
     let modal = render_modal_frame(frame, area, (56, 17), labels.title, theme);
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -89,15 +91,13 @@ pub fn render_notify_settings_modal(
     render_settings_body(frame, chunks[0], (state.selected, values), labels, theme);
     render_backend_line(frame, chunks[2], labels.backend_line, theme);
 
-    let bindings = [
-        ("Space", labels.hint_toggle),
-        ("t", labels.hint_test),
-        ("Esc", labels.hint_close),
-    ];
-    let cancel_btn = modal_footer_esc_rect(chunks[3], &bindings);
-    frame.render_widget(
-        Paragraph::new(build_help_bar_line(&bindings, theme)),
+    let (owned_bindings, cancel_key) = notify_footer_bindings(common, labels);
+    let cancel_btn = render_modal_footer_bar(
+        frame,
         chunks[3],
+        &owned_bindings,
+        cancel_key.as_deref(),
+        theme,
     );
 
     NotifySettingsLayout {
@@ -106,6 +106,27 @@ pub fn render_notify_settings_modal(
         footer: chunks[3],
         cancel_btn,
     }
+}
+
+fn notify_footer_bindings<'a>(
+    common: &CommonKeymap,
+    labels: &NotifySettingsLabels<'a>,
+) -> (Vec<(String, &'a str)>, Option<String>) {
+    let mut bindings = Vec::with_capacity(3);
+    if let Some(toggle) = common.modal.primary_key(CommonModalAction::Toggle) {
+        bindings.push((toggle, labels.hint_toggle));
+    }
+    if let Some(test) = common
+        .modal
+        .primary_key(CommonModalAction::TestNotification)
+    {
+        bindings.push((test, labels.hint_test));
+    }
+    let cancel_key = modal_cancel_key(common);
+    if let Some(cancel) = &cancel_key {
+        bindings.push((cancel.clone(), labels.hint_close));
+    }
+    (bindings, cancel_key)
 }
 
 fn render_settings_body(

@@ -108,3 +108,54 @@ fn broadcast_confirm_renders_cleanly_in_no_color_and_french() -> TestResult {
     assert!(out.contains("Envoyer"), "missing FR confirm label:\n{out}");
     Ok(())
 }
+
+fn buffer_slice(buf: &ratatui::buffer::Buffer, rect: ratatui::layout::Rect) -> String {
+    (rect.x..rect.right())
+        .map(|x| buf[(x, rect.y)].symbol())
+        .collect()
+}
+
+#[test]
+fn confirm_footer_resolves_custom_keymap_and_unbinding_in_en_and_fr() -> TestResult {
+    let custom_file = kerm_tui::KeymapFile::parse_toml(
+        "[common.global]\ndismiss = [\"Ctrl+G\"]\n\
+         [common.nav]\nconfirm = [\"Ctrl+Y\"]\ncancel = []\n",
+    );
+    let unbound_file = kerm_tui::KeymapFile::parse_toml(
+        "[common.global]\ndismiss = []\n\
+         [common.nav]\nconfirm = []\ncancel = []\n",
+    );
+
+    for (locale, cancel_lbl, confirm_lbl) in
+        [("en", "Cancel", "Send"), ("fr", "Annuler", "Envoyer")]
+    {
+        let _guard = crate::i18n::TestLocaleGuard::set(locale);
+        let (mut state, _) = ready_general_state();
+        state.overlay =
+            Overlay::BroadcastConfirm(Box::new(sample_confirm(ChannelType::Public, "general")));
+        state.keymap =
+            crate::keymap::ChatKeymap::load(kerm_tui::KeymapPreset::Default, &custom_file);
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+        terminal.draw(|frame| crate::ui::draw(frame, &state))?;
+        let regions = state.layout.get();
+        let buf = terminal.backend().buffer();
+        assert_eq!(
+            buffer_slice(buf, regions.modal_cancel_btn),
+            format!("[Ctrl+G] {cancel_lbl}")
+        );
+        assert_eq!(
+            buffer_slice(buf, regions.modal_confirm_btn),
+            format!("[Ctrl+Y] {confirm_lbl}")
+        );
+
+        state.keymap =
+            crate::keymap::ChatKeymap::load(kerm_tui::KeymapPreset::Default, &unbound_file);
+        terminal.draw(|frame| crate::ui::draw(frame, &state))?;
+        let regions = state.layout.get();
+        let buf = terminal.backend().buffer();
+        assert_eq!(buffer_slice(buf, regions.modal_cancel_btn), cancel_lbl);
+        assert_eq!(buffer_slice(buf, regions.modal_confirm_btn), confirm_lbl);
+    }
+    Ok(())
+}
