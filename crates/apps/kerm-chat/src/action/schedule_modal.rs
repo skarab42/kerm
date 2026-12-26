@@ -172,13 +172,20 @@ pub(super) fn paste_schedule_modal_input(state: &mut AppState, text: &str) {
 
 fn handle_presets_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     if let kerm_tui::DispatchOutcome::Matched(nav) = state.keymap.common.nav.dispatch(key) {
-        if let Overlay::ScheduleModal(modal) = &mut state.overlay {
-            match nav {
-                CommonNavAction::MoveUp => modal.move_preset(-1),
-                CommonNavAction::MoveDown => modal.move_preset(1),
-                CommonNavAction::Confirm => return confirm_schedule_modal(state),
-                _ => {}
+        match nav {
+            CommonNavAction::MoveUp => {
+                if let Overlay::ScheduleModal(modal) = &mut state.overlay {
+                    modal.move_preset(-1);
+                }
             }
+            CommonNavAction::MoveDown => {
+                if let Overlay::ScheduleModal(modal) = &mut state.overlay {
+                    modal.move_preset(1);
+                }
+            }
+            CommonNavAction::Confirm => return confirm_schedule_modal(state),
+            CommonNavAction::Cancel => state.dismiss_overlay(),
+            _ => {}
         }
         return Vec::new();
     }

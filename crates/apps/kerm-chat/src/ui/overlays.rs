@@ -13,7 +13,7 @@ use rust_i18n::t;
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, Overlay},
-    ui::render_modal_footer,
+    ui::help_bar::{ModalNavMode, render_nav_confirm_cancel_footer},
 };
 
 /// Sub-areas returned by [`render_filterable_modal_shell`].
@@ -257,6 +257,13 @@ fn render_update_or_whats_new(
     state.layout.set(regions);
 }
 
+/// Records `overlay_modal` outer bounds for outside-click dismissal hit-testing.
+pub(super) fn record_overlay_modal(state: &AppState, modal: Rect) {
+    let mut regions = state.layout.get();
+    regions.overlay_modal = modal;
+    state.layout.set(regions);
+}
+
 /// Records modal outer/list hit-testing geometry for single-page list modals (offset `0`).
 pub(super) fn record_modal_list_regions(state: &AppState, modal: Rect, list: Rect) {
     state.layout.set(crate::state::LayoutRegions {
@@ -268,19 +275,23 @@ pub(super) fn record_modal_list_regions(state: &AppState, modal: Rect, list: Rec
 }
 
 /// Renders a centered rounded filterable picker frame, records its modal rect, renders its
-/// footer, and returns the inner results list [`Rect`].
+/// `[nav] [confirm] [cancel]` footer, and returns the inner results list [`Rect`].
 pub(super) fn render_filterable_picker_chrome(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &AppState,
     spec: &FilterableModalSpec<'_>,
-    footer: &[(&str, &str)],
+    footer_labels: (&str, &str, &str),
 ) -> Rect {
     let modal = render_filterable_modal_shell(frame, area, spec, &state.theme);
-    let mut regions = state.layout.get();
-    regions.overlay_modal = modal.outer;
-    state.layout.set(regions);
-    render_modal_footer(frame, modal.footer, footer, state);
+    record_overlay_modal(state, modal.outer);
+    render_nav_confirm_cancel_footer(
+        frame,
+        modal.footer,
+        state,
+        ModalNavMode::Filterable,
+        footer_labels,
+    );
     modal.results
 }
 

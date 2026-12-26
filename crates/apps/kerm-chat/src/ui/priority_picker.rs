@@ -12,7 +12,10 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use super::{message_item::build_priority_badge, render_modal_footer};
+use super::{
+    help_bar::{FooterKey, render_footer_spec},
+    message_item::build_priority_badge,
+};
 use crate::{
     keymap::ChatComposerAction,
     state::{AppState, PriorityPickerState},
@@ -20,6 +23,12 @@ use crate::{
 
 const MODAL_WIDTH: u16 = 54;
 const MODAL_HEIGHT: u16 = 14;
+const FOOTER: &[(FooterKey, &str)] = &[
+    (FooterKey::NavUd, "help.nav"),
+    (FooterKey::Lit("Space"), "priority.footer_select"),
+    (FooterKey::Confirm, "priority.footer_apply"),
+    (FooterKey::Cancel, "priority.footer_cancel"),
+];
 
 /// Renders [`crate::state::Overlay::PriorityPicker`] centered over `area` and records hit-testing
 /// regions for mouse interaction.
@@ -52,19 +61,8 @@ pub(super) fn render(
     render_hint(frame, chunks[2], modal, &state.theme);
     render_horizontal_divider(frame, chunks[3], &state.theme, false);
 
-    let nav = t!("help.nav").into_owned();
-    let select = t!("priority.footer_select").into_owned();
-    let apply = t!("priority.footer_apply").into_owned();
-    let cancel = t!("priority.footer_cancel").into_owned();
-    let footer = [
-        ("↑↓", nav.as_str()),
-        ("Space", select.as_str()),
-        ("↵", apply.as_str()),
-        ("Esc", cancel.as_str()),
-    ];
-
     super::overlays::record_modal_list_regions(state, shell.outer, chunks[0]);
-    render_modal_footer(frame, chunks[4], &footer, state);
+    render_footer_spec(frame, chunks[4], state, FOOTER);
 }
 
 fn render_rows(frame: &mut Frame<'_>, area: Rect, modal: PriorityPickerState, theme: &Theme) {

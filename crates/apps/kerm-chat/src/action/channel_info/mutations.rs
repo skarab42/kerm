@@ -5,7 +5,7 @@ use kerm_chat_api::models::user::CurrentUser;
 use kerm_chat_core::channel_info::{
     can_cancel_pending_guest, can_remove_channel_member, can_toggle_member_admin,
 };
-use kerm_tui::{ListPickerAction, handle_filterable_picker_key};
+use kerm_tui::{CommonNavAction, DispatchOutcome, ListPickerAction, handle_filterable_picker_key};
 use uuid::Uuid;
 
 use super::{
@@ -182,15 +182,23 @@ pub(super) fn trigger_remove_or_cancel_selected(state: &mut AppState) -> Vec<Eff
 
 pub(super) fn handle_confirm_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     match key.code {
-        KeyCode::Char('y' | 'Y') | KeyCode::Enter => confirm_channel_info_pending(state),
+        KeyCode::Char('y' | 'Y') | KeyCode::Enter => return confirm_channel_info_pending(state),
         KeyCode::Char('n' | 'N') | KeyCode::Esc => {
             if let Overlay::ChannelInfo(modal) = &mut state.overlay {
                 modal.pending_confirm = None;
             }
-            Vec::new()
+            return Vec::new();
         }
-        _ => Vec::new(),
+        _ => {}
     }
+    if matches!(
+        state.keymap.common.nav.dispatch(key),
+        DispatchOutcome::Matched(CommonNavAction::Cancel)
+    ) && let Overlay::ChannelInfo(modal) = &mut state.overlay
+    {
+        modal.pending_confirm = None;
+    }
+    Vec::new()
 }
 
 /// Executes the active inline confirmation inside [`Overlay::ChannelInfo`].

@@ -2,7 +2,10 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_core::channel_info::ChannelInfoTab;
-use kerm_tui::{CommonNavAction, DispatchOutcome, ListPickerAction, handle_filterable_picker_key};
+use kerm_tui::{
+    CommonGlobalAction, CommonNavAction, DispatchOutcome, ListPickerAction,
+    handle_filterable_picker_key,
+};
 
 use super::{
     files::{
@@ -52,7 +55,16 @@ pub(in crate::action) fn paste_channel_info_input(state: &mut AppState, text: &s
 pub(in crate::action) fn handle_channel_info_key(
     state: &mut AppState,
     key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
+    match common_outcome {
+        DispatchOutcome::Pending(_) => return Vec::new(),
+        DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => {
+            dismiss_channel_info_layer(state);
+            return Vec::new();
+        }
+        DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {}
+    }
     if matches!(
         state.keymap.global.dispatch(key),
         DispatchOutcome::Matched(ChatGlobalAction::ToggleChannelInfo)
@@ -254,6 +266,40 @@ fn handle_filter_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
             Vec::new()
         }
         ListPickerAction::Confirm | ListPickerAction::Unhandled => Vec::new(),
+    }
+}
+
+fn dismiss_channel_info_layer(state: &mut AppState) {
+    let should_dismiss = match &mut state.overlay {
+        Overlay::ChannelInfo(modal) if modal.pending_confirm.is_some() => {
+            modal.pending_confirm = None;
+            false
+        }
+        Overlay::ChannelInfo(modal) if modal.add_member.is_some() => {
+            modal.add_member = None;
+            false
+        }
+        Overlay::ChannelInfo(modal)
+            if modal.active_tab == ChannelInfoTab::Members && modal.filter_focused =>
+        {
+            modal.filter_focused = false;
+            if !modal.filter_query.is_empty() {
+                modal.filter_query.clear();
+                modal.members_selected = 0;
+            }
+            false
+        }
+        Overlay::ChannelInfo(modal)
+            if modal.active_tab == ChannelInfoTab::Members && !modal.filter_query.is_empty() =>
+        {
+            modal.filter_query.clear();
+            modal.members_selected = 0;
+            false
+        }
+        _ => true,
+    };
+    if should_dismiss {
+        state.dismiss_overlay();
     }
 }
 

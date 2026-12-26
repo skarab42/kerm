@@ -198,7 +198,9 @@ fn handle_secondary_overlay_key(
         Overlay::PinnedPosts(_) => handle_pinned_modal_key(state, key),
         Overlay::AckDetails(_) => handle_ack_details_modal_key(state, key),
         Overlay::PriorityPicker(_) => handle_priority_picker_key(state, key),
-        Overlay::ChannelInfo(_) => super::channel_info::handle_channel_info_key(state, key),
+        Overlay::ChannelInfo(_) => {
+            super::channel_info::handle_channel_info_key(state, key, common_outcome)
+        }
         Overlay::Update(_) => handle_update_modal_key(state, key, common_outcome),
         Overlay::WhatsNew(_) => handle_whats_new_modal_key(state, key, common_outcome),
         _ => Vec::new(),

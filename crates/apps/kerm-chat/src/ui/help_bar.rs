@@ -1,16 +1,23 @@
 //! Responsive key-hint help bar and modal footer builder driven by the active [`ChatKeymap`].
 
 mod message_hints;
+mod modal_footer;
 mod sidebar_hints;
 
 pub(crate) use kerm_tui::build_help_bar_line;
 pub(super) use kerm_tui::pair_key;
 use kerm_tui::{
-    CommonGlobalAction, build_responsive_help_bar, modal_cancel_key, modal_footer_key_rect,
+    CommonGlobalAction, build_responsive_help_bar, modal_cancel_key, modal_filterable_cancel_key,
+    modal_footer_key_rect,
 };
 use ratatui::{Frame, layout::Rect, widgets::Paragraph};
 use rust_i18n::t;
 
+pub(crate) use self::modal_footer::{
+    FooterKey, ModalNavMode, push_footer_key, push_footer_literal, render_footer_spec,
+    render_nav_confirm_cancel_footer, render_nav_tab_confirm_cancel_footer,
+    render_owned_modal_footer,
+};
 use self::{
     message_hints::{selected_message_help_entries, selected_post_for_help},
     sidebar_hints::{sidebar_drop_priority, sidebar_help_entries},
@@ -253,9 +260,15 @@ pub(crate) fn render_modal_footer(
         fitted.remove(fitted.len() - 2);
         line = build_help_bar_line(&fitted, &state.theme);
     }
-    let rect = modal_cancel_key(&state.keymap.common)
+    let common = &state.keymap.common;
+    let rect = modal_cancel_key(common)
         .as_deref()
-        .and_then(|key| modal_footer_key_rect(area, &fitted, key));
+        .and_then(|key| modal_footer_key_rect(area, &fitted, key))
+        .or_else(|| {
+            modal_filterable_cancel_key(common)
+                .as_deref()
+                .and_then(|key| modal_footer_key_rect(area, &fitted, key))
+        });
     let mut regions = state.layout.get();
     regions.modal_cancel_btn = rect.unwrap_or_default();
     state.layout.set(regions);

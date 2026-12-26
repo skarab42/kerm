@@ -13,11 +13,17 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use super::render_modal_footer;
+use super::help_bar::{FooterKey, render_footer_spec};
 use crate::state::{AppState, ChannelNotifyState};
 
 const MODAL_WIDTH: u16 = 60;
 const MODAL_HEIGHT: u16 = 16;
+const FOOTER: &[(FooterKey, &str)] = &[
+    (FooterKey::NavUd, "help.nav"),
+    (FooterKey::NavLr, "channel_notify.action_change"),
+    (FooterKey::Confirm, "help.save"),
+    (FooterKey::Cancel, "help_modal.close"),
+];
 
 /// Renders [`Overlay::ChannelNotify`] centered over `area` and records hit-testing regions.
 pub(super) fn render(
@@ -53,18 +59,8 @@ pub(super) fn render(
     render_status_area(frame, chunks[2], modal, state);
     render_horizontal_divider(frame, chunks[3], &state.theme, false);
 
-    let nav = t!("help.nav").into_owned();
-    let change = t!("channel_notify.action_change").into_owned();
-    let save = t!("help.save").into_owned();
-    let close = t!("help_modal.close").into_owned();
-    let footer = [
-        ("↑↓", nav.as_str()),
-        ("←/→", change.as_str()),
-        ("↵", save.as_str()),
-        ("Esc", close.as_str()),
-    ];
     super::overlays::record_modal_list_regions(state, shell.outer, chunks[0]);
-    render_modal_footer(frame, chunks[4], &footer, state);
+    render_footer_spec(frame, chunks[4], state, FOOTER);
 }
 
 fn render_preference_rows(

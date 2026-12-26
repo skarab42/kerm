@@ -134,6 +134,18 @@ where
             .map(format_key_seq)
     }
 
+    /// Returns the first formatted keycap string bound to `action` whose leading key is not a
+    /// bare printable character (safe for filterable text-input modals where bare printable
+    /// characters route to the query box).
+    #[must_use]
+    pub fn primary_non_printable_key(&self, action: A) -> Option<String> {
+        self.bindings
+            .get(&action)?
+            .iter()
+            .find(|seq| !starts_with_bare_printable(seq))
+            .map(format_key_seq)
+    }
+
     /// Returns all formatted keycap strings bound to `action` in priority order.
     #[must_use]
     pub fn display_keys(&self, action: A) -> Vec<String> {
@@ -286,4 +298,14 @@ fn key_event_to_input(mut key: KeyEvent) -> KeyInput {
 fn seqs_conflict(a: &KeySeq, b: &KeySeq) -> bool {
     let (sa, sb) = (a.as_slice(), b.as_slice());
     sa.starts_with(sb) || sb.starts_with(sa)
+}
+
+fn starts_with_bare_printable(seq: &KeySeq) -> bool {
+    let Some(first) = seq.as_slice().first() else {
+        return false;
+    };
+    let mods = first.mods();
+    matches!(first.key(), Key::Char(ch) if !ch.is_control())
+        && !mods.contains(Mods::CTRL)
+        && !mods.contains(Mods::ALT)
 }

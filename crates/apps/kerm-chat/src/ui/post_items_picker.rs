@@ -13,7 +13,9 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{
-    message_item::resolve_author, permalink_card::format_channel_label, render_modal_footer,
+    help_bar::{ModalNavMode, render_nav_confirm_cancel_footer},
+    message_item::resolve_author,
+    permalink_card::format_channel_label,
     sidebar::truncate_to_width,
 };
 use crate::{
@@ -70,15 +72,12 @@ pub(super) fn render(
         PostItemAction::Save => t!("help.save"),
         PostItemAction::JumpPermalink => t!("help.goto"),
     };
-    render_modal_footer(
+    render_nav_confirm_cancel_footer(
         frame,
         chunks[2],
-        &[
-            ("Tab/↑↓", &t!("help.nav")),
-            ("↵", &confirm_label),
-            ("Esc", &t!("switcher.cancel")),
-        ],
         state,
+        ModalNavMode::Picker,
+        (&t!("help.nav"), &confirm_label, &t!("switcher.cancel")),
     );
 }
 

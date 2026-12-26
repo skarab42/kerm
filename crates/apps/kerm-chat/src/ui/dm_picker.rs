@@ -15,7 +15,11 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use self::rows::{group_row_line, user_row_line};
-use super::{overlays::render_filter_input, render_modal_footer, sidebar::truncate_to_width};
+use super::{
+    help_bar::{ModalNavMode, render_nav_tab_confirm_cancel_footer},
+    overlays::render_filter_input,
+    sidebar::truncate_to_width,
+};
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, DmPickerItem, DmPickerState},
@@ -177,16 +181,12 @@ fn render_picker_footer(
             t!("dm_picker.create_gm", count = n + 1),
         ),
     };
-    render_modal_footer(
+    render_nav_tab_confirm_cancel_footer(
         frame,
         area,
-        &[
-            ("↑/↓", &nav),
-            ("Tab", &tab_hint),
-            ("↵", &enter_hint),
-            ("Esc", &close),
-        ],
         state,
+        ModalNavMode::Filterable,
+        (&nav, &tab_hint, &enter_hint, &close),
     );
 }
 

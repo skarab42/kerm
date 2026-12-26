@@ -197,6 +197,60 @@ pub fn modal_focus_next_key(common: &CommonKeymap) -> Option<String> {
     common.global.primary_key(CommonGlobalAction::FocusNext)
 }
 
+/// Resolves the primary vertical navigation key pair (`MoveUp`/`MoveDown`) for filterable
+/// text-input modals, skipping bare printable bindings (such as Vim `k`/`j`) that route to the
+/// filter query box.
+#[must_use]
+pub fn modal_filterable_nav_ud_key(common: &CommonKeymap) -> Option<String> {
+    pair_key(
+        common
+            .nav
+            .primary_non_printable_key(CommonNavAction::MoveUp),
+        common
+            .nav
+            .primary_non_printable_key(CommonNavAction::MoveDown),
+    )
+}
+
+/// Resolves the primary confirm key (`Confirm`) for filterable text-input modals, skipping bare
+/// printable bindings that route to the filter query box.
+#[must_use]
+pub fn modal_filterable_confirm_key(common: &CommonKeymap) -> Option<String> {
+    common
+        .nav
+        .primary_non_printable_key(CommonNavAction::Confirm)
+}
+
+/// Resolves the primary cancel/dismiss key for filterable text-input modals (`Dismiss`, which runs
+/// globally before text input, falling back to a non-printable `Cancel` binding).
+#[must_use]
+pub fn modal_filterable_cancel_key(common: &CommonKeymap) -> Option<String> {
+    common
+        .global
+        .primary_key(CommonGlobalAction::Dismiss)
+        .or_else(|| {
+            common
+                .nav
+                .primary_non_printable_key(CommonNavAction::Cancel)
+        })
+}
+
+/// Resolves the compact navigation cue (`FocusNext` + `MoveUp`/`MoveDown`, e.g. `Tab/↑↓` or
+/// `Tab/k/j`) for simple list pickers.
+#[must_use]
+pub fn modal_picker_nav_key(common: &CommonKeymap) -> Option<String> {
+    let up = common.nav.primary_key(CommonNavAction::MoveUp);
+    let down = common.nav.primary_key(CommonNavAction::MoveDown);
+    let move_cue = match (up, down) {
+        (Some(u), Some(d)) if u == "↑" && d == "↓" => Some("↑↓".to_owned()),
+        (Some(u), Some(d)) => Some(format!("{u}/{d}")),
+        (Some(u), None) => Some(u),
+        (None, Some(d)) => Some(d),
+        (None, None) => None,
+    };
+    pair_key(modal_focus_next_key(common), move_cue)
+}
+
 fn bracket_item_parts(key: &str, action: &str) -> (String, String) {
     (format!("[{key}]"), format!(" {action}"))
 }
@@ -355,6 +409,14 @@ mod tests {
         let vim = crate::CommonKeymap::from_preset(crate::KeymapPreset::Vim);
         assert_eq!(super::modal_nav_ud_key(&vim).as_deref(), Some("k/j"));
         assert_eq!(super::modal_nav_lr_key(&vim).as_deref(), Some("h/l"));
+        assert_eq!(
+            super::modal_filterable_nav_ud_key(&vim).as_deref(),
+            Some("↑/↓")
+        );
+        assert_eq!(
+            super::modal_filterable_confirm_key(&vim).as_deref(),
+            Some("↵")
+        );
 
         assert_eq!(
             super::pair_key(Some("Alt+↑".to_owned()), Some("Alt+↓".to_owned())).as_deref(),
@@ -369,10 +431,16 @@ mod tests {
         let fallback = crate::CommonKeymap::load(
             crate::KeymapPreset::Default,
             &crate::KeymapFile::parse_toml(
-                "[common.global]\ndismiss = []\nfocus_next = []\n[common.nav]\ncancel = \"q\"\n",
+                "[common.global]\ndismiss = []\nfocus_next = []\n\
+                 [common.nav]\ncancel = [\"q\", \"Ctrl+G\"]\nconfirm = [\"y\"]\n",
             ),
         );
         assert_eq!(super::modal_cancel_key(&fallback).as_deref(), Some("q"));
+        assert_eq!(
+            super::modal_filterable_cancel_key(&fallback).as_deref(),
+            Some("Ctrl+G")
+        );
+        assert_eq!(super::modal_filterable_confirm_key(&fallback), None);
         assert_eq!(super::modal_focus_next_key(&fallback), None);
     }
 }

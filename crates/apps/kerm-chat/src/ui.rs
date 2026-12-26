@@ -52,6 +52,8 @@ mod message_attachments;
 mod message_item;
 mod messages;
 mod messages_header;
+#[cfg(test)]
+mod modal_footer_keymap_tests;
 mod move_channel;
 #[cfg(test)]
 mod move_channel_tests;

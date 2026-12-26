@@ -2,7 +2,7 @@
 
 use kerm_chat_api::models::post::PostAcknowledgement;
 use kerm_chat_core::messages::{AckActionState, resolve_ack_action};
-use kerm_tui::{render_modal_frame, truncate_to_width};
+use kerm_tui::{modal_cancel_key, modal_nav_ud_key, render_modal_frame, truncate_to_width};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -12,7 +12,7 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use super::render_modal_footer;
+use super::help_bar::{push_footer_key, push_footer_literal, render_owned_modal_footer};
 use crate::{
     format::{format_scheduled_timestamp, sanitize_terminal_text},
     state::{AckDetailsModalState, AppState},
@@ -31,10 +31,7 @@ pub(super) fn render(
     let acks = state.sorted_acknowledgements_for_post(modal.post_id);
     let title = t!("ack_modal.title", count = acks.len()).into_owned();
     let frame_areas = render_modal_frame(frame, area, ACK_MODAL_SIZE, &title, &state.theme);
-
-    let mut regions = state.layout.get();
-    regions.overlay_modal = frame_areas.outer;
-    state.layout.set(regions);
+    super::overlays::record_overlay_modal(state, frame_areas.outer);
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -144,13 +141,20 @@ fn render_ack_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, post_i
                 | AckActionState::LockedAfterWindow { .. } => None,
             }
         });
-    let navigate = t!("ack_modal.footer_navigate");
-    let close = t!("help_modal.close");
-    let mut footer: Vec<(&str, &str)> = Vec::new();
-    if let Some(label) = ack_hint.as_deref() {
-        footer.push(("a", label));
+    let common = &state.keymap.common;
+    let mut footer = Vec::with_capacity(3);
+    if let Some(label) = ack_hint {
+        push_footer_literal(&mut footer, "a", label);
     }
-    footer.push(("↑↓", navigate.as_ref()));
-    footer.push(("Esc", close.as_ref()));
-    render_modal_footer(frame, area, &footer, state);
+    push_footer_key(
+        &mut footer,
+        modal_nav_ud_key(common),
+        t!("ack_modal.footer_navigate"),
+    );
+    push_footer_key(
+        &mut footer,
+        modal_cancel_key(common),
+        t!("help_modal.close"),
+    );
+    render_owned_modal_footer(frame, area, &footer, state);
 }

@@ -6,6 +6,7 @@ use ratatui::{Frame, layout::Rect, text::Line};
 use rust_i18n::t;
 
 use super::{
+    help_bar::FooterKey,
     message_item::resolve_author,
     two_line_modal::{TwoLineListModalSpec, append_two_line_modal_row, render_two_line_list_modal},
 };
@@ -15,6 +16,13 @@ use crate::{
     keymap::ChatMessagesAction,
     state::{AppState, RemindersModalState},
 };
+
+const REMINDERS_FOOTER: &[(FooterKey, &str)] = &[
+    (FooterKey::NavUd, "reminders.footer_select"),
+    (FooterKey::ConfirmOr("o"), "reminders.footer_open"),
+    (FooterKey::Lit("d"), "reminders.footer_cancel"),
+    (FooterKey::Cancel, "help_modal.close"),
+];
 
 /// Renders the centered active reminders modal overlay over `area`.
 pub(super) fn render(
@@ -35,16 +43,6 @@ pub(super) fn render(
         .primary_key(ChatMessagesAction::Remind)
         .unwrap_or_else(|| "m".to_owned());
     let empty_label = t!("reminders.empty_hint", key = remind_key.as_str());
-    let select = t!("reminders.footer_select");
-    let open = t!("reminders.footer_open");
-    let cancel = t!("reminders.footer_cancel");
-    let close = t!("help_modal.close");
-    let footer = [
-        ("↑↓", select.as_ref()),
-        ("↵/o", open.as_ref()),
-        ("d", cancel.as_ref()),
-        ("Esc", close.as_ref()),
-    ];
     let spec = TwoLineListModalSpec {
         title: &title,
         loading: modal.loading,
@@ -54,7 +52,7 @@ pub(super) fn render(
         error: modal.error.as_deref(),
         items: &modal.entries,
         selected: modal.selected,
-        footer: &footer,
+        footer: REMINDERS_FOOTER,
     };
     render_two_line_list_modal(
         frame,

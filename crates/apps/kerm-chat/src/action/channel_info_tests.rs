@@ -1185,3 +1185,77 @@ fn preview_mode_members_tab_blocks_add_role_and_remove_actions() {
         ));
     }
 }
+
+#[test]
+fn custom_global_dismiss_backs_out_and_closes_channel_info_layers() {
+    let (mut state, _, _) = open_members_ready();
+    let custom_file = kerm_tui::KeymapFile::parse_toml("[common.global]\ndismiss = [\"Ctrl+Q\"]\n");
+    state.keymap = ChatKeymap::load(KeymapPreset::Default, &custom_file);
+    let dismiss = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL);
+
+    if let Overlay::ChannelInfo(modal) = &mut state.overlay {
+        modal.pending_confirm = Some(ChannelInfoConfirm::RemoveMember {
+            user_id: Uuid::from_u128(99),
+            label: "bob".to_owned(),
+        });
+        modal.add_member = Some(crate::state::AddMemberPickerState::open(1));
+        modal.filter_focused = true;
+        modal.filter_query = "bo".to_owned();
+    }
+
+    // 1. Clears pending_confirm first.
+    let _ = reduce(&mut state, Action::Key(dismiss));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelInfo(m) if m.pending_confirm.is_none() && m.add_member.is_some()
+    ));
+
+    // 2. Exits add_member sub-mode next.
+    let _ = reduce(&mut state, Action::Key(dismiss));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelInfo(m) if m.add_member.is_none() && m.filter_focused
+    ));
+
+    // 3. Unfocuses and clears active filter input.
+    let _ = reduce(&mut state, Action::Key(dismiss));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelInfo(m) if !m.filter_focused && m.filter_query.is_empty()
+    ));
+
+    // 4. Clears unfocused non-empty filter query before closing.
+    if let Overlay::ChannelInfo(modal) = &mut state.overlay {
+        modal.filter_query = "al".to_owned();
+    }
+    let _ = reduce(&mut state, Action::Key(dismiss));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelInfo(m) if m.filter_query.is_empty()
+    ));
+
+    // 5. Closes ChannelInfo overlay.
+    let _ = reduce(&mut state, Action::Key(dismiss));
+    assert_eq!(state.overlay, Overlay::None);
+}
+
+#[test]
+fn pending_confirm_respects_common_nav_cancel_when_global_dismiss_unbound() {
+    let (mut state, _, _) = open_members_ready();
+    let file = kerm_tui::KeymapFile::parse_toml(
+        "[common.global]\ndismiss = []\n[common.nav]\ncancel = [\"q\"]\n",
+    );
+    state.keymap = ChatKeymap::load(KeymapPreset::Default, &file);
+    if let Overlay::ChannelInfo(modal) = &mut state.overlay {
+        modal.pending_confirm = Some(ChannelInfoConfirm::RemoveMember {
+            user_id: Uuid::from_u128(99),
+            label: "bob".to_owned(),
+        });
+    }
+
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('q'))));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelInfo(m) if m.pending_confirm.is_none()
+    ));
+}
