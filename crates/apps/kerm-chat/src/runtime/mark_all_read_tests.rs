@@ -22,8 +22,8 @@ use crate::action::{Action, PostAction, params::MarkAllReadParams};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-const OK_VIEW_RESPONSE: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 15\r\n\r\n{\"status\":\"OK\"}";
-const ERR_500_RESPONSE: &str = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: 27\r\n\r\n{\"message\":\"server failed\"}";
+const OK_VIEW_RESPONSE: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"status\":\"OK\"}";
+const ERR_500_RESPONSE: &str = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: 27\r\nConnection: close\r\n\r\n{\"message\":\"server failed\"}";
 
 struct MockServer {
     url: Url,
@@ -63,8 +63,8 @@ fn spawn_mark_all_server(
                 } else {
                     OK_VIEW_RESPONSE
                 };
-                drop(req.write_raw_response(raw.as_bytes()).await);
                 in_flight_task.fetch_sub(1, Ordering::SeqCst);
+                drop(req.write_raw_response(raw.as_bytes()).await);
             });
         }
     });
