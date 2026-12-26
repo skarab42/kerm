@@ -20,7 +20,6 @@ use crate::{
             chips::{filter_label, render_file_filter_chips_rects},
             rows::append_file_item,
         },
-        spinner_glyph,
     },
 };
 
@@ -62,7 +61,7 @@ fn render_files_body(
     if modal.files.loading || (!modal.files.loaded && modal.files.error.is_none()) {
         let text = format!(
             "  {} {}",
-            spinner_glyph(state.spinner_frame),
+            state.spinner_glyph(),
             t!("channel_info.files_loading")
         );
         render_notice(frame, area, text, state.theme.text_muted);
@@ -129,7 +128,7 @@ fn render_notice(frame: &mut Frame<'_>, area: Rect, text: String, color: ratatui
 
 fn files_status_footer(state: &AppState, modal: &ChannelInfoModalState) -> Option<String> {
     if modal.files.loading_more {
-        let spinner = spinner_glyph(state.spinner_frame);
+        let spinner = state.spinner_glyph();
         Some(format!("  · {spinner} {}", t!("search.loading_more")))
     } else if modal.files.has_limitation {
         Some(format!("  · {}", t!("messages.plan_limit")))

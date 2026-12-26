@@ -6,7 +6,7 @@ mod tests;
 
 use kerm_meet_media::AudioDeviceStatus;
 use kerm_meet_rt::ConnectionState;
-use kerm_tui::{spinner_glyph, truncate_to_width};
+use kerm_tui::truncate_to_width;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -220,9 +220,7 @@ fn format_mic_status(state: &AppState, muted: bool) -> (String, Color) {
 const fn connection_dot(state: &AppState) -> (&'static str, Color) {
     match state.connection {
         ConnectionState::Connected => ("●", state.theme.status_online),
-        ConnectionState::Connecting => {
-            (spinner_glyph(state.spinner_frame), state.theme.status_away)
-        }
+        ConnectionState::Connecting => (state.spinner_glyph(), state.theme.status_away),
         ConnectionState::Disconnected => ("○", state.theme.error),
     }
 }

@@ -63,8 +63,8 @@ use kerm_chat_core::{
 use kerm_chat_rt::ConnectionState;
 use kerm_core::{AuthBackend, UpdateCheckFrequency};
 use kerm_tui::{
-    GraphicsProtocol, HyperlinkRegion, InlineCycleState, InputHistory, NotifyCapabilities, Theme,
-    ThemeRegistry,
+    GraphicsProtocol, HyperlinkRegion, InlineCycleState, InputHistory, NotifyCapabilities,
+    SpinnerFrame, Theme, ThemeRegistry,
 };
 use ratatui_textarea::TextArea;
 use uuid::Uuid;
@@ -144,6 +144,7 @@ pub(crate) struct AppState {
     pub(crate) graphics_protocol: GraphicsProtocol,
     pub(crate) osc8_hyperlinks: bool,
     pub(crate) hyperlink_regions: RefCell<Vec<HyperlinkRegion>>,
+    pub(crate) reduced_motion: bool,
     pub(crate) spinner_frame: usize,
     pub(crate) screen: Screen,
     pub(crate) main_view: MainView,
@@ -242,6 +243,12 @@ pub(crate) struct AppState {
 }
 
 impl AppState {
+    /// Returns the active [`SpinnerFrame`] respecting `reduced_motion`.
+    #[must_use]
+    pub(crate) const fn spinner(&self) -> SpinnerFrame {
+        SpinnerFrame::from_state(self.spinner_frame, self.reduced_motion)
+    }
+
     /// Allocates a new monotonic workspace generation ID to fence stale async tasks.
     pub(crate) const fn next_workspace_generation(&mut self) -> u64 {
         self.workspace_generation = self.workspace_generation.wrapping_add(1);

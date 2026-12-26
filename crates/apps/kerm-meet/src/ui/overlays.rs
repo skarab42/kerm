@@ -70,7 +70,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
             frame,
             area,
             state,
-            UpdateOverlayRef::Update(m, state.spinner_frame),
+            UpdateOverlayRef::Update(m, state.spinner()),
         ),
         Overlay::WhatsNew(m) => {
             render_meet_update_overlay(frame, area, state, UpdateOverlayRef::WhatsNew(m));

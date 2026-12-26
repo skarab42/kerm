@@ -220,7 +220,9 @@ fn focus_regained_effects(state: &mut AppState) -> Vec<Effect> {
 
 fn handle_tick(state: &mut AppState) -> Vec<Effect> {
     state.prune_expired_typing();
-    if state.is_loading() || state.is_thread_loading() || state.needs_tick() {
+    if !state.reduced_motion
+        && (state.is_loading() || state.is_thread_loading() || state.needs_tick())
+    {
         state.spinner_frame = state.spinner_frame.wrapping_add(1);
     }
     let mut effects = search::tick_search_debounce(state);

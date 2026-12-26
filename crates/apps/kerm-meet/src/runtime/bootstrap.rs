@@ -3,8 +3,6 @@
 use std::path::{Path, PathBuf};
 
 use kerm_core::BearerToken;
-#[cfg(not(test))]
-use kerm_tui::NotifyCapabilities;
 use tokio::sync::mpsc;
 
 use super::{
@@ -94,7 +92,15 @@ fn build_initial_state(
         config.recent_rooms.clone(),
     );
     state.theme_registry = theme_registry;
-    hydrate_terminal_capabilities(&mut state);
+    state.reduced_motion = config.ui.reduced_motion;
+    #[cfg(not(test))]
+    {
+        let caps = kerm_tui::TerminalCapabilities::detect(state.reduced_motion);
+        state.theme.monochrome = caps.monochrome;
+        state.reduced_motion = caps.reduced_motion;
+        state.graphics_protocol = caps.graphics_protocol;
+        state.notify_caps = caps.notify_caps;
+    }
     state.apply_theme_name(&config.ui.theme);
     state.keymap_registry = keymap_registry;
     state.apply_keymap_name(&config.tui.keymap);
@@ -107,16 +113,6 @@ fn build_initial_state(
     state.update_check = config.ui.update_check;
     state
 }
-
-#[cfg(not(test))]
-fn hydrate_terminal_capabilities(state: &mut AppState) {
-    state.theme.monochrome = kerm_tui::Theme::env_no_color();
-    state.graphics_protocol = kerm_tui::GraphicsProtocol::detect(state.theme.monochrome);
-    state.notify_caps = NotifyCapabilities::from_env();
-}
-
-#[cfg(test)]
-const fn hydrate_terminal_capabilities(_state: &mut AppState) {}
 
 fn maybe_spawn_profile_nick_lookup(ctx: &RuntimeContext, auto_nick_eligible: bool) {
     if !auto_nick_eligible || ctx.endpoints.is_overridden() {

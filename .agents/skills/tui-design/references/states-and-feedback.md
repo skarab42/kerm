@@ -90,7 +90,7 @@ An empty state is not a blank screen. It is a designed experience that guides th
   Loading records... ⠋
 ```
 
-Use a braille spinner that animates: `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏` — and when `NO_MOTION` / `REDUCED_MOTION` is set (non-empty), render a static indicator (`Loading records...`) without arming animation ticks (keeps 0% CPU idle and respects vestibular/screen-reader accessibility).
+Use a braille spinner that animates: `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏` — and when `NO_MOTION` / `REDUCED_MOTION` is set (non-empty) or `[ui] reduced_motion = true` is configured, render the static single-cell fallback (`⋯` via `SpinnerFrame::Static`) without arming decorative animation ticks (keeps 0% CPU idle and respects vestibular/screen-reader accessibility).
 
 ### Skeleton Loading
 

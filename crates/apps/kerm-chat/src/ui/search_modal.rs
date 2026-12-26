@@ -21,7 +21,6 @@ use self::{
     footer::render_footer,
     rows::{render_file_rows, render_post_rows},
 };
-use super::spinner_glyph;
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, SearchModalState, SearchTab},
@@ -221,7 +220,7 @@ fn render_results_body(
     let is_debouncing =
         matches!(modal.tab, SearchTab::Search | SearchTab::Files) && modal.debounce_ticks > 0;
     if modal.loading || is_debouncing {
-        let spinner = spinner_glyph(state.spinner_frame);
+        let spinner = state.spinner_glyph();
         let msg = Line::from(Span::styled(
             format!("  {spinner} {}", t!("search.loading")),
             Style::default().fg(state.theme.text_muted),
@@ -234,7 +233,7 @@ fn render_results_body(
             && modal.file_search.pagination.loading_more)
             || (modal.tab == SearchTab::Mentions && modal.mentions.pagination.loading_more);
         let text = if loading_more {
-            let spinner = spinner_glyph(state.spinner_frame);
+            let spinner = state.spinner_glyph();
             format!("  {spinner} {}", t!("search.loading_more"))
         } else {
             format!("  {}", empty_state_message(modal))
@@ -289,7 +288,7 @@ fn results_status_footer(state: &AppState, modal: &SearchModalState) -> Option<S
         SearchTab::Saved => false,
     };
     if loading_more {
-        let spinner = spinner_glyph(state.spinner_frame);
+        let spinner = state.spinner_glyph();
         Some(format!("  · {spinner} {}", t!("search.loading_more")))
     } else if modal.active_has_limitation() {
         Some(format!("  · {}", t!("messages.plan_limit")))

@@ -2,8 +2,7 @@
 
 use kerm_chat_api::{ChannelAutoFollowThreads, ChannelMarkUnread, ChannelNotifyProps};
 use kerm_tui::{
-    Theme, render_horizontal_divider, render_modal_frame, sanitize_terminal_text, spinner_glyph,
-    truncate_to_width,
+    Theme, render_horizontal_divider, render_modal_frame, sanitize_terminal_text, truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -149,11 +148,7 @@ fn render_status_area(
 ) {
     let theme = &state.theme;
     let line = if modal.saving {
-        let text = format!(
-            "{} {}",
-            spinner_glyph(state.spinner_frame),
-            t!("channel_notify.saving")
-        );
+        let text = format!("{} {}", state.spinner_glyph(), t!("channel_notify.saving"));
         Line::from(Span::styled(
             text,
             Style::default().fg(theme.accent_secondary),

@@ -4137,3 +4137,19 @@ fn sidebar_contextual_help_bar_fits_80x24_in_en_and_fr_without_clipping()
     }
     Ok(())
 }
+
+#[test]
+fn reduced_motion_renders_static_spinner_glyph_during_loading()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::Charm);
+    state.reduced_motion = true;
+    state.load_status = LoadStatus::LoadingWorkspace;
+    let out = render_to_string(&state, 100, 26)?;
+    assert!(
+        out.contains(kerm_tui::STATIC_SPINNER_GLYPH),
+        "expected static spinner glyph `{}` in reduced-motion loading view:\n{out}",
+        kerm_tui::STATIC_SPINNER_GLYPH
+    );
+    Ok(())
+}

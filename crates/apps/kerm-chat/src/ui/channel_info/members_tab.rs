@@ -19,7 +19,6 @@ use crate::{
         AddMemberPickerState, AppState, ChannelInfoModalState, build_members_display_rows,
         selectable_member_row_indices,
     },
-    ui::spinner_glyph,
 };
 
 /// Renders the `Members` tab (or its inline Add Member search sub-mode).
@@ -194,11 +193,7 @@ fn render_members_status(
         frame.render_widget(Paragraph::new(line).wrap(Wrap { trim: false }), area);
         return;
     }
-    let msg = format!(
-        "  {} {}",
-        spinner_glyph(state.spinner_frame),
-        t!("channel_info.loading")
-    );
+    let msg = format!("  {} {}", state.spinner_glyph(), t!("channel_info.loading"));
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
             msg,
@@ -247,7 +242,7 @@ fn render_add_member_candidates(
     if add.loading {
         let msg = format!(
             "  {} {}",
-            spinner_glyph(state.spinner_frame),
+            state.spinner_glyph(),
             t!("channel_info.searching_users")
         );
         frame.render_widget(Paragraph::new(Line::from(Span::styled(msg, muted))), area);

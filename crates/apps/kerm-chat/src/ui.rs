@@ -106,7 +106,6 @@ mod webhook_attachments;
 mod wide_content_tests;
 mod workspace_picker;
 
-pub(crate) use kerm_tui::spinner_glyph;
 use kerm_tui::{
     MIN_TERMINAL_HEIGHT, MIN_TERMINAL_WIDTH, Theme, render_app_shell, render_horizontal_divider,
     render_too_small, render_vertical_divider,

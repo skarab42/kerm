@@ -145,7 +145,7 @@ fn render_stage_canvas(
         VideoStageSource::LocalPreview => t!("room.cam_starting"),
         VideoStageSource::Remote(_) => t!("room.video_waiting"),
     };
-    kerm_tui::render_centered_spinner(frame, area, state.spinner_frame, &wait_label, &state.theme);
+    kerm_tui::render_centered_spinner(frame, area, state.spinner(), &wait_label, &state.theme);
 }
 
 #[cfg(test)]

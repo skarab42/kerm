@@ -65,6 +65,7 @@ All `kerm` TUIs share `<config_dir>/kerm/config.toml` with common `[ui]`, `[tui]
 theme = "charm"
 lang = "fr"
 update_check = "daily" # "daily" | "weekly" | "startup" | "off"
+reduced_motion = false
 
 [tui]
 keymap = "default" # "default" | "vim" | "vscode"

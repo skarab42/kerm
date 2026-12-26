@@ -19,6 +19,7 @@
     - `laurent`: Warm vintage palette (warm cream/beige/taupe + burgundy and olive).
     - `light`: High-contrast daylight palette tuned for light terminal backgrounds.
   - **`NO_COLOR` support:** Honors a non-empty `NO_COLOR` environment variable (`https://no-color.org/`) with a monochrome theme (`Color::Reset` + `REVERSED`/`BOLD`/`DIM` modifiers). `NO_COLOR` always takes precedence over both built-in and custom themes.
+  - **`NO_MOTION` / `REDUCED_MOTION` accessibility mode:** Honors a present and non-empty `NO_MOTION` or `REDUCED_MOTION` environment variable (mirroring `NO_COLOR`) or `[ui] reduced_motion = true` in `config.toml`. Replaces animated Braille spinners with a static single-cell `⋯` fallback, suppresses decorative animation ticks (while keeping functional typing-expiry and search/member debounce timers active), pauses animated GIF/WebP previews on frame 0, and switches the terminal cursor to a steady non-blinking style.
   - **Custom `.toml` user themes (`<config_dir>/kerm/themes/<name>.toml`):**
     - Any `.toml` file placed in `<config_dir>/kerm/themes/` is registered by its lowercase filename stem (cannot shadow built-in presets or reserved subcommands `new`/`edit`/`reload`; unreadable or invalid files are logged and skipped).
     - Custom `.toml` themes are self-contained and define `is_light` (boolean), `surface_bg`, `surface_fg`, the 17 TUI color tokens (`accent`, `accent_secondary`, `badge_fg`, `border_active`, `border_inactive`, `divider`, `text`, `text_muted`, `selection_bg`, `selection_fg`, `badge_unread`, `badge_mention`, `status_online`, `status_away`, `status_dnd`, `status_offline`, `error`), and `nick_palette` (array of colors cycled across 6 author slots). Any omitted key falls back to the internal default with a warning logged.
@@ -64,7 +65,7 @@
 
 - **Focus indicators:** Active pane uses thick accent rules (`┃` on sidebar divider, `━` under channel header for Messages, `━` above composer for Composer).
 - **Channel header:** Truncates long topics with `…` and displays a right-aligned `↑ Nl · [End]` badge when scrolled up in history.
-- **Loading & empty states:** Subtle Braille spinner (`⠋⠙⠹…`) during workspace/channel loads (zero idle CPU wakeups), action hint on empty channels, and a quiet top divider (`──── History limited by kSuite plan ────`) when `has_limitation == true`.
+- **Loading & empty states:** Subtle Braille spinner (`⠋⠙⠹…`, or static `⋯` in reduced-motion mode) during workspace/channel loads (zero idle CPU wakeups), action hint on empty channels, and a quiet top divider (`──── History limited by kSuite plan ────`) when `has_limitation == true`.
 - **Footer chrome:** Priority-aware status strip (preserves connection state, `mouse: off` indicator when mouse capture is disabled, and own presence on narrow widths by truncating `workspace / #channel` first) and responsive help bar that compacts spacing on 80-column terminals.
 - **Deactivated DM read-only guard:** 1-on-1 DMs with deactivated users (`delete_at > 0`) remain readable (including threads and `/commands`), while the channel and thread composers display a read-only indicator/placeholder and block outgoing messages, attachments, thread replies, and scheduled posts with a localized notice.
 - **Public Channel Preview Mode:** Selecting an unjoined public channel from `/browse` opens it read-only (header `Preview` badge, read-only join banner replacing the composer, no read receipts or typing presence). Press `Enter` (or click the banner) to join and unlock messaging; press `Esc` to close preview and return to your previous joined channel.
@@ -249,6 +250,7 @@ All keyboard presets (`default`, `vim`, `vscode`), named custom keymaps (`<confi
     - `--log-file <path>`: Override debug log path (defaults to `<data_dir>/kerm-chat.log` in the OS local data directory).
     - `--log-level <level>`: `error` | `warn` | `info` | `debug` (default `info`).
 - **Environment overrides:**
+  - `NO_MOTION` / `REDUCED_MOTION`: Set any non-empty value (e.g. `1`) to enable reduced-motion accessibility mode (static `⋯` spinner, suppressed decorative ticks, static frame-0 GIF/WebP previews, steady non-blinking cursor) without modifying `[ui] reduced_motion` in `config.toml`.
   - `KERM_NO_UPDATE_CHECK`: Set any non-empty value (e.g. `1`) to suppress passive background update checks without modifying `config.toml`.
   - `KERM_GRAPHICS`: Override auto-detected image preview protocol (`kitty|sixel|halfblocks|off|none`).
 

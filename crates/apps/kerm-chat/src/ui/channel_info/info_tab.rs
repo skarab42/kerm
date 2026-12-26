@@ -14,7 +14,6 @@ use rust_i18n::t;
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, ChannelInfoModalState, ChannelInfoQuickAction},
-    ui::spinner_glyph,
 };
 
 /// Renders the `Info` tab body (topic, purpose, stats, and selectable quick actions).
@@ -126,11 +125,7 @@ fn build_stats_line(
         ));
     }
     let Some(snapshot) = &modal.snapshot else {
-        let msg = format!(
-            "  {} {}",
-            spinner_glyph(state.spinner_frame),
-            t!("channel_info.loading")
-        );
+        let msg = format!("  {} {}", state.spinner_glyph(), t!("channel_info.loading"));
         return Line::from(Span::styled(msg, Style::default().fg(theme.text_muted)));
     };
     let counts = &snapshot.stats;

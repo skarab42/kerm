@@ -40,6 +40,7 @@ pub(super) fn init_runtime_session(
         onboarding.storage = OnboardingStorage::from_backend(user_config.auth.backend);
     }
     state.theme_registry = theme_registry;
+    state.reduced_motion = user_config.ui.reduced_motion;
     hydrate_terminal_capabilities(&mut state);
     state.apply_theme_name(&user_config.ui.theme);
     state.mouse_capture = MouseCapture::from_bool(tui_prefs.mouse_capture);
@@ -89,10 +90,17 @@ fn init_update_checks(
 
 #[cfg(not(test))]
 fn hydrate_terminal_capabilities(state: &mut AppState) {
-    state.theme.monochrome = kerm_tui::Theme::env_no_color();
-    state.graphics_protocol = kerm_tui::GraphicsProtocol::detect(state.theme.monochrome);
-    state.osc8_hyperlinks = kerm_tui::supports_osc8_hyperlinks();
-    state.notify_caps = kerm_tui::NotifyCapabilities::from_env();
+    let caps = kerm_tui::TerminalCapabilities::detect(state.reduced_motion);
+    (state.theme.monochrome, state.reduced_motion) = (caps.monochrome, caps.reduced_motion);
+    (
+        state.graphics_protocol,
+        state.osc8_hyperlinks,
+        state.notify_caps,
+    ) = (
+        caps.graphics_protocol,
+        caps.osc8_hyperlinks,
+        caps.notify_caps,
+    );
 }
 
 #[cfg(test)]

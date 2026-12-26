@@ -1045,4 +1045,20 @@ random_room = "Ctrl+R"
             "hardcoded [Ctrl+N] must not appear when rebound:\n{rendered}"
         );
     }
+
+    #[test]
+    fn reduced_motion_renders_static_spinner_glyph_when_connecting() {
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.reduced_motion = true;
+        state.begin_room_join("standup-dev".to_owned());
+        state.connection = ConnectionState::Connecting;
+
+        let rendered = render_to_string(&state, 100, 26);
+        assert!(
+            rendered.contains(kerm_tui::STATIC_SPINNER_GLYPH),
+            "expected static spinner glyph `{}` in reduced-motion connecting room:\n{rendered}",
+            kerm_tui::STATIC_SPINNER_GLYPH
+        );
+    }
 }

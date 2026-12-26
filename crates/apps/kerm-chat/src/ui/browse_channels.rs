@@ -18,7 +18,7 @@ use rust_i18n::t;
 
 use super::{
     overlays::{render_filter_input, render_two_line_modal_rows},
-    render_modal_footer, spinner_glyph,
+    render_modal_footer,
 };
 use crate::{
     format::sanitize_terminal_text,
@@ -172,11 +172,7 @@ fn render_results(
 ) {
     let muted = Style::default().fg(state.theme.text_muted);
     if modal.loading {
-        let msg = format!(
-            "  {} {}",
-            spinner_glyph(state.spinner_frame),
-            t!("browse.loading")
-        );
+        let msg = format!("  {} {}", state.spinner_glyph(), t!("browse.loading"));
         frame.render_widget(Paragraph::new(Line::from(Span::styled(msg, muted))), area);
         return;
     }

@@ -13,7 +13,7 @@ use ratatui::{
 use rust_i18n::t;
 
 use self::rows::build_thread_row;
-use super::{composer::render_banner_if_present, spinner_glyph};
+use super::composer::render_banner_if_present;
 use crate::state::{AppState, FocusPane, ThreadsFilter};
 
 /// Renders a full-height tabbed workspace view shell (header, focus rule, body, and toast banner).
@@ -142,7 +142,7 @@ fn header_right_span(state: &AppState) -> Option<Span<'static>> {
     let inbox = &state.threads_view.inbox;
     let body_shows_loading = inbox.is_loading() && inbox.threads.is_empty();
     if state.is_threads_view_loading() && !body_shows_loading {
-        let spin = spinner_glyph(state.spinner_frame);
+        let spin = state.spinner_glyph();
         return Some(Span::styled(
             format!("{spin} "),
             Style::default().fg(state.theme.accent),
@@ -240,7 +240,7 @@ fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 }
 
 fn render_loading(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let spin = spinner_glyph(state.spinner_frame);
+    let spin = state.spinner_glyph();
     let line = Line::from(vec![
         Span::styled(
             format!("  {spin} "),

@@ -62,7 +62,7 @@ pub(super) fn render_modal_feedback(
 ) {
     let theme = &state.theme;
     let line = if submitting {
-        let spinner = super::spinner_glyph(state.spinner_frame);
+        let spinner = state.spinner_glyph();
         Line::from(Span::styled(
             format!(" {spinner} {submitting_label}"),
             Style::default().fg(theme.accent_secondary),

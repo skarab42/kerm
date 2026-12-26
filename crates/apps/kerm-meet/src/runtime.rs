@@ -81,7 +81,13 @@ pub(crate) async fn run(
     registries: (kerm_tui::ThemeRegistry, kerm_tui::KeymapRegistry),
     launch: LaunchOptions,
 ) -> Result<()> {
-    let mut session = TerminalSession::enter_with_mouse(config.tui.mouse_capture)?;
+    let mut session = TerminalSession::enter_with_options(kerm_tui::TerminalOptions {
+        mouse_capture: config.tui.mouse_capture,
+        reduced_motion: kerm_tui::resolve_reduced_motion(
+            config.ui.reduced_motion,
+            kerm_tui::reduced_motion(),
+        ),
+    })?;
     run_loop(&mut session, store, config, registries, launch).await
 }
 
@@ -293,17 +299,18 @@ fn map_terminal_event(
 }
 
 fn terminal_event_to_loop(event: TerminalEvent, state: &mut AppState) -> LoopEvent {
-    match event {
-        TerminalEvent::Key(key) => LoopEvent::Action(Action::Key(key)),
-        TerminalEvent::Mouse(mouse) => LoopEvent::Action(Action::Mouse(mouse)),
-        TerminalEvent::Paste(text) => LoopEvent::Action(Action::Paste(text)),
-        TerminalEvent::Redraw => LoopEvent::Redraw,
+    let action = match event {
+        TerminalEvent::Key(key) => Action::Key(key),
+        TerminalEvent::Mouse(mouse) => Action::Mouse(mouse),
+        TerminalEvent::Paste(text) => Action::Paste(text),
+        TerminalEvent::FocusGained => Action::FocusChanged(true),
+        TerminalEvent::FocusLost => Action::FocusChanged(false),
+        TerminalEvent::Redraw => return LoopEvent::Redraw,
         TerminalEvent::Quit => {
             state.should_quit = true;
-            LoopEvent::Ignore
+            return LoopEvent::Ignore;
         }
-        TerminalEvent::FocusGained => LoopEvent::Action(Action::FocusChanged(true)),
-        TerminalEvent::FocusLost => LoopEvent::Action(Action::FocusChanged(false)),
-        TerminalEvent::Ignore => LoopEvent::Ignore,
-    }
+        TerminalEvent::Ignore => return LoopEvent::Ignore,
+    };
+    LoopEvent::Action(action)
 }

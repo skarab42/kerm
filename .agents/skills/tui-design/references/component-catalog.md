@@ -285,7 +285,7 @@ Use braille spinners: `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`
 
 - Show what's loading, not just that something is loading
 - For determinate progress: show percentage and estimated items (and mirror to `OSC 9;4` native tab/taskbar progress when supported, resetting `state=0` on exit)
-- For `NO_MOTION` / `REDUCED_MOTION`: replace animated braille spinners with a static indicator (`[Loading...]`) so the UI stays calm and 0% CPU idle
+- For `NO_MOTION` / `REDUCED_MOTION` (or `[ui] reduced_motion = true`): replace animated braille spinners with the static single-cell fallback (`⋯` via `SpinnerFrame::Static` / `STATIC_SPINNER_GLYPH`) so the UI stays calm and 0% CPU idle
 - Cancel should always be available for long operations
 
 ---

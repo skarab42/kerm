@@ -174,7 +174,7 @@ pub(super) fn render_preview_banner(
     let budget = usize::from(area.width).saturating_sub(4);
 
     let line1_text = if state.joining_channel_id == Some(channel.id) {
-        let spinner = super::spinner_glyph(state.spinner_frame);
+        let spinner = state.spinner_glyph();
         format!(
             "{spinner} {}",
             t!("preview.joining_banner", name = safe_name.as_str())

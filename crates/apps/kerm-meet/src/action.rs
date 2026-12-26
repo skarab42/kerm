@@ -172,7 +172,9 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
         }),
         Action::FocusChanged(focused) => notify::handle_focus_changed(state, focused),
         Action::Tick => {
-            state.spinner_frame = state.spinner_frame.wrapping_add(1);
+            if !state.reduced_motion {
+                state.spinner_frame = state.spinner_frame.wrapping_add(1);
+            }
             Vec::new()
         }
         Action::Meet { generation, event } => {

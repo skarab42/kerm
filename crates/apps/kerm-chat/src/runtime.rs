@@ -96,7 +96,13 @@ pub(crate) async fn run(
     initial_token: Option<String>,
     endpoints: EndpointOverrides,
 ) -> Result<()> {
-    let mut session = TerminalSession::enter_with_mouse(tui_prefs.mouse_capture)?;
+    let mut session = TerminalSession::enter_with_options(kerm_tui::TerminalOptions {
+        mouse_capture: tui_prefs.mouse_capture,
+        reduced_motion: kerm_tui::resolve_reduced_motion(
+            user_config.ui.reduced_motion,
+            kerm_tui::reduced_motion(),
+        ),
+    })?;
     let (state, ctx, rx) = init_runtime_session(
         store,
         (user_config, tui_prefs),
