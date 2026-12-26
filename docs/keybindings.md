@@ -221,7 +221,7 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_dow
 | `edit` | `e` | `e` | `F2`, `e` | Edit selected own message in the composer |
 | `delete` | `d` | `d` | `Delete`, `d` | Delete selected own message (with confirmation modal) |
 | `react` | `r` | `r` | `r` | Open filterable emoji reaction picker for selected message |
-| `copy` | `y` | `y` | `Ctrl+Shift+C`, `y` | Copy selected message text (or attachment summary) via OSC 52 + OS clipboard |
+| `copy` | `y` | `y` | `Ctrl+Shift+C`, `y` | Copy selected message text (or attachment summary) to clipboard (OS clipboard locally with OSC 52 fallback; OSC 52 over SSH) |
 | `bookmark` | `b` | `b` | `b` | Save/unsave (bookmark/flag) selected message |
 | `pin_post` | `P` | `P` | `P` | Pin or unpin selected message in the active channel or open thread |
 | `acknowledge_post` | `a` | `a` | `a` | Acknowledge or unacknowledge (within 5 min) the selected post (opens Acknowledgements modal on own post) |

@@ -127,7 +127,7 @@ To add a new service `<svc>` (e.g. `drive`, `mail`, `cal`):
 | --- | --- | --- |
 | TUI framework & backend | `ratatui` + `crossterm` | Cross-platform (Windows, Linux, macOS). |
 | Keybinding dispatch & chords | `keybinds` | Multi-key chord matching and key-sequence parsing powering `kerm-tui::keymap`. |
-| Clipboard text copy | `arboard` + OSC 52 | Native OS clipboard (`arboard` w/ Wayland data-control) paired with OSC 52 (`tmux` passthrough). |
+| Clipboard text copy | `arboard` + OSC 52 | Environment-aware `kerm-tui::clipboard` routing: native OS clipboard (`arboard` w/ Wayland data-control) locally with OSC 52 fallback, or direct OSC 52 (`tmux` passthrough) over SSH. |
 | Terminal & OS notifications | `notify-rust` + OSC 99/777/9/0 | Hybrid `kerm-tui::notify` engine (OSC 99/777/9 w/ `tmux` passthrough, native OS via `notify-rust` on a dedicated thread, `BEL`, and `OSC 0` tab title). |
 | Markdown rendering, syntax highlighting & URL detection | `tui-markdown` + `syntect` (`regex-fancy`) + `linkify` | Shared `kerm-tui::render_markdown` semantic stylesheet (`NO_COLOR`-safe) with pure-Rust foreground-only fenced code block highlighting (`base16-ocean.dark` / `InspiredGitHub`) and `kerm-app::url` HTTP(S) autolinking & extraction. |
 | Multi-line composer | `ratatui-textarea` | Cursor, editing shortcuts, undo/redo, multi-line input. |

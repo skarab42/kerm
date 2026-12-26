@@ -23,7 +23,10 @@ pub mod theme;
 pub mod update;
 
 pub use cli::{CommonCliArgs, save_if_overridden};
-pub use clipboard::{encode_osc52_sequence, write_os_clipboard, write_osc52_clipboard};
+pub use clipboard::{
+    ClipboardEnvironment, ClipboardRoute, copy_to_clipboard, copy_to_clipboard_with,
+    encode_osc52_sequence, write_os_clipboard, write_osc52_clipboard,
+};
 pub use completion::{
     CommandDef, CompletionVisibility, InlineCycleState, InlineToken, InlineTriggerKind,
     MIN_EMOJI_QUERY_LEN, SlashCompletion, SlashInput, active_inline_token,

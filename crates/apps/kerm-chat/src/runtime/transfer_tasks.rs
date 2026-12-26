@@ -143,47 +143,43 @@ pub(super) fn spawn_open_url(ctx: &RuntimeContext, url: String) {
     });
 }
 
+fn copy_notice_action(succeeded: bool, kind: CopyKind) -> Action {
+    if succeeded {
+        let key = match kind {
+            CopyKind::Text => "messages.copied",
+            CopyKind::Permalink => "messages.permalink_copied",
+            CopyKind::ChannelPermalink => "channel_info.link_copied",
+            CopyKind::PostId => "messages.post_id_copied",
+            CopyKind::PreviewContent => "media.preview_copied",
+        };
+        Action::Media(MediaAction::Notice {
+            is_error: false,
+            message: t!(key).into_owned(),
+        })
+    } else {
+        Action::Media(MediaAction::Notice {
+            is_error: true,
+            message: t!("messages.copy_failed").into_owned(),
+        })
+    }
+}
+
 pub(super) fn spawn_copy_to_clipboard(ctx: &RuntimeContext, text: String, kind: CopyKind) {
-    let osc52_ok = match kerm_tui::write_osc52_clipboard(&text) {
-        Ok(()) => true,
-        Err(err) => {
-            tracing::debug!(error = %err, "OSC 52 clipboard write failed");
-            false
-        }
-    };
     let tx = ctx.tx.clone();
     tokio::spawn(async move {
-        let os_ok =
-            match tokio::task::spawn_blocking(move || kerm_tui::write_os_clipboard(&text)).await {
-                Ok(Ok(())) => true,
+        let succeeded =
+            match tokio::task::spawn_blocking(move || kerm_tui::copy_to_clipboard(&text)).await {
+                Ok(Ok(_route)) => true,
                 Ok(Err(err)) => {
-                    tracing::debug!(error = %err, "OS clipboard write failed");
+                    tracing::debug!(error = %err, "clipboard copy failed");
                     false
                 }
                 Err(err) => {
-                    tracing::debug!(error = %err, "OS clipboard write task panicked");
+                    tracing::debug!(error = %err, "clipboard copy task failed");
                     false
                 }
             };
-        let action = if osc52_ok || os_ok {
-            let key = match kind {
-                CopyKind::Text => "messages.copied",
-                CopyKind::Permalink => "messages.permalink_copied",
-                CopyKind::ChannelPermalink => "channel_info.link_copied",
-                CopyKind::PostId => "messages.post_id_copied",
-                CopyKind::PreviewContent => "media.preview_copied",
-            };
-            Action::Media(MediaAction::Notice {
-                is_error: false,
-                message: t!(key).into_owned(),
-            })
-        } else {
-            Action::Media(MediaAction::Notice {
-                is_error: true,
-                message: t!("messages.copy_failed").into_owned(),
-            })
-        };
-        send_action(&tx, action).await;
+        send_action(&tx, copy_notice_action(succeeded, kind)).await;
     });
 }
 
@@ -207,5 +203,62 @@ pub(super) fn dispatch_media_effect(ctx: &RuntimeContext, effect: crate::action:
         } => super::media_tasks::spawn_load_media_preview(
             ctx, generation, request_id, subdomain, source,
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rust_i18n::t;
+
+    use super::copy_notice_action;
+    use crate::action::{Action, MediaAction, params::CopyKind};
+
+    #[test]
+    fn copy_notice_maps_all_copy_kinds_on_success() {
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let cases = [
+            (CopyKind::Text, "messages.copied"),
+            (CopyKind::Permalink, "messages.permalink_copied"),
+            (CopyKind::ChannelPermalink, "channel_info.link_copied"),
+            (CopyKind::PostId, "messages.post_id_copied"),
+            (CopyKind::PreviewContent, "media.preview_copied"),
+        ];
+        for (kind, expected_key) in cases {
+            let action = copy_notice_action(true, kind);
+            assert!(
+                matches!(
+                    action,
+                    Action::Media(MediaAction::Notice {
+                        is_error: false,
+                        ref message,
+                    }) if message == &t!(expected_key)
+                ),
+                "unexpected notice for {kind:?}: {action:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn copy_notice_reports_error_on_failure() {
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        for kind in [
+            CopyKind::Text,
+            CopyKind::Permalink,
+            CopyKind::ChannelPermalink,
+            CopyKind::PostId,
+            CopyKind::PreviewContent,
+        ] {
+            let action = copy_notice_action(false, kind);
+            assert!(
+                matches!(
+                    action,
+                    Action::Media(MediaAction::Notice {
+                        is_error: true,
+                        ref message,
+                    }) if message == &t!("messages.copy_failed")
+                ),
+                "unexpected failure notice for {kind:?}: {action:?}"
+            );
+        }
     }
 }
