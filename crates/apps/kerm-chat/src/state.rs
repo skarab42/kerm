@@ -24,6 +24,7 @@ mod pinned_modal;
 mod post_items_picker;
 mod post_nav;
 mod posts;
+mod priority_picker;
 mod reactions;
 mod remind_picker;
 mod reminders_modal;
@@ -56,7 +57,8 @@ use kerm_chat_api::models::{
 };
 use kerm_chat_core::{
     attachments::PendingAttachment, command::ServerCommand, config::NotificationConfig,
-    sidebar::HiddenConversations, sync::InFlightTracker, typing::TypingTracker,
+    messages::ComposerPriority, sidebar::HiddenConversations, sync::InFlightTracker,
+    typing::TypingTracker,
 };
 use kerm_chat_rt::ConnectionState;
 use kerm_core::{AuthBackend, UpdateCheckFrequency};
@@ -98,6 +100,7 @@ pub(crate) use self::{
     },
     pinned_modal::PinnedModalState,
     post_items_picker::{PostItemAction, PostItemsPickerState, PostPickerItem},
+    priority_picker::PriorityPickerState,
     reactions::{ReactionCandidate, filtered_reactions_for_post},
     remind_picker::{RemindPickerFocus, RemindPickerState},
     reminders_modal::RemindersModalState,
@@ -213,6 +216,7 @@ pub(crate) struct AppState {
     pub(crate) has_limitation: bool,
     pub(crate) layout: Cell<LayoutRegions>,
     pub(crate) composer: TextArea<'static>,
+    pub(crate) composer_priority: ComposerPriority,
     pub(crate) pending_attachments: Vec<PendingAttachment>,
     pub(crate) editing_post: Option<EditingPost>,
     pub(crate) editing_scheduled: Option<ScheduledPostEntry>,

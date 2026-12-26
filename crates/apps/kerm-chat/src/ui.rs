@@ -67,6 +67,9 @@ mod pinned_modal_tests;
 #[cfg(test)]
 mod post_actions_tests;
 mod post_items_picker;
+mod priority_picker;
+#[cfg(test)]
+mod priority_picker_tests;
 mod reaction_picker;
 mod remind_picker;
 #[cfg(test)]

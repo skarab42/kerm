@@ -253,6 +253,10 @@ fn ack_actions_are_bound_across_all_presets() {
                 .dispatch(KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT)),
             DispatchOutcome::Matched(ChatMessagesAction::ViewAcknowledgements)
         );
+        assert_eq!(
+            km.composer.dispatch(alt(KeyCode::Char('m'))),
+            DispatchOutcome::Matched(ChatComposerAction::MessagePriority)
+        );
     }
 }
 

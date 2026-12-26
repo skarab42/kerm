@@ -12,7 +12,9 @@ use ratatui::{
 use rust_i18n::t;
 
 use self::header::{AuthorHeader, build_author_header, pinned_badge_style};
-pub(super) use self::header::{build_bot_badge, build_system_badge, resolve_author};
+pub(super) use self::header::{
+    build_bot_badge, build_priority_badge, build_system_badge, resolve_author,
+};
 use super::{
     linked_markdown::{LinkedMarkdownOpts, RenderedLines, append_linked_markdown},
     message_attachments::{append_acknowledgements, append_attachments, append_reactions},

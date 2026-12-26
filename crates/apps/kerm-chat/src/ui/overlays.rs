@@ -147,6 +147,7 @@ fn render_secondary_overlay(frame: &mut Frame<'_>, area: Rect, state: &AppState)
         Overlay::RemindersModal(m) => super::reminders_modal::render(frame, area, state, m),
         Overlay::PinnedPosts(m) => super::pinned_modal::render(frame, area, state, m),
         Overlay::AckDetails(m) => super::ack_details_modal::render(frame, area, state, *m),
+        Overlay::PriorityPicker(m) => super::priority_picker::render(frame, area, state, *m),
         Overlay::ChannelInfo(m) => super::channel_info::render(frame, area, state, m),
         Overlay::Update(m) => render_update_or_whats_new(
             frame,
@@ -254,6 +255,16 @@ fn render_update_or_whats_new(
     regions.overlay_max_scroll = layout.max_scroll;
     regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
     state.layout.set(regions);
+}
+
+/// Records modal outer/list hit-testing geometry for single-page list modals (offset `0`).
+pub(super) fn record_modal_list_regions(state: &AppState, modal: Rect, list: Rect) {
+    state.layout.set(crate::state::LayoutRegions {
+        overlay_modal: modal,
+        overlay_list: list,
+        overlay_list_offset: 0,
+        ..state.layout.get()
+    });
 }
 
 /// Renders a centered rounded filterable picker frame, records its modal rect, renders its

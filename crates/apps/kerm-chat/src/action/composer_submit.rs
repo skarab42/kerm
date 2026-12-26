@@ -114,11 +114,11 @@ fn clear_composer_for(state: &mut AppState, in_thread: bool) {
 }
 
 fn reject_if_deactivated_dm(state: &mut AppState, channel_id: Option<Uuid>) -> bool {
-    if channel_id.is_some_and(|id| state.is_channel_deactivated_dm(id)) {
+    let blocked = channel_id.is_some_and(|id| state.is_channel_deactivated_dm(id));
+    if blocked {
         state.set_error(t!("composer.deactivated_dm_blocked").into_owned());
-        return true;
     }
-    false
+    blocked
 }
 
 fn send_empty_with_attachments(state: &mut AppState, target: ComposerTarget) -> Vec<Effect> {
@@ -157,14 +157,12 @@ fn dispatch_parsed_input(
         return Vec::new();
     }
     let save_command = matches!(&parsed, ParsedInput::Command(cmd) if cmd.is_persistable());
-    if target.in_thread() {
-        if let Some(thread) = state.thread.as_deref_mut() {
-            thread.input_history.push(trimmed.to_owned());
-        }
-        if save_command {
-            state.input_history.push(trimmed.to_owned());
-        }
-    } else {
+    if target.in_thread()
+        && let Some(thread) = state.thread.as_deref_mut()
+    {
+        thread.input_history.push(trimmed.to_owned());
+    }
+    if !target.in_thread() || save_command {
         state.input_history.push(trimmed.to_owned());
     }
     clear_composer_for(state, target.in_thread());
@@ -193,22 +191,22 @@ fn dispatch_parsed_input(
 /// Validates that `text` does not exceed the workspace `MaxPostSize` limit, setting a localized
 /// error banner and returning `false` when exceeded.
 pub(super) fn ensure_post_length_within_limit(state: &mut AppState, text: &str) -> bool {
-    let PostLengthStatus::Exceeded {
+    if let PostLengthStatus::Exceeded {
         current,
         max,
         over_by,
     } = check_post_length(text, state.max_post_size)
-    else {
-        return true;
-    };
-    let msg = t!(
-        "composer.length_exceeded_error",
-        current = current,
-        max = max,
-        over_by = over_by
-    );
-    state.set_error(msg.into_owned());
-    false
+    {
+        let msg = t!(
+            "composer.length_exceeded_error",
+            current = current,
+            max = max,
+            over_by = over_by
+        );
+        state.set_error(msg.into_owned());
+        return false;
+    }
+    true
 }
 
 fn validate_slash_post_length(state: &mut AppState, parsed: &ParsedInput) -> bool {
@@ -238,10 +236,9 @@ fn dispatch_plain_message(
     raw_trimmed: &str,
     message: String,
 ) -> Vec<Effect> {
-    if reject_if_deactivated_dm(state, target.channel_id(state)) {
-        return Vec::new();
-    }
-    if !ensure_post_length_within_limit(state, &message) {
+    if reject_if_deactivated_dm(state, target.channel_id(state))
+        || !ensure_post_length_within_limit(state, &message)
+    {
         return Vec::new();
     }
     if let Some(effects) = super::broadcast_confirm::maybe_intercept_broadcast_send(
@@ -292,10 +289,9 @@ pub(super) fn send_chat_message(
     ) else {
         return Vec::new();
     };
-    if reject_if_deactivated_dm(state, Some(channel_id)) {
-        return Vec::new();
-    }
-    if !ensure_post_length_within_limit(state, &message) {
+    if reject_if_deactivated_dm(state, Some(channel_id))
+        || !ensure_post_length_within_limit(state, &message)
+    {
         return Vec::new();
     }
     state.clear_unread_divider();
@@ -307,6 +303,7 @@ pub(super) fn send_chat_message(
     };
 
     let draft_policy = channel_draft_clear_policy(state, channel_id, clears_draft);
+    let priority = std::mem::take(&mut state.composer_priority).to_api_priority();
     let attachments = std::mem::take(&mut state.pending_attachments);
     let generation = state.workspace_generation;
     let send = if attachments.is_empty() {
@@ -315,6 +312,7 @@ pub(super) fn send_chat_message(
             subdomain,
             channel_id,
             message,
+            priority,
             draft_policy,
         }
     } else {
@@ -326,6 +324,7 @@ pub(super) fn send_chat_message(
             root_post_id: None,
             message,
             attachments,
+            priority,
             draft_policy,
         })
     };

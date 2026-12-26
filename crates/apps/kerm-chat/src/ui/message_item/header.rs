@@ -73,13 +73,24 @@ fn append_priority_badge(
     priority: PostPriorityLevel,
     theme: &kerm_tui::Theme,
 ) {
+    if let Some(badge) = build_priority_badge(priority, theme) {
+        header.push(Span::raw("  "));
+        header.push(badge);
+    }
+}
+
+/// Builds the canonical `NO_COLOR`-safe pill span for `Important` or `Urgent` priority,
+/// returning `None` for `Standard`.
+pub(in crate::ui) fn build_priority_badge(
+    priority: PostPriorityLevel,
+    theme: &kerm_tui::Theme,
+) -> Option<Span<'static>> {
     let (label, color) = match priority {
-        PostPriorityLevel::Standard => return,
+        PostPriorityLevel::Standard => return None,
         PostPriorityLevel::Important => (t!("messages.priority_important"), theme.status_away),
         PostPriorityLevel::Urgent => (t!("messages.priority_urgent"), theme.error),
     };
-    header.push(Span::raw("  "));
-    header.push(build_pill_badge(&label, color, theme));
+    Some(build_pill_badge(&label, color, theme))
 }
 
 pub(super) fn pinned_badge_style(theme: &kerm_tui::Theme) -> Style {

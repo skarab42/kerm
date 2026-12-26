@@ -28,6 +28,7 @@ impl AppState {
         if cleared_post || cleared_scheduled {
             self.clear_composer();
         }
+        self.composer_priority.reset();
         self.pending_attachments.clear();
         self.pending_broadcast_check = None;
         self.next_broadcast_check_request_id();

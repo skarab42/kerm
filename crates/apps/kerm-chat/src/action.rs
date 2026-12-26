@@ -89,6 +89,9 @@ mod post_items_picker_tests;
 mod post_length_tests;
 mod posts;
 mod preset_pickers;
+mod priority;
+#[cfg(test)]
+mod priority_tests;
 mod reactions;
 mod realtime;
 #[cfg(test)]

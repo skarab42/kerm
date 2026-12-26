@@ -224,6 +224,8 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_dow
 | `copy` | `y` | `y` | `Ctrl+Shift+C`, `y` | Copy selected message text (or attachment summary) via OSC 52 + OS clipboard |
 | `bookmark` | `b` | `b` | `b` | Save/unsave (bookmark/flag) selected message |
 | `pin_post` | `P` | `P` | `P` | Pin or unpin selected message in the active channel or open thread |
+| `acknowledge_post` | `a` | `a` | `a` | Acknowledge or unacknowledge (within 5 min) the selected post (opens Acknowledgements modal on own post) |
+| `view_acknowledgements` | `A` | `A` | `A` | Open the Acknowledgements detail modal for the selected post |
 | `remind` | `m` | `m` | `m` | Open reminder picker for selected message |
 | `mark_unread` | `U` | `U` | `U` | Mark active channel or open thread unread starting from selected message |
 | `copy_permalink` | `K` | `K` | `K` | Copy canonical kChat permalink URL (`/pl/<uuid>`) of selected message |
@@ -245,6 +247,7 @@ Inherits all `[common.composer]` actions (`send`, `newline`, `clear_input`, `his
 | `edit_last_post` | `Ctrl+E` | `Ctrl+E` | `Ctrl+E` | Edit your latest message in the active channel |
 | `paste_attachment` | `Ctrl+V` | `Ctrl+V` | `Ctrl+V` | Paste an image from the OS clipboard as a queued attachment |
 | `schedule_message` | `Alt+s` | `Alt+s` | `Alt+s` | Open the schedule time picker for the current composer message |
+| `message_priority` | `Alt+m` | `Alt+m` | `Alt+m` | Open the message priority picker (`Standard`/`Important`/`Urgent`) in the main composer |
 
 *(Inline completion in composers: `Tab` / `Shift+Tab` cycles `/command`, `@mention`, and `:emoji:` suggestions; `Right` at end of line accepts inline ghost text.)*
 

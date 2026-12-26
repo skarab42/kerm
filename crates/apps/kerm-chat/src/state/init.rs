@@ -6,8 +6,8 @@ use std::{
 };
 
 use kerm_chat_core::{
-    config::NotificationConfig, sidebar::HiddenConversations, sync::InFlightTracker,
-    typing::TypingTracker,
+    config::NotificationConfig, messages::ComposerPriority, sidebar::HiddenConversations,
+    sync::InFlightTracker, typing::TypingTracker,
 };
 use kerm_chat_rt::ConnectionState;
 use kerm_core::{AuthBackend, UpdateCheckFrequency};
@@ -56,6 +56,7 @@ impl AppState {
         let theme = Theme::from_preset(preset);
         Self {
             composer: new_configured_composer(&theme),
+            composer_priority: ComposerPriority::default(),
             theme_registry: ThemeRegistry::builtin(),
             theme_name: preset.as_str().to_owned(),
             theme,

@@ -200,6 +200,7 @@ pub(super) fn build_composer_defaults(preset: KeymapPreset) -> Keymap<ChatCompos
         (ChatComposerAction::EditLastPost, &["Ctrl+E"]),
         (ChatComposerAction::PasteAttachment, &["Ctrl+V"]),
         (ChatComposerAction::ScheduleMessage, &["Alt+s"]),
+        (ChatComposerAction::MessagePriority, &["Alt+m"]),
     ]);
     Keymap::from_defaults(&entries)
 }

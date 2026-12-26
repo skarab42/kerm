@@ -104,12 +104,12 @@ fn help_modal_shows_mark_unread_permalink_and_post_id_at_80x24() -> TestResult {
     for (locale, msg_label, extra_label) in [
         (
             "en",
-            "Thread · Edit/Del/React/Copy/Save/Pin/Remind",
+            "Thread·Edit/Del/React/Copy/Save/Pin/Rem/Ack",
             "Jump/Unread/Link/ID",
         ),
         (
             "fr",
-            "Thread · Édit/Supp/Réag/Cop/Sauv/Ép/Rappel",
+            "Thread·Édit/Supp/Réag/Cop/Sauv/Ép/Rap/Ack",
             "Aller/Non lu/Lien/ID",
         ),
     ] {

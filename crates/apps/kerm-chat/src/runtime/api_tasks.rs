@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, sync::Arc};
 
-use kerm_chat_api::{ChatClient, PostPageCursor, Subdomain};
+use kerm_chat_api::{ChatClient, PostPageCursor, Subdomain, models::post::PostPriority};
 use kerm_chat_core::loader::{
     get_post, load_channel_posts, mark_channel_viewed, refresh_channels, refresh_statuses,
     send_post,
@@ -147,13 +147,13 @@ pub(super) fn spawn_load_paged_posts(
 pub(super) fn spawn_send_message(
     ctx: &RuntimeContext,
     (generation, subdomain, channel_id): (u64, Subdomain, Uuid),
-    message: String,
+    (message, priority): (String, Option<PostPriority>),
     draft_policy: DraftClearPolicy,
 ) {
     ctx.spawn_api_result(
         generation,
         Some(channel_id),
-        move |api| async move { send_post(&api, &subdomain, channel_id, message, None).await },
+        move |api| async move { send_post(&api, &subdomain, channel_id, message, priority).await },
         move |post| post_or_reply_sent_action(generation, None, post, draft_policy),
     );
 }

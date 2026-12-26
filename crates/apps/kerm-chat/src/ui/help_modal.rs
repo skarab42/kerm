@@ -1,11 +1,13 @@
 //! Scrollable `/help` modal rendering keybindings and slash commands for `kerm-chat`.
 
+mod commands;
+
 use kerm_tui::{CommonGlobalAction, HelpModalLabels, HelpSection};
 use ratatui::{Frame, layout::Rect};
 use rust_i18n::t;
 
+use self::commands::help_command_rows;
 use crate::{
-    command::command_specs,
     keymap::{
         ChatComposerAction, ChatGlobalAction, ChatKeymap, ChatMessagesAction, ChatSidebarAction,
     },
@@ -13,76 +15,27 @@ use crate::{
     ui::help_bar::pair_key,
 };
 
-const HELP_CMD_OVERRIDES: &[(&str, &str, Option<&str>)] = &[
-    (
-        "join",
-        "/join|/browse|/ws|/fav|/category|/unreads",
-        Some("help_modal.cmd_join_ws"),
-    ),
-    (
-        "channel",
-        "/channel|/info|/members|/rename",
-        Some("help_modal.cmd_channel_manage"),
-    ),
-    (
-        "msg",
-        "/msg|/close|/me|/meet",
-        Some("help_modal.cmd_msg_me"),
-    ),
-    (
-        "mute",
-        "/mute | /unmute | /pin | /pins",
-        Some("help_modal.cmd_mute_pin"),
-    ),
-    (
-        "search",
-        "/search|/mentions|/saved|/reminders",
-        Some("help_modal.cmd_search_saved"),
-    ),
-    (
-        "drafts",
-        "/drafts | /schedule | /attach",
-        Some("help_modal.cmd_drafts_schedule"),
-    ),
-    (
-        "theme",
-        "/status | /theme | /keymap",
-        Some("help_modal.cmd_theme_keymap"),
-    ),
-    (
-        "mouse",
-        "/mouse | /notify | /update",
-        Some("help_modal.cmd_mouse_notify"),
-    ),
-    (
-        "help",
-        "/clear | /help | /?",
-        Some("help_modal.cmd_clear_help"),
-    ),
-    (
-        "logout",
-        "/logout | /quit | /q",
-        Some("help_modal.cmd_logout_quit"),
-    ),
-];
-
 /// Renders the centered `/help` modal with dynamic keymap bindings and slash commands.
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let keys_heading = t!("help_modal.keys_section");
-    let cmds_heading = t!("help_modal.commands_section");
+    let (keys_h, cmds_h) = (
+        t!("help_modal.keys_section"),
+        t!("help_modal.commands_section"),
+    );
+    let (title, scroll, close) = (
+        t!("help_modal.title"),
+        t!("help.scroll"),
+        t!("help_modal.close"),
+    );
     let sections = [
         HelpSection {
-            heading: &keys_heading,
+            heading: &keys_h,
             rows: help_keybinding_rows(&state.keymap),
         },
         HelpSection {
-            heading: &cmds_heading,
+            heading: &cmds_h,
             rows: help_command_rows(),
         },
     ];
-    let title = t!("help_modal.title");
-    let scroll = t!("help.scroll");
-    let close = t!("help_modal.close");
     let labels = HelpModalLabels {
         title: &title,
         scroll: &scroll,
@@ -116,15 +69,22 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
         "·",
         "help_modal.key_sidebar_categories",
     );
-    push_help_group(&mut rows, &help_focus_key_parts(km), "help_modal.key_focus");
-    push_help_group(
+    push_help_group_sep(
+        &mut rows,
+        &help_focus_key_parts(km),
+        " · ",
+        "help_modal.key_focus",
+    );
+    push_help_group_sep(
         &mut rows,
         &help_direct_focus_key_parts(km),
+        "·",
         "help_modal.key_direct_focus",
     );
-    push_help_group(
+    push_help_group_sep(
         &mut rows,
         &help_message_key_parts(km),
+        " · ",
         "help_modal.key_messages",
     );
     push_help_group_sep(
@@ -145,17 +105,25 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
     rows
 }
 
-fn help_direct_focus_key_parts(km: &ChatKeymap) -> [Option<String>; 4] {
+fn help_direct_focus_key_parts(km: &ChatKeymap) -> [Option<String>; 3] {
     [
+        join_sep(
+            &[
+                join_slash(&[
+                    km.common.global.primary_key(CommonGlobalAction::FocusNext),
+                    direct_focus_keys(km),
+                ]),
+                km.messages
+                    .primary_key(ChatMessagesAction::FocusComposer)
+                    .or_else(|| km.sidebar.primary_key(ChatSidebarAction::FocusComposer)),
+            ],
+            " · ",
+        ),
         join_slash(&[
-            km.common.global.primary_key(CommonGlobalAction::FocusNext),
-            direct_focus_keys(km),
-        ]),
-        km.messages
-            .primary_key(ChatMessagesAction::FocusComposer)
-            .or_else(|| km.sidebar.primary_key(ChatSidebarAction::FocusComposer)),
-        join_slash(&[
-            km.composer.primary_key(ChatComposerAction::ScheduleMessage),
+            pair_key(
+                km.composer.primary_key(ChatComposerAction::ScheduleMessage),
+                km.composer.primary_key(ChatComposerAction::MessagePriority),
+            ),
             km.global.primary_key(ChatGlobalAction::ToggleChannelInfo),
         ]),
         pair_key(
@@ -241,6 +209,9 @@ fn help_message_key_parts(km: &ChatKeymap) -> [Option<String>; 2] {
             km.messages.primary_key(ChatMessagesAction::Bookmark),
             km.messages.primary_key(ChatMessagesAction::PinPost),
             km.messages.primary_key(ChatMessagesAction::Remind),
+            km.messages.primary_key(ChatMessagesAction::AcknowledgePost),
+            km.messages
+                .primary_key(ChatMessagesAction::ViewAcknowledgements),
         ]),
     ]
 }
@@ -274,78 +245,22 @@ fn direct_focus_keys(km: &ChatKeymap) -> Option<String> {
     join_slash(&keys)
 }
 
-fn push_help_group(rows: &mut Vec<(String, String)>, parts: &[Option<String>], i18n_key: &str) {
-    push_help_group_sep(rows, parts, " · ", i18n_key);
-}
-
 fn push_help_group_sep(
     rows: &mut Vec<(String, String)>,
     parts: &[Option<String>],
     sep: &str,
     i18n_key: &str,
 ) {
-    let joined: Vec<&str> = parts.iter().flatten().map(String::as_str).collect();
-    if !joined.is_empty() {
-        rows.push((joined.join(sep), t!(i18n_key).into_owned()));
+    if let Some(left) = join_sep(parts, sep) {
+        rows.push((left, t!(i18n_key).into_owned()));
     }
 }
 
 fn join_slash(parts: &[Option<String>]) -> Option<String> {
-    let joined: Vec<&str> = parts.iter().flatten().map(String::as_str).collect();
-    (!joined.is_empty()).then(|| joined.join("/"))
+    join_sep(parts, "/")
 }
 
-const HIDDEN_HELP_COMMANDS: &[&str] = &[
-    "browse",
-    "info",
-    "members",
-    "rename",
-    "header",
-    "purpose",
-    "archive",
-    "unarchive",
-    "privacy",
-    "ws",
-    "status",
-    "close",
-    "me",
-    "meet",
-    "unmute",
-    "fav",
-    "category",
-    "unreads",
-    "mentions",
-    "saved",
-    "pin",
-    "pins",
-    "reminders",
-    "threads",
-    "schedule",
-    "priority",
-    "attach",
-    "notify",
-    "keymap",
-    "update",
-    "clear",
-    "quit",
-];
-
-fn help_command_rows() -> Vec<(String, String)> {
-    command_specs()
-        .iter()
-        .filter(|spec| !HIDDEN_HELP_COMMANDS.contains(&spec.name))
-        .map(|spec| {
-            if let Some(&(_, usage, desc_key)) = HELP_CMD_OVERRIDES
-                .iter()
-                .find(|&&(name, _, _)| name == spec.name)
-            {
-                (
-                    usage.to_owned(),
-                    t!(desc_key.unwrap_or(spec.description_key)).into_owned(),
-                )
-            } else {
-                (spec.usage.to_owned(), t!(spec.description_key).into_owned())
-            }
-        })
-        .collect()
+fn join_sep(parts: &[Option<String>], sep: &str) -> Option<String> {
+    let joined: Vec<&str> = parts.iter().flatten().map(String::as_str).collect();
+    (!joined.is_empty()).then(|| joined.join(sep))
 }

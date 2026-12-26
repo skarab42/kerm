@@ -1050,6 +1050,7 @@ async fn operation_403_keeps_chat_session_and_realtime_active()
         subdomain: subdomain.clone(),
         channel_id: ch_id,
         message: "hello".to_owned(),
+        priority: None,
         draft_policy: crate::action::DraftClearPolicy::Keep,
     });
     assert_403_effect_keeps_session(&mut fixture, send_effect).await?;
@@ -1084,6 +1085,7 @@ async fn active_session_401_routes_to_onboarding_and_stops_realtime()
                 subdomain: Subdomain::parse("acme")?,
                 channel_id: Uuid::from_u128(101),
                 message: "hello".to_owned(),
+                priority: None,
                 draft_policy: crate::action::DraftClearPolicy::Keep,
             },
         )],

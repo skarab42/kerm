@@ -41,6 +41,9 @@ pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) ->
         DispatchOutcome::Matched(ChatComposerAction::ScheduleMessage) => {
             super::schedule_modal::open_schedule_modal_from_composer(state, true)
         }
+        DispatchOutcome::Matched(ChatComposerAction::MessagePriority) => {
+            super::priority::open_priority_picker_from_composer(state, true)
+        }
         DispatchOutcome::Matched(ChatComposerAction::Newline) => {
             insert_thread_newline(state);
             cancel_mention_search_effect(state).into_iter().collect()
@@ -285,6 +288,7 @@ fn build_thread_send_effect(
                 root_post_id: Some(root_post_id),
                 message,
                 attachments,
+                priority: None,
                 draft_policy,
             },
         ))

@@ -116,6 +116,9 @@ fn execute_secondary_domain_command(
         DomainSlashCommand::Schedule(arg) => {
             super::schedule_modal::cmd_schedule(state, target, arg.as_deref())
         }
+        DomainSlashCommand::Priority(arg) => {
+            super::priority::cmd_priority(state, target, arg.as_deref())
+        }
         DomainSlashCommand::Attach(arg) => cmd_attach(state, target, arg),
         DomainSlashCommand::Workspace(arg) => cmd_workspace(state, arg),
         DomainSlashCommand::Notify(arg) => cmd_notify(state, arg.as_deref()),

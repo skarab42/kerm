@@ -201,6 +201,8 @@ pub(crate) enum ChatComposerAction {
     PasteAttachment,
     /// Open the schedule time picker for the current composer message.
     ScheduleMessage,
+    /// Open the message priority picker for the current composer message.
+    MessagePriority,
 }
 
 impl_chat_action_names!(
@@ -221,6 +223,11 @@ impl_chat_action_names!(
             ScheduleMessage,
             "schedule_message",
             "Schedule current message for later"
+        ),
+        (
+            MessagePriority,
+            "message_priority",
+            "Set composer message priority (Important/Urgent)"
         ),
     ]
 );
