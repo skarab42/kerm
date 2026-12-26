@@ -8,7 +8,10 @@ use kerm_chat_api::{
     Subdomain, ThreadListQuery, ThreadPostsQuery, UpsertDraftRequest,
     models::{
         channel::{UpdateChannelNotifyPropsRequest, compute_channel_unread},
-        post::{AddReactionRequest, CreatePostRequest, PatchPostRequest},
+        post::{
+            AddReactionRequest, CreatePostRequest, PatchPostRequest, PostPriority,
+            PostPriorityLevel,
+        },
         user::{CustomStatus, PresenceState, UpdateUserStatusRequest},
     },
 };
@@ -376,6 +379,14 @@ async fn draft_status_channel_view_mute_and_dm_mutations_round_trip() -> TestRes
     Ok(())
 }
 
+struct DraftCtx<'a> {
+    client: &'a ChatClient,
+    sub: &'a Subdomain,
+    team_id: Uuid,
+    channel_id: Uuid,
+    user_id: Uuid,
+}
+
 async fn verify_drafts(
     client: &ChatClient,
     sub: &Subdomain,
@@ -383,23 +394,81 @@ async fn verify_drafts(
     channel_id: Uuid,
     user_id: Uuid,
 ) -> TestResult {
-    let upserted = client
+    let ctx = DraftCtx {
+        client,
+        sub,
+        team_id,
+        channel_id,
+        user_id,
+    };
+    let urgent = PostPriority {
+        priority: PostPriorityLevel::Urgent,
+        requested_ack: true,
+        persistent_notifications: true,
+    };
+    assert_draft_round_trip(
+        &ctx,
+        "Drafting RFC notes",
+        Some(urgent.clone()),
+        Some(urgent),
+    )
+    .await?;
+
+    let important_normalized = PostPriority {
+        priority: PostPriorityLevel::Important,
+        requested_ack: true,
+        persistent_notifications: false,
+    };
+    let important_raw = PostPriority {
+        persistent_notifications: true,
+        ..important_normalized.clone()
+    };
+    assert_draft_round_trip(
+        &ctx,
+        "Drafting RFC notes (important)",
+        Some(important_raw),
+        Some(important_normalized),
+    )
+    .await?;
+
+    assert_draft_round_trip(&ctx, "Drafting RFC notes (standard)", None, None).await?;
+
+    client.delete_draft(sub, channel_id, None).await?;
+    assert_eq!(client.list_drafts(sub, team_id).await?.len(), 1);
+    Ok(())
+}
+
+async fn assert_draft_round_trip(
+    ctx: &DraftCtx<'_>,
+    message: &str,
+    sent: Option<PostPriority>,
+    expected: Option<PostPriority>,
+) -> TestResult {
+    let upserted = ctx
+        .client
         .upsert_draft(
-            sub,
+            ctx.sub,
             &UpsertDraftRequest {
-                user_id,
-                channel_id,
+                user_id: ctx.user_id,
+                channel_id: ctx.channel_id,
                 root_id: String::new(),
-                message: "Drafting RFC notes".to_owned(),
+                message: message.to_owned(),
                 file_ids: Vec::new(),
                 props: BTreeMap::new(),
-                priority: None,
+                priority: sent,
             },
         )
         .await?;
-    assert_eq!(upserted.message, "Drafting RFC notes");
-    client.delete_draft(sub, channel_id, None).await?;
-    assert_eq!(client.list_drafts(sub, team_id).await?.len(), 1);
+    assert_eq!(upserted.message, message);
+    assert_eq!(upserted.priority, expected);
+
+    let drafts = ctx.client.list_drafts(ctx.sub, ctx.team_id).await?;
+    let listed = drafts
+        .into_iter()
+        .find(|d| d.channel_id == ctx.channel_id && d.root_id.is_none())
+        .ok_or("missing upserted channel draft")?;
+    assert_eq!(listed.message, message);
+    assert_eq!(listed.priority, expected);
     Ok(())
 }
 

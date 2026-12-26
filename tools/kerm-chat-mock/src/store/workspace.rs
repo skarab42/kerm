@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use kerm_chat_api::models::post::PostPriority;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -18,6 +19,7 @@ pub(crate) struct UpsertDraftInput {
     pub(crate) message: String,
     pub(crate) file_ids: Vec<String>,
     pub(crate) props: BTreeMap<String, Value>,
+    pub(crate) priority: Option<PostPriority>,
 }
 
 /// Input payload for updating a sidebar channel category.
@@ -242,6 +244,7 @@ impl MockStore {
     }
 
     pub(crate) fn upsert_draft(&self, input: UpsertDraftInput) -> Value {
+        let normalized_priority = input.priority.and_then(PostPriority::normalized);
         self.write(|state| {
             let ts = state.next_timestamp_ms();
             if let Some(existing) = state
@@ -252,6 +255,7 @@ impl MockStore {
                 existing.message = input.message;
                 existing.file_ids = input.file_ids;
                 existing.props = input.props;
+                existing.priority = normalized_priority;
                 existing.update_at = ts;
                 return json!(existing);
             }
@@ -266,6 +270,7 @@ impl MockStore {
                 delete_at: 0,
                 file_ids: input.file_ids,
                 props: input.props,
+                priority: normalized_priority,
             };
             state.drafts.push(draft.clone());
             json!(draft)

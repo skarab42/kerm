@@ -2,7 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use kerm_chat_api::models::user::{CustomStatus, PresenceState};
+use kerm_chat_api::models::{
+    post::PostPriority,
+    user::{CustomStatus, PresenceState},
+};
 use serde::Deserialize;
 use serde_json::Value;
 use url::form_urlencoded;
@@ -25,6 +28,8 @@ struct UpsertDraftBody {
     file_ids: Vec<String>,
     #[serde(default)]
     props: BTreeMap<String, Value>,
+    #[serde(default)]
+    priority: Option<PostPriority>,
 }
 
 #[derive(Deserialize)]
@@ -102,6 +107,7 @@ fn handle_upsert_draft(req: &HttpRequest, store: &MockStore) -> HttpResponse {
         message: body.message,
         file_ids: body.file_ids,
         props: body.props,
+        priority: body.priority,
     };
     HttpResponse::ok(&store.upsert_draft(input))
 }
