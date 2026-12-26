@@ -101,6 +101,7 @@ fn render_thread_slot(
             frame,
             slot_area,
             entry.scheduled_at,
+            kerm_chat_core::messages::ComposerPriority::default(),
             &state.theme,
         );
     } else if !thread.session.pending_attachments.is_empty() {

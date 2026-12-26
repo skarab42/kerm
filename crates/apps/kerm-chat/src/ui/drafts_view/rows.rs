@@ -1,5 +1,6 @@
 //! Row builders for the dedicated Drafts & Scheduled view.
 
+use kerm_chat_api::models::post::PostPriority;
 use kerm_tui::{Theme, format_inline_text};
 use ratatui::{
     style::{Modifier, Style},
@@ -9,7 +10,7 @@ use ratatui::{
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::super::sidebar::truncate_to_width;
+use super::super::{message_item::build_priority_badge, sidebar::truncate_to_width};
 use crate::{
     format::{format_hhmm, format_scheduled_timestamp, sanitize_terminal_text},
     state::{AppState, DraftEntry, ScheduledPostEntry},
@@ -35,6 +36,7 @@ pub(super) fn build_draft_row(
             bar: bar.clone(),
             glyph: "✎ ",
             target: &target,
+            priority: draft.priority.as_ref(),
             err_badge: None,
             timestamp: &ts,
         },
@@ -84,6 +86,7 @@ pub(super) fn build_scheduled_row(
             bar: bar.clone(),
             glyph: "◷ ",
             target: &target,
+            priority: entry.priority.as_ref(),
             err_badge: err_badge.as_deref(),
             timestamp: &ts,
         },
@@ -117,8 +120,26 @@ struct RowHeaderSpec<'a> {
     bar: Span<'static>,
     glyph: &'static str,
     target: &'a str,
+    priority: Option<&'a PostPriority>,
     err_badge: Option<&'a str>,
     timestamp: &'a str,
+}
+
+fn build_row_priority_spans(priority: Option<&PostPriority>, theme: &Theme) -> Vec<Span<'static>> {
+    let Some(priority) = priority else {
+        return Vec::new();
+    };
+    let Some(pill) = build_priority_badge(priority.priority, theme) else {
+        return Vec::new();
+    };
+    let mut spans = vec![Span::raw(" "), pill];
+    if priority.requested_ack {
+        spans.push(Span::styled(
+            " ✓",
+            Style::default().fg(theme.accent_secondary),
+        ));
+    }
+    spans
 }
 
 fn build_row_header(
@@ -128,13 +149,15 @@ fn build_row_header(
 ) -> Line<'static> {
     let glyph_w = Span::raw(spec.glyph).width();
     let ts_w = Span::raw(spec.timestamp).width();
+    let priority_spans = build_row_priority_spans(spec.priority, theme);
+    let priority_w: usize = priority_spans.iter().map(Span::width).sum();
     let err_str = spec.err_badge.map(|b| format!(" [{b}]"));
     let err_w = err_str.as_deref().map_or(0, |s| Span::raw(s).width());
-    let max_target_w = width.saturating_sub(2 + glyph_w + err_w + ts_w + 3);
+    let max_target_w = width.saturating_sub(2 + glyph_w + priority_w + err_w + ts_w + 3);
     let label = truncate_to_width(&sanitize_terminal_text(spec.target), max_target_w);
     let label_w = Span::raw(&label).width();
     let pad = width
-        .saturating_sub(2 + glyph_w + label_w + err_w + ts_w + 1)
+        .saturating_sub(2 + glyph_w + label_w + priority_w + err_w + ts_w + 1)
         .max(1);
 
     let title_style = if selected && focused {
@@ -149,6 +172,7 @@ fn build_row_header(
         Span::styled(spec.glyph, Style::default().fg(theme.accent_secondary)),
         Span::styled(label, title_style),
     ];
+    spans.extend(priority_spans);
     if let Some(err) = err_str {
         spans.push(Span::styled(
             err,

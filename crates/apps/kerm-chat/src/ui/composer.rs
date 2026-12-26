@@ -26,32 +26,7 @@ pub(super) fn render_transient_overlays(
     state: &AppState,
     completions: &[SlashCompletion],
 ) {
-    if state.editing_post.is_some_and(|e| !e.in_thread) {
-        render_editing_line(frame, slot_area, &state.theme);
-    } else if let Some(entry) = state
-        .editing_scheduled
-        .as_ref()
-        .filter(|e| e.root_id.is_none())
-    {
-        render_editing_scheduled_line(frame, slot_area, entry.scheduled_at, &state.theme);
-    } else if !state.pending_attachments.is_empty() {
-        render_attachments_line(
-            frame,
-            slot_area,
-            &state.pending_attachments,
-            state.composer_priority,
-            &state.theme,
-        );
-    } else if state.is_active_channel_deactivated_dm() {
-        render_deactivated_dm_line(frame, slot_area, &state.theme);
-    } else if !state.composer_priority.is_standard() {
-        super::priority_picker::render_composer_priority_line(frame, slot_area, state);
-    } else if let Some(activity) = crate::i18n::format_activity_indicator(
-        state.recording_indicator().as_ref(),
-        state.typing_indicator().as_ref(),
-    ) {
-        render_typing_line(frame, slot_area, &activity, &state.theme);
-    }
+    render_transient_slot(frame, slot_area, state);
 
     let overlay_bottom = kerm_tui::render_completion_slot(
         frame,
@@ -75,6 +50,41 @@ pub(super) fn render_transient_overlays(
     render_banner_if_present(frame, stream_area, slot_area, overlay_bottom, state);
 }
 
+fn render_transient_slot(frame: &mut Frame<'_>, slot_area: Rect, state: &AppState) {
+    if state.editing_post.is_some_and(|e| !e.in_thread) {
+        render_editing_line(frame, slot_area, &state.theme);
+    } else if let Some(entry) = state
+        .editing_scheduled
+        .as_ref()
+        .filter(|e| e.root_id.is_none())
+    {
+        render_editing_scheduled_line(
+            frame,
+            slot_area,
+            entry.scheduled_at,
+            state.composer_priority,
+            &state.theme,
+        );
+    } else if !state.pending_attachments.is_empty() {
+        render_attachments_line(
+            frame,
+            slot_area,
+            &state.pending_attachments,
+            state.composer_priority,
+            &state.theme,
+        );
+    } else if state.is_active_channel_deactivated_dm() {
+        render_deactivated_dm_line(frame, slot_area, &state.theme);
+    } else if !state.composer_priority.is_standard() {
+        super::priority_picker::render_composer_priority_line(frame, slot_area, state);
+    } else if let Some(activity) = crate::i18n::format_activity_indicator(
+        state.recording_indicator().as_ref(),
+        state.typing_indicator().as_ref(),
+    ) {
+        render_typing_line(frame, slot_area, &activity, &state.theme);
+    }
+}
+
 /// Renders the floating error/info toast banner above `slot_area` when no modal overlay is open.
 pub(super) fn render_banner_if_present(
     frame: &mut Frame<'_>,
@@ -89,29 +99,24 @@ pub(super) fn render_banner_if_present(
 }
 
 pub(super) fn prune_occluded_hyperlinks(state: &AppState, occluder: Rect) {
-    state
-        .hyperlink_regions
-        .borrow_mut()
-        .retain(|region| !region_overlaps_rect(region, occluder));
+    state.hyperlink_regions.borrow_mut().retain(|r| {
+        r.row < occluder.y
+            || r.row >= occluder.bottom()
+            || r.col >= occluder.right()
+            || r.col.saturating_add(r.width) <= occluder.x
+    });
 }
 
-const fn region_overlaps_rect(region: &kerm_tui::HyperlinkRegion, rect: Rect) -> bool {
-    if region.row < rect.y || region.row >= rect.bottom() {
-        return false;
-    }
-    let region_end = region.col.saturating_add(region.width);
-    region.col < rect.right() && region_end > rect.x
+fn accent_bold(theme: &Theme) -> Style {
+    Style::default()
+        .fg(theme.accent)
+        .add_modifier(Modifier::BOLD)
 }
 
 /// Renders the editing mode indicator in the transient slot.
 pub(super) fn render_editing_line(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
     let line = Line::from(vec![
-        Span::styled(
-            "  ✎ ",
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
-        ),
+        Span::styled("  ✎ ", accent_bold(theme)),
         Span::styled(
             t!("messages.editing_banner").into_owned(),
             Style::default().fg(theme.accent_secondary),
@@ -125,25 +130,23 @@ pub(super) fn render_editing_scheduled_line(
     frame: &mut Frame<'_>,
     area: Rect,
     scheduled_at: u64,
+    priority: kerm_chat_core::messages::ComposerPriority,
     theme: &Theme,
 ) {
+    let mut spans = super::priority_picker::composer_priority_prefix_spans(priority, theme);
+    let prefix_w: usize = spans.iter().map(Span::width).sum();
     let when = crate::format::format_scheduled_timestamp(scheduled_at);
     let full = t!("scheduled.editing_banner", when = when.as_str()).into_owned();
-    let label = if Line::from(full.as_str()).width() + 4 <= usize::from(area.width) {
+    let label = if prefix_w + Line::from(full.as_str()).width() + 4 <= usize::from(area.width) {
         full
     } else {
         t!("scheduled.editing_banner_compact").into_owned()
     };
-    let line = Line::from(vec![
-        Span::styled(
-            "  ◷ ",
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
-        ),
+    spans.extend([
+        Span::styled("  ◷ ", accent_bold(theme)),
         Span::styled(label, Style::default().fg(theme.accent_secondary)),
     ]);
-    frame.render_widget(Paragraph::new(line), area);
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 /// Renders the pending attachments summary chip in the transient slot.

@@ -58,6 +58,23 @@ pub fn resolve_ack_action(post: &Post, me_id: Uuid, now_ms: u64) -> AckActionSta
     }
 }
 
+/// Normalizes an optional [`PostPriority`] scoped to a channel or thread target:
+/// - Thread targets (`root_id.is_some()`) always return `None`.
+/// - Channel targets (`root_id.is_none()`) apply [`PostPriority::normalized`].
+#[must_use]
+pub const fn normalize_scoped_priority(
+    root_id: Option<Uuid>,
+    priority: Option<PostPriority>,
+) -> Option<PostPriority> {
+    if root_id.is_some() {
+        return None;
+    }
+    match priority {
+        Some(priority) => priority.normalized(),
+        None => None,
+    }
+}
+
 /// Composer-side message priority and delivery option state enforcing Mattermost invariants.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ComposerPriority {
@@ -101,6 +118,26 @@ impl ComposerPriority {
     /// Enables or disables persistent notifications (ignored unless level is `Urgent`).
     pub const fn set_persistent_notifications(&mut self, enabled: bool) {
         self.persistent_notifications = matches!(self.level, PostPriorityLevel::Urgent) && enabled;
+    }
+
+    /// Builds a normalized [`ComposerPriority`] from an optional API [`PostPriority`].
+    ///
+    /// Incompatible wire flags are cleared to enforce Mattermost invariants (`Standard` clears
+    /// both flags; `Important` clears `persistent_notifications`).
+    #[must_use]
+    pub const fn from_api_priority(priority: Option<&PostPriority>) -> Self {
+        let mut state = Self {
+            level: PostPriorityLevel::Standard,
+            requested_ack: false,
+            persistent_notifications: false,
+        };
+        let Some(priority) = priority else {
+            return state;
+        };
+        state.set_level(priority.priority);
+        state.set_requested_ack(priority.requested_ack);
+        state.set_persistent_notifications(priority.persistent_notifications);
+        state
     }
 
     /// Converts the composer state into a normalized API [`PostPriority`], returning `None` for
@@ -195,7 +232,8 @@ mod tests {
 
     use super::{
         ACK_UNACK_WINDOW_MS, AckActionState, ComposerPriority, PriorityParseError,
-        can_unacknowledge, parse_priority_command_arg, resolve_ack_action,
+        can_unacknowledge, normalize_scoped_priority, parse_priority_command_arg,
+        resolve_ack_action,
     };
 
     fn make_post(
@@ -333,6 +371,85 @@ mod tests {
         p.set_persistent_notifications(true);
         p.reset();
         assert_eq!(p, ComposerPriority::default());
+    }
+
+    #[test]
+    fn composer_priority_from_api_priority_normalizes_and_round_trips() {
+        assert_eq!(
+            ComposerPriority::from_api_priority(None),
+            ComposerPriority::default()
+        );
+        assert_eq!(
+            ComposerPriority::from_api_priority(Some(&PostPriority {
+                priority: PostPriorityLevel::Standard,
+                requested_ack: true,
+                persistent_notifications: true,
+            })),
+            ComposerPriority::default()
+        );
+        assert_eq!(
+            ComposerPriority::from_api_priority(Some(&PostPriority {
+                priority: PostPriorityLevel::Important,
+                requested_ack: true,
+                persistent_notifications: true,
+            })),
+            ComposerPriority {
+                level: PostPriorityLevel::Important,
+                requested_ack: true,
+                persistent_notifications: false,
+            }
+        );
+
+        let urgent = PostPriority {
+            priority: PostPriorityLevel::Urgent,
+            requested_ack: true,
+            persistent_notifications: true,
+        };
+        let composer = ComposerPriority::from_api_priority(Some(&urgent));
+        assert_eq!(composer.to_api_priority(), Some(urgent));
+    }
+
+    #[test]
+    fn normalize_scoped_priority_normalizes_channel_and_strips_thread() {
+        let root = Uuid::from_u128(99);
+        assert_eq!(normalize_scoped_priority(None, None), None);
+        assert_eq!(
+            normalize_scoped_priority(
+                None,
+                Some(PostPriority {
+                    priority: PostPriorityLevel::Standard,
+                    requested_ack: true,
+                    persistent_notifications: true,
+                })
+            ),
+            None
+        );
+        assert_eq!(
+            normalize_scoped_priority(
+                None,
+                Some(PostPriority {
+                    priority: PostPriorityLevel::Important,
+                    requested_ack: true,
+                    persistent_notifications: true,
+                })
+            ),
+            Some(PostPriority {
+                priority: PostPriorityLevel::Important,
+                requested_ack: true,
+                persistent_notifications: false,
+            })
+        );
+        assert_eq!(
+            normalize_scoped_priority(
+                Some(root),
+                Some(PostPriority {
+                    priority: PostPriorityLevel::Urgent,
+                    requested_ack: true,
+                    persistent_notifications: true,
+                })
+            ),
+            None
+        );
     }
 
     #[test]

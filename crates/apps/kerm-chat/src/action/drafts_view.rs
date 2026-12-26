@@ -1,6 +1,7 @@
 //! Dedicated Drafts & Scheduled view (`Drafts` / `Scheduled` tabs) action handlers.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use kerm_chat_core::messages::ComposerPriority;
 use kerm_tui::{CommonNavAction, DispatchOutcome};
 use rust_i18n::t;
 
@@ -183,6 +184,7 @@ fn edit_selected_scheduled(state: &mut AppState) -> Vec<Effect> {
     }
     let body = entry.message.clone();
     let in_thread = entry.root_id.is_some();
+    let priority = ComposerPriority::from_api_priority(entry.priority.as_ref());
     state.editing_post = None;
     state.editing_scheduled = Some(entry);
     if in_thread {
@@ -190,6 +192,7 @@ fn edit_selected_scheduled(state: &mut AppState) -> Vec<Effect> {
         state.focus = FocusPane::ThreadComposer;
     } else {
         state.replace_composer_text(&body);
+        state.composer_priority = priority;
         state.focus = FocusPane::Composer;
     }
     state.sync_composer_focus();
@@ -230,6 +233,7 @@ fn send_selected_scheduled_now(state: &mut AppState) -> Vec<Effect> {
             root_id: entry.root_id,
             message: entry.message,
             file_ids: entry.file_ids,
+            priority: entry.priority,
         },
     )))]
 }

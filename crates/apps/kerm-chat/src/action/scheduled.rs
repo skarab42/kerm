@@ -1,11 +1,18 @@
 //! Scheduled-post TEA actions and asynchronous result reducer.
 
-use kerm_chat_api::models::{post::Post, scheduled::ScheduledPost};
-use kerm_chat_core::{drafts::DraftClearPolicy, scheduled::ScheduledPostEntry};
+use kerm_chat_api::models::{
+    post::{Post, PostPriority},
+    scheduled::ScheduledPost,
+};
+use kerm_chat_core::{
+    drafts::DraftClearPolicy, messages::normalize_scoped_priority, scheduled::ScheduledPostEntry,
+};
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::{Effect, drafts::clear_sent_draft_if_unchanged};
+use super::{
+    Effect, PostEffect, drafts::clear_sent_draft_if_unchanged, params::UpdateScheduledPostParams,
+};
 use crate::{
     format::format_scheduled_timestamp,
     state::{AppState, ScheduleSource},
@@ -167,16 +174,18 @@ fn apply_scheduled_created(
         return Vec::new();
     }
     let _ = state.drafts_view.next_scheduled_request_id();
-    let (channel_id, root_id) = (post.channel_id, post.root_id);
-    let submitted_msg = post.message.clone();
-    let submitted_files = post.file_ids.len();
-    let when = format_scheduled_timestamp(post.scheduled_at);
-    state.scheduled.upsert(ScheduledPostEntry::from_api(post));
+    let entry = ScheduledPostEntry::from_api(post);
+    let (channel_id, root_id) = (entry.channel_id, entry.root_id);
+    let submitted_msg = entry.message.clone();
+    let submitted_files = entry.file_ids.len();
+    let submitted_priority = entry.priority.clone();
+    let when = format_scheduled_timestamp(entry.scheduled_at);
+    state.scheduled.upsert(entry);
     let effects = clear_originating_composer(
         state,
         source,
         (channel_id, root_id),
-        (&submitted_msg, submitted_files),
+        (&submitted_msg, submitted_files, submitted_priority.as_ref()),
     );
     state.rebuild_sidebar();
     state.set_info(t!("scheduled.created", when = when.as_str()).into_owned());
@@ -187,7 +196,7 @@ fn clear_originating_composer(
     state: &mut AppState,
     source: Option<ScheduleSource>,
     (channel_id, root_id): (Uuid, Option<Uuid>),
-    (submitted_msg, submitted_files): (&str, usize),
+    (submitted_msg, submitted_files, submitted_priority): (&str, usize, Option<&PostPriority>),
 ) -> Vec<Effect> {
     let policy = DraftClearPolicy::IfUnchanged(None);
     match source {
@@ -195,6 +204,7 @@ fn clear_originating_composer(
             if state.active_channel_id == Some(channel_id) && !state.is_editing_in(false) {
                 if state.composer.lines().join("\n").trim() == submitted_msg.trim() {
                     state.clear_composer();
+                    state.composer_priority.reset();
                 }
                 if state.pending_attachments.len() == submitted_files {
                     state.pending_attachments.clear();
@@ -225,6 +235,13 @@ fn clear_originating_composer(
         }
         Some(ScheduleSource::SlashCommand) => {
             clear_slash_scheduled_attachments(state, channel_id, root_id, submitted_files);
+            if root_id.is_none()
+                && state.active_channel_id == Some(channel_id)
+                && !state.is_editing_in(false)
+                && state.composer_priority.to_api_priority().as_ref() == submitted_priority
+            {
+                state.composer_priority.reset();
+            }
             Vec::new()
         }
         None => Vec::new(),
@@ -252,4 +269,42 @@ fn clear_slash_scheduled_attachments(
     {
         state.pending_attachments.clear();
     }
+}
+
+/// Submits an in-composer edit for an existing scheduled post's message body and priority.
+pub(super) fn submit_scheduled_edit(
+    state: &mut AppState,
+    entry: ScheduledPostEntry,
+    trimmed: &str,
+) -> Vec<Effect> {
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    if !super::composer_submit::ensure_post_length_within_limit(state, trimmed) {
+        state.editing_scheduled = Some(entry);
+        return Vec::new();
+    }
+    let in_thread = entry.root_id.is_some();
+    let priority =
+        normalize_scoped_priority(entry.root_id, state.composer_priority.to_api_priority());
+    state.exit_edit_mode(in_thread);
+    state.clear_banner();
+    let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
+        return Vec::new();
+    };
+    vec![Effect::Post(PostEffect::UpdateScheduledPost(Box::new(
+        UpdateScheduledPostParams {
+            generation: state.workspace_generation,
+            subdomain: server.name.clone(),
+            id: entry.id,
+            user_id: me.id,
+            channel_id: entry.channel_id,
+            root_id: entry.root_id,
+            message: trimmed.to_owned(),
+            file_ids: entry.file_ids,
+            props: entry.props,
+            priority,
+            scheduled_at: entry.scheduled_at,
+        },
+    )))]
 }

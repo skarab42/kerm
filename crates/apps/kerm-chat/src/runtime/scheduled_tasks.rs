@@ -5,14 +5,17 @@ use std::collections::BTreeMap;
 use kerm_chat_api::{
     ChatClient, Subdomain,
     models::{
-        post::CreatePostRequest,
+        post::{CreatePostMetadata, CreatePostRequest},
         scheduled::{CreateScheduledPostRequest, UpdateScheduledPostRequest},
     },
 };
-use kerm_chat_core::loader::{
-    LoadError, LoadErrorKind, ScheduledPostMutation, ScheduledPostOutcome,
-    apply_scheduled_post_mutation, load_scheduled_posts, send_scheduled_post_now,
-    upload_pending_attachments,
+use kerm_chat_core::{
+    loader::{
+        LoadError, LoadErrorKind, ScheduledPostMutation, ScheduledPostOutcome,
+        apply_scheduled_post_mutation, load_scheduled_posts, send_scheduled_post_now,
+        upload_pending_attachments,
+    },
+    messages::normalize_scoped_priority,
 };
 use rust_i18n::t;
 use uuid::Uuid;
@@ -125,12 +128,14 @@ async fn execute_scheduled_effect(
             (p.generation, None, res)
         }
         ScheduledPostEffect::SendNow(p) => {
+            let metadata = normalize_scoped_priority(p.root_id, p.priority)
+                .map(|priority| CreatePostMetadata { priority });
             let body = CreatePostRequest {
                 channel_id: p.channel_id,
                 message: p.message,
                 root_id: p.root_id,
                 file_ids: p.file_ids,
-                metadata: None,
+                metadata,
             };
             let res = send_scheduled_post_now(api, &p.subdomain, p.scheduled_id, &body)
                 .await
@@ -158,6 +163,7 @@ async fn run_update_scheduled(
         file_ids: p.file_ids,
         props: p.props,
         scheduled_at: p.scheduled_at,
+        priority: p.priority,
     };
     let out = apply_scheduled_post_mutation(
         api,
@@ -197,6 +203,7 @@ async fn run_create_scheduled(
         file_ids,
         props: BTreeMap::new(),
         scheduled_at: p.scheduled_at,
+        priority: p.priority,
     };
     let out = apply_scheduled_post_mutation(api, &p.subdomain, ScheduledPostMutation::Create(body))
         .await?;

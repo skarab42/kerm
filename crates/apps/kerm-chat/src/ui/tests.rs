@@ -3892,9 +3892,9 @@ fn setup_contextual_sidebar_state() -> Result<AppState, Box<dyn std::error::Erro
     ]))?;
     state.category_order = vec!["fav-1".to_owned(), "cat-ops".to_owned(), "ch-1".to_owned()];
     let _ = state.drafts.upsert_local_at(
-        Uuid::from_u128(4),
-        None,
+        (Uuid::from_u128(4), None),
         "wip".to_owned(),
+        None,
         1_700_000_000_000,
     );
     state.rebuild_sidebar();

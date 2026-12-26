@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 pub use self::ack::{acknowledge_post, unacknowledge_post};
 use super::{LoadError, errors::call_api, log_and_format_error, resolve_missing_authors};
-use crate::model::POSTS_PAGE_SIZE;
+use crate::{messages::normalize_scoped_priority, model::POSTS_PAGE_SIZE};
 
 /// Fetches a page of posts for `channel_id` at `cursor` and resolves any unknown authors.
 ///
@@ -119,8 +119,7 @@ pub async fn send_post(
         message,
         root_id: None,
         file_ids: Vec::new(),
-        metadata: priority
-            .and_then(PostPriority::normalized)
+        metadata: normalize_scoped_priority(None, priority)
             .map(|priority| CreatePostMetadata { priority }),
     };
     let post = api

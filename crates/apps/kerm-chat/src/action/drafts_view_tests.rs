@@ -4,9 +4,13 @@ use std::collections::BTreeMap;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{
-    channel::Channel, scheduled::ScheduledPost, server::Server, user::CurrentUser,
+    channel::Channel,
+    post::{PostPriority, PostPriorityLevel},
+    scheduled::ScheduledPost,
+    server::Server,
+    user::CurrentUser,
 };
-use kerm_chat_core::scheduled::ScheduledPostEntry;
+use kerm_chat_core::{messages::ComposerPriority, scheduled::ScheduledPostEntry};
 use kerm_chat_rt::{EventScope, RealtimeEvent};
 use kerm_tui::ThemePreset;
 use uuid::Uuid;
@@ -60,6 +64,7 @@ fn sample_scheduled_api_post(id: u128, user_id: Uuid, channel_id: Uuid) -> Sched
         message: "Deploy at 18:00".to_owned(),
         file_ids: Vec::new(),
         props: BTreeMap::new(),
+        priority: None,
         create_at: 100,
         update_at: 100,
         delete_at: None,
@@ -422,10 +427,10 @@ fn async_sent_draft_removal_clamps_drafts_view_selection() -> Result<(), Box<dyn
     let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
     state
         .drafts
-        .upsert_local_at(ch_id, None, "First draft".into(), 200);
+        .upsert_local_at((ch_id, None), "First draft".into(), None, 200);
     state
         .drafts
-        .upsert_local_at(ch2, None, "Second draft".into(), 100);
+        .upsert_local_at((ch2, None), "Second draft".into(), None, 100);
     state.drafts_view.selected_index = 1;
     assert_eq!(state.drafts.len(), 2);
 
@@ -459,7 +464,7 @@ fn vim_pending_nav_chord_in_drafts_list_cancels_on_escape_without_leaving()
     let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
     state
         .drafts
-        .upsert_local(Uuid::from_u128(21), None, "Keep me".into());
+        .upsert_local(Uuid::from_u128(21), None, "Keep me".into(), None);
     assert_eq!(state.main_view, MainView::Drafts);
 
     // Start `g g` chord, then cancel with Esc -> must stay in Drafts view.
@@ -700,6 +705,177 @@ fn scheduled_edit_submit_and_thread_composer_scheduling_work()
             if p.root_id == Some(root_id)
                 && p.source == Some(ScheduleSource::ThreadComposer)
                 && p.message == "Thread scheduled reply"
+    )));
+    Ok(())
+}
+
+const fn urgent_priority() -> PostPriority {
+    PostPriority {
+        priority: PostPriorityLevel::Urgent,
+        requested_ack: true,
+        persistent_notifications: true,
+    }
+}
+
+const fn important_priority() -> PostPriority {
+    PostPriority {
+        priority: PostPriorityLevel::Important,
+        requested_ack: true,
+        persistent_notifications: false,
+    }
+}
+
+#[test]
+fn scheduled_create_captures_and_resets_priority_on_confirm()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, me_id) = seeded_state()?;
+    let generation = state.workspace_generation;
+    let urgent = urgent_priority();
+
+    state.replace_composer_text("Deploy at 18:00");
+    state.composer_priority = ComposerPriority::from_api_priority(Some(&urgent));
+    let _ = press(&mut state, KeyCode::Char('s'), KeyModifiers::ALT);
+    let fx = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::CreateScheduledPost(p))
+            if p.channel_id == ch_id && p.priority.as_ref() == Some(&urgent)
+    )));
+    let mut created = sample_scheduled_api_post(820, me_id, ch_id);
+    created.priority = Some(urgent);
+    let _ = reduce(
+        &mut state,
+        Action::Scheduled(ScheduledAction::Created {
+            generation,
+            post: Box::new(created),
+            source: Some(ScheduleSource::ChannelComposer),
+        }),
+    );
+    assert!(state.composer_priority.is_standard());
+    Ok(())
+}
+
+#[test]
+fn slash_schedule_captures_and_resets_priority_on_confirm() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (mut state, ch_id, me_id) = seeded_state()?;
+    let important = important_priority();
+    state.composer_priority = ComposerPriority::from_api_priority(Some(&important));
+    state.replace_composer_text("/schedule +30m Check metrics");
+    let fx_slash = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(fx_slash.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::CreateScheduledPost(p))
+            if p.message == "Check metrics" && p.priority.as_ref() == Some(&important)
+    )));
+    let mut slash_created = sample_scheduled_api_post(821, me_id, ch_id);
+    slash_created.message = "Check metrics".to_owned();
+    slash_created.priority = Some(important);
+    let generation = state.workspace_generation;
+    let _ = reduce(
+        &mut state,
+        Action::Scheduled(ScheduledAction::Created {
+            generation,
+            post: Box::new(slash_created),
+            source: Some(ScheduleSource::SlashCommand),
+        }),
+    );
+    assert!(state.composer_priority.is_standard());
+    Ok(())
+}
+
+#[test]
+fn scheduled_reschedule_and_send_now_preserve_priority() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, me_id) = seeded_state()?;
+    let urgent = urgent_priority();
+    let mut post = sample_scheduled_api_post(822, me_id, ch_id);
+    post.priority = Some(urgent.clone());
+    state
+        .scheduled
+        .upsert(ScheduledPostEntry::from_api(post.clone()));
+
+    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Right, KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('r'), KeyModifiers::NONE);
+    let fx_resched = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(fx_resched.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpdateScheduledPost(p))
+            if p.id == post.id && p.priority.as_ref() == Some(&urgent)
+    )));
+
+    let fx_send_now = press(&mut state, KeyCode::Char('s'), KeyModifiers::NONE);
+    assert!(fx_send_now.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::SendScheduledNow(p))
+            if p.scheduled_id == post.id && p.priority.as_ref() == Some(&urgent)
+    )));
+    Ok(())
+}
+
+#[test]
+fn scheduled_edit_restores_and_updates_root_priority() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, me_id) = seeded_state()?;
+    let important = important_priority();
+    let urgent = urgent_priority();
+
+    let mut root_sched = sample_scheduled_api_post(830, me_id, ch_id);
+    root_sched.priority = Some(important.clone());
+    state
+        .scheduled
+        .upsert(ScheduledPostEntry::from_api(root_sched.clone()));
+
+    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Right, KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('e'), KeyModifiers::NONE);
+    assert_eq!(state.composer_priority.to_api_priority(), Some(important));
+
+    // Edit priority via `/priority` while editing root scheduled post keeps edit mode & body.
+    state.replace_composer_text("/priority urgent ack persistent");
+    let _ = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(state.editing_scheduled.is_some());
+    assert_eq!(state.composer.lines().join("\n"), "Deploy at 18:00");
+    assert_eq!(
+        state.composer_priority.to_api_priority(),
+        Some(urgent.clone())
+    );
+
+    state.replace_composer_text("Deploy urgently");
+    let fx_upd = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(fx_upd.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpdateScheduledPost(p))
+            if p.id == root_sched.id
+                && p.message == "Deploy urgently"
+                && p.priority.as_ref() == Some(&urgent)
+    )));
+    assert!(state.composer_priority.is_standard());
+    Ok(())
+}
+
+#[test]
+fn scheduled_edit_blocks_and_strips_thread_priority() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_id, me_id) = seeded_state()?;
+    let root_id = Uuid::from_u128(831);
+    let root_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
+        "id": root_id, "channel_id": ch_id, "user_id": me_id, "message": "Root", "create_at": 100
+    }))?;
+    state.open_thread(ch_id, root_post);
+    let mut thread_sched = sample_scheduled_api_post(832, me_id, ch_id);
+    thread_sched.root_id = Some(root_id);
+    state.editing_scheduled = Some(ScheduledPostEntry::from_api(thread_sched.clone()));
+    state.focus = FocusPane::ThreadComposer;
+    state.replace_thread_composer_text("/priority urgent");
+    let _ = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(state.editing_scheduled.is_some());
+    assert!(state.composer_priority.is_standard());
+
+    state.replace_thread_composer_text("Updated thread reply");
+    let fx_thread_upd = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(fx_thread_upd.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::UpdateScheduledPost(p))
+            if p.id == thread_sched.id && p.priority.is_none()
     )));
     Ok(())
 }

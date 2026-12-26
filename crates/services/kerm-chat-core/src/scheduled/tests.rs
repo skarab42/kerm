@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
 
 use jiff::{Zoned, civil::date, tz::TimeZone};
-use kerm_chat_api::models::scheduled::ScheduledPost;
+use kerm_chat_api::models::{
+    post::{PostPriority, PostPriorityLevel},
+    scheduled::ScheduledPost,
+};
 use uuid::Uuid;
 
 use super::{
@@ -30,6 +33,7 @@ fn sample_api_post(
         message: format!("msg-{id}"),
         file_ids: Vec::new(),
         props: BTreeMap::new(),
+        priority: None,
         create_at: 100,
         update_at: 200,
         delete_at,
@@ -66,6 +70,35 @@ fn store_filters_deleted_and_processed_but_keeps_failed_sorted_ascending() {
             .get(Uuid::from_u128(1))
             .is_some_and(|e| !e.has_error())
     );
+}
+
+#[test]
+fn scheduled_entry_from_api_normalizes_channel_priority_and_strips_thread_priority() {
+    let mut channel_post = sample_api_post(10, 1_000, None, 0, "");
+    channel_post.priority = Some(PostPriority {
+        priority: PostPriorityLevel::Important,
+        requested_ack: true,
+        persistent_notifications: true,
+    });
+    let channel_entry = super::ScheduledPostEntry::from_api(channel_post);
+    assert_eq!(
+        channel_entry.priority,
+        Some(PostPriority {
+            priority: PostPriorityLevel::Important,
+            requested_ack: true,
+            persistent_notifications: false,
+        })
+    );
+
+    let mut thread_post = sample_api_post(11, 2_000, None, 0, "");
+    thread_post.root_id = Some(Uuid::from_u128(99));
+    thread_post.priority = Some(PostPriority {
+        priority: PostPriorityLevel::Urgent,
+        requested_ack: true,
+        persistent_notifications: true,
+    });
+    let thread_entry = super::ScheduledPostEntry::from_api(thread_post);
+    assert_eq!(thread_entry.priority, None);
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! Schedule time-picker modal state (create new scheduled message or reschedule existing).
 
+use kerm_chat_api::models::post::PostPriority;
 use kerm_chat_core::{
     attachments::PendingAttachment,
     scheduled::{
@@ -39,6 +40,7 @@ pub(crate) enum ScheduleModalMode {
         root_id: Option<Uuid>,
         message: String,
         attachments: Vec<PendingAttachment>,
+        priority: Option<PostPriority>,
         source: ScheduleSource,
     },
     /// Rescheduling an existing scheduled post from the Drafts & Scheduled view.
