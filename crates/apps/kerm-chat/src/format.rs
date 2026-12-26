@@ -2,7 +2,9 @@
 //! plus `kerm-tui` text helpers.
 
 use kerm_chat_api::models::user::PresenceState;
-pub(crate) use kerm_tui::{init_local_offset, sanitize_multiline_text, sanitize_terminal_text};
+pub(crate) use kerm_tui::{
+    current_unix_ms, init_local_offset, sanitize_multiline_text, sanitize_terminal_text,
+};
 use rust_i18n::t;
 
 /// Formats a Unix millisecond timestamp as `HH:MM` in the local offset (fallback UTC).
@@ -21,18 +23,6 @@ pub(crate) fn format_date(unix_ms: u64) -> String {
 #[must_use]
 pub(crate) fn format_scheduled_timestamp(unix_ms: u64) -> String {
     format!("{} {}", format_date(unix_ms), format_hhmm(unix_ms))
-}
-
-/// Returns the current UTC Unix timestamp in milliseconds, or `0` if the system clock precedes the epoch.
-#[must_use]
-pub(crate) fn current_unix_ms() -> u64 {
-    match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
-        Ok(elapsed) => u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
-        Err(err) => {
-            tracing::warn!(error = %err, "system clock precedes UNIX_EPOCH");
-            0
-        }
-    }
 }
 
 /// Prepares a raw chat message for TUI Markdown rendering by applying terminal-safe multiline

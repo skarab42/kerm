@@ -1,7 +1,10 @@
 //! Unicode-safe text sanitization, path/URL display helpers, and local IANA timezone-aware
 //! timestamp formatting (`HH:MM`, `YYYY-MM-DD`).
 
-use std::cell::RefCell;
+use std::{
+    cell::RefCell,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use jiff::{Timestamp, Zoned, tz::TimeZone};
 
@@ -12,6 +15,19 @@ thread_local! {
 /// Warms the process's system IANA timezone before multi-threaded runtimes start.
 pub fn init_local_offset() {
     let _ = TimeZone::system();
+}
+
+/// Returns the current UTC Unix timestamp in milliseconds, or `0` if the system clock precedes
+/// `UNIX_EPOCH`.
+#[must_use]
+pub fn current_unix_ms() -> u64 {
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(elapsed) => u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
+        Err(err) => {
+            tracing::warn!(error = %err, "system clock precedes UNIX_EPOCH");
+            0
+        }
+    }
 }
 
 /// Returns the active local timezone's current UTC offset in seconds (respecting
@@ -288,7 +304,7 @@ pub fn truncate_middle_chars(text: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        format_date, format_hhmm, local_today, local_utc_offset_seconds,
+        current_unix_ms, format_date, format_hhmm, local_today, local_utc_offset_seconds,
         sanitize_display_multiline_text, sanitize_display_text, sanitize_pasted_text,
         shorten_path_display, strip_http_scheme, with_timezone_override,
     };
@@ -381,5 +397,17 @@ mod tests {
                 .date();
             assert_eq!(local_today(), expected);
         })
+    }
+
+    #[test]
+    fn current_unix_ms_matches_jiff_timestamp_now() {
+        let now_ms = current_unix_ms();
+        let jiff_ms = u64::try_from(jiff::Timestamp::now().as_millisecond()).unwrap_or(0);
+        // 2020-01-01T00:00:00Z in milliseconds.
+        assert!(now_ms >= 1_577_836_800_000, "unexpected epoch ms: {now_ms}");
+        assert!(
+            now_ms.abs_diff(jiff_ms) < 5_000,
+            "current_unix_ms ({now_ms}) drifted from jiff::Timestamp::now ({jiff_ms})"
+        );
     }
 }
