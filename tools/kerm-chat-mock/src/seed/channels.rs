@@ -246,6 +246,7 @@ pub(super) fn seed_drafts() -> Vec<DraftRecord> {
         delete_at: 0,
         file_ids: Vec::new(),
         props: BTreeMap::new(),
+        priority: None,
     }]
 }
 

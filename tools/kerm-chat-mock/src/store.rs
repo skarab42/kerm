@@ -11,7 +11,10 @@ use std::{
     sync::{Arc, PoisonError, RwLock},
 };
 
-use kerm_chat_api::models::user::{CustomStatus, PresenceState};
+use kerm_chat_api::models::{
+    post::PostPriority,
+    user::{CustomStatus, PresenceState},
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
@@ -161,6 +164,8 @@ pub(crate) struct DraftRecord {
     pub(crate) delete_at: u64,
     pub(crate) file_ids: Vec<String>,
     pub(crate) props: BTreeMap<String, Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) priority: Option<PostPriority>,
 }
 
 /// Serializable custom emoji record.
