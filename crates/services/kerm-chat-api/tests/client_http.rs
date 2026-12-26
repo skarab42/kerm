@@ -151,6 +151,7 @@ async fn validates_inputs_and_short_circuits_empty_batch_queries()
         message: "   ".to_owned(),
         root_id: None,
         file_ids: Vec::new(),
+        metadata: None,
     };
     assert!(matches!(
         client.create_post(&sub, &empty_post).await,
@@ -340,6 +341,7 @@ async fn create_post_and_view_channel_omit_none_optional_fields()
                 message: "hello".to_owned(),
                 root_id: None,
                 file_ids: Vec::new(),
+                metadata: None,
             },
         )
         .await?;
@@ -700,6 +702,7 @@ async fn upload_file_and_create_post_with_file_ids_encode_expected_requests()
                 message: String::new(),
                 root_id: None,
                 file_ids: vec!["file-1".to_owned()],
+                metadata: None,
             },
         )
         .await?;
@@ -2547,5 +2550,87 @@ async fn mark_channels_read_and_user_preferences_endpoints_work_and_short_circui
         "PUT /api/v4/users/me/preferences HTTP/1.1"
     );
     assert!(req.body.contains(r#""show_unread_section""#));
+    Ok(())
+}
+
+#[tokio::test]
+async fn create_post_serializes_priority_metadata() -> Result<(), Box<dyn std::error::Error>> {
+    use kerm_chat_api::{CreatePostMetadata, PostPriority, PostPriorityLevel};
+
+    let sub = Subdomain::parse("acme")?;
+    let channel_id = Uuid::from_u128(510);
+    let user_id = Uuid::from_u128(511);
+    let post_id = Uuid::from_u128(512);
+
+    let post_resp = format!(
+        r#"{{"id":"{post_id}","channel_id":"{channel_id}","user_id":"{user_id}","message":"incident","create_at":1700000000000,"metadata":{{"priority":{{"priority":"urgent","requested_ack":true,"persistent_notifications":true}}}}}}"#
+    );
+    let (url, rx) = spawn_single_response_server(json_ok_response(&post_resp))?;
+    let created = make_client(url)?
+        .create_post(
+            &sub,
+            &CreatePostRequest {
+                channel_id,
+                message: "incident".to_owned(),
+                root_id: None,
+                file_ids: Vec::new(),
+                metadata: Some(CreatePostMetadata {
+                    priority: PostPriority {
+                        priority: PostPriorityLevel::Urgent,
+                        requested_ack: true,
+                        persistent_notifications: true,
+                    },
+                }),
+            },
+        )
+        .await?;
+    assert_eq!(created.priority_level(), PostPriorityLevel::Urgent);
+    let req = rx.recv()?;
+    assert_eq!(req.request_line, "POST /api/v4/posts HTTP/1.1");
+    assert!(req.body.contains(r#""priority":"urgent""#));
+    assert!(req.body.contains(r#""requested_ack":true"#));
+    assert!(req.body.contains(r#""persistent_notifications":true"#));
+    Ok(())
+}
+
+#[tokio::test]
+async fn acknowledge_and_unacknowledge_post_endpoints() -> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let user_id = Uuid::from_u128(511);
+    let post_id = Uuid::from_u128(512);
+
+    let ack_resp = format!(
+        r#"{{"user_id":"{user_id}","post_id":"{post_id}","acknowledged_at":1700000005000}}"#
+    );
+    let (url, rx) = spawn_single_response_server(json_ok_response(&ack_resp))?;
+    let ack = make_client(url)?
+        .acknowledge_post(&sub, user_id, post_id)
+        .await?;
+    assert_eq!(ack.user_id, user_id);
+    assert_eq!(ack.post_id, post_id);
+    assert_eq!(ack.acknowledged_at, 1_700_000_005_000);
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("POST /api/v4/users/{user_id}/posts/{post_id}/ack HTTP/1.1")
+    );
+
+    let (url, rx) = spawn_single_response_server(json_ok_response(r#"{"status":"OK"}"#))?;
+    make_client(url)?
+        .unacknowledge_post(&sub, user_id, post_id)
+        .await?;
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("DELETE /api/v4/users/{user_id}/posts/{post_id}/ack HTTP/1.1")
+    );
+
+    let no_content = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    let (url, rx) = spawn_single_response_server(no_content.to_owned())?;
+    make_client(url)?
+        .unacknowledge_post(&sub, user_id, post_id)
+        .await?;
+    assert_eq!(
+        rx.recv()?.request_line,
+        format!("DELETE /api/v4/users/{user_id}/posts/{post_id}/ack HTTP/1.1")
+    );
     Ok(())
 }

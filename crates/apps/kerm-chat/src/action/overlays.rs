@@ -9,6 +9,7 @@ use kerm_tui::{CommonGlobalAction, DispatchOutcome, ListPickerAction, wrap_index
 pub(super) use self::list_nav::{ListModalNav, dispatch_list_modal_nav, dispatch_yes_no_confirm};
 use super::{
     Effect, PostEffect, QueryEffect,
+    ack::handle_ack_details_modal_key,
     broadcast_confirm::handle_broadcast_confirm_key,
     browse_channels::{dismiss_overlay_with_cancel, handle_browse_channels_key},
     category_crud::{handle_category_delete_confirm_key, handle_category_input_key},
@@ -30,6 +31,7 @@ use super::{
         confirm_post_items_picker, dispatch_simple_list_picker, move_post_items_picker,
     },
     preset_pickers::{handle_keymap_picker_key, handle_theme_picker_key},
+    priority::handle_priority_picker_key,
     reactions::{confirm_reaction_picker, move_reaction_picker},
     remind_picker::handle_remind_picker_key,
     reminders_modal::handle_reminders_modal_key,
@@ -194,6 +196,8 @@ fn handle_secondary_overlay_key(
         Overlay::RemindPicker(_) => handle_remind_picker_key(state, key),
         Overlay::RemindersModal(_) => handle_reminders_modal_key(state, key),
         Overlay::PinnedPosts(_) => handle_pinned_modal_key(state, key),
+        Overlay::AckDetails(_) => handle_ack_details_modal_key(state, key),
+        Overlay::PriorityPicker(_) => handle_priority_picker_key(state, key),
         Overlay::ChannelInfo(_) => super::channel_info::handle_channel_info_key(state, key),
         Overlay::Update(_) => handle_update_modal_key(state, key, common_outcome),
         Overlay::WhatsNew(_) => handle_whats_new_modal_key(state, key, common_outcome),

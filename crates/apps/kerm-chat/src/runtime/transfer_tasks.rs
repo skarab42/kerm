@@ -38,6 +38,7 @@ pub(super) fn spawn_send_message_with_attachments(
         root_post_id: params.root_post_id,
         message: params.message,
         attachments: params.attachments,
+        priority: params.priority,
     };
     ctx.spawn_api_result_or(
         move |api| async move { send_post_with_attachments(&api, request).await },

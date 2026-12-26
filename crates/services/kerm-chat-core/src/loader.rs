@@ -63,9 +63,9 @@ pub use self::{
         start_or_answer_conference,
     },
     posts::{
-        add_reaction, delete_post, edit_post, get_post, load_channel_posts, load_deleted_posts,
-        load_pinned_posts, mark_channel_viewed, mark_post_unread, pin_post, remove_reaction,
-        send_post, unpin_post,
+        acknowledge_post, add_reaction, delete_post, edit_post, get_post, load_channel_posts,
+        load_deleted_posts, load_pinned_posts, mark_channel_viewed, mark_post_unread, pin_post,
+        remove_reaction, send_post, unacknowledge_post, unpin_post,
     },
     reminders::{LoadedReminders, delete_reminder, load_reminders, set_post_reminder},
     scheduled::{
@@ -221,11 +221,13 @@ pub(super) fn collect_missing_author_ids_from_posts<S: BuildHasher>(
     posts
         .values()
         .flat_map(|post| {
-            std::iter::once(post.user_id).chain(
-                post.permalink_embeds()
-                    .into_iter()
-                    .map(|embed| embed.post.user_id),
-            )
+            std::iter::once(post.user_id)
+                .chain(
+                    post.permalink_embeds()
+                        .into_iter()
+                        .map(|embed| embed.post.user_id),
+                )
+                .chain(post.acknowledgements().iter().map(|ack| ack.user_id))
         })
         .filter(|id| !known_users.contains(id))
         .collect::<HashSet<_>>()
@@ -568,6 +570,87 @@ mod tests {
         assert_eq!(users.len(), 1);
         assert_eq!(users[0].id, uploader_id);
         assert_eq!(mock.requests.load(Ordering::SeqCst), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn collect_missing_author_ids_includes_acknowledger_user_ids() -> Result<(), serde_json::Error>
+    {
+        let post_id = Uuid::from_u128(50);
+        let author = Uuid::from_u128(51);
+        let unknown_acker = Uuid::from_u128(52);
+        let known_acker = Uuid::from_u128(53);
+        let list: kerm_chat_api::models::post::PostList = serde_json::from_value(
+            serde_json::json!({
+                "order": [post_id],
+                "posts": {
+                    post_id.to_string(): {
+                        "id": post_id,
+                        "channel_id": Uuid::from_u128(1),
+                        "user_id": author,
+                        "message": "please ack",
+                        "create_at": 1_700_000_000_000_u64,
+                        "metadata": {
+                            "acknowledgements": [
+                                { "user_id": unknown_acker, "post_id": post_id, "acknowledged_at": 10 },
+                                { "user_id": known_acker, "post_id": post_id, "acknowledged_at": 20 }
+                            ]
+                        }
+                    }
+                }
+            }),
+        )?;
+
+        let known = HashSet::from([author, known_acker]);
+        assert_eq!(
+            collect_missing_author_ids(&list, &known),
+            vec![unknown_acker]
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn acknowledge_unacknowledge_and_send_post_with_priority_loaders()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use kerm_chat_api::{PostPriority, PostPriorityLevel};
+
+        let ch_id = Uuid::from_u128(60);
+        let user_id = Uuid::from_u128(61);
+        let post_id = Uuid::from_u128(62);
+        let post_resp = http_json_response(
+            "200 OK",
+            &format!(
+                r#"{{"id":"{post_id}","channel_id":"{ch_id}","user_id":"{user_id}","message":"urgent","create_at":1700000000000}}"#
+            ),
+        );
+        let ack_resp = http_json_response(
+            "200 OK",
+            &format!(
+                r#"{{"user_id":"{user_id}","post_id":"{post_id}","acknowledged_at":1700000001000}}"#
+            ),
+        );
+        let ok_resp = http_json_response("200 OK", r#"{"status":"OK"}"#);
+        let mock = spawn_mock_api(vec![post_resp, ack_resp, ok_resp])?;
+
+        let sent = super::send_post(
+            &mock.api,
+            &mock.sub,
+            ch_id,
+            "urgent".to_owned(),
+            Some(PostPriority {
+                priority: PostPriorityLevel::Urgent,
+                requested_ack: true,
+                persistent_notifications: true,
+            }),
+        )
+        .await?;
+        assert_eq!(sent.id, post_id);
+
+        let ack = super::acknowledge_post(&mock.api, &mock.sub, user_id, post_id).await?;
+        assert_eq!(ack.acknowledged_at, 1_700_000_001_000);
+
+        super::unacknowledge_post(&mock.api, &mock.sub, user_id, post_id).await?;
+        assert_eq!(mock.requests.load(Ordering::SeqCst), 3);
         Ok(())
     }
 }

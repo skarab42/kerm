@@ -1,5 +1,6 @@
 //! Chronological post buffer, bidirectional pagination, edit merging, reactions, and read receipts.
 
+mod interactions;
 mod merge;
 
 use std::{
@@ -7,7 +8,7 @@ use std::{
     hash::BuildHasher,
 };
 
-use kerm_chat_api::models::post::{Post, PostList, PostMetadata, Reaction};
+use kerm_chat_api::models::post::{Post, PostList};
 use uuid::Uuid;
 
 pub use self::merge::{merge_edited_post, preserve_missing_metadata};
@@ -208,57 +209,6 @@ impl PostBuffer {
         self.posts.iter().rev().find(|p| {
             !p.is_system() && !p.is_ephemeral() && !p.is_from_integration() && p.user_id == me_id
         })
-    }
-
-    /// Returns all unique emoji shortcodes `me_id` reacted with on `post_id` if present.
-    #[must_use]
-    pub fn my_reaction_names(&self, post_id: Uuid, me_id: Uuid) -> Option<Vec<String>> {
-        let post = self.posts.iter().find(|p| p.id == post_id)?;
-        let mut names = Vec::new();
-        for react in post.metadata.iter().flat_map(|m| &m.reactions) {
-            if react.user_id == me_id && !names.contains(&react.emoji_name) {
-                names.push(react.emoji_name.clone());
-            }
-        }
-        Some(names)
-    }
-
-    /// Appends `reaction` to its matching post (deduplicated), returning `true` if added.
-    pub fn apply_reaction_added(&mut self, reaction: &Reaction) -> bool {
-        let Some(post) = self.posts.iter_mut().find(|p| p.id == reaction.post_id) else {
-            return false;
-        };
-        let meta = post.metadata.get_or_insert_with(PostMetadata::default);
-        if meta
-            .reactions
-            .iter()
-            .any(|r| r.user_id == reaction.user_id && r.emoji_name == reaction.emoji_name)
-        {
-            return false;
-        }
-        meta.reactions.push(reaction.clone());
-        true
-    }
-
-    /// Removes a reaction matching `(post_id, user_id, emoji_name)`, returning `true` if removed.
-    pub fn apply_reaction_removed(
-        &mut self,
-        post_id: Uuid,
-        user_id: Uuid,
-        emoji_name: &str,
-    ) -> bool {
-        let Some(meta) = self
-            .posts
-            .iter_mut()
-            .find(|p| p.id == post_id)
-            .and_then(|p| p.metadata.as_mut())
-        else {
-            return false;
-        };
-        let before = meta.reactions.len();
-        meta.reactions
-            .retain(|r| !(r.user_id == user_id && r.emoji_name == emoji_name));
-        meta.reactions.len() != before
     }
 
     /// Returns `Some((channel_id, latest_post_id))` when the latest non-ephemeral buffered post
@@ -566,6 +516,59 @@ mod tests {
         paginated.merge_latest_page(&tail_page, 100);
         let ids: Vec<Uuid> = paginated.posts.iter().map(|p| p.id).collect();
         assert_eq!(ids, vec![p1.id, p2.id, p3.id]);
+        Ok(())
+    }
+
+    #[test]
+    fn acknowledgement_mutations_and_edit_merge_preserve_priority_and_acks()
+    -> Result<(), serde_json::Error> {
+        use kerm_chat_api::models::post::{
+            PostAcknowledgement, PostMetadata, PostPriority, PostPriorityLevel,
+        };
+
+        let mut original = make_post(1, 1_000, "urgent task")?;
+        original.metadata = Some(PostMetadata {
+            priority: Some(PostPriority {
+                priority: PostPriorityLevel::Urgent,
+                requested_ack: true,
+                persistent_notifications: true,
+            }),
+            ..PostMetadata::default()
+        });
+        let mut buffer = PostBuffer::with_posts(vec![original]);
+
+        let post_id = Uuid::from_u128(1);
+        let u1 = Uuid::from_u128(20);
+        let u2 = Uuid::from_u128(21);
+        let ack1 = PostAcknowledgement {
+            user_id: u1,
+            post_id,
+            acknowledged_at: 5_000,
+        };
+
+        assert!(buffer.apply_acknowledgement_added(&ack1));
+        assert!(!buffer.apply_acknowledgement_added(&ack1));
+        let updated_ack1 = PostAcknowledgement {
+            acknowledged_at: 6_000,
+            ..ack1
+        };
+        assert!(buffer.apply_acknowledgement_added(&updated_ack1));
+        assert_eq!(buffer.posts[0].acknowledgements().len(), 1);
+        assert_eq!(buffer.posts[0].acknowledgements()[0].acknowledged_at, 6_000);
+
+        // Partial edit payload omitting priority and acknowledgements preserves both.
+        let edited = make_post(1, 1_000, "urgent task (edited)")?;
+        assert!(buffer.apply_edit(&edited));
+        assert_eq!(buffer.posts[0].message, "urgent task (edited)");
+        assert_eq!(buffer.posts[0].priority_level(), PostPriorityLevel::Urgent);
+        assert!(buffer.posts[0].requests_acknowledgement());
+        assert_eq!(buffer.posts[0].acknowledgements().len(), 1);
+
+        // Removing missing user returns false; removing existing user returns true.
+        assert!(!buffer.apply_acknowledgement_removed(post_id, u2));
+        assert!(buffer.apply_acknowledgement_removed(post_id, u1));
+        assert_eq!(buffer.posts[0].acknowledgements(), []);
+        assert!(!buffer.apply_acknowledgement_removed(Uuid::from_u128(999), u1));
         Ok(())
     }
 }

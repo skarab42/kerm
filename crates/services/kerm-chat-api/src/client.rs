@@ -280,4 +280,26 @@ impl ChatClient {
         let url = self.resolver.workspace_url(subdomain, path)?;
         self.send_bytes(self.http.post(url)).await.map(|_| ())
     }
+
+    fn workspace_url_with_segment(
+        &self,
+        subdomain: &Subdomain,
+        path: &str,
+        segment: &str,
+    ) -> Result<url::Url, ApiError> {
+        let mut url = self.resolver.workspace_url(subdomain, path)?;
+        if let Ok(mut segments) = url.path_segments_mut() {
+            segments.push(segment);
+        }
+        Ok(url)
+    }
+
+    async fn delete_discard(&self, subdomain: &Subdomain, path: &str) -> Result<(), ApiError> {
+        let url = self.resolver.workspace_url(subdomain, path)?;
+        self.delete_url_discard(url).await
+    }
+
+    async fn delete_url_discard(&self, url: url::Url) -> Result<(), ApiError> {
+        self.send_bytes(self.http.delete(url)).await.map(|_| ())
+    }
 }

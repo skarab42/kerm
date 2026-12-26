@@ -1,8 +1,12 @@
 //! Contextual help-bar key hints for a selected message in the channel or thread stream.
 
 use kerm_chat_api::models::post::Post;
-use kerm_chat_core::{attachments as att, messages::post_has_truncatable_voice_transcript};
+use kerm_chat_core::{
+    attachments as att,
+    messages::{AckActionState, post_has_truncatable_voice_transcript, resolve_ack_action},
+};
 use kerm_tui::CommonGlobalAction;
+use rust_i18n::t;
 
 use super::{pair_key, push_key};
 use crate::{
@@ -87,6 +91,51 @@ fn push_message_action_keys(
         (ChatMessagesAction::CopyPermalink, "help.copy_link"),
     ] {
         push_key(items, km.messages.primary_key(action), label);
+    }
+    if let Some(post) = post {
+        append_ack_help_keys(items, state, post);
+    }
+}
+
+fn append_ack_help_keys(items: &mut Vec<(String, String)>, state: &AppState, post: &Post) {
+    let acks = post.acknowledgements();
+    if !post.requests_acknowledgement() && acks.is_empty() {
+        return;
+    }
+    let km = &state.keymap;
+    if let Some(me) = state.me.as_ref() {
+        let now_ms = crate::format::current_unix_ms();
+        match resolve_ack_action(post, me.id, now_ms) {
+            AckActionState::CanAck => {
+                push_key(
+                    items,
+                    km.messages.primary_key(ChatMessagesAction::AcknowledgePost),
+                    "help.acknowledge",
+                );
+            }
+            AckActionState::CanUnack { .. } => {
+                push_key(
+                    items,
+                    km.messages.primary_key(ChatMessagesAction::AcknowledgePost),
+                    "help.unacknowledge",
+                );
+            }
+            AckActionState::NotRequested
+            | AckActionState::OwnPost
+            | AckActionState::LockedAfterWindow { .. } => {}
+        }
+    }
+    if let Some(key) = km
+        .messages
+        .primary_key(ChatMessagesAction::ViewAcknowledgements)
+    {
+        let count = acks.len();
+        let label = if count > 0 {
+            t!("help.acks_count", count = count).into_owned()
+        } else {
+            t!("help.acks").into_owned()
+        };
+        items.push((key, label));
     }
 }
 

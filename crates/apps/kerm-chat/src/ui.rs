@@ -1,5 +1,8 @@
 //! Top-level Ratatui layout and rendering entry point.
 
+mod ack_details_modal;
+#[cfg(test)]
+mod ack_render_tests;
 mod broadcast_confirm;
 #[cfg(test)]
 mod broadcast_confirm_tests;
@@ -64,6 +67,9 @@ mod pinned_modal_tests;
 #[cfg(test)]
 mod post_actions_tests;
 mod post_items_picker;
+mod priority_picker;
+#[cfg(test)]
+mod priority_picker_tests;
 mod reaction_picker;
 mod remind_picker;
 #[cfg(test)]

@@ -7,7 +7,7 @@ use kerm_chat_api::{
     FileSearchResults, PostSearchResults, ReminderTarget, Subdomain,
     models::{
         channel::Channel,
-        post::{Post, PostList, Reaction},
+        post::{Post, PostAcknowledgement, PostList, Reaction},
         thread::UserThreadsResponse,
         user::User,
     },
@@ -168,6 +168,14 @@ pub(crate) enum PostAction {
     },
     /// `(generation, request_id, channel_id, localized_error_message)`.
     PinnedFailed(u64, u64, Uuid, String),
+    /// Result of acknowledging (`Ok(Some(ack))`) or unacknowledging (`Ok(None)`) a post.
+    AcknowledgementCompleted {
+        generation: u64,
+        request_id: u64,
+        post_id: Uuid,
+        user_id: Uuid,
+        result: Result<Option<PostAcknowledgement>, String>,
+    },
 }
 
 /// Thread loading and reply result actions.

@@ -276,16 +276,13 @@ impl ChatClient {
     /// Returns [`ApiError::InvalidInput`] if `emoji_name` is empty, or [`ApiError`] on failure.
     pub async fn remove_reaction(
         &self,
-        subdomain: &Subdomain,
+        sub: &Subdomain,
         post_id: Uuid,
         emoji_name: &str,
     ) -> Result<StatusOkResponse, ApiError> {
-        let emoji_name = validate_non_empty("emoji_name", emoji_name)?;
+        let emoji = validate_non_empty("emoji_name", emoji_name)?;
         let path = format!("/api/v4/users/me/posts/{post_id}/reactions");
-        let mut url = self.resolver.workspace_url(subdomain, &path)?;
-        if let Ok(mut segments) = url.path_segments_mut() {
-            segments.push(emoji_name);
-        }
+        let url = self.workspace_url_with_segment(sub, &path, emoji)?;
         self.send_json(self.http.delete(url)).await
     }
 

@@ -146,6 +146,7 @@ fn domain_description_key(name: &str) -> &'static str {
         "threads" => "help_modal.cmd_threads",
         "drafts" => "help_modal.cmd_drafts",
         "schedule" => "help_modal.cmd_schedule",
+        "priority" => "help_modal.cmd_priority",
         "notify" => "help_modal.cmd_notify",
         "update" => "help_modal.cmd_update",
         "clear" => "help_modal.cmd_clear",

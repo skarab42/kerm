@@ -30,12 +30,17 @@ pub(super) fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Ef
 }
 
 pub(super) fn handle_preview_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if matches!(
-        state.keymap.composer.dispatch(key),
-        DispatchOutcome::Matched(ChatComposerAction::Send)
-    ) || (key.code == KeyCode::Enter && key.modifiers == KeyModifiers::NONE)
+    let outcome = state.keymap.composer.dispatch(key);
+    if matches!(outcome, DispatchOutcome::Matched(ChatComposerAction::Send))
+        || (key.code == KeyCode::Enter && key.modifiers == KeyModifiers::NONE)
     {
         return join_previewed_channel(state);
+    }
+    if matches!(
+        outcome,
+        DispatchOutcome::Matched(ChatComposerAction::MessagePriority)
+    ) {
+        return super::priority::open_priority_picker_from_composer(state, false);
     }
     if is_bare_printable_char(key) {
         guard_preview_mutation(state);
@@ -57,6 +62,9 @@ fn handle_composer_action(
         ChatComposerAction::ScheduleMessage => {
             super::schedule_modal::open_schedule_modal_from_composer(state, false)
         }
+        ChatComposerAction::MessagePriority => {
+            super::priority::open_priority_picker_from_composer(state, false)
+        }
         ChatComposerAction::Send => {
             state.inline_cycle.clear();
             let mut effects = submit_composer(state, false);
@@ -71,6 +79,7 @@ fn handle_composer_action(
         }
         ChatComposerAction::ClearInput => {
             state.clear_composer();
+            state.composer_priority.reset();
             state.drafts.protected_channel_draft = None;
             let mut effects = sync_channel_draft(state);
             effects.extend(cancel_mention_search_effect(state));

@@ -2,7 +2,7 @@
 
 mod preferences;
 
-use kerm_chat_api::models::post::{EPHEMERAL_POST_TYPE, Post, Reaction};
+use kerm_chat_api::models::post::{EPHEMERAL_POST_TYPE, Post, PostAcknowledgement, Reaction};
 use kerm_chat_rt::{
     EVENT_CUSTOM_STATUS_CHANGED, EVENT_PREFERENCE_CHANGED, EVENT_PREFERENCES_CHANGED,
     EVENT_PREFERENCES_DELETED, EVENT_SCHEDULED_POST_CREATED, EVENT_SCHEDULED_POST_DELETED,
@@ -245,6 +245,26 @@ pub fn extract_event_post(data: &Value) -> Option<Post> {
 #[must_use]
 pub fn extract_event_reaction(data: &Value) -> Option<Reaction> {
     extract_event_payload(data, "reaction", "reaction")
+}
+
+/// Decodes a [`PostAcknowledgement`] from a Pusher v7 event `data` payload.
+///
+/// Handles nested object or double-encoded JSON string `data.acknowledgement` and
+/// `data.post_acknowledgement`, as well as top-level `{ post_id, user_id, acknowledged_at }`.
+#[must_use]
+pub fn extract_event_acknowledgement(data: &Value) -> Option<PostAcknowledgement> {
+    extract_event_payload(data, "acknowledgement", "acknowledgement")
+        .or_else(|| extract_event_payload(data, "post_acknowledgement", "post_acknowledgement"))
+        .or_else(|| {
+            if !data.is_object() || data.get("post_id").is_none() || data.get("user_id").is_none() {
+                return None;
+            }
+            serde_json::from_value::<PostAcknowledgement>(data.clone())
+                .inspect_err(|err| {
+                    debug!(error = %err, "ignoring invalid top-level acknowledgement payload");
+                })
+                .ok()
+        })
 }
 
 fn has_valid_uuid(map: &serde_json::Map<String, Value>, key: &str) -> bool {
@@ -678,5 +698,38 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn decodes_acknowledgement_payloads_from_nested_double_encoded_and_top_level() {
+        let post_id = Uuid::from_u128(20);
+        let user_id = Uuid::from_u128(30);
+        let ack_json = json!({
+            "user_id": user_id,
+            "post_id": post_id,
+            "acknowledged_at": 1_700_000_000_000_u64
+        });
+
+        for payload in [
+            json!({ "acknowledgement": ack_json }),
+            json!({ "acknowledgement": ack_json.to_string() }),
+            json!({ "post_acknowledgement": ack_json }),
+            json!({ "post_acknowledgement": ack_json.to_string() }),
+            ack_json,
+        ] {
+            let decoded = super::extract_event_acknowledgement(&payload);
+            assert_eq!(decoded.as_ref().map(|a| a.post_id), Some(post_id));
+            assert_eq!(decoded.as_ref().map(|a| a.user_id), Some(user_id));
+            assert_eq!(
+                decoded.as_ref().map(|a| a.acknowledged_at),
+                Some(1_700_000_000_000)
+            );
+        }
+
+        assert!(
+            super::extract_event_acknowledgement(&json!({ "acknowledgement": "{bad" })).is_none()
+        );
+        assert!(super::extract_event_acknowledgement(&json!({ "post_id": post_id })).is_none());
+        assert!(super::extract_event_acknowledgement(&json!({})).is_none());
     }
 }

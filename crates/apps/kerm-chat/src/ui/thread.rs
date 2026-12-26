@@ -108,6 +108,7 @@ fn render_thread_slot(
             frame,
             slot_area,
             &thread.session.pending_attachments,
+            kerm_chat_core::messages::ComposerPriority::default(),
             &state.theme,
         );
     } else if state.is_thread_deactivated_dm() {

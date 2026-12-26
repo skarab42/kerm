@@ -5,15 +5,17 @@ use std::time::Instant;
 use kerm_chat_api::Subdomain;
 use kerm_chat_core::realtime::{
     extract_conversation_visibility_events, extract_deleted_post_target, extract_ephemeral_post,
-    extract_event_channel_id, extract_event_post, extract_event_user_id,
-    extract_show_unread_section_event, is_preference_event, is_scheduled_post_event,
-    is_thread_meta_event, is_user_profile_event,
+    extract_event_acknowledgement, extract_event_channel_id, extract_event_post,
+    extract_event_user_id, extract_show_unread_section_event, is_preference_event,
+    is_scheduled_post_event, is_thread_meta_event, is_user_profile_event,
 };
 use kerm_chat_rt::{
     EVENT_CHANNEL_GROUP_ADDED, EVENT_CHANNEL_GROUP_REMOVED, EVENT_CHANNEL_MEMBER_UPDATED,
-    EVENT_CHANNEL_UPDATED, EVENT_EMOJI_ADDED, EVENT_EPHEMERAL_MESSAGE, EVENT_POST_DELETED,
-    EVENT_POST_EDITED, EVENT_POSTED, EVENT_THREAD_FOLLOW_CHANGED, EVENT_THREAD_UPDATED,
-    EVENT_USER_ADDED, EVENT_USER_REMOVED, EventScope,
+    EVENT_CHANNEL_UPDATED, EVENT_EMOJI_ADDED, EVENT_EPHEMERAL_MESSAGE,
+    EVENT_PERSISTENT_NOTIFICATION_TRIGGERED, EVENT_POST_ACKNOWLEDGEMENT_ADDED,
+    EVENT_POST_ACKNOWLEDGEMENT_REMOVED, EVENT_POST_DELETED, EVENT_POST_EDITED, EVENT_POSTED,
+    EVENT_THREAD_FOLLOW_CHANGED, EVENT_THREAD_UPDATED, EVENT_USER_ADDED, EVENT_USER_REMOVED,
+    EventScope,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -173,18 +175,10 @@ fn handle_realtime_posts_event(
     team_id: Uuid,
     (event_name, data): (&str, Option<&Value>),
 ) -> Vec<Effect> {
-    if event_name == EVENT_EPHEMERAL_MESSAGE {
-        apply_realtime_ephemeral_message(state, data);
-        return Vec::new();
-    }
-    if is_scheduled_post_event(event_name) {
-        let request_id = state.drafts_view.next_scheduled_request_id();
-        return vec![Effect::Query(QueryEffect::LoadScheduledPosts {
-            generation,
-            request_id,
-            subdomain,
-            team_id,
-        })];
+    if let Some(effects) =
+        handle_realtime_posts_fast_path(state, generation, &subdomain, team_id, (event_name, data))
+    {
+        return effects;
     }
     let mut effects = vec![Effect::Query(QueryEffect::RefreshChannels {
         generation,
@@ -215,12 +209,82 @@ fn handle_realtime_posts_event(
     effects
 }
 
+fn handle_realtime_posts_fast_path(
+    state: &mut AppState,
+    generation: u64,
+    subdomain: &Subdomain,
+    team_id: Uuid,
+    (event_name, data): (&str, Option<&Value>),
+) -> Option<Vec<Effect>> {
+    if event_name == EVENT_EPHEMERAL_MESSAGE {
+        apply_realtime_ephemeral_message(state, data);
+        return Some(Vec::new());
+    }
+    if matches!(
+        event_name,
+        EVENT_POST_ACKNOWLEDGEMENT_ADDED | EVENT_POST_ACKNOWLEDGEMENT_REMOVED
+    ) {
+        return Some(apply_realtime_acknowledgement(
+            state,
+            generation,
+            subdomain.clone(),
+            event_name,
+            data,
+        ));
+    }
+    if event_name == EVENT_PERSISTENT_NOTIFICATION_TRIGGERED {
+        return Some(
+            data.and_then(extract_event_post)
+                .and_then(|post| notify::maybe_notify_persistent_notification(state, &post))
+                .into_iter()
+                .collect(),
+        );
+    }
+    if is_scheduled_post_event(event_name) {
+        let request_id = state.drafts_view.next_scheduled_request_id();
+        return Some(vec![Effect::Query(QueryEffect::LoadScheduledPosts {
+            generation,
+            request_id,
+            subdomain: subdomain.clone(),
+            team_id,
+        })]);
+    }
+    None
+}
+
 fn apply_realtime_ephemeral_message(state: &mut AppState, data: Option<&Value>) {
     if let Some(payload) = data
         && let Some(post) = extract_ephemeral_post(payload, crate::format::current_unix_ms())
     {
         state.inject_ephemeral_post(post);
     }
+}
+
+fn apply_realtime_acknowledgement(
+    state: &mut AppState,
+    generation: u64,
+    subdomain: Subdomain,
+    event_name: &str,
+    data: Option<&Value>,
+) -> Vec<Effect> {
+    let Some(ack) = data.and_then(extract_event_acknowledgement) else {
+        return Vec::new();
+    };
+    if event_name == EVENT_POST_ACKNOWLEDGEMENT_ADDED {
+        if state.apply_acknowledgement_added_local(&ack) {
+            let me_id = state.me.as_ref().map(|m| m.id);
+            if !state.users.contains_key(&ack.user_id) && me_id != Some(ack.user_id) {
+                return vec![Effect::Query(QueryEffect::RefreshUsers {
+                    generation,
+                    subdomain,
+                    user_ids: vec![ack.user_id],
+                })];
+            }
+        }
+    } else {
+        state.apply_acknowledgement_removed_local(ack.post_id, ack.user_id);
+    }
+    Vec::new()
 }
 
 fn push_post_event_stream_refreshes(

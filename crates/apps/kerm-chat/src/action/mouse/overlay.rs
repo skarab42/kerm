@@ -11,6 +11,7 @@ use super::overlay_chrome::{
 use crate::{
     action::{
         Effect,
+        ack::move_ack_details_selection,
         broadcast_confirm::confirm_broadcast_send,
         browse_channels::{dismiss_overlay_with_cancel, move_browse_channels_selection},
         category_crud::{confirm_category_input, confirm_delete_category},
@@ -34,6 +35,7 @@ use crate::{
             move_status_picker, move_switcher_selection, move_theme_picker, move_workspace_picker,
         },
         post_items_picker::{confirm_post_items_picker, move_post_items_picker},
+        priority::{click_priority_picker_row, move_priority_picker},
         reactions::{confirm_reaction_picker, move_reaction_picker},
         remind_picker::{click_remind_picker_preset, scroll_remind_picker},
         schedule_modal::confirm_schedule_modal,
@@ -141,6 +143,8 @@ fn scroll_overlay(state: &mut AppState, dir: isize) -> Vec<Effect> {
         Overlay::RemindPicker(_) => scroll_remind_picker(state, dir),
         Overlay::RemindersModal(ref mut modal) if !modal.loading => modal.move_selection(dir),
         Overlay::PinnedPosts(ref mut modal) if !modal.loading => modal.move_selection(dir),
+        Overlay::AckDetails(_) => move_ack_details_selection(state, dir),
+        Overlay::PriorityPicker(_) => move_priority_picker(state, dir),
         Overlay::ChannelInfo(_) => {
             return crate::action::channel_info::scroll_channel_info(state, dir);
         }
@@ -191,6 +195,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         Overlay::RemindPicker(_) => Some(ReminderPreset::ALL.len()),
         Overlay::RemindersModal(modal) => (!modal.loading).then_some(modal.entries.len()),
         Overlay::PinnedPosts(modal) => (!modal.loading).then_some(modal.posts.len()),
+        Overlay::PriorityPicker(_) => Some(crate::state::PriorityPickerState::ROW_COUNT),
         Overlay::Help
         | Overlay::DeleteConfirm(_)
         | Overlay::MarkAllReadConfirm(_)
@@ -204,6 +209,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         | Overlay::CategoryDeleteConfirm(_)
         | Overlay::CategoryMarkReadConfirm(_)
         | Overlay::ChannelInfo(_)
+        | Overlay::AckDetails(_)
         | Overlay::MediaPreview(_)
         | Overlay::Update(_)
         | Overlay::WhatsNew(_)
@@ -273,6 +279,10 @@ fn activate_secondary_overlay_row(state: &mut AppState, idx: usize) -> Vec<Effec
     match &mut state.overlay {
         Overlay::ChannelNotify(_) => {
             click_channel_notify_row(state, idx);
+            Vec::new()
+        }
+        Overlay::PriorityPicker(_) => {
+            click_priority_picker_row(state, idx);
             Vec::new()
         }
         Overlay::MoveChannel(modal) => {

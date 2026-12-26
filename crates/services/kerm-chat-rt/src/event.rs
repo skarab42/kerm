@@ -94,6 +94,15 @@ pub const EVENT_POST_EDITED: &str = "post_edited";
 /// Normalized Pusher event name for a deleted message.
 pub const EVENT_POST_DELETED: &str = "post_deleted";
 
+/// Normalized Pusher event name when a user acknowledges a priority post.
+pub const EVENT_POST_ACKNOWLEDGEMENT_ADDED: &str = "post_acknowledgement_added";
+
+/// Normalized Pusher event name when a user removes a post acknowledgement.
+pub const EVENT_POST_ACKNOWLEDGEMENT_REMOVED: &str = "post_acknowledgement_removed";
+
+/// Normalized Pusher event name when an urgent persistent notification fires.
+pub const EVENT_PERSISTENT_NOTIFICATION_TRIGGERED: &str = "persistent_notification_triggered";
+
 /// Normalized Pusher event name for an ephemeral (only-visible-to-you) message.
 pub const EVENT_EPHEMERAL_MESSAGE: &str = "ephemeral_message";
 
@@ -161,6 +170,9 @@ const POST_EVENTS: &[&str] = &[
     EVENT_POSTED,
     EVENT_POST_EDITED,
     EVENT_POST_DELETED,
+    EVENT_POST_ACKNOWLEDGEMENT_ADDED,
+    EVENT_POST_ACKNOWLEDGEMENT_REMOVED,
+    EVENT_PERSISTENT_NOTIFICATION_TRIGGERED,
     "post_unread",
     EVENT_EPHEMERAL_MESSAGE,
     "reaction_added",

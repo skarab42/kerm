@@ -32,10 +32,12 @@ pub fn attachment_is_renderable(attachment: &MessageAttachment) -> bool {
 }
 
 /// Returns `true` when `post` is a voice message or carries at least one renderable attachment,
-/// permalink, file, or embed.
+/// permalink, file, embed, or acknowledgement row.
 #[must_use]
 pub fn post_has_renderable_extras(post: &Post) -> bool {
     post.is_voice()
+        || post.requests_acknowledgement()
+        || !post.acknowledgements().is_empty()
         || post
             .message_attachments()
             .iter()

@@ -35,9 +35,17 @@ pub(super) fn render_transient_overlays(
     {
         render_editing_scheduled_line(frame, slot_area, entry.scheduled_at, &state.theme);
     } else if !state.pending_attachments.is_empty() {
-        render_attachments_line(frame, slot_area, &state.pending_attachments, &state.theme);
+        render_attachments_line(
+            frame,
+            slot_area,
+            &state.pending_attachments,
+            state.composer_priority,
+            &state.theme,
+        );
     } else if state.is_active_channel_deactivated_dm() {
         render_deactivated_dm_line(frame, slot_area, &state.theme);
+    } else if !state.composer_priority.is_standard() {
+        super::priority_picker::render_composer_priority_line(frame, slot_area, state);
     } else if let Some(activity) = crate::i18n::format_activity_indicator(
         state.recording_indicator().as_ref(),
         state.typing_indicator().as_ref(),
@@ -143,6 +151,7 @@ pub(super) fn render_attachments_line(
     frame: &mut Frame<'_>,
     area: Rect,
     attachments: &[kerm_chat_core::attachments::PendingAttachment],
+    priority: kerm_chat_core::messages::ComposerPriority,
     theme: &Theme,
 ) {
     let total_size: u64 = attachments.iter().map(|a| a.size).sum();
@@ -163,11 +172,13 @@ pub(super) fn render_attachments_line(
         )
         .into_owned()
     };
+    let mut spans = super::priority_picker::composer_priority_prefix_spans(priority, theme);
+    let prefix_w: usize = spans.iter().map(Span::width).sum();
     let hint = t!("attach.remove_hint").into_owned();
     let hint_w = Span::raw(&hint).width();
-    let max_summary = usize::from(area.width).saturating_sub(hint_w + 8);
+    let max_summary = usize::from(area.width).saturating_sub(prefix_w + hint_w + 8);
     let trimmed = truncate_to_width(&summary, max_summary);
-    let line = Line::from(vec![
+    spans.extend([
         Span::styled(
             "  📎 ",
             Style::default()
@@ -177,7 +188,7 @@ pub(super) fn render_attachments_line(
         Span::styled(trimmed, Style::default().fg(theme.accent_secondary)),
         Span::styled(format!("  {hint}"), Style::default().fg(theme.text_muted)),
     ]);
-    frame.render_widget(Paragraph::new(line), area);
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 pub(super) fn render_deactivated_dm_line(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {

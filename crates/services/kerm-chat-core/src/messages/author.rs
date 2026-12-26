@@ -54,6 +54,7 @@ pub fn is_same_author_group<S: BuildHasher>(
 ) -> bool {
     !post.is_system()
         && !post.is_ephemeral()
+        && post.priority_level().is_standard()
         && last_author.is_some_and(|prev| {
             let is_bot = post_is_bot(post, me, users);
             let author_override = is_bot.then(|| post.author_override()).flatten();
@@ -285,6 +286,34 @@ mod tests {
         let resolved_nil = resolve_author(&eph_nil, Some(&me), &users);
         assert_eq!(resolved_nil.name, None);
         assert_eq!(resolved_nil.kind, AuthorKind::System);
+        Ok(())
+    }
+
+    #[test]
+    fn non_standard_priority_posts_never_group_with_previous_post() -> Result<(), serde_json::Error>
+    {
+        let uid = Uuid::from_u128(1);
+        let mut users = HashMap::new();
+        users.insert(uid, sample_user(uid, "alice", false));
+        let p1 = sample_post(10, uid, 1_000_000)?;
+        let key = AuthorGroupKey::from_post(&p1, None, &users);
+
+        for level in ["important", "urgent"] {
+            let priority_post: Post = serde_json::from_value(json!({
+                "id": Uuid::from_u128(11),
+                "channel_id": Uuid::from_u128(100),
+                "user_id": uid,
+                "message": "heads up",
+                "create_at": 1_001_000_u64,
+                "metadata": {
+                    "priority": { "priority": level }
+                }
+            }))?;
+            assert!(
+                !is_same_author_group(&priority_post, key.as_ref(), None, &users),
+                "expected {level} post not to group with previous post"
+            );
+        }
         Ok(())
     }
 }

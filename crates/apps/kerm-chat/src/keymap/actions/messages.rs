@@ -49,6 +49,10 @@ pub(crate) enum ChatMessagesAction {
     Bookmark,
     /// Toggle pinned status on the selected message.
     PinPost,
+    /// Acknowledge or unacknowledge the selected message.
+    AcknowledgePost,
+    /// View who acknowledged the selected message.
+    ViewAcknowledgements,
     /// Open the reminder picker for the selected message.
     Remind,
     /// Mark the active channel or open thread unread starting from the selected message.
@@ -101,6 +105,16 @@ impl_chat_action_names!(
         (Copy, "copy", "Copy selected message text"),
         (Bookmark, "bookmark", "Save or unsave selected message"),
         (PinPost, "pin_post", "Pin or unpin selected message"),
+        (
+            AcknowledgePost,
+            "acknowledge_post",
+            "Acknowledge or unacknowledge selected message"
+        ),
+        (
+            ViewAcknowledgements,
+            "view_acknowledgements",
+            "View acknowledgements for selected message"
+        ),
         (Remind, "remind", "Set a reminder for the selected message"),
         (
             MarkUnread,

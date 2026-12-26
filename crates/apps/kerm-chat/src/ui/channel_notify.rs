@@ -64,11 +64,7 @@ pub(super) fn render(
         ("↵", save.as_str()),
         ("Esc", close.as_str()),
     ];
-    let mut regions = state.layout.get();
-    regions.overlay_modal = shell.outer;
-    regions.overlay_list = chunks[0];
-    regions.overlay_list_offset = 0;
-    state.layout.set(regions);
+    super::overlays::record_modal_list_regions(state, shell.outer, chunks[0]);
     render_modal_footer(frame, chunks[4], &footer, state);
 }
 

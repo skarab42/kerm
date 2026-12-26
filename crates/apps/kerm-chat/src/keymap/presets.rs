@@ -122,6 +122,8 @@ const MESSAGES_SHARED: &[(ChatMessagesAction, &[&str])] = &[
     (ChatMessagesAction::React, &["r"]),
     (ChatMessagesAction::Bookmark, &["b"]),
     (ChatMessagesAction::PinPost, &["P"]),
+    (ChatMessagesAction::AcknowledgePost, &["a"]),
+    (ChatMessagesAction::ViewAcknowledgements, &["A"]),
     (ChatMessagesAction::Remind, &["m"]),
     (ChatMessagesAction::MarkUnread, &["U"]),
     (ChatMessagesAction::CopyPermalink, &["K"]),
@@ -198,6 +200,7 @@ pub(super) fn build_composer_defaults(preset: KeymapPreset) -> Keymap<ChatCompos
         (ChatComposerAction::EditLastPost, &["Ctrl+E"]),
         (ChatComposerAction::PasteAttachment, &["Ctrl+V"]),
         (ChatComposerAction::ScheduleMessage, &["Alt+s"]),
+        (ChatComposerAction::MessagePriority, &["Alt+m"]),
     ]);
     Keymap::from_defaults(&entries)
 }

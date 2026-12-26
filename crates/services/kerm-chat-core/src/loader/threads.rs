@@ -149,6 +149,7 @@ pub async fn send_thread_reply(
         message,
         root_id: Some(root_id),
         file_ids: Vec::new(),
+        metadata: None,
     };
     let post = api
         .create_post(subdomain, &request)

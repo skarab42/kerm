@@ -26,6 +26,12 @@ pub fn preserve_missing_metadata(existing: &mut Post, incoming: &mut Post) {
             if in_meta.files.is_empty() && !ex_meta.files.is_empty() {
                 in_meta.files = std::mem::take(&mut ex_meta.files);
             }
+            if in_meta.priority.is_none() && ex_meta.priority.is_some() {
+                in_meta.priority = ex_meta.priority.take();
+            }
+            if in_meta.acknowledgements.is_empty() && !ex_meta.acknowledgements.is_empty() {
+                in_meta.acknowledgements = std::mem::take(&mut ex_meta.acknowledgements);
+            }
         }
         _ => {}
     }

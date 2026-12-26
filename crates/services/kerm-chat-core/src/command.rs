@@ -150,6 +150,8 @@ pub enum SlashCommand {
     Drafts(Option<String>),
     /// `/schedule [when] [message]` — schedule a message for later delivery.
     Schedule(Option<String>),
+    /// `/priority [standard|important|urgent] [ack] [persistent]` — set composer message priority.
+    Priority(Option<String>),
     /// `/attach <path | clipboard>` (alias `/upload`) — queue a file or clipboard image.
     Attach(Option<String>),
     /// `/ws [name]` — open the workspace picker or switch to `name`.
@@ -253,6 +255,7 @@ fn parse_canonical_command(canonical: &str, args: &str) -> Option<SlashCommand> 
         "threads" => SlashCommand::Threads(opt_arg),
         "drafts" => SlashCommand::Drafts(opt_arg),
         "schedule" => SlashCommand::Schedule(opt_arg),
+        "priority" => SlashCommand::Priority(opt_arg),
         "attach" => SlashCommand::Attach(opt_arg),
         "ws" => SlashCommand::Workspace(opt_arg),
         "notify" => SlashCommand::Notify(opt_arg),
@@ -717,5 +720,21 @@ mod tests {
         );
         assert!(super::is_persistable_command("/info"));
         assert!(super::is_persistable_command("/members"));
+    }
+
+    #[test]
+    fn parses_priority_command_and_marks_it_persistable() {
+        assert_eq!(
+            parse_input("/priority"),
+            ParsedInput::Command(SlashCommand::Priority(None))
+        );
+        assert_eq!(
+            parse_input("  /PRIORITY urgent ack persistent  "),
+            ParsedInput::Command(SlashCommand::Priority(Some(
+                "urgent ack persistent".to_owned()
+            )))
+        );
+        assert!(super::is_persistable_command("/priority"));
+        assert!(super::is_persistable_command("/priority urgent ack"));
     }
 }

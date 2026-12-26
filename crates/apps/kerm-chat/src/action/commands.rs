@@ -1,25 +1,37 @@
 //! Local IRC slash-command execution and workspace/channel command handlers.
 
+use kerm_chat_core::{
+    channel_info::ChannelInfoTab,
+    channel_lifecycle::{BrowseChannelFilter, ChannelEditField as EditField},
+};
 use rust_i18n::t;
 
 use super::{
     Effect, SessionEffect,
     attach::cmd_attach,
+    browse_channels::{open_browse_channels, open_browse_channels_with},
     category_crud::{cmd_category_create, cmd_category_delete, cmd_category_rename},
     category_manage::{cmd_category_move, cmd_fav},
     category_ops::{cmd_category_read, cmd_category_sort, cmd_unreads},
+    channel_info::open_channel_info_modal,
     channel_manage::{cmd_archive, cmd_channel, cmd_edit_channel_field, cmd_privacy},
     composer_submit::{ComposerTarget, send_chat_message},
     dm::cmd_msg,
     dm_visibility::cmd_close,
     drafts::sync_thread_draft,
+    drafts_view::cmd_drafts,
     keymap_cmd::cmd_keymap,
     meet::cmd_meet,
     mute::cmd_mute,
     notify::cmd_notify,
     post_actions::toggle_pin_selected_post,
+    priority::cmd_priority,
+    reminders_modal::open_reminders_modal,
+    schedule_modal::cmd_schedule,
     search::{open_mentions_modal, open_saved_modal, open_search_modal},
     status_cmd::{cmd_mouse, cmd_status, cmd_theme},
+    threads_view::cmd_threads,
+    update::cmd_update,
     workspace::{open_channel_by_id, switch_to_workspace},
 };
 use crate::{
@@ -45,96 +57,76 @@ fn execute_domain_command(
     target: ComposerTarget,
     cmd: DomainSlashCommand,
 ) -> Vec<Effect> {
+    use DomainSlashCommand as Cmd;
     match cmd {
-        DomainSlashCommand::Join(arg) => cmd_join(state, target, arg),
-        DomainSlashCommand::Browse => super::browse_channels::open_browse_channels(state),
-        DomainSlashCommand::Channel(cmd) => cmd_channel(state, target, cmd),
-        DomainSlashCommand::Info => super::channel_info::open_channel_info_modal(
-            state,
-            target.channel_id(state),
-            kerm_chat_core::channel_info::ChannelInfoTab::Info,
-        ),
-        DomainSlashCommand::Members => super::channel_info::open_channel_info_modal(
-            state,
-            target.channel_id(state),
-            kerm_chat_core::channel_info::ChannelInfoTab::Members,
-        ),
-        DomainSlashCommand::Rename(arg) => cmd_edit_channel_field(
-            state,
-            target,
-            kerm_chat_core::channel_lifecycle::ChannelEditField::DisplayName,
-            arg,
-        ),
-        DomainSlashCommand::Header(arg) => cmd_edit_channel_field(
-            state,
-            target,
-            kerm_chat_core::channel_lifecycle::ChannelEditField::Header,
-            arg,
-        ),
-        DomainSlashCommand::Purpose(arg) => cmd_edit_channel_field(
-            state,
-            target,
-            kerm_chat_core::channel_lifecycle::ChannelEditField::Purpose,
-            arg,
-        ),
-        DomainSlashCommand::Archive => cmd_archive(state, target),
-        DomainSlashCommand::Unarchive(query) => super::browse_channels::open_browse_channels_with(
-            state,
-            kerm_chat_core::channel_lifecycle::BrowseChannelFilter::Archived,
-            query,
-        ),
-        DomainSlashCommand::Privacy => cmd_privacy(state, target),
-        DomainSlashCommand::Msg { target: who, text } => cmd_msg(state, who.as_deref(), text),
-        DomainSlashCommand::Close => cmd_close(state, target),
-        DomainSlashCommand::Meet(arg) => cmd_meet(state, target, arg.as_deref()),
-        DomainSlashCommand::Me(arg) => cmd_me(state, target, arg),
-        DomainSlashCommand::Mute(arg) => cmd_mute(state, target, arg, true),
-        DomainSlashCommand::Unmute(arg) => cmd_mute(state, target, arg, false),
-        DomainSlashCommand::Favorite(arg) => cmd_fav(state, target, arg),
-        DomainSlashCommand::Category(cmd) => cmd_category(state, &cmd),
-        DomainSlashCommand::Unreads(arg) => cmd_unreads(state, arg),
-        other => execute_secondary_domain_command(state, target, other),
+        Cmd::Join(arg) => cmd_join(state, target, arg),
+        Cmd::Browse => open_browse_channels(state),
+        Cmd::Channel(c) => cmd_channel(state, target, c),
+        Cmd::Info => cmd_channel_info(state, target, ChannelInfoTab::Info),
+        Cmd::Members => cmd_channel_info(state, target, ChannelInfoTab::Members),
+        Cmd::Rename(arg) => cmd_edit_channel_field(state, target, EditField::DisplayName, arg),
+        Cmd::Header(arg) => cmd_edit_channel_field(state, target, EditField::Header, arg),
+        Cmd::Purpose(arg) => cmd_edit_channel_field(state, target, EditField::Purpose, arg),
+        Cmd::Archive => cmd_archive(state, target),
+        Cmd::Unarchive(q) => open_browse_channels_with(state, BrowseChannelFilter::Archived, q),
+        Cmd::Privacy => cmd_privacy(state, target),
+        Cmd::Msg { target: who, text } => cmd_msg(state, who.as_deref(), text),
+        Cmd::Close => cmd_close(state, target),
+        Cmd::Meet(arg) => cmd_meet(state, target, arg.as_deref()),
+        Cmd::Me(arg) => cmd_me(state, target, arg),
+        Cmd::Mute(arg) => cmd_mute(state, target, arg, true),
+        Cmd::Unmute(arg) => cmd_mute(state, target, arg, false),
+        Cmd::Favorite(arg) => cmd_fav(state, target, arg),
+        Cmd::Category(c) => cmd_category(state, &c),
+        Cmd::Unreads(arg) => cmd_unreads(state, arg),
+        Cmd::Search(arg) => open_search_modal(state, arg),
+        Cmd::Mentions => open_mentions_modal(state),
+        Cmd::Saved => open_saved_modal(state),
+        Cmd::Pin => cmd_pin(state, target),
+        Cmd::Pins => cmd_pins(state, target),
+        Cmd::Reminders => open_reminders_modal(state),
+        Cmd::Threads(arg) => cmd_threads(state, arg.as_deref()),
+        Cmd::Drafts(arg) => cmd_drafts(state, arg.as_deref()),
+        Cmd::Schedule(arg) => cmd_schedule(state, target, arg.as_deref()),
+        Cmd::Priority(arg) => cmd_priority(state, target, arg.as_deref()),
+        Cmd::Attach(arg) => cmd_attach(state, target, arg),
+        Cmd::Workspace(arg) => cmd_workspace(state, arg),
+        Cmd::Notify(arg) => cmd_notify(state, arg.as_deref()),
+        Cmd::Update(arg) => cmd_update(state, arg.as_deref()),
+        Cmd::Status(arg) => cmd_status(state, arg.as_deref()),
+        Cmd::Clear => cmd_clear(state),
+        Cmd::Help => cmd_help(state),
+        Cmd::Logout => cmd_logout(state),
+        Cmd::Quit => cmd_quit(state),
     }
 }
 
-fn execute_secondary_domain_command(
+fn cmd_channel_info(
     state: &mut AppState,
     target: ComposerTarget,
-    cmd: DomainSlashCommand,
+    tab: ChannelInfoTab,
 ) -> Vec<Effect> {
-    match cmd {
-        DomainSlashCommand::Search(arg) => open_search_modal(state, arg),
-        DomainSlashCommand::Mentions => open_mentions_modal(state),
-        DomainSlashCommand::Saved => open_saved_modal(state),
-        DomainSlashCommand::Pin => {
-            toggle_pin_selected_post(state, matches!(target, ComposerTarget::Thread { .. }), true)
-        }
-        DomainSlashCommand::Pins => cmd_pins(state, target),
-        DomainSlashCommand::Reminders => super::reminders_modal::open_reminders_modal(state),
-        DomainSlashCommand::Threads(arg) => super::threads_view::cmd_threads(state, arg.as_deref()),
-        DomainSlashCommand::Drafts(arg) => super::drafts_view::cmd_drafts(state, arg.as_deref()),
-        DomainSlashCommand::Schedule(arg) => {
-            super::schedule_modal::cmd_schedule(state, target, arg.as_deref())
-        }
-        DomainSlashCommand::Attach(arg) => cmd_attach(state, target, arg),
-        DomainSlashCommand::Workspace(arg) => cmd_workspace(state, arg),
-        DomainSlashCommand::Notify(arg) => cmd_notify(state, arg.as_deref()),
-        DomainSlashCommand::Update(arg) => super::update::cmd_update(state, arg.as_deref()),
-        DomainSlashCommand::Status(arg) => cmd_status(state, arg.as_deref()),
-        DomainSlashCommand::Clear => cmd_clear(state),
-        DomainSlashCommand::Help => {
-            state.open_overlay(Overlay::Help);
-            Vec::new()
-        }
-        DomainSlashCommand::Logout => vec![Effect::Session(SessionEffect::Logout {
-            generation: state.workspace_generation,
-        })],
-        DomainSlashCommand::Quit => {
-            state.should_quit = true;
-            sync_thread_draft(state)
-        }
-        _ => Vec::new(),
-    }
+    open_channel_info_modal(state, target.channel_id(state), tab)
+}
+
+fn cmd_pin(state: &mut AppState, target: ComposerTarget) -> Vec<Effect> {
+    toggle_pin_selected_post(state, matches!(target, ComposerTarget::Thread { .. }), true)
+}
+
+fn cmd_help(state: &mut AppState) -> Vec<Effect> {
+    state.open_overlay(Overlay::Help);
+    Vec::new()
+}
+
+fn cmd_logout(state: &AppState) -> Vec<Effect> {
+    vec![Effect::Session(SessionEffect::Logout {
+        generation: state.workspace_generation,
+    })]
+}
+
+fn cmd_quit(state: &mut AppState) -> Vec<Effect> {
+    state.should_quit = true;
+    sync_thread_draft(state)
 }
 
 fn cmd_category(

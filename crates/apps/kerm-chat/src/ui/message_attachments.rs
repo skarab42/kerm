@@ -128,6 +128,65 @@ fn append_embeds(
     }
 }
 
+/// Appends the acknowledgement status/action footer row when `post` requests acknowledgements or
+/// already carries acknowledgements.
+pub(super) fn append_acknowledgements(
+    lines: &mut RenderedLines,
+    post: &Post,
+    bar_glyph: &'static str,
+    bar_color: Color,
+    state: &AppState,
+) {
+    let acks = post.acknowledgements();
+    if !post.requests_acknowledgement() && acks.is_empty() {
+        return;
+    }
+    let me_id = state.me.as_ref().map(|m| m.id);
+    let is_author = me_id == Some(post.user_id);
+    let acked_by_me = me_id.is_some_and(|id| acks.iter().any(|a| a.user_id == id));
+    let (label, style) = acknowledgement_label_and_style(
+        acks.len(),
+        (is_author, acked_by_me, post.requests_acknowledgement()),
+        &state.theme,
+    );
+
+    lines.push(Line::from(vec![
+        Span::styled(bar_glyph, Style::default().fg(bar_color)),
+        Span::styled(label, style),
+    ]));
+}
+
+fn acknowledgement_label_and_style(
+    count: usize,
+    (is_author, acked_by_me, requested_ack): (bool, bool, bool),
+    theme: &kerm_tui::Theme,
+) -> (String, Style) {
+    match (is_author, acked_by_me, requested_ack, count) {
+        (true, _, _, 0) => (
+            t!("messages.ack_waiting").into_owned(),
+            Style::default().fg(theme.text_muted),
+        ),
+        (true, _, _, n) | (false, false, false, n) => (
+            t!("messages.ack_count", count = n).into_owned(),
+            Style::default().fg(theme.status_online),
+        ),
+        (false, true, _, n) => (
+            t!("messages.ack_acknowledged_count", count = n).into_owned(),
+            Style::default()
+                .fg(theme.status_online)
+                .add_modifier(Modifier::BOLD),
+        ),
+        (false, false, true, 0) => (
+            t!("messages.ack_prompt").into_owned(),
+            Style::default().fg(theme.accent),
+        ),
+        (false, false, true, n) => (
+            t!("messages.ack_prompt_count", count = n).into_owned(),
+            Style::default().fg(theme.accent),
+        ),
+    }
+}
+
 /// Appends grouped emoji reaction pills for `post`.
 pub(super) fn append_reactions(
     lines: &mut RenderedLines,

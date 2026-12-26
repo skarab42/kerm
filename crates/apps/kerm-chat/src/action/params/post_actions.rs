@@ -1,6 +1,7 @@
 //! Parameter and payload types for post actions (copy kinds and mark-post-unread).
 
-use kerm_chat_api::Subdomain;
+use kerm_chat_api::{Subdomain, models::post::PostPriority};
+use kerm_chat_core::drafts::DraftClearPolicy;
 use uuid::Uuid;
 
 /// Distinguishes clipboard copy targets so the runtime emits a specific localized confirmation.
@@ -78,4 +79,44 @@ pub(crate) struct LoadPinnedPostsParams {
     pub(crate) subdomain: Subdomain,
     /// Target channel ID.
     pub(crate) channel_id: Uuid,
+}
+
+/// Parameters for acknowledging or unacknowledging a post.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SetPostAcknowledgementParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Request fencing ID.
+    pub(crate) request_id: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Authenticated user ID.
+    pub(crate) user_id: Uuid,
+    /// Target post ID.
+    pub(crate) post_id: Uuid,
+    /// Desired acknowledgement state (`true` = acknowledge, `false` = unacknowledge).
+    pub(crate) acknowledged: bool,
+}
+
+/// Bundled TEA effect parameters for uploading attachments and creating a post.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SendAttachmentsParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Optional authenticated sender user ID.
+    pub(crate) sender_user_id: Option<Uuid>,
+    /// Target channel ID.
+    pub(crate) channel_id: Uuid,
+    /// Optional root post ID for thread replies.
+    pub(crate) root_post_id: Option<Uuid>,
+    /// Message text body.
+    pub(crate) message: String,
+    /// Pending attachments to upload before creating the post.
+    pub(crate) attachments: Vec<kerm_chat_core::attachments::PendingAttachment>,
+    /// Optional message priority and acknowledgement/persistent-notification flags.
+    pub(crate) priority: Option<PostPriority>,
+    /// Draft-clear policy captured at submission time.
+    pub(crate) draft_policy: DraftClearPolicy,
 }

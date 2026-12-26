@@ -16,6 +16,7 @@ use kerm_chat_core::{
     notify::{
         IncomingPostNotifyContext, NotifyChannelArg, parse_notify_channel_arg,
         resolve_thread_follow_state, should_notify_incoming_post,
+        should_notify_persistent_notification,
     },
 };
 use kerm_tui::{NotifySettingsOutcome, sanitize_terminal_text};
@@ -70,6 +71,36 @@ pub(crate) fn maybe_notify_incoming_post(
     post: &Post,
     now: Instant,
 ) -> Option<Effect> {
+    let mut last_notify_at = std::mem::take(&mut state.last_notify_at);
+    let should_notify = build_incoming_post_notify_context(state, post)
+        .is_some_and(|ctx| should_notify_incoming_post(&ctx, post, &mut last_notify_at, now));
+    state.last_notify_at = last_notify_at;
+    if !should_notify {
+        return None;
+    }
+    let title = format_notification_title(state, post.channel_id);
+    Some(build_post_notification_effect(state, post, title))
+}
+
+/// Evaluates whether a `persistent_notification_triggered` event should trigger an urgent
+/// notification/bell (bypassing mentions-only mode, channel mute, and cooldown).
+pub(crate) fn maybe_notify_persistent_notification(
+    state: &AppState,
+    post: &Post,
+) -> Option<Effect> {
+    let ctx = build_incoming_post_notify_context(state, post)?;
+    if !should_notify_persistent_notification(&ctx, post) {
+        return None;
+    }
+    let base_title = format_notification_title(state, post.channel_id);
+    let title = t!("notify.urgent_title", title = base_title.as_str()).into_owned();
+    Some(build_post_notification_effect(state, post, title))
+}
+
+fn build_incoming_post_notify_context<'a>(
+    state: &'a AppState,
+    post: &Post,
+) -> Option<IncomingPostNotifyContext<'a>> {
     let me = state.me.as_ref()?;
     let channel_kind = state
         .channels
@@ -90,7 +121,7 @@ pub(crate) fn maybe_notify_incoming_post(
         channel_notify.channel_auto_follow_threads,
         locally_authored_root,
     );
-    let ctx = IncomingPostNotifyContext {
+    Some(IncomingPostNotifyContext {
         config: state.notifications,
         client_focused: state.terminal_focused,
         viewed_channel_id,
@@ -102,19 +133,18 @@ pub(crate) fn maybe_notify_incoming_post(
         channel_muted: is_channel_muted(state, post.channel_id),
         channel_notify,
         thread_follow,
-    };
-    if !should_notify_incoming_post(&ctx, post, &mut state.last_notify_at, now) {
-        return None;
-    }
+    })
+}
+
+fn build_post_notification_effect(state: &AppState, post: &Post, title: String) -> Effect {
     let cfg = state.notifications;
-    let title = format_notification_title(state, post.channel_id);
     let body = format_notification_body(state, post, cfg.preview);
-    Some(Effect::Session(SessionEffect::Notify {
+    Effect::Session(SessionEffect::Notify {
         title,
         body,
         desktop: cfg.desktop,
         bell: cfg.bell,
-    }))
+    })
 }
 
 /// Executes `/notify [off|mentions|all|test|channel [target]]`.

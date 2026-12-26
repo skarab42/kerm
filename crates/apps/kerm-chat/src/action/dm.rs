@@ -333,6 +333,7 @@ fn open_existing_dm(
             subdomain,
             channel_id: dm_id,
             message,
+            priority: None,
             draft_policy: DraftClearPolicy::Keep,
         }));
     }

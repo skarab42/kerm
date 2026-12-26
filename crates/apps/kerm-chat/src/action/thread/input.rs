@@ -7,6 +7,7 @@ use super::maybe_prefetch_older_thread_posts;
 use crate::{
     action::{
         Effect,
+        ack::{acknowledge_selected_post, view_acknowledgements_selected_post},
         channel_preview::{guard_preview_mutation, is_preview_blocked_message_action},
         drafts::close_thread_with_draft_sync,
         focus::focus_pane,
@@ -131,23 +132,24 @@ fn handle_thread_post_action(state: &mut AppState, action: ChatMessagesAction) -
         ChatMessagesAction::MarkUnread => mark_selected_post_unread(state, true),
         ChatMessagesAction::Bookmark => toggle_bookmark_selected_post(state, true),
         ChatMessagesAction::PinPost => toggle_pin_selected_post(state, true, false),
+        ChatMessagesAction::AcknowledgePost => acknowledge_selected_post(state, true),
+        ChatMessagesAction::ViewAcknowledgements => {
+            view_acknowledgements_selected_post(state, true)
+        }
         ChatMessagesAction::PreviewMedia => preview_selected_media(state, true),
         ChatMessagesAction::OpenMedia => open_selected_media(state, true),
         ChatMessagesAction::SaveMedia => save_selected_media(state, true),
-        ChatMessagesAction::ToggleTranscript => {
-            toggle_selected_transcript(state, true);
-            Vec::new()
-        }
-        ChatMessagesAction::Delete => {
-            open_delete_confirm_for_selected_post(state, true);
-            Vec::new()
-        }
-        ChatMessagesAction::React => {
-            open_reaction_picker_for_selected_post(state, true);
-            Vec::new()
-        }
-        ChatMessagesAction::Remind => {
-            open_remind_picker_for_selected_post(state, true);
+        ChatMessagesAction::ToggleTranscript
+        | ChatMessagesAction::Delete
+        | ChatMessagesAction::React
+        | ChatMessagesAction::Remind => {
+            match action {
+                ChatMessagesAction::ToggleTranscript => toggle_selected_transcript(state, true),
+                ChatMessagesAction::Delete => open_delete_confirm_for_selected_post(state, true),
+                ChatMessagesAction::React => open_reaction_picker_for_selected_post(state, true),
+                ChatMessagesAction::Remind => open_remind_picker_for_selected_post(state, true),
+                _ => {}
+            }
             Vec::new()
         }
         _ => Vec::new(),

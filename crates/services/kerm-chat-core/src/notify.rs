@@ -114,6 +114,15 @@ pub fn total_unread_badge_count(
     channel_unreads.saturating_add(thread_unreads)
 }
 
+fn passes_global_notify_guards(ctx: &IncomingPostNotifyContext<'_>, post: &Post) -> bool {
+    ctx.config.mode != NotifyMode::Off
+        && (ctx.config.desktop || ctx.config.bell)
+        && post.user_id != ctx.me_id
+        && !post.is_system()
+        && !post.is_ephemeral()
+        && !is_suppressed_presence(ctx.me_status)
+}
+
 /// Evaluates whether an incoming realtime post should trigger a notification, applying the
 /// per-channel [`CHANNEL_NOTIFY_COOLDOWN`] and recording `now` when allowed.
 #[must_use]
@@ -123,13 +132,8 @@ pub fn should_notify_incoming_post<S: BuildHasher>(
     last_notify_at: &mut HashMap<Uuid, Instant, S>,
     now: Instant,
 ) -> bool {
-    if ctx.config.mode == NotifyMode::Off
-        || (!ctx.config.desktop && !ctx.config.bell)
+    if !passes_global_notify_guards(ctx, post)
         || is_post_in_viewed_target(ctx, post)
-        || post.user_id == ctx.me_id
-        || post.is_system()
-        || post.is_ephemeral()
-        || is_suppressed_presence(ctx.me_status)
         || ctx.channel_muted
     {
         return false;
@@ -145,6 +149,18 @@ pub fn should_notify_incoming_post<S: BuildHasher>(
     }
     last_notify_at.insert(post.channel_id, now);
     true
+}
+
+/// Evaluates whether a `persistent_notification_triggered` event should notify the user.
+///
+/// Intentionally bypasses `NotifyMode::Mentions`, `channel_muted`, `channel_notify`, and
+/// [`CHANNEL_NOTIFY_COOLDOWN`].
+#[must_use]
+pub fn should_notify_persistent_notification(
+    ctx: &IncomingPostNotifyContext<'_>,
+    post: &Post,
+) -> bool {
+    passes_global_notify_guards(ctx, post) && !is_post_in_viewed_target(ctx, post)
 }
 
 fn is_post_in_viewed_target(ctx: &IncomingPostNotifyContext<'_>, post: &Post) -> bool {
@@ -866,5 +882,79 @@ mod tests {
             &missing_req
         ));
         assert!(!members.contains_key(&ch_missing));
+    }
+
+    #[test]
+    fn persistent_notification_bypasses_mute_mentions_and_channel_props() {
+        use kerm_chat_api::{ChannelNotifyLevel, ChannelNotifyProps};
+
+        let (me_id, bob_id, ch_id) = (
+            Uuid::from_u128(801),
+            Uuid::from_u128(802),
+            Uuid::from_u128(803),
+        );
+        let plain = sample_post(ch_id, bob_id, "urgent outage without mention");
+        let muted_mentions = IncomingPostNotifyContext {
+            channel_muted: true,
+            channel_notify: ChannelNotifyProps {
+                desktop: ChannelNotifyLevel::None,
+                ..ChannelNotifyProps::default()
+            },
+            ..base_notify_ctx(me_id)
+        };
+        assert!(super::should_notify_persistent_notification(
+            &muted_mentions,
+            &plain
+        ));
+    }
+
+    #[test]
+    fn persistent_notification_respects_global_guards() {
+        let (me_id, bob_id, ch_id) = (
+            Uuid::from_u128(801),
+            Uuid::from_u128(802),
+            Uuid::from_u128(803),
+        );
+        let base = base_notify_ctx(me_id);
+        let plain = sample_post(ch_id, bob_id, "urgent outage");
+
+        let mode_off = IncomingPostNotifyContext {
+            config: NotificationConfig {
+                mode: NotifyMode::Off,
+                ..base.config
+            },
+            ..base
+        };
+        let no_sink = IncomingPostNotifyContext {
+            config: NotificationConfig {
+                desktop: false,
+                bell: false,
+                ..base.config
+            },
+            ..base
+        };
+        let viewed = IncomingPostNotifyContext {
+            client_focused: true,
+            viewed_channel_id: Some(ch_id),
+            ..base
+        };
+        let dnd = IncomingPostNotifyContext {
+            me_status: Some(&PresenceState::Dnd),
+            ..base
+        };
+        for ctx in [mode_off, no_sink, viewed, dnd] {
+            assert!(!super::should_notify_persistent_notification(&ctx, &plain));
+        }
+
+        assert!(!super::should_notify_persistent_notification(
+            &base,
+            &sample_post(ch_id, me_id, "own urgent")
+        ));
+        let mut sys = sample_post(ch_id, bob_id, "sys");
+        sys.kind = Some("system_join_channel".to_owned());
+        assert!(!super::should_notify_persistent_notification(&base, &sys));
+        let mut eph = sample_post(ch_id, bob_id, "eph");
+        eph.kind = Some(kerm_chat_api::models::post::EPHEMERAL_POST_TYPE.to_owned());
+        assert!(!super::should_notify_persistent_notification(&base, &eph));
     }
 }

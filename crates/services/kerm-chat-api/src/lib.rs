@@ -27,6 +27,7 @@ pub use models::{
     conference::{Conference, ConferenceJoin},
     config::ClientConfig,
     draft::{Draft, UpsertDraftRequest},
+    post::{CreatePostMetadata, PostAcknowledgement, PostPriority, PostPriorityLevel},
     reminder::{CloudLimits, PostReminder, ReminderPreset, ReminderTarget, SetPostReminderRequest},
     scheduled::{
         CreateScheduledPostRequest, ScheduledPost, ScheduledPostsResponse,

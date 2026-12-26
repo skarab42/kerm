@@ -12,10 +12,12 @@ use ratatui::{
 use rust_i18n::t;
 
 use self::header::{AuthorHeader, build_author_header, pinned_badge_style};
-pub(super) use self::header::{build_bot_badge, build_system_badge, resolve_author};
+pub(super) use self::header::{
+    build_bot_badge, build_priority_badge, build_system_badge, resolve_author,
+};
 use super::{
     linked_markdown::{LinkedMarkdownOpts, RenderedLines, append_linked_markdown},
-    message_attachments::{append_attachments, append_reactions},
+    message_attachments::{append_acknowledgements, append_attachments, append_reactions},
 };
 use crate::{format::format_hhmm, state::AppState};
 
@@ -110,6 +112,7 @@ pub(super) fn append_post_lines(
             author_style,
             author_kind: author.kind,
             time_str: &time_str,
+            priority: post.priority_level(),
             is_edited,
             is_pinned: post.is_pinned,
             is_ephemeral,
@@ -207,6 +210,7 @@ fn append_post_footer(
 ) {
     let (show_reply_badge, transcript_expanded, layout) = footer_opts;
     append_attachments(lines, post, gutter, (layout, transcript_expanded), state);
+    append_acknowledgements(lines, post, gutter.glyph, gutter.color, state);
     append_reactions(lines, post, gutter.glyph, gutter.color, state);
     if show_reply_badge {
         append_reply_badge(lines, post, gutter.glyph, gutter.color, state);

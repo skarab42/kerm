@@ -1,5 +1,6 @@
 //! TEA application state container and core helpers for `kerm-chat`.
 
+mod ack;
 mod appearance;
 mod broadcast_confirm;
 mod browse_channels;
@@ -23,6 +24,7 @@ mod pinned_modal;
 mod post_items_picker;
 mod post_nav;
 mod posts;
+mod priority_picker;
 mod reactions;
 mod remind_picker;
 mod reminders_modal;
@@ -49,12 +51,14 @@ use kerm_chat_api::models::{
     channel::{Channel, ChannelCategory, ChannelMember},
     conference::Conference,
     emoji::CustomEmoji,
+    post::PostAcknowledgement,
     server::Server,
     user::{CurrentUser, CustomStatus, PresenceState, User},
 };
 use kerm_chat_core::{
     attachments::PendingAttachment, command::ServerCommand, config::NotificationConfig,
-    sidebar::HiddenConversations, sync::InFlightTracker, typing::TypingTracker,
+    messages::ComposerPriority, sidebar::HiddenConversations, sync::InFlightTracker,
+    typing::TypingTracker,
 };
 use kerm_chat_rt::ConnectionState;
 use kerm_core::{AuthBackend, UpdateCheckFrequency};
@@ -89,13 +93,14 @@ pub(crate) use self::{
         cycle_onboarding_save_mode,
     },
     overlays::{
-        DeleteConfirmState, KeymapPickerState, MarkAllReadConfirmState, MediaPreviewContent,
-        MediaPreviewState, NotifySettingsState, Overlay, PreviewSource, QuickSwitcherState,
-        ReactionPickerState, SearchModalState, SearchTab, StatusPickerState, ThemePickerState,
-        WorkspacePickerState, clamp_list_index,
+        AckDetailsModalState, DeleteConfirmState, KeymapPickerState, MarkAllReadConfirmState,
+        MediaPreviewContent, MediaPreviewState, NotifySettingsState, Overlay, PreviewSource,
+        QuickSwitcherState, ReactionPickerState, SearchModalState, SearchTab, StatusPickerState,
+        ThemePickerState, WorkspacePickerState, clamp_list_index,
     },
     pinned_modal::PinnedModalState,
     post_items_picker::{PostItemAction, PostItemsPickerState, PostPickerItem},
+    priority_picker::PriorityPickerState,
     reactions::{ReactionCandidate, filtered_reactions_for_post},
     remind_picker::{RemindPickerFocus, RemindPickerState},
     reminders_modal::RemindersModalState,
@@ -175,6 +180,7 @@ pub(crate) struct AppState {
     pub(crate) flagged_post_ids: HashSet<Uuid>,
     pub(crate) bookmark_requests: InFlightTracker<Uuid, bool>,
     pub(crate) pin_requests: InFlightTracker<Uuid, bool>,
+    pub(crate) ack_requests: InFlightTracker<Uuid, Option<PostAcknowledgement>>,
     pub(crate) custom_emojis: Vec<CustomEmoji>,
     pub(crate) active_conferences: Vec<Conference>,
     pub(crate) server_commands: Vec<ServerCommand>,
@@ -210,6 +216,7 @@ pub(crate) struct AppState {
     pub(crate) has_limitation: bool,
     pub(crate) layout: Cell<LayoutRegions>,
     pub(crate) composer: TextArea<'static>,
+    pub(crate) composer_priority: ComposerPriority,
     pub(crate) pending_attachments: Vec<PendingAttachment>,
     pub(crate) editing_post: Option<EditingPost>,
     pub(crate) editing_scheduled: Option<ScheduledPostEntry>,

@@ -51,14 +51,9 @@ impl ChatClient {
     /// # Errors
     ///
     /// Returns [`ApiError`] on transport or HTTP status failure.
-    pub async fn delete_reminder(
-        &self,
-        subdomain: &Subdomain,
-        reminder_id: Uuid,
-    ) -> Result<(), ApiError> {
-        let path = format!("/api/v4/users/me/reminders/{reminder_id}");
-        let url = self.resolver.workspace_url(subdomain, &path)?;
-        self.send_bytes(self.http.delete(url)).await.map(|_| ())
+    pub async fn delete_reminder(&self, sub: &Subdomain, id: Uuid) -> Result<(), ApiError> {
+        self.delete_discard(sub, &format!("/api/v4/users/me/reminders/{id}"))
+            .await
     }
 
     /// Fetches workspace plan feature limits (`GET /api/v4/cloud/limits`).

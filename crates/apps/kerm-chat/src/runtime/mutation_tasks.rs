@@ -9,7 +9,8 @@ use kerm_chat_api::{
 };
 use kerm_chat_core::loader::{
     LoadError, add_reaction, classify_api_error, clear_my_custom_status, delete_post, edit_post,
-    remove_reaction, set_my_custom_status, update_channel_notify_props, update_my_status,
+    mark_post_unread, remove_reaction, set_my_custom_status, update_channel_notify_props,
+    update_my_status,
 };
 use kerm_tui::sanitize_terminal_text;
 use uuid::Uuid;
@@ -17,7 +18,9 @@ use uuid::Uuid;
 use super::{RuntimeContext, load_error_to_action_with, unauthorized_action};
 use crate::action::{
     Action, PostAction, WorkspaceAction,
-    params::{ChannelNotifyPropsParams, ExecuteCommandParams, ReactionParams},
+    params::{
+        ChannelNotifyPropsParams, ExecuteCommandParams, MarkPostUnreadParams, ReactionParams,
+    },
 };
 
 pub(super) fn spawn_update_status(
@@ -207,6 +210,38 @@ pub(super) fn dispatch_status_effect(ctx: &RuntimeContext, effect: crate::action
             subdomain,
         } => spawn_clear_custom_status(ctx, generation, subdomain),
     }
+}
+
+pub(super) fn spawn_mark_post_unread(ctx: &RuntimeContext, params: MarkPostUnreadParams) {
+    let MarkPostUnreadParams {
+        generation,
+        subdomain,
+        team_id,
+        channel_id,
+        user_id,
+        post_id,
+        prev_unread_divider_at,
+    } = params;
+    let ok_action = Action::Post(PostAction::MarkedUnread {
+        generation,
+        subdomain: subdomain.clone(),
+        team_id,
+    });
+    ctx.spawn_api_result_or(
+        move |api| async move { mark_post_unread(&api, &subdomain, user_id, post_id).await },
+        move |()| ok_action,
+        move |err, env| {
+            if let Some(auth) = unauthorized_action(&err, env, generation) {
+                return auth;
+            }
+            Action::Post(PostAction::MarkUnreadFailed {
+                generation,
+                channel_id,
+                prev_unread_divider_at,
+                message: crate::i18n::format_load_error(&err),
+            })
+        },
+    );
 }
 
 pub(super) fn spawn_execute_command(ctx: &RuntimeContext, params: ExecuteCommandParams) {
