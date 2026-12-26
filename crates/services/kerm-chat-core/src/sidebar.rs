@@ -2,6 +2,7 @@
 
 pub mod context;
 pub mod manage;
+pub mod move_mode;
 pub mod mute;
 pub mod pagination;
 pub mod resolve;
@@ -35,10 +36,12 @@ pub use self::{
         apply_confirmed_category_delete, apply_confirmed_category_order,
         apply_optimistic_categories_update, apply_optimistic_category_rename,
         apply_optimistic_category_sort, build_show_unread_section_pref, category_quota_reached,
-        eligible_move_targets, is_channel_favorited, parse_show_unread_section_pref,
-        plan_favorite_toggle, plan_move_channel, plan_reorder_category, resolve_move_target,
+        default_category_kind, eligible_move_targets, is_channel_favorited,
+        is_compatible_move_target, parse_show_unread_section_pref, plan_favorite_toggle,
+        plan_move_channel, plan_reorder_category, resolve_move_target,
         unread_channel_ids_in_section, validate_category_name,
     },
+    move_mode::{SidebarMoveCommit, SidebarMoveSession, SidebarMoveTarget},
     mute::{
         MuteLookup, ResolvedMuteTarget, blocking_muted_category, resolve_mute_target,
         selected_sidebar_mute_target,
