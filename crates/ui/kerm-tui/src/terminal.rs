@@ -201,12 +201,12 @@ impl TerminalSession {
             return Ok(());
         }
         enable_raw_mode()?;
+        self.suspended = false;
         let mut out = stdout();
         execute!(out, EnterAlternateScreen, Hide)?;
         out.flush()?;
         enable_terminal_modes(self.options);
         self.terminal.clear()?;
-        self.suspended = false;
         Ok(())
     }
 

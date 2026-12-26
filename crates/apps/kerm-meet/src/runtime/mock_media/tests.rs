@@ -314,6 +314,7 @@ async fn stop_voice_effect_tears_down_mock_media_task() -> Result<(), Box<dyn st
         endpoints: EndpointOverrides::default(),
         mock_video_dir: None,
         notify_caps: kerm_tui::NotifyCapabilities::detect_from_env(|_| None),
+        progress: kerm_tui::ProgressTracker::disabled(),
         tx,
         session_generation: 1,
         voice_generation: 13,

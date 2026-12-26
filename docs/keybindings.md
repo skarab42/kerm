@@ -69,7 +69,7 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 
 ### Key Notation Guide
 
-- **Modifiers:** `Ctrl+K`, `Shift+Enter`, `Alt+Up`, `Ctrl+Shift+C` (`Ctrl+<UPPER>` ASCII letters are normalized so `"Ctrl+C"` matches standard terminal events; `BackTab` is normalized to `Shift+Tab`). On macOS, configure your terminal to send `Option` as `Meta`/`Esc+` for `Alt+*` shortcuts (or rebind them in a custom keymap).
+- **Modifiers:** `Ctrl+K`, `Shift+Enter`, `Alt+Up`, `Ctrl+Shift+C` (`Ctrl+<UPPER>` ASCII letters are normalized so `"Ctrl+C"` matches standard terminal events; `BackTab` is normalized to `Shift+Tab`). `kerm` progressively enables the Kitty Keyboard Protocol (`DISAMBIGUATE_ESCAPE_CODES`) on supporting terminals so `Shift+Enter` and modified shortcuts work without extra terminal configuration, while keeping `Alt+Enter` and `Ctrl+J` fallbacks on legacy terminals. On macOS, configure your terminal to send `Option` as `Meta`/`Esc+` for `Alt+*` shortcuts (or rebind them in a custom keymap).
 - **Terminal & OS compatibility:** Some legacy terminals encode `Ctrl+/` as `Ctrl+_` (use `F1` or `?` in non-composer panes as built-in fallbacks), and some window managers or terminals intercept `Alt+Esc` (window cycling on Windows/KDE/GNOME) or `Ctrl+Shift+K` (terminal clear-scrollback). Any shortcut can be rebound via `/keymap new <name>`.
 - **Named keys:** `Enter`, `Esc`, `Tab`, `Shift+Tab`, `Space`, `Backspace`, `Delete`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp`, `PageDown`, `F1`–`F12`.
 - **Characters:** Single printable characters like `"j"`, `"G"`, `"/"`, `"?"`, `"{"`, `"}"`.

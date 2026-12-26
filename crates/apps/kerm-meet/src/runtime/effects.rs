@@ -248,13 +248,17 @@ fn dispatch_update_effect(ctx: &mut RuntimeContext, effect: Effect) {
             if ctx.fake_io {
                 return;
             }
+            let progress = ctx.progress.begin_indeterminate();
             let path = UiConfigStore::kerm_paths(&ctx.store).update_state_path();
             kerm_core::update::spawn_install_update(
                 ("kerm-meet", env!("CARGO_PKG_VERSION")),
                 path,
                 release,
                 ctx.tx.clone(),
-                Action::Update,
+                move |ev| {
+                    drop(progress);
+                    Action::Update(ev)
+                },
             );
         }
         _ => {}

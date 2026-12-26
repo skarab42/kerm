@@ -90,6 +90,7 @@ pub(super) fn test_runtime_context(
         user_config: UserConfig::default(),
         tui_prefs: kerm_tui::TuiPreferences::default(),
         notify_caps: kerm_tui::NotifyCapabilities::detect_from_env(|_| None),
+        progress: kerm_tui::ProgressTracker::disabled(),
         tx,
         realtime: None,
         channels_refresh: RefreshCoalescer::default(),
@@ -2126,5 +2127,116 @@ async fn start_realtime_session_skips_pusher_when_api_override_lacks_ws_url()
         ctx.realtime.is_none(),
         "realtime session must not dial production Pusher when --api-url is set without --ws-url"
     );
+    Ok(())
+}
+
+fn spawn_gated_http_server(
+    response: &'static str,
+) -> std::io::Result<(Url, tokio::sync::oneshot::Sender<()>)> {
+    let std_listener = StdTcpListener::bind("127.0.0.1:0")?;
+    std_listener.set_nonblocking(true)?;
+    let addr = std_listener.local_addr()?;
+    let listener = TcpListener::from_std(std_listener)?;
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        if let Ok(req) = Request::read(&listener).await {
+            drop(release_rx.await);
+            drop(req.write_raw_response(response.as_bytes()).await);
+        }
+    });
+    let url = Url::parse(&format!("http://{addr}")).map_err(std::io::Error::other)?;
+    Ok((url, release_tx))
+}
+
+fn sample_upload_params() -> Result<crate::action::SendAttachmentsParams, Box<dyn std::error::Error>>
+{
+    Ok(crate::action::SendAttachmentsParams {
+        generation: 1,
+        subdomain: Subdomain::parse("demo")?,
+        sender_user_id: None,
+        channel_id: Uuid::from_u128(10),
+        root_post_id: None,
+        message: "hello".to_owned(),
+        attachments: vec![kerm_chat_core::attachments::PendingAttachment {
+            filename: "clip.png".to_owned(),
+            source: kerm_chat_core::attachments::AttachmentSource::Bytes(vec![1, 2, 3]),
+            size: 3,
+        }],
+        priority: None,
+        draft_policy: crate::action::DraftClearPolicy::Keep,
+    })
+}
+
+fn sample_download_params() -> Result<DownloadAttachmentParams, Box<dyn std::error::Error>> {
+    Ok(DownloadAttachmentParams {
+        generation: 1,
+        subdomain: Subdomain::parse("demo")?,
+        file_id: "file-1".to_owned(),
+        filename: "report.pdf".to_owned(),
+        open_after: false,
+    })
+}
+
+fn sample_invalid_release() -> Box<kerm_core::update::ReleaseInfo> {
+    Box::new(kerm_core::update::ReleaseInfo {
+        version: "9.9.9".to_owned(),
+        tag_name: "v9.9.9".to_owned(),
+        html_url: "https://github.com/skarab42/kerm/releases/tag/v9.9.9".to_owned(),
+        body: String::new(),
+        asset_name: "kerm-chat.zip".to_owned(),
+        asset_url: "http://invalid.test/kerm-chat.zip".to_owned(),
+        checksum_url: "http://invalid.test/kerm-chat.zip.sha256".to_owned(),
+    })
+}
+
+#[tokio::test]
+async fn upload_and_download_progress_tracks_overlapping_transfers()
+-> Result<(), Box<dyn std::error::Error>> {
+    let err_resp =
+        "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    let (upload_url, release_upload) = spawn_gated_http_server(err_resp)?;
+    let (download_url, release_download) = spawn_gated_http_server(err_resp)?;
+    let (tx, mut rx) = mpsc::channel(8);
+    let (_dir, mut ctx) = test_runtime_context(make_api(upload_url)?, tx)?;
+
+    assert_eq!(ctx.progress.active_count(), 0);
+    super::transfer_tasks::spawn_send_message_with_attachments(&ctx, sample_upload_params()?);
+    assert_eq!(ctx.progress.active_count(), 1);
+
+    ctx.api = Some(make_api(download_url)?);
+    super::transfer_tasks::spawn_download_attachment(&ctx, sample_download_params()?);
+    assert_eq!(ctx.progress.active_count(), 2);
+
+    assert!(release_upload.send(()).is_ok());
+    assert!(timeout(Duration::from_secs(3), rx.recv()).await?.is_some());
+    assert_eq!(ctx.progress.active_count(), 1);
+
+    assert!(release_download.send(()).is_ok());
+    assert!(timeout(Duration::from_secs(3), rx.recv()).await?.is_some());
+    assert_eq!(ctx.progress.active_count(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn install_update_activates_and_clears_progress() -> Result<(), Box<dyn std::error::Error>> {
+    let url = Url::parse("http://127.0.0.1:8080")?;
+    let (tx, mut rx) = mpsc::channel(8);
+    let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
+
+    assert_eq!(ctx.progress.active_count(), 0);
+    super::config_effects::dispatch_update_or_notify_effect(
+        &mut ctx,
+        SessionEffect::InstallUpdate(sample_invalid_release()),
+    );
+    assert_eq!(ctx.progress.active_count(), 1);
+
+    let action = timeout(Duration::from_secs(3), rx.recv()).await?;
+    assert!(matches!(
+        action,
+        Some(Action::Workspace(WorkspaceAction::Update(
+            kerm_core::UpdateEvent::InstallCompleted(Err(_))
+        )))
+    ));
+    assert_eq!(ctx.progress.active_count(), 0);
     Ok(())
 }

@@ -57,6 +57,11 @@ pub(super) async fn init_runtime_session(
         endpoints: launch.endpoints,
         mock_video_dir,
         notify_caps,
+        progress: if cfg!(test) {
+            kerm_tui::ProgressTracker::disabled()
+        } else {
+            kerm_tui::ProgressTracker::new(notify_caps.in_tmux)
+        },
         tx,
         session_generation: state.session_generation,
         voice_generation: state.voice_generation,
