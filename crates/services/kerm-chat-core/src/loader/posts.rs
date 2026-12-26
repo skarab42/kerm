@@ -1,17 +1,23 @@
 //! Asynchronous kChat API loaders for channel posts, reactions, and read receipts.
 
+mod ack;
+
 use std::{collections::HashSet, hash::BuildHasher};
 
 use kerm_chat_api::{
     ChannelPostsQuery, ChatClient, PostPageCursor, Subdomain,
     models::{
-        post::{AddReactionRequest, CreatePostRequest, PatchPostRequest, Post, PostList, Reaction},
+        post::{
+            AddReactionRequest, CreatePostMetadata, CreatePostRequest, PatchPostRequest, Post,
+            PostList, PostPriority, Reaction,
+        },
         user::User,
     },
 };
 use tracing::info;
 use uuid::Uuid;
 
+pub use self::ack::{acknowledge_post, unacknowledge_post};
 use super::{LoadError, errors::call_api, log_and_format_error, resolve_missing_authors};
 use crate::model::POSTS_PAGE_SIZE;
 
@@ -106,12 +112,16 @@ pub async fn send_post(
     subdomain: &Subdomain,
     channel_id: Uuid,
     message: String,
+    priority: Option<PostPriority>,
 ) -> Result<Post, LoadError> {
     let request = CreatePostRequest {
         channel_id,
         message,
         root_id: None,
         file_ids: Vec::new(),
+        metadata: priority
+            .and_then(PostPriority::normalized)
+            .map(|priority| CreatePostMetadata { priority }),
     };
     let post = api
         .create_post(subdomain, &request)

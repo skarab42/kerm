@@ -5,7 +5,8 @@ use std::time::Duration;
 use kerm_chat_api::{Subdomain, models::broadcast::BroadcastAuth};
 use kerm_chat_rt::{
     EVENT_CHANNEL_GROUP_ADDED, EVENT_CHANNEL_GROUP_REMOVED, EVENT_CHANNEL_RESTORED,
-    EVENT_EPHEMERAL_MESSAGE,
+    EVENT_EPHEMERAL_MESSAGE, EVENT_PERSISTENT_NOTIFICATION_TRIGGERED,
+    EVENT_POST_ACKNOWLEDGEMENT_ADDED, EVENT_POST_ACKNOWLEDGEMENT_REMOVED,
     backoff::ReconnectBackoff,
     event::{EventScope, classify_event_scope, normalize_event_name},
     protocol::{
@@ -82,6 +83,18 @@ fn classifies_kchat_pusher_events_and_ignores_control_frames() {
         (EVENT_EPHEMERAL_MESSAGE, Some(EventScope::Posts)),
         (".Ephemeral_Message", Some(EventScope::Posts)),
         (".Post_Edited", Some(EventScope::Posts)),
+        (EVENT_POST_ACKNOWLEDGEMENT_ADDED, Some(EventScope::Posts)),
+        (".Post_Acknowledgement_Added", Some(EventScope::Posts)),
+        (EVENT_POST_ACKNOWLEDGEMENT_REMOVED, Some(EventScope::Posts)),
+        (".post_acknowledgement_removed", Some(EventScope::Posts)),
+        (
+            EVENT_PERSISTENT_NOTIFICATION_TRIGGERED,
+            Some(EventScope::Posts),
+        ),
+        (
+            ".Persistent_Notification_Triggered",
+            Some(EventScope::Posts),
+        ),
         ("scheduled_post_created", Some(EventScope::Posts)),
         (".Scheduled_Post_Updated", Some(EventScope::Posts)),
         ("scheduled_post_deleted", Some(EventScope::Posts)),

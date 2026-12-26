@@ -182,6 +182,7 @@ async fn realtime_pusher_session_receives_live_posted_event() -> TestResult {
                 message: "Live Pusher round-trip message!".to_owned(),
                 root_id: None,
                 file_ids: Vec::new(),
+                metadata: None,
             },
         )
         .await?;
@@ -263,6 +264,7 @@ async fn interactive_post_reaction_thread_and_search_mutations_round_trip() -> T
                 message: "Initial demo post".to_owned(),
                 root_id: None,
                 file_ids: Vec::new(),
+                metadata: None,
             },
         )
         .await?;
@@ -320,6 +322,7 @@ async fn verify_thread_and_search(
                 message: "Thread reply".to_owned(),
                 root_id: Some(post_id),
                 file_ids: Vec::new(),
+                metadata: None,
             },
         )
         .await?;

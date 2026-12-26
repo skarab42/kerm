@@ -130,6 +130,7 @@ async fn execute_scheduled_effect(
                 message: p.message,
                 root_id: p.root_id,
                 file_ids: p.file_ids,
+                metadata: None,
             };
             let res = send_scheduled_post_now(api, &p.subdomain, p.scheduled_id, &body)
                 .await

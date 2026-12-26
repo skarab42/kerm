@@ -28,6 +28,10 @@ pub mod threads_view;
 pub mod typing;
 pub mod validation;
 
+pub use messages::{
+    ACK_UNACK_WINDOW_MS, AckActionState, ComposerPriority, PriorityParseError, can_unacknowledge,
+    parse_priority_command_arg, resolve_ack_action,
+};
 pub use sidebar::{SIDEBAR_SECTION_EXPAND_STEP, SIDEBAR_SECTION_INITIAL_LIMIT};
 pub use validation::{
     BroadcastMention, DEFAULT_MAX_POST_SIZE, NOTIFY_ALL_MEMBERS_THRESHOLD,

@@ -232,6 +232,13 @@ pub const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "",
     },
     CommandDef {
+        name: "priority",
+        aliases: &[],
+        usage: "/priority [standard|important|urgent] [ack] [persistent]",
+        takes_arg: true,
+        description_key: "",
+    },
+    CommandDef {
         name: "notify",
         aliases: &[],
         usage: "/notify [off|mentions|all|test|channel [target]]",

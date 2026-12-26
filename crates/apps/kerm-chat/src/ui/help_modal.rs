@@ -321,6 +321,7 @@ const HIDDEN_HELP_COMMANDS: &[&str] = &[
     "reminders",
     "threads",
     "schedule",
+    "priority",
     "attach",
     "notify",
     "keymap",

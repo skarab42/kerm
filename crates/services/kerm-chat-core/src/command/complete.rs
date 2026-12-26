@@ -180,6 +180,7 @@ fn static_subcommands(cmd: &str) -> Option<&'static [&'static str]> {
         "/drafts" => Some(&["drafts", "scheduled"]),
         "/channel" => Some(&["create", "privacy", "archive", "unarchive", "convert"]),
         "/unreads" => Some(&["on", "off"]),
+        "/priority" => Some(&["standard", "important", "urgent"]),
         _ => None,
     }
 }
@@ -681,5 +682,34 @@ mod tests {
                 "completion mismatch for {input:?}"
             );
         }
+    }
+
+    #[test]
+    fn priority_command_completion_suggests_levels() {
+        let ctx = CompletionContext {
+            channels: &[],
+            dm_users: &[],
+            categories: &[],
+            workspaces: &[],
+            server_commands: &[],
+        };
+        let levels: Vec<String> = complete_slash("/priority ", &ctx)
+            .into_iter()
+            .map(|c| c.insert)
+            .collect();
+        assert_eq!(
+            levels,
+            vec![
+                "/priority standard",
+                "/priority important",
+                "/priority urgent"
+            ]
+        );
+        assert_eq!(
+            complete_slash("/priority ur", &ctx)
+                .first()
+                .map(|c| c.insert.as_str()),
+            Some("/priority urgent")
+        );
     }
 }

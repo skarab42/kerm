@@ -1,11 +1,16 @@
 //! Post, attachment metadata, and paginated post-list models.
 
+mod priority;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+pub use self::priority::{
+    CreatePostMetadata, PostAcknowledgement, PostPriority, PostPriorityLevel,
+};
 pub use super::{
     attachment::{AttachmentField, MessageAttachment},
     file::{FileInfo, FileTranscript, FileUploadResponse, TranscriptSegment},
@@ -63,6 +68,15 @@ pub struct PostMetadata {
     /// Reactions on this post.
     #[serde(default, deserialize_with = "null_or_default")]
     pub reactions: Vec<Reaction>,
+    /// Optional message priority and acknowledgement/persistent-notification flags.
+    #[serde(
+        default,
+        deserialize_with = "priority::deserialize_optional_post_priority"
+    )]
+    pub priority: Option<PostPriority>,
+    /// User acknowledgements recorded on this post.
+    #[serde(default, deserialize_with = "null_or_default")]
+    pub acknowledgements: Vec<PostAcknowledgement>,
 }
 
 /// Single chat message or system event in a kChat channel.
@@ -206,6 +220,39 @@ impl Post {
             .as_ref()
             .map_or_default(|meta| parse_permalink_embeds(&meta.embeds))
     }
+
+    /// Returns the structured [`PostPriority`] attached to this post, if any.
+    #[must_use]
+    pub fn priority(&self) -> Option<&PostPriority> {
+        self.metadata.as_ref()?.priority.as_ref()
+    }
+
+    /// Returns the post's [`PostPriorityLevel`], defaulting to [`PostPriorityLevel::Standard`].
+    #[must_use]
+    pub fn priority_level(&self) -> PostPriorityLevel {
+        self.priority()
+            .map_or(PostPriorityLevel::Standard, |p| p.priority)
+    }
+
+    /// Returns `true` when this post requests recipient acknowledgements.
+    #[must_use]
+    pub fn requests_acknowledgement(&self) -> bool {
+        self.priority().is_some_and(|p| p.requested_ack)
+    }
+
+    /// Returns `true` when this post has persistent notifications enabled.
+    #[must_use]
+    pub fn has_persistent_notifications(&self) -> bool {
+        self.priority().is_some_and(|p| p.persistent_notifications)
+    }
+
+    /// Returns the slice of user acknowledgements recorded on this post.
+    #[must_use]
+    pub fn acknowledgements(&self) -> &[PostAcknowledgement] {
+        self.metadata
+            .as_ref()
+            .map_or(&[], |meta| meta.acknowledgements.as_slice())
+    }
 }
 
 /// Paginated post list returned by `GET /api/v4/channels/:channelId/posts`.
@@ -244,6 +291,9 @@ pub struct CreatePostRequest {
     /// Optional uploaded file IDs to attach to the post.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub file_ids: Vec<String>,
+    /// Optional structured post metadata (such as priority and acknowledgement flags).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<CreatePostMetadata>,
 }
 
 /// Request payload for `PUT /api/v4/posts/:postId/patch`.
@@ -447,6 +497,47 @@ mod tests {
             "id": "f4", "name": "v.ogg", "transcript": ["bad"]
         }));
         assert!(non_empty_array.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn post_priority_and_acknowledgements_accessors_work() -> Result<(), serde_json::Error> {
+        use super::PostPriorityLevel;
+
+        let post_id = uuid::Uuid::from_u128(30);
+        let ack_user = uuid::Uuid::from_u128(31);
+        let urgent: Post = serde_json::from_value(json!({
+            "id": post_id,
+            "channel_id": "00000000-0000-0000-0000-000000000011",
+            "user_id": "00000000-0000-0000-0000-000000000012",
+            "message": "urgent outage",
+            "create_at": 1_765_026_000_000_u64,
+            "metadata": {
+                "priority": {
+                    "priority": "urgent",
+                    "requested_ack": 1,
+                    "persistent_notifications": true
+                },
+                "acknowledgements": [{
+                    "user_id": ack_user,
+                    "post_id": post_id,
+                    "acknowledged_at": 1_765_026_050_000_u64
+                }]
+            }
+        }))?;
+        assert_eq!(urgent.priority_level(), PostPriorityLevel::Urgent);
+        assert!(urgent.priority().is_some());
+        assert!(urgent.requests_acknowledgement());
+        assert!(urgent.has_persistent_notifications());
+        assert_eq!(urgent.acknowledgements().len(), 1);
+        assert_eq!(urgent.acknowledgements()[0].user_id, ack_user);
+
+        let plain = post_with_props(&json!({}))?;
+        assert_eq!(plain.priority_level(), PostPriorityLevel::Standard);
+        assert!(plain.priority().is_none());
+        assert!(!plain.requests_acknowledgement());
+        assert!(!plain.has_persistent_notifications());
+        assert_eq!(plain.acknowledgements(), []);
         Ok(())
     }
 }

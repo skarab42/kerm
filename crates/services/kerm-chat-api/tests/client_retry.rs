@@ -213,6 +213,7 @@ async fn never_retries_mutations_or_broadcasting_auth() -> Result<(), Box<dyn st
         message: "hello".to_owned(),
         root_id: None,
         file_ids: Vec::new(),
+        metadata: None,
     };
 
     for status_line in ["503 Service Unavailable", "429 Too Many Requests"] {

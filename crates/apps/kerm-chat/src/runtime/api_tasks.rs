@@ -154,7 +154,7 @@ pub(super) fn spawn_send_message(
     ctx.spawn_api_result(
         generation,
         Some(channel_id),
-        move |api| async move { send_post(&api, &subdomain, channel_id, message).await },
+        move |api| async move { send_post(&api, &subdomain, channel_id, message, None).await },
         move |post| post_or_reply_sent_action(generation, None, post, draft_policy),
     );
 }

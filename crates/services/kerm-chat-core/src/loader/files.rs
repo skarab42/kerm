@@ -2,7 +2,7 @@
 
 use kerm_chat_api::{
     ChatClient, Subdomain,
-    models::post::{CreatePostRequest, Post},
+    models::post::{CreatePostMetadata, CreatePostRequest, Post, PostPriority},
 };
 use tracing::{error, info};
 use uuid::Uuid;
@@ -25,6 +25,8 @@ pub struct AttachmentPostRequest {
     pub message: String,
     /// Pending attachments to upload before creating the post.
     pub attachments: Vec<PendingAttachment>,
+    /// Optional message priority and acknowledgement/persistent-notification flags.
+    pub priority: Option<PostPriority>,
 }
 
 /// Uploads every attachment in `attachments` (`POST /api/v4/files`) and returns their server-assigned IDs.
@@ -65,11 +67,19 @@ pub async fn send_post_with_attachments(
     )
     .await?;
 
+    let metadata = request
+        .root_post_id
+        .is_none()
+        .then_some(request.priority)
+        .flatten()
+        .and_then(PostPriority::normalized)
+        .map(|priority| CreatePostMetadata { priority });
     let body = CreatePostRequest {
         channel_id: request.channel_id,
         message: request.message,
         root_id: request.root_post_id,
         file_ids,
+        metadata,
     };
     let post = api
         .create_post(&request.subdomain, &body)
@@ -205,6 +215,100 @@ mod tests {
             err.as_ref().map(|e| &e.reason),
             Some(&LoadErrorReason::AttachmentEmpty)
         );
+        Ok(())
+    }
+
+    type CaptureServer = (Url, std::sync::mpsc::Receiver<String>);
+
+    fn spawn_capture_server(
+        responses: [String; 2],
+    ) -> Result<CaptureServer, Box<dyn std::error::Error>> {
+        use std::{
+            io::Write,
+            net::{Shutdown, TcpListener},
+            sync::mpsc,
+            thread,
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let addr = listener.local_addr()?;
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            for body in responses {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                let Ok(req) = super::super::tests::read_http_request(&mut stream) else {
+                    return;
+                };
+                drop(tx.send(req));
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                if stream.write_all(resp.as_bytes()).is_ok() {
+                    drop(stream.flush());
+                    drop(stream.shutdown(Shutdown::Write));
+                }
+            }
+        });
+        Ok((Url::parse(&format!("http://{addr}"))?, rx))
+    }
+
+    async fn run_attachment_post_capture(
+        root_post_id: Option<Uuid>,
+        priority: Option<kerm_chat_api::PostPriority>,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        let (ch_id, post_id, user_id) = (
+            Uuid::from_u128(10),
+            Uuid::from_u128(11),
+            Uuid::from_u128(12),
+        );
+        let post_resp = format!(
+            r#"{{"id":"{post_id}","channel_id":"{ch_id}","user_id":"{user_id}","message":"hi","create_at":1700000000000,"file_ids":["f1"]}}"#
+        );
+        let (url, rx) = spawn_capture_server([
+            r#"{"file_infos":[{"id":"f1","name":"a.txt"}]}"#.to_owned(),
+            post_resp,
+        ])?;
+        let api = ChatClient::with_resolver(
+            &BearerToken::parse("ik_files_priority_token")?,
+            HostResolver::with_overrides(url.clone(), url),
+        )?;
+        let req = super::AttachmentPostRequest {
+            subdomain: Subdomain::parse("acme")?,
+            channel_id: ch_id,
+            root_post_id,
+            message: "hi".to_owned(),
+            attachments: vec![PendingAttachment::from_bytes(
+                "a.txt".to_owned(),
+                b"ok".to_vec(),
+            )],
+            priority,
+        };
+        let _post = super::send_post_with_attachments(&api, req).await?;
+        let _upload_req = rx.recv()?;
+        Ok(rx.recv()?)
+    }
+
+    #[tokio::test]
+    async fn send_post_with_attachments_sends_priority_for_root_and_omits_for_thread_reply()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use kerm_chat_api::{PostPriority, PostPriorityLevel};
+
+        let urgent = Some(PostPriority {
+            priority: PostPriorityLevel::Urgent,
+            requested_ack: true,
+            persistent_notifications: true,
+        });
+
+        let root_req = run_attachment_post_capture(None, urgent.clone()).await?;
+        assert!(root_req.contains(r#""metadata":{"priority""#));
+        assert!(root_req.contains(r#""priority":"urgent""#));
+
+        let reply_req = run_attachment_post_capture(Some(Uuid::from_u128(99)), urgent).await?;
+        assert!(!reply_req.contains(r#""metadata""#));
+        assert!(!reply_req.contains(r#""priority""#));
         Ok(())
     }
 }
