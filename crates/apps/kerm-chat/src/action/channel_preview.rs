@@ -26,6 +26,7 @@ pub(super) const fn is_preview_blocked_message_action(action: ChatMessagesAction
             | ChatMessagesAction::Delete
             | ChatMessagesAction::React
             | ChatMessagesAction::PinPost
+            | ChatMessagesAction::AcknowledgePost
             | ChatMessagesAction::Remind
             | ChatMessagesAction::MarkUnread
             | ChatMessagesAction::Bookmark

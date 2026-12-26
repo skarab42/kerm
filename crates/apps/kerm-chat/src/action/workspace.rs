@@ -207,6 +207,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.flagged_post_ids.clear();
     state.bookmark_requests.clear();
     state.pin_requests.clear();
+    state.ack_requests.clear();
     state.custom_emojis.clear();
     state.active_conferences.clear();
     state.server_commands.clear();

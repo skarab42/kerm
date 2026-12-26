@@ -102,6 +102,7 @@ impl AppState {
             flagged_post_ids: HashSet::new(),
             bookmark_requests: InFlightTracker::new(),
             pin_requests: InFlightTracker::new(),
+            ack_requests: InFlightTracker::new(),
             custom_emojis: Vec::new(),
             active_conferences: Vec::new(),
             server_commands: Vec::new(),

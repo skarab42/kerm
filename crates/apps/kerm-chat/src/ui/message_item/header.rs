@@ -1,6 +1,6 @@
 //! Post author resolution, author header line construction, and semantic message badges.
 
-use kerm_chat_api::models::post::Post;
+use kerm_chat_api::models::post::{Post, PostPriorityLevel};
 use kerm_chat_core::messages::{AuthorKind, resolve_author as core_resolve_author};
 use ratatui::{
     style::{Color, Modifier, Style},
@@ -16,6 +16,7 @@ pub(super) struct AuthorHeader<'a> {
     pub(super) author_style: Style,
     pub(super) author_kind: AuthorKind,
     pub(super) time_str: &'a str,
+    pub(super) priority: PostPriorityLevel,
     pub(super) is_edited: bool,
     pub(super) is_pinned: bool,
     pub(super) is_ephemeral: bool,
@@ -42,6 +43,7 @@ pub(super) fn build_author_header(info: &AuthorHeader<'_>, state: &AppState) -> 
         format!("  {}", info.time_str),
         Style::default().fg(state.theme.text_muted),
     ));
+    append_priority_badge(&mut header, info.priority, &state.theme);
     if info.is_edited {
         header.push(Span::styled(
             format!("  {}", t!("messages.edited")),
@@ -64,6 +66,20 @@ pub(super) fn build_author_header(info: &AuthorHeader<'_>, state: &AppState) -> 
         ));
     }
     Line::from(header)
+}
+
+fn append_priority_badge(
+    header: &mut Vec<Span<'static>>,
+    priority: PostPriorityLevel,
+    theme: &kerm_tui::Theme,
+) {
+    let (label, color) = match priority {
+        PostPriorityLevel::Standard => return,
+        PostPriorityLevel::Important => (t!("messages.priority_important"), theme.status_away),
+        PostPriorityLevel::Urgent => (t!("messages.priority_urgent"), theme.error),
+    };
+    header.push(Span::raw("  "));
+    header.push(build_pill_badge(&label, color, theme));
 }
 
 pub(super) fn pinned_badge_style(theme: &kerm_tui::Theme) -> Style {

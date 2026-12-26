@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::{
     Effect, QueryEffect,
+    ack::{acknowledge_selected_post, view_acknowledgements_selected_post},
     channel_preview::{guard_preview_mutation, is_preview_blocked_message_action},
     composer_input::enter_edit_mode,
     focus::{focus_contextual_composer, focus_pane},
@@ -92,6 +93,10 @@ fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction)
         ChatMessagesAction::MarkUnread => mark_selected_post_unread(state, false),
         ChatMessagesAction::Bookmark => toggle_bookmark_selected_post(state, false),
         ChatMessagesAction::PinPost => toggle_pin_selected_post(state, false, false),
+        ChatMessagesAction::AcknowledgePost => acknowledge_selected_post(state, false),
+        ChatMessagesAction::ViewAcknowledgements => {
+            view_acknowledgements_selected_post(state, false)
+        }
         ChatMessagesAction::PreviewMedia => preview_selected_media(state, false),
         ChatMessagesAction::OpenMedia => open_selected_media(state, false),
         ChatMessagesAction::SaveMedia => save_selected_media(state, false),
@@ -113,20 +118,24 @@ fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction)
             Vec::new()
         }
         ChatMessagesAction::FocusComposer => focus_contextual_composer(state),
-        ChatMessagesAction::OpenHelp => {
-            state.open_overlay(Overlay::Help);
-            Vec::new()
-        }
-        ChatMessagesAction::Delete | ChatMessagesAction::React | ChatMessagesAction::Remind => {
-            match action {
-                ChatMessagesAction::Delete => open_delete_confirm_for_selected_post(state, false),
-                ChatMessagesAction::React => open_reaction_picker_for_selected_post(state, false),
-                ChatMessagesAction::Remind => open_remind_picker_for_selected_post(state, false),
-                _ => {}
-            }
+        ChatMessagesAction::OpenHelp
+        | ChatMessagesAction::Delete
+        | ChatMessagesAction::React
+        | ChatMessagesAction::Remind => {
+            open_messages_overlay_action(state, action);
             Vec::new()
         }
         _ => Vec::new(),
+    }
+}
+
+fn open_messages_overlay_action(state: &mut AppState, action: ChatMessagesAction) {
+    match action {
+        ChatMessagesAction::OpenHelp => state.open_overlay(Overlay::Help),
+        ChatMessagesAction::Delete => open_delete_confirm_for_selected_post(state, false),
+        ChatMessagesAction::React => open_reaction_picker_for_selected_post(state, false),
+        ChatMessagesAction::Remind => open_remind_picker_for_selected_post(state, false),
+        _ => {}
     }
 }
 

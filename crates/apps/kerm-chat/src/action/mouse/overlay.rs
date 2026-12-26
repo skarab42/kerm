@@ -11,6 +11,7 @@ use super::overlay_chrome::{
 use crate::{
     action::{
         Effect,
+        ack::move_ack_details_selection,
         broadcast_confirm::confirm_broadcast_send,
         browse_channels::{dismiss_overlay_with_cancel, move_browse_channels_selection},
         category_crud::{confirm_category_input, confirm_delete_category},
@@ -141,6 +142,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) -> Vec<Effect> {
         Overlay::RemindPicker(_) => scroll_remind_picker(state, dir),
         Overlay::RemindersModal(ref mut modal) if !modal.loading => modal.move_selection(dir),
         Overlay::PinnedPosts(ref mut modal) if !modal.loading => modal.move_selection(dir),
+        Overlay::AckDetails(_) => move_ack_details_selection(state, dir),
         Overlay::ChannelInfo(_) => {
             return crate::action::channel_info::scroll_channel_info(state, dir);
         }
@@ -204,6 +206,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         | Overlay::CategoryDeleteConfirm(_)
         | Overlay::CategoryMarkReadConfirm(_)
         | Overlay::ChannelInfo(_)
+        | Overlay::AckDetails(_)
         | Overlay::MediaPreview(_)
         | Overlay::Update(_)
         | Overlay::WhatsNew(_)

@@ -26,7 +26,7 @@ pub(crate) use self::{
     },
     post_actions::{
         CopyKind, LoadPinnedPostsParams, MarkAllReadParams, MarkPostUnreadParams,
-        SetPostPinnedParams,
+        SetPostAcknowledgementParams, SetPostPinnedParams,
     },
     reminder::{DeleteReminderParams, LoadRemindersParams, SetPostReminderParams},
     scheduled::{

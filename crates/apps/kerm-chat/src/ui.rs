@@ -1,5 +1,8 @@
 //! Top-level Ratatui layout and rendering entry point.
 
+mod ack_details_modal;
+#[cfg(test)]
+mod ack_render_tests;
 mod broadcast_confirm;
 #[cfg(test)]
 mod broadcast_confirm_tests;

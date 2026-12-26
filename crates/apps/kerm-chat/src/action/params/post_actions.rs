@@ -79,3 +79,20 @@ pub(crate) struct LoadPinnedPostsParams {
     /// Target channel ID.
     pub(crate) channel_id: Uuid,
 }
+
+/// Parameters for acknowledging or unacknowledging a post.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SetPostAcknowledgementParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Request fencing ID.
+    pub(crate) request_id: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Authenticated user ID.
+    pub(crate) user_id: Uuid,
+    /// Target post ID.
+    pub(crate) post_id: Uuid,
+    /// Desired acknowledgement state (`true` = acknowledge, `false` = unacknowledge).
+    pub(crate) acknowledged: bool,
+}

@@ -1,5 +1,8 @@
 //! TEA actions, declarative effects, and top-level reducer dispatch.
 
+mod ack;
+#[cfg(test)]
+mod ack_tests;
 mod attach;
 mod broadcast_confirm;
 #[cfg(test)]

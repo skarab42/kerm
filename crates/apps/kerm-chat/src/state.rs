@@ -1,5 +1,6 @@
 //! TEA application state container and core helpers for `kerm-chat`.
 
+mod ack;
 mod appearance;
 mod broadcast_confirm;
 mod browse_channels;
@@ -49,6 +50,7 @@ use kerm_chat_api::models::{
     channel::{Channel, ChannelCategory, ChannelMember},
     conference::Conference,
     emoji::CustomEmoji,
+    post::PostAcknowledgement,
     server::Server,
     user::{CurrentUser, CustomStatus, PresenceState, User},
 };
@@ -89,10 +91,10 @@ pub(crate) use self::{
         cycle_onboarding_save_mode,
     },
     overlays::{
-        DeleteConfirmState, KeymapPickerState, MarkAllReadConfirmState, MediaPreviewContent,
-        MediaPreviewState, NotifySettingsState, Overlay, PreviewSource, QuickSwitcherState,
-        ReactionPickerState, SearchModalState, SearchTab, StatusPickerState, ThemePickerState,
-        WorkspacePickerState, clamp_list_index,
+        AckDetailsModalState, DeleteConfirmState, KeymapPickerState, MarkAllReadConfirmState,
+        MediaPreviewContent, MediaPreviewState, NotifySettingsState, Overlay, PreviewSource,
+        QuickSwitcherState, ReactionPickerState, SearchModalState, SearchTab, StatusPickerState,
+        ThemePickerState, WorkspacePickerState, clamp_list_index,
     },
     pinned_modal::PinnedModalState,
     post_items_picker::{PostItemAction, PostItemsPickerState, PostPickerItem},
@@ -175,6 +177,7 @@ pub(crate) struct AppState {
     pub(crate) flagged_post_ids: HashSet<Uuid>,
     pub(crate) bookmark_requests: InFlightTracker<Uuid, bool>,
     pub(crate) pin_requests: InFlightTracker<Uuid, bool>,
+    pub(crate) ack_requests: InFlightTracker<Uuid, Option<PostAcknowledgement>>,
     pub(crate) custom_emojis: Vec<CustomEmoji>,
     pub(crate) active_conferences: Vec<Conference>,
     pub(crate) server_commands: Vec<ServerCommand>,

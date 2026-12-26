@@ -36,6 +36,13 @@ pub(crate) struct ReactionPickerState {
     pub(crate) selected: usize,
 }
 
+/// Interactive state for viewing who acknowledged a message (`A` on a selected post).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AckDetailsModalState {
+    pub(crate) post_id: Uuid,
+    pub(crate) selected: usize,
+}
+
 /// Active modal overlay rendered above the main chat workspace.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) enum Overlay {
@@ -73,6 +80,7 @@ pub(crate) enum Overlay {
     RemindPicker(Box<super::RemindPickerState>),
     RemindersModal(Box<super::RemindersModalState>),
     PinnedPosts(Box<super::PinnedModalState>),
+    AckDetails(AckDetailsModalState),
     ChannelInfo(Box<super::ChannelInfoModalState>),
     Update(UpdateModalState),
     WhatsNew(WhatsNewModalState),

@@ -237,6 +237,26 @@ fn remind_action_is_bound_to_m_across_all_presets() {
 }
 
 #[test]
+fn ack_actions_are_bound_across_all_presets() {
+    for preset in [
+        KeymapPreset::Default,
+        KeymapPreset::Vim,
+        KeymapPreset::Vscode,
+    ] {
+        let mut km = ChatKeymap::from_preset(preset);
+        assert_eq!(
+            km.messages.dispatch(key(KeyCode::Char('a'))),
+            DispatchOutcome::Matched(ChatMessagesAction::AcknowledgePost)
+        );
+        assert_eq!(
+            km.messages
+                .dispatch(KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT)),
+            DispatchOutcome::Matched(ChatMessagesAction::ViewAcknowledgements)
+        );
+    }
+}
+
+#[test]
 fn toggle_transcript_action_is_bound_to_space_across_all_presets() {
     for preset in [
         KeymapPreset::Default,

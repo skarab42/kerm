@@ -8,9 +8,10 @@ use uuid::Uuid;
 
 use super::{
     RuntimeContext,
+    ack_tasks::spawn_set_post_acknowledgement,
     api_tasks::{
-        RefreshChannelsParams, spawn_load_post_for_jump, spawn_load_posts, spawn_mark_post_unread,
-        spawn_mark_viewed, spawn_paged_posts_query, spawn_refresh_channels, spawn_refresh_statuses,
+        RefreshChannelsParams, spawn_load_post_for_jump, spawn_load_posts, spawn_mark_viewed,
+        spawn_paged_posts_query, spawn_refresh_channels, spawn_refresh_statuses,
         spawn_send_message,
     },
     category_tasks::{CategoryTask, spawn_category_task},
@@ -25,7 +26,8 @@ use super::{
     meet_tasks::spawn_meet_effect,
     mutation_tasks::{
         dispatch_status_effect, spawn_add_reaction, spawn_delete_post, spawn_edit_post,
-        spawn_execute_command, spawn_remove_reaction, spawn_update_channel_notify_props,
+        spawn_execute_command, spawn_mark_post_unread, spawn_remove_reaction,
+        spawn_update_channel_notify_props,
     },
     pin_tasks::{spawn_load_pinned_posts, spawn_set_post_pinned},
     refresh_tasks::spawn_workspace_refresh,
@@ -290,6 +292,7 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         PostEffect::DeleteDraft(p) => ctx.spawn_draft_task(DraftWrite::Delete(p)),
         PostEffect::SetPostFlagged(p) => spawn_set_post_flagged(ctx, p),
         PostEffect::SetPostPinned(p) => spawn_set_post_pinned(ctx, p),
+        PostEffect::SetPostAcknowledgement(p) => spawn_set_post_acknowledgement(ctx, p),
         PostEffect::SetPostReminder(p) => spawn_reminder_task(ctx, ReminderTask::Set(p)),
         PostEffect::DeleteReminder(p) => spawn_reminder_task(ctx, ReminderTask::Delete(p)),
         PostEffect::CreateScheduledPost(p) => spawn_sched(ctx, ScheduledPostEffect::Create(p)),

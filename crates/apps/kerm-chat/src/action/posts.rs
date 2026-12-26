@@ -136,8 +136,28 @@ fn reduce_reminder_or_unread_action(state: &mut AppState, action: PostAction) ->
         | PostAction::SetPinnedFailed(..)
         | PostAction::PinnedLoaded { .. }
         | PostAction::PinnedFailed(..) => reduce_pin_action(state, action),
+        PostAction::AcknowledgementCompleted { .. } => reduce_ack_action(state, action),
         _ => Vec::new(),
     }
+}
+
+fn reduce_ack_action(state: &mut AppState, action: PostAction) -> Vec<Effect> {
+    if let PostAction::AcknowledgementCompleted {
+        generation,
+        request_id,
+        post_id,
+        user_id,
+        result,
+    } = action
+    {
+        return super::ack::handle_acknowledgement_completed(
+            state,
+            (generation, request_id),
+            (post_id, user_id),
+            result,
+        );
+    }
+    Vec::new()
 }
 
 fn reduce_pin_action(state: &mut AppState, action: PostAction) -> Vec<Effect> {
