@@ -53,6 +53,8 @@ pub(crate) enum CategoriesUpdateOrigin {
         channel_id: Uuid,
         target_label: String,
     },
+    /// Committed interactive sidebar Move/Reorder mode for a channel.
+    SidebarMove,
 }
 
 /// Parameters for batch-updating sidebar categories via `PUT .../categories`.

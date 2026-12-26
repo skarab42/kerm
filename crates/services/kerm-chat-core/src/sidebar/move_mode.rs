@@ -9,7 +9,7 @@ mod channel_step;
 #[cfg(test)]
 mod tests;
 
-use std::{collections::HashSet, hash::BuildHasher};
+use std::collections::HashSet;
 
 use kerm_chat_api::models::channel::{
     CategorySorting, ChannelCategory, ChannelType, UpdateChannelCategoryRequest,
@@ -48,6 +48,18 @@ enum MoveSnapshot {
     Categories(Vec<ChannelCategory>),
 }
 
+/// Currently rendered sidebar item IDs used to skip hidden rows while stepping.
+#[derive(Debug, Clone, Copy)]
+pub struct SidebarMoveVisibility<'a> {
+    /// Channel UUIDs currently visible in the sidebar (used to skip stale or hidden siblings
+    /// when reordering inside a `Manual` category).
+    pub channels: &'a HashSet<Uuid>,
+    /// Server category IDs currently rendered as sidebar headers (used to skip hidden empty
+    /// standard categories when reordering categories). When `None`, every server-backed
+    /// category is treated as visible.
+    pub categories: Option<&'a HashSet<String>>,
+}
+
 /// Active interactive sidebar Move/Reorder session with a pre-move rollback snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SidebarMoveSession {
@@ -79,15 +91,24 @@ impl SidebarMoveSession {
     /// pre-move `category_order`.
     ///
     /// Returns `None` if `category_id` is not a supported server-backed category (`favorites`,
-    /// `channels`, `direct_messages`, `custom`) or if fewer than 2 server-backed categories exist.
+    /// `channels`, `direct_messages`, `custom`) or if fewer than 2 visible server-backed
+    /// categories exist.
     #[must_use]
     pub fn start_category(
         category_id: &str,
         categories: &[ChannelCategory],
         category_order: &[String],
+        visible_categories: Option<&HashSet<String>>,
     ) -> Option<Self> {
         let server_backed = ordered_server_backed_categories(categories, category_order);
-        if server_backed.len() < 2 || !server_backed.iter().any(|c| c.id == category_id) {
+        let eligible_count = server_backed
+            .iter()
+            .filter(|c| visible_categories.is_none_or(|vis| vis.contains(&c.id)))
+            .count();
+        let is_eligible = server_backed.iter().any(|c| {
+            c.id == category_id && visible_categories.is_none_or(|vis| vis.contains(&c.id))
+        });
+        if eligible_count < 2 || !is_eligible {
             return None;
         }
         let original_order = normalized_category_order(categories, category_order);
@@ -106,12 +127,12 @@ impl SidebarMoveSession {
     /// or when it neither has a visible sibling in a `Manual`-sorted category nor has at least one
     /// other compatible server-backed category to move into.
     #[must_use]
-    pub fn start_channel<S: BuildHasher>(
+    pub fn start_channel(
         channel_id: Uuid,
         channel_type: ChannelType,
         section_id: &str,
         categories: &[ChannelCategory],
-        visible_channel_ids: &HashSet<Uuid, S>,
+        visible_channel_ids: &HashSet<Uuid>,
     ) -> Option<Self> {
         if section_id == SECTION_UNREADS || section_id == SECTION_MUTED {
             return None;
@@ -151,17 +172,21 @@ impl SidebarMoveSession {
     /// `category_order` optimistically in place.
     ///
     /// Returns `true` when the item's position changed.
-    pub fn step<S: BuildHasher>(
+    pub fn step(
         &self,
         delta: isize,
         categories: &mut [ChannelCategory],
         category_order: &mut Vec<String>,
-        visible_channel_ids: &HashSet<Uuid, S>,
+        visibility: SidebarMoveVisibility<'_>,
     ) -> bool {
         match &self.target {
-            SidebarMoveTarget::Category { category_id } => {
-                step_category_order(category_id, delta, categories, category_order)
-            }
+            SidebarMoveTarget::Category { category_id } => step_category_order(
+                category_id,
+                delta,
+                categories,
+                category_order,
+                visibility.categories,
+            ),
             SidebarMoveTarget::Channel {
                 channel_id,
                 channel_type,
@@ -175,7 +200,7 @@ impl SidebarMoveSession {
                     delta,
                     categories,
                     category_order,
-                    visible_channel_ids,
+                    visibility.channels,
                 )
             }
         }
@@ -247,11 +272,39 @@ fn step_category_order(
     delta: isize,
     categories: &[ChannelCategory],
     category_order: &mut Vec<String>,
+    visible_categories: Option<&HashSet<String>>,
 ) -> bool {
-    let Some(next_order) = plan_reorder_category(category_id, delta, categories, category_order)
-    else {
-        return false;
+    let Some(visible) = visible_categories else {
+        let Some(next_order) =
+            plan_reorder_category(category_id, delta, categories, category_order)
+        else {
+            return false;
+        };
+        *category_order = next_order;
+        return true;
     };
-    *category_order = next_order;
-    true
+    if delta == 0 {
+        return false;
+    }
+    let moving_up = delta < 0;
+    let mut moved = false;
+    for _ in 0..delta.unsigned_abs() {
+        let mut order = normalized_category_order(categories, category_order);
+        let Some(idx) = order.iter().position(|id| id == category_id) else {
+            break;
+        };
+        let target_idx = if moving_up {
+            (0..idx).rev().find(|&i| visible.contains(&order[i]))
+        } else {
+            ((idx + 1)..order.len()).find(|&i| visible.contains(&order[i]))
+        };
+        let Some(target_idx) = target_idx else {
+            break;
+        };
+        let item = order.remove(idx);
+        order.insert(target_idx, item);
+        *category_order = order;
+        moved = true;
+    }
+    moved
 }

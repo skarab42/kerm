@@ -1,7 +1,8 @@
 //! Centered confirmation modal for deleting an own post (`d`).
 
 use kerm_tui::{
-    ModalFrameSpec, modal_cancel_key, modal_confirm_key, render_modal_frame_with_padding,
+    ModalFrameSpec, modal_cancel_key, modal_confirm_key, modal_filterable_cancel_key,
+    modal_filterable_confirm_key, render_modal_frame_with_padding,
 };
 use ratatui::{
     Frame,
@@ -146,7 +147,16 @@ fn render_modal_body(
     );
 
     let confirm_label = t!("delete_confirm.confirm").into_owned();
-    render_confirm_footer(frame, chunks[4], state, &confirm_label, theme.error);
+    render_confirm_footer(
+        frame,
+        chunks[4],
+        state,
+        ConfirmFooterSpec {
+            confirm_label: &confirm_label,
+            confirm_color: theme.error,
+            mode: ConfirmFooterMode::Confirm,
+        },
+    );
 }
 
 /// Parameters for [`render_text_confirm_modal`].
@@ -200,8 +210,48 @@ pub(super) fn render_text_confirm_modal(
         frame,
         chunks[2],
         state,
-        spec.confirm_label,
-        spec.confirm_color,
+        ConfirmFooterSpec {
+            confirm_label: spec.confirm_label,
+            confirm_color: spec.confirm_color,
+            mode: ConfirmFooterMode::Confirm,
+        },
+    );
+}
+
+/// Key resolution mode for [`render_confirm_footer`].
+#[derive(Clone, Copy)]
+pub(super) enum ConfirmFooterMode {
+    /// Non-text confirmation dialog (accepts all `Confirm`/`Cancel` bindings, including bare keys).
+    Confirm,
+    /// Text-input form modal (skips bare printable `Confirm`/`Cancel` bindings that type into inputs).
+    TextInput,
+}
+
+/// Parameters for [`render_confirm_footer`].
+#[derive(Clone, Copy)]
+pub(super) struct ConfirmFooterSpec<'a> {
+    pub(super) confirm_label: &'a str,
+    pub(super) confirm_color: Color,
+    pub(super) mode: ConfirmFooterMode,
+}
+
+/// Renders a text-input form modal footer, skipping bare printable confirm/cancel bindings.
+pub(super) fn render_form_confirm_footer(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    confirm_label: &str,
+    confirm_color: Color,
+) {
+    render_confirm_footer(
+        frame,
+        area,
+        state,
+        ConfirmFooterSpec {
+            confirm_label,
+            confirm_color,
+            mode: ConfirmFooterMode::TextInput,
+        },
     );
 }
 
@@ -210,13 +260,18 @@ pub(super) fn render_confirm_footer(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &AppState,
-    confirm: &str,
-    confirm_color: Color,
+    spec: ConfirmFooterSpec<'_>,
 ) {
     let theme = &state.theme;
     let cancel_label = t!("switcher.cancel").into_owned();
-    let cancel_key = modal_cancel_key(&state.keymap.common);
-    let confirm_key = modal_confirm_key(&state.keymap.common);
+    let common = &state.keymap.common;
+    let (cancel_key, confirm_key) = match spec.mode {
+        ConfirmFooterMode::Confirm => (modal_cancel_key(common), modal_confirm_key(common)),
+        ConfirmFooterMode::TextInput => (
+            modal_filterable_cancel_key(common),
+            modal_filterable_confirm_key(common),
+        ),
+    };
     let mut spans = vec![Span::raw(" ")];
     let mut cursor_x = area.x.saturating_add(1);
 
@@ -236,12 +291,12 @@ pub(super) fn render_confirm_footer(
     spans.push(Span::raw("  "));
 
     let confirm_style = Style::default()
-        .fg(confirm_color)
+        .fg(spec.confirm_color)
         .add_modifier(Modifier::BOLD);
     let (confirm_rect, _) = push_confirm_button(
         &mut spans,
         (cursor_x, area),
-        (confirm_key.as_deref(), confirm),
+        (confirm_key.as_deref(), spec.confirm_label),
         (confirm_style, confirm_style),
     );
 

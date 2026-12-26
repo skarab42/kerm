@@ -64,9 +64,7 @@ fn action_row_line(
     theme: &Theme,
 ) -> Line<'static> {
     let marker = if selected { "▸ " } else { "  " };
-    let key_hint = sidebar_action_for_menu(action)
-        .and_then(|act| keymap.sidebar.primary_key(act))
-        .map_or_default(|key| format!("[{key}]"));
+    let key_hint = menu_action_key_hint(action, keymap).map_or_default(|key| format!("[{key}]"));
 
     let marker_w = Span::raw(marker).width();
     let hint_w = Span::raw(&key_hint).width();
@@ -132,8 +130,7 @@ fn action_label(action: SidebarMenuAction) -> String {
         SidebarMenuAction::RenameCategory => "sidebar_actions.rename_category",
         SidebarMenuAction::SortCategory => "sidebar_actions.sort_category",
         SidebarMenuAction::MarkCategoryRead => "sidebar_actions.mark_category_read",
-        SidebarMenuAction::ReorderCategoryUp => "sidebar_actions.reorder_category_up",
-        SidebarMenuAction::ReorderCategoryDown => "sidebar_actions.reorder_category_down",
+        SidebarMenuAction::MoveReorder => "sidebar_actions.move_reorder",
         SidebarMenuAction::DeleteCategory => "sidebar_actions.delete_category",
         SidebarMenuAction::CreateCategory => "sidebar_actions.create_category",
         SidebarMenuAction::ToggleUnreadsSection {
@@ -144,6 +141,20 @@ fn action_label(action: SidebarMenuAction) -> String {
         } => "sidebar_actions.show_unreads_section",
     };
     t!(key).into_owned()
+}
+
+fn menu_action_key_hint(action: SidebarMenuAction, keymap: &ChatKeymap) -> Option<String> {
+    if action == SidebarMenuAction::MoveReorder {
+        return kerm_tui::pair_key(
+            keymap
+                .sidebar
+                .primary_key(ChatSidebarAction::ReorderCategoryUp),
+            keymap
+                .sidebar
+                .primary_key(ChatSidebarAction::ReorderCategoryDown),
+        );
+    }
+    sidebar_action_for_menu(action).and_then(|act| keymap.sidebar.primary_key(act))
 }
 
 const fn sidebar_action_for_menu(action: SidebarMenuAction) -> Option<ChatSidebarAction> {
@@ -161,12 +172,11 @@ const fn sidebar_action_for_menu(action: SidebarMenuAction) -> Option<ChatSideba
         | SidebarMenuAction::EditChannelHeader
         | SidebarMenuAction::EditChannelPurpose
         | SidebarMenuAction::ConvertChannelPrivacy { .. }
-        | SidebarMenuAction::ArchiveChannel => None,
+        | SidebarMenuAction::ArchiveChannel
+        | SidebarMenuAction::MoveReorder => None,
         SidebarMenuAction::RenameCategory => Some(ChatSidebarAction::RenameCategory),
         SidebarMenuAction::SortCategory => Some(ChatSidebarAction::SortCategory),
         SidebarMenuAction::MarkCategoryRead => Some(ChatSidebarAction::MarkCategoryRead),
-        SidebarMenuAction::ReorderCategoryUp => Some(ChatSidebarAction::ReorderCategoryUp),
-        SidebarMenuAction::ReorderCategoryDown => Some(ChatSidebarAction::ReorderCategoryDown),
         SidebarMenuAction::DeleteCategory => Some(ChatSidebarAction::DeleteCategory),
         SidebarMenuAction::CreateCategory => Some(ChatSidebarAction::CreateCategory),
         SidebarMenuAction::ToggleUnreadsSection { .. } => {

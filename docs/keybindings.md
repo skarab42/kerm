@@ -194,8 +194,8 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `jump_top`, `jump_bo
 | `channel_notifications` | `n` | `n` | `n` | Open per-channel notification preferences for selected channel |
 | `favorite` | `f` | `f` | `f` | Toggle favorite status on selected channel |
 | `move_channel` | `M` | `M` | `M` | Open "Move to…" category picker for selected channel |
-| `reorder_category_up` | `Shift+Up` | `K`, `Shift+Up` | `Shift+Up` | Move selected sidebar category up in display order |
-| `reorder_category_down` | `Shift+Down` | `J`, `Shift+Down` | `Shift+Down` | Move selected sidebar category down in display order |
+| `reorder_category_up` | `Shift+Up` | `K`, `Shift+Up` | `Shift+Up` | Enter interactive Move/Reorder mode on selected category or channel and step up (`Enter` saves, `Esc` cancels) |
+| `reorder_category_down` | `Shift+Down` | `J`, `Shift+Down` | `Shift+Down` | Enter interactive Move/Reorder mode on selected category or channel and step down (`Enter` saves, `Esc` cancels) |
 | `create_category` | `c` | `c` | `c` | Create a new custom sidebar category |
 | `rename_category` | `r` | `r` | `F2`, `r` | Rename selected custom sidebar category |
 | `delete_category` | `d`, `Delete` | `d`, `Delete` | `Delete`, `d` | Delete selected custom sidebar category (with confirmation) |
@@ -258,6 +258,8 @@ Inherits all `[common.composer]` actions (`send`, `newline`, `clear_input`, `his
 | `clear_custom_status` | `x`, `Delete` | `x`, `Delete` | `x`, `Delete` | Clear active custom status inside the status picker modal |
 | `unsave_post` | `Ctrl+D` | `Ctrl+D` | `Ctrl+D` | Unsave (unbookmark) the highlighted post on the Search modal's Saved tab |
 
+*(All `kerm-chat` modal footers and the sidebar Move/Reorder help bar dynamically display the active keymap's primary bindings for navigation, confirm, cancel, and modal-specific actions, omitting unbound actions.)*
+
 ---
 
 ### `kerm-meet` (`[meet.*]`)
@@ -294,6 +296,8 @@ Inherits `move_up`, `move_down`, `page_up`, `page_down`, `half_page_up`, `half_p
 #### `[meet.composer]`
 
 Inherits all `[common.composer]` actions (`send`, `newline`, `clear_input`, `history_prev`, `history_next`) and can override any of them specifically for `kerm-meet`.
+
+*(All `kerm-meet` modal footers — including `/audio` and `/camera` device pickers, `/help`, `/theme`, `/keymap`, `/notify`, and `/update` — dynamically display the active keymap's primary bindings, omitting unbound actions.)*
 
 ---
 

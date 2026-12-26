@@ -34,8 +34,7 @@ fn sample_custom_category_actions() -> Vec<SidebarMenuAction> {
             currently_muted: false,
         },
         SidebarMenuAction::MarkCategoryRead,
-        SidebarMenuAction::ReorderCategoryUp,
-        SidebarMenuAction::ReorderCategoryDown,
+        SidebarMenuAction::MoveReorder,
         SidebarMenuAction::DeleteCategory,
         SidebarMenuAction::CreateCategory,
         SidebarMenuAction::ToggleUnreadsSection {
@@ -107,8 +106,8 @@ fn sidebar_actions_modal_renders_custom_category_in_fr_at_80x24()
         "Actions : Ops",
         "Renommer la catégorie…",
         "[r]",
-        "Monter la catégorie",
-        "[Shift+↑]",
+        "Déplacer / Réordonner",
+        "[Shift+↑/↓]",
         "Masquer la section Non lus",
         "[u]",
         "Exécuter",
@@ -130,10 +129,7 @@ fn sidebar_actions_modal_reflects_preset_and_unbound_keybindings()
     let vim_state =
         state_with_actions_modal("Ops", sample_custom_category_actions(), KeymapPreset::Vim);
     let vim_text = render_app_to_string(&vim_state, 80, 24)?;
-    assert!(
-        vim_text.contains("[K]") && vim_text.contains("[J]"),
-        "{vim_text}"
-    );
+    assert!(vim_text.contains("[K/J]"), "{vim_text}");
 
     let vscode_state = state_with_actions_modal(
         "Ops",
@@ -223,6 +219,7 @@ fn sidebar_actions_modal_renders_lifecycle_entries_for_public_channel()
             kind: ChannelType::Public,
             favorited: false,
             muted: false,
+            can_move_reorder: true,
         },
         false,
         false,
@@ -261,6 +258,7 @@ fn sidebar_actions_modal_renders_lifecycle_entries_for_private_and_dm()
             kind: ChannelType::Private,
             favorited: false,
             muted: false,
+            can_move_reorder: true,
         },
         false,
         false,
@@ -275,6 +273,7 @@ fn sidebar_actions_modal_renders_lifecycle_entries_for_private_and_dm()
             kind: ChannelType::Direct,
             favorited: false,
             muted: false,
+            can_move_reorder: true,
         },
         false,
         false,
@@ -298,6 +297,7 @@ fn sidebar_actions_modal_renders_convert_gm_only_for_non_guest()
         kind: ChannelType::Group,
         favorited: false,
         muted: false,
+        can_move_reorder: true,
     };
 
     let member_actions = available_sidebar_actions(&gm_ctx, false, false);

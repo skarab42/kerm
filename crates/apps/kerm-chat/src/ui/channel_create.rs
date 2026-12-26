@@ -13,7 +13,7 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::delete_confirm::{
-    render_accent_modal_frame, render_confirm_footer, render_modal_feedback,
+    render_accent_modal_frame, render_form_confirm_footer, render_modal_feedback,
 };
 use crate::{
     format::sanitize_terminal_text,
@@ -64,7 +64,7 @@ pub(super) fn render(
         (modal.submitting, &submitting_label),
         (modal.error.as_deref(), Some(nav_hint.as_str())),
     );
-    render_confirm_footer(frame, chunks[6], state, &confirm_label, state.theme.accent);
+    render_form_confirm_footer(frame, chunks[6], state, &confirm_label, state.theme.accent);
 }
 
 fn render_kind_radio(

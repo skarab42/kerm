@@ -4,8 +4,8 @@
 use kerm_chat_api::models::channel::BatchUpdatedCategory;
 use kerm_chat_core::sidebar::{
     MoveTarget, apply_confirmed_batch_categories_update, apply_confirmed_category_order,
-    apply_optimistic_categories_update, category_matches_section_id, eligible_move_targets,
-    plan_favorite_toggle, plan_move_channel, plan_reorder_category, resolve_move_target,
+    apply_optimistic_categories_update, eligible_move_targets, plan_favorite_toggle,
+    plan_move_channel, resolve_move_target,
 };
 use rust_i18n::t;
 use uuid::Uuid;
@@ -14,7 +14,8 @@ use super::{
     Effect, PostEffect,
     composer_submit::ComposerTarget,
     mute::channel_display_label,
-    params::{CategoriesUpdateOrigin, CategoriesUpdateParams, CategoryOrderUpdateParams},
+    params::{CategoriesUpdateOrigin, CategoriesUpdateParams},
+    sidebar_move::{abort_sidebar_move_for_rollback, defer_if_sidebar_moving},
 };
 use crate::{
     format::sanitize_terminal_text,
@@ -138,43 +139,6 @@ pub(super) fn confirm_move_channel_picker(state: &mut AppState) -> Vec<Effect> {
     execute_move_channel(state, modal.channel_id, target)
 }
 
-/// Reorders the currently highlighted server-backed sidebar category header by `delta` (`-1`/`+1`).
-pub(super) fn reorder_selected_sidebar_category(state: &mut AppState, delta: isize) -> Vec<Effect> {
-    let Some(section_id) = state.selected_section_id().map(str::to_owned) else {
-        return Vec::new();
-    };
-    let Some(cat_id) = state
-        .categories
-        .iter()
-        .find(|cat| category_matches_section_id(cat, &section_id))
-        .map(|cat| cat.id.clone())
-    else {
-        return Vec::new();
-    };
-    let Some(next_order) =
-        plan_reorder_category(&cat_id, delta, &state.categories, &state.category_order)
-    else {
-        return Vec::new();
-    };
-    let Some(server) = state.active_server() else {
-        return Vec::new();
-    };
-    let subdomain = server.name.clone();
-    let team_id = server.effective_team_id();
-    let rollback_order = state.category_order.clone();
-    state.category_order.clone_from(&next_order);
-    state.rebuild_sidebar();
-    vec![Effect::Post(PostEffect::UpdateCategoryOrder(
-        CategoryOrderUpdateParams {
-            generation: state.workspace_generation,
-            subdomain,
-            team_id,
-            order: next_order,
-            rollback_order,
-        },
-    ))]
-}
-
 /// Applies confirmed batch category updates (`PUT .../categories`), rebuilds sidebar, and sets banner.
 pub(super) fn apply_categories_updated(
     state: &mut AppState,
@@ -182,7 +146,7 @@ pub(super) fn apply_categories_updated(
     updated: Vec<BatchUpdatedCategory>,
     origin: CategoriesUpdateOrigin,
 ) -> Vec<Effect> {
-    if generation != state.workspace_generation {
+    if generation != state.workspace_generation || defer_if_sidebar_moving(state) {
         return Vec::new();
     }
     apply_confirmed_batch_categories_update(&mut state.categories, updated);
@@ -193,26 +157,31 @@ pub(super) fn apply_categories_updated(
             favorited,
         } => {
             let ch = channel_display_label(state, channel_id);
-            if favorited {
+            Some(if favorited {
                 t!("cmd.channel_favorited", channel = ch.as_str()).into_owned()
             } else {
                 t!("cmd.channel_unfavorited", channel = ch.as_str()).into_owned()
-            }
+            })
         }
         CategoriesUpdateOrigin::MoveChannel {
             channel_id,
             target_label,
         } => {
             let ch = channel_display_label(state, channel_id);
-            t!(
-                "cmd.channel_moved",
-                channel = ch.as_str(),
-                category = target_label.as_str()
+            Some(
+                t!(
+                    "cmd.channel_moved",
+                    channel = ch.as_str(),
+                    category = target_label.as_str()
+                )
+                .into_owned(),
             )
-            .into_owned()
         }
+        CategoriesUpdateOrigin::SidebarMove => None,
     };
-    state.set_info(msg);
+    if let Some(msg) = msg {
+        state.set_info(msg);
+    }
     super::notify::sync_window_title(state)
         .into_iter()
         .collect()
@@ -224,7 +193,7 @@ pub(super) fn apply_category_order_updated(
     generation: u64,
     order: Vec<String>,
 ) -> Vec<Effect> {
-    if generation != state.workspace_generation {
+    if generation != state.workspace_generation || defer_if_sidebar_moving(state) {
         return Vec::new();
     }
     apply_confirmed_category_order(&mut state.category_order, order);
@@ -242,6 +211,7 @@ pub(super) fn rollback_sidebar_mutation(
     if generation != state.workspace_generation {
         return Vec::new();
     }
+    abort_sidebar_move_for_rollback(state);
     restore(state);
     state.rebuild_sidebar();
     state.set_error(message);

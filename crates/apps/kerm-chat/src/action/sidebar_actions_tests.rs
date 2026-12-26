@@ -160,16 +160,7 @@ fn open_actions_opens_contextual_modal_for_channel_and_custom_category()
     assert_eq!(modal.target_label, "Ops");
     assert!(modal.actions.contains(&SidebarMenuAction::RenameCategory));
     assert!(modal.actions.contains(&SidebarMenuAction::DeleteCategory));
-    assert!(
-        modal
-            .actions
-            .contains(&SidebarMenuAction::ReorderCategoryUp)
-    );
-    assert!(
-        modal
-            .actions
-            .contains(&SidebarMenuAction::ReorderCategoryDown)
-    );
+    assert!(modal.actions.contains(&SidebarMenuAction::MoveReorder));
     Ok(())
 }
 

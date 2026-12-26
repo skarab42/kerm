@@ -2,12 +2,33 @@
 
 use kerm_chat_api::models::channel::ChannelType;
 use kerm_chat_core::sidebar::{SidebarRowContext, resolve_sidebar_row_context};
+use kerm_tui::modal_cancel_key;
 
 use super::{pair_key, push_key};
 use crate::{
     keymap::{ChatKeymap, ChatSidebarAction},
     state::AppState,
 };
+
+pub(super) fn sidebar_move_help_entries(state: &AppState) -> Vec<(String, String)> {
+    let km = &state.keymap;
+    let mut items = Vec::with_capacity(3);
+    push_key(
+        &mut items,
+        pair_key(
+            km.sidebar.primary_key(ChatSidebarAction::MoveUp),
+            km.sidebar.primary_key(ChatSidebarAction::MoveDown),
+        ),
+        "help.move_channel",
+    );
+    push_key(
+        &mut items,
+        km.sidebar.primary_key(ChatSidebarAction::Confirm),
+        "help.save",
+    );
+    push_key(&mut items, modal_cancel_key(&km.common), "help.cancel");
+    items
+}
 
 pub(super) fn sidebar_help_entries(state: &AppState) -> Vec<(String, String)> {
     let km = &state.keymap;
@@ -22,7 +43,8 @@ pub(super) fn sidebar_help_entries(state: &AppState) -> Vec<(String, String)> {
     );
 
     let ctx = resolve_sidebar_row_context(
-        state.sidebar_rows.get(state.selected_row),
+        &state.sidebar_rows,
+        state.selected_row,
         &state.categories,
         &state.category_order,
     );

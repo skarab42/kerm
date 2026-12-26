@@ -20,7 +20,7 @@ pub(crate) use self::modal_footer::{
 };
 use self::{
     message_hints::{selected_message_help_entries, selected_post_for_help},
-    sidebar_hints::{sidebar_drop_priority, sidebar_help_entries},
+    sidebar_hints::{sidebar_drop_priority, sidebar_help_entries, sidebar_move_help_entries},
 };
 use crate::{
     keymap::{ChatComposerAction, ChatGlobalAction, ChatKeymap, ChatMessagesAction},
@@ -60,6 +60,9 @@ fn help_bar_drop_priority(state: &AppState) -> Vec<String> {
 }
 
 fn help_bar_entries(state: &AppState) -> Vec<(String, String)> {
+    if state.focus == FocusPane::Sidebar && state.sidebar_move.is_some() {
+        return sidebar_move_help_entries(state);
+    }
     let km = &state.keymap;
     let mut items = pane_help_entries(state);
     for (key, label) in [
@@ -263,14 +266,28 @@ pub(crate) fn render_modal_footer(
     let common = &state.keymap.common;
     let rect = modal_cancel_key(common)
         .as_deref()
-        .and_then(|key| modal_footer_key_rect(area, &fitted, key))
+        .and_then(|key| modal_footer_cancel_rect(area, &fitted, key))
         .or_else(|| {
             modal_filterable_cancel_key(common)
                 .as_deref()
-                .and_then(|key| modal_footer_key_rect(area, &fitted, key))
+                .and_then(|key| modal_footer_cancel_rect(area, &fitted, key))
         });
     let mut regions = state.layout.get();
     regions.modal_cancel_btn = rect.unwrap_or_default();
     state.layout.set(regions);
     frame.render_widget(Paragraph::new(line), area);
+}
+
+fn modal_footer_cancel_rect(
+    area: Rect,
+    bindings: &[(&str, &str)],
+    cancel_key: &str,
+) -> Option<Rect> {
+    modal_footer_key_rect(area, bindings, cancel_key).or_else(|| {
+        let matched = bindings.iter().map(|&(k, _)| k).find(|&k| {
+            k.strip_suffix(cancel_key)
+                .is_some_and(|prefix| prefix.ends_with('/'))
+        })?;
+        modal_footer_key_rect(area, bindings, matched)
+    })
 }

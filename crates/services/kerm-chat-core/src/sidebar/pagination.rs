@@ -26,6 +26,8 @@ pub struct SidebarSectionEmitConfig<'a, S = std::collections::hash_map::RandomSt
     pub section_limits: &'a HashMap<String, usize, S>,
     /// Active channel ID, kept visible even past the section limit.
     pub active_channel_id: Option<Uuid>,
+    /// Grabbed channel ID during Move/Reorder mode, kept expanded and visible during preview.
+    pub pinned_channel_id: Option<Uuid>,
     /// Server-backed channel categories (used to check `collapsed`).
     pub categories: &'a [ChannelCategory],
     /// Ephemeral collapsed section IDs for synthetic fallback sections.
@@ -41,19 +43,24 @@ pub fn push_sidebar_sections<S: BuildHasher>(
     cfg: &SidebarSectionEmitConfig<'_, S>,
 ) {
     for section in sections {
-        let collapsed = is_section_collapsed(
-            &section.id,
-            cfg.muted_visibility,
-            cfg.categories,
-            cfg.ephemeral_collapsed,
-        );
-        let options = SectionPushOptions::for_section(
+        let contains_pinned = cfg
+            .pinned_channel_id
+            .is_some_and(|id| section.items.iter().any(|e| e.channel.id == id));
+        let collapsed = !contains_pinned
+            && is_section_collapsed(
+                &section.id,
+                cfg.muted_visibility,
+                cfg.categories,
+                cfg.ephemeral_collapsed,
+            );
+        let mut options = SectionPushOptions::for_section(
             collapsed,
             cfg.unread_only,
             cfg.section_limits,
             &section.id,
             cfg.active_channel_id,
         );
+        options.pinned_channel_id = cfg.pinned_channel_id;
         push_channel_section(rows, section, options);
     }
     if cfg.muted_visibility != MutedVisibility::Hidden {
@@ -98,6 +105,7 @@ impl SectionPushOptions {
             collapsed,
             visible_limit: (!unread_only).then(|| section_visible_limit(limits, section_id)),
             active_channel_id,
+            pinned_channel_id: None,
         }
     }
 }
@@ -275,7 +283,7 @@ mod tests {
             SectionPushOptions {
                 collapsed: false,
                 visible_limit: Some(limit),
-                active_channel_id: None,
+                ..SectionPushOptions::default()
             },
         );
         rows
@@ -387,6 +395,7 @@ mod tests {
                 unread_only,
                 section_limits: &limits,
                 active_channel_id: None,
+                pinned_channel_id: None,
                 categories: &[],
                 ephemeral_collapsed: &ephemeral,
             };

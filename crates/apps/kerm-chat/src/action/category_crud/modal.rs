@@ -1,6 +1,6 @@
 //! Modal keyboard, paste, and confirmation handlers for custom sidebar category CRUD.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::KeyEvent;
 use kerm_chat_core::sidebar::{apply_confirmed_category_delete, validate_category_name};
 use rust_i18n::t;
 
@@ -8,7 +8,11 @@ use super::{
     commit_category_rename, emit_create_category, quota_reached_message, set_input_modal_error,
 };
 use crate::{
-    action::{Effect, PostEffect, overlays::dispatch_yes_no_confirm, params::DeleteCategoryParams},
+    action::{
+        Effect, PostEffect,
+        overlays::{TextInputModalNav, dispatch_text_input_modal_nav, dispatch_yes_no_confirm},
+        params::DeleteCategoryParams,
+    },
     state::{AppState, CategoryInputMode, Overlay},
 };
 
@@ -20,8 +24,14 @@ pub(in crate::action) fn handle_category_input_key(
     if matches!(&state.overlay, Overlay::CategoryInput(m) if m.submitting) {
         return Vec::new();
     }
-    if key.code == KeyCode::Enter && key.modifiers == KeyModifiers::NONE {
-        return confirm_category_input(state);
+    match dispatch_text_input_modal_nav(&mut state.keymap.common.nav, key) {
+        TextInputModalNav::Confirm => return confirm_category_input(state),
+        TextInputModalNav::Cancel => {
+            state.dismiss_overlay();
+            return Vec::new();
+        }
+        TextInputModalNav::Pending => return Vec::new(),
+        TextInputModalNav::NotMatched => {}
     }
     if let Overlay::CategoryInput(modal) = &mut state.overlay {
         crate::action::channel_manage::apply_line_modal_key(

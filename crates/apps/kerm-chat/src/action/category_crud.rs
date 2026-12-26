@@ -153,7 +153,9 @@ fn apply_category_created(
     generation: u64,
     category: ChannelCategory,
 ) -> Vec<Effect> {
-    if generation != state.workspace_generation {
+    if generation != state.workspace_generation
+        || super::sidebar_move::defer_if_sidebar_moving(state)
+    {
         return Vec::new();
     }
     let section_id = custom_section_id(&category.id);
@@ -199,7 +201,9 @@ fn apply_category_deleted(
     category_id: &str,
     display_name: &str,
 ) -> Vec<Effect> {
-    if generation != state.workspace_generation {
+    if generation != state.workspace_generation
+        || super::sidebar_move::defer_if_sidebar_moving(state)
+    {
         return Vec::new();
     }
     if apply_confirmed_category_delete(

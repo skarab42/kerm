@@ -16,10 +16,7 @@ use super::{
         open_create_category_modal, open_delete_selected_category_modal,
         open_rename_selected_category_modal,
     },
-    category_manage::{
-        open_selected_sidebar_move_channel, reorder_selected_sidebar_category,
-        toggle_selected_sidebar_favorite,
-    },
+    category_manage::{open_selected_sidebar_move_channel, toggle_selected_sidebar_favorite},
     category_ops::{
         format_section_display_title, open_mark_selected_category_read,
         open_sort_selected_category_modal, toggle_unreads_section,
@@ -32,6 +29,7 @@ use super::{
     dm_visibility::close_selected_sidebar_conversation,
     mute::{channel_display_label, toggle_selected_sidebar_mute},
     post_items_picker::dispatch_simple_list_picker,
+    sidebar_move::enter_sidebar_move_mode,
 };
 use crate::state::{AppState, Overlay, SidebarActionsModalState, SidebarRow};
 
@@ -43,9 +41,12 @@ pub(super) fn open_sidebar_actions_modal(state: &mut AppState) -> Vec<Effect> {
     let Some(row) = state.sidebar_rows.get(state.selected_row) else {
         return Vec::new();
     };
-    let Some(ctx) =
-        resolve_sidebar_row_context(Some(row), &state.categories, &state.category_order)
-    else {
+    let Some(ctx) = resolve_sidebar_row_context(
+        &state.sidebar_rows,
+        state.selected_row,
+        &state.categories,
+        &state.category_order,
+    ) else {
         return Vec::new();
     };
     let is_guest = state.me.as_ref().is_some_and(CurrentUser::is_guest);
@@ -171,8 +172,7 @@ fn dispatch_sidebar_menu_action(state: &mut AppState, action: SidebarMenuAction)
         SidebarMenuAction::RenameCategory => open_rename_selected_category_modal(state),
         SidebarMenuAction::SortCategory => open_sort_selected_category_modal(state),
         SidebarMenuAction::MarkCategoryRead => open_mark_selected_category_read(state),
-        SidebarMenuAction::ReorderCategoryUp => reorder_selected_sidebar_category(state, -1),
-        SidebarMenuAction::ReorderCategoryDown => reorder_selected_sidebar_category(state, 1),
+        SidebarMenuAction::MoveReorder => enter_sidebar_move_mode(state, None),
         SidebarMenuAction::DeleteCategory => open_delete_selected_category_modal(state),
         SidebarMenuAction::CreateCategory => open_create_category_modal(state),
         SidebarMenuAction::ToggleUnreadsSection { .. } => toggle_unreads_section(state, None),

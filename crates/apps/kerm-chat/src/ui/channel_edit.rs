@@ -98,7 +98,7 @@ pub(super) fn render(
         (modal.submitting, &submitting_label),
         (modal.error.as_deref(), clear_hint.as_deref()),
     );
-    delete_confirm::render_confirm_footer(
+    delete_confirm::render_form_confirm_footer(
         frame,
         chunks[3],
         state,

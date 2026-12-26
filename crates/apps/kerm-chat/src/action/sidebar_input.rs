@@ -9,10 +9,7 @@ use super::{
         open_create_category_modal, open_delete_selected_category_modal,
         open_rename_selected_category_modal,
     },
-    category_manage::{
-        open_selected_sidebar_move_channel, reorder_selected_sidebar_category,
-        toggle_selected_sidebar_favorite,
-    },
+    category_manage::{open_selected_sidebar_move_channel, toggle_selected_sidebar_favorite},
     category_ops::{
         open_mark_selected_category_read, open_sort_selected_category_modal, toggle_unreads_section,
     },
@@ -23,6 +20,7 @@ use super::{
     mute::{category_collapse_effects, toggle_selected_sidebar_mute},
     search::open_search_modal,
     sidebar_actions::open_sidebar_actions_modal,
+    sidebar_move::{enter_sidebar_move_mode, handle_sidebar_move_key},
     threads_view::open_threads_view,
     workspace::open_selected_channel,
 };
@@ -32,6 +30,9 @@ use crate::{
 };
 
 pub(super) fn handle_sidebar_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    if state.sidebar_move.is_some() {
+        return handle_sidebar_move_key(state, key);
+    }
     let DispatchOutcome::Matched(action) = state.keymap.sidebar.dispatch(key) else {
         return Vec::new();
     };
@@ -80,8 +81,8 @@ fn dispatch_sidebar_manage_action(state: &mut AppState, action: ChatSidebarActio
         ChatSidebarAction::CloseConversation => close_selected_sidebar_conversation(state),
         ChatSidebarAction::Favorite => toggle_selected_sidebar_favorite(state),
         ChatSidebarAction::MoveChannel => open_selected_sidebar_move_channel(state),
-        ChatSidebarAction::ReorderCategoryUp => reorder_selected_sidebar_category(state, -1),
-        ChatSidebarAction::ReorderCategoryDown => reorder_selected_sidebar_category(state, 1),
+        ChatSidebarAction::ReorderCategoryUp => enter_sidebar_move_mode(state, Some(-1)),
+        ChatSidebarAction::ReorderCategoryDown => enter_sidebar_move_mode(state, Some(1)),
         ChatSidebarAction::CreateCategory => open_create_category_modal(state),
         ChatSidebarAction::RenameCategory => open_rename_selected_category_modal(state),
         ChatSidebarAction::DeleteCategory => open_delete_selected_category_modal(state),

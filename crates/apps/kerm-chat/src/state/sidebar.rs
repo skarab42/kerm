@@ -1,8 +1,9 @@
 //! Sidebar grouping, collapsible sections, channel resolution, and selection helpers.
 
 use kerm_chat_core::sidebar::{
-    SECTION_MUTED, SidebarSectionEmitConfig, filter_unread_sections, partition_sidebar_channels,
-    push_sidebar_sections, selected_sidebar_mute_target,
+    SECTION_MUTED, SidebarMoveSession, SidebarMoveTarget, SidebarSectionEmitConfig,
+    filter_unread_sections, partition_sidebar_channels, push_sidebar_sections,
+    selected_sidebar_mute_target,
 };
 use uuid::Uuid;
 
@@ -233,6 +234,10 @@ impl AppState {
             (sections, muted)
         };
 
+        let pinned_channel_id = match self.sidebar_move.as_ref().map(SidebarMoveSession::target) {
+            Some(SidebarMoveTarget::Channel { channel_id, .. }) => Some(*channel_id),
+            _ => None,
+        };
         let mut rows = vec![SidebarRow::ThreadsView, SidebarRow::DraftsView];
         push_sidebar_sections(
             &mut rows,
@@ -243,6 +248,7 @@ impl AppState {
                 unread_only: self.sidebar_unread_only,
                 section_limits: &self.sidebar_section_limits,
                 active_channel_id: self.active_channel_id,
+                pinned_channel_id,
                 categories: &self.categories,
                 ephemeral_collapsed: &self.ephemeral_collapsed_sections,
             },

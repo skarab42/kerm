@@ -10,7 +10,10 @@ use rust_i18n::t;
 
 use super::{convert_gm::confirm_convert_gm, emit_patch_channel};
 use crate::{
-    action::{Effect, SessionEffect},
+    action::{
+        Effect, SessionEffect,
+        overlays::{TextInputModalNav, dispatch_text_input_modal_nav},
+    },
     state::{AppState, CreateChannelField, Overlay},
 };
 
@@ -35,8 +38,16 @@ pub(in crate::action) fn handle_create_channel_key(
             }
             return Vec::new();
         }
-        (KeyCode::Enter, KeyModifiers::NONE) => return confirm_create_channel(state),
         _ => {}
+    }
+    match dispatch_text_input_modal_nav(&mut state.keymap.common.nav, key) {
+        TextInputModalNav::Confirm => return confirm_create_channel(state),
+        TextInputModalNav::Cancel => {
+            state.dismiss_overlay();
+            return Vec::new();
+        }
+        TextInputModalNav::Pending => return Vec::new(),
+        TextInputModalNav::NotMatched => {}
     }
 
     let Overlay::CreateChannel(modal) = &mut state.overlay else {
@@ -130,20 +141,32 @@ pub(in crate::action) fn handle_channel_single_line_modal_key(
     key: KeyEvent,
 ) -> Vec<Effect> {
     let is_convert = matches!(state.overlay, Overlay::ConvertGm(_));
-    let Some((submitting, input, error)) = single_line_modal_fields_mut(&mut state.overlay) else {
-        return Vec::new();
+    let submitting = match &state.overlay {
+        Overlay::ChannelEdit(m) => m.submitting,
+        Overlay::ConvertGm(m) => m.submitting,
+        _ => return Vec::new(),
     };
     if submitting {
         return Vec::new();
     }
-    if key.code == KeyCode::Enter && key.modifiers == KeyModifiers::NONE {
-        return if is_convert {
-            confirm_convert_gm(state)
-        } else {
-            confirm_channel_edit(state)
-        };
+    match dispatch_text_input_modal_nav(&mut state.keymap.common.nav, key) {
+        TextInputModalNav::Confirm => {
+            return if is_convert {
+                confirm_convert_gm(state)
+            } else {
+                confirm_channel_edit(state)
+            };
+        }
+        TextInputModalNav::Cancel => {
+            state.dismiss_overlay();
+            return Vec::new();
+        }
+        TextInputModalNav::Pending => return Vec::new(),
+        TextInputModalNav::NotMatched => {}
     }
-    apply_line_modal_key(input, error, key);
+    if let Some((_, input, error)) = single_line_modal_fields_mut(&mut state.overlay) {
+        apply_line_modal_key(input, error, key);
+    }
     Vec::new()
 }
 

@@ -43,8 +43,12 @@ fn apply_channel_catalog(state: &mut AppState, catalog: ChannelCatalog) {
         .into_iter()
         .map(|m| (m.channel_id, m))
         .collect();
-    state.categories = catalog.categories;
-    state.category_order = catalog.category_order;
+    if state.sidebar_move.is_some() {
+        state.deferred_channels_refresh = true;
+    } else {
+        state.categories = catalog.categories;
+        state.category_order = catalog.category_order;
+    }
     state.apply_unread_threads_totals(
         catalog.unread_threads_totals.unread_threads,
         catalog.unread_threads_totals.unread_mentions,
@@ -219,6 +223,8 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.sidebar_unread_only = false;
     state.sidebar_rows.clear();
     state.selected_row = 0;
+    state.sidebar_move = None;
+    state.deferred_channels_refresh = false;
     state.channel_member_counts.clear();
     state.mention_search.clear();
     state.reset_active_channel_state();

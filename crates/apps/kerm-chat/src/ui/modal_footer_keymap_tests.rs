@@ -1,8 +1,11 @@
 //! Deterministic `TestBackend` tests verifying dynamic keymap label resolution, unbinding,
 //! `en`/`fr` 80×24 layout fitting, and `modal_cancel_btn` hit-testing across chat modal footers.
 
-use kerm_chat_api::{Subdomain, models::user::CustomStatus};
-use kerm_chat_core::channel_info::ChannelInfoTab;
+use kerm_chat_api::{
+    Subdomain,
+    models::{channel::ChannelType, user::CustomStatus},
+};
+use kerm_chat_core::{BroadcastMention, channel_info::ChannelInfoTab};
 use kerm_tui::{KeymapFile, KeymapPreset, ThemePreset};
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 use uuid::Uuid;
@@ -11,9 +14,10 @@ use crate::{
     i18n::TestLocaleGuard,
     keymap::ChatKeymap,
     state::{
-        AppState, ChannelInfoConfirm, ChannelInfoModalState, MediaPreviewContent,
-        MediaPreviewState, MediaPreviewTextCache, Overlay, PinnedModalState, QuickSwitcherState,
-        RemindPickerState, SearchModalState, StatusPickerState, WorkspacePickerState,
+        AppState, BroadcastConfirmState, BroadcastSendTarget, CategoryInputModalState,
+        ChannelInfoConfirm, ChannelInfoModalState, MediaPreviewContent, MediaPreviewState,
+        MediaPreviewTextCache, Overlay, PinnedModalState, QuickSwitcherState, RemindPickerState,
+        SearchModalState, StatusPickerState, WorkspacePickerState,
     },
 };
 
@@ -293,11 +297,73 @@ fn filterable_and_channel_info_confirm_footers_resolve_vim_keymap() -> TestResul
             label: "bob".to_owned(),
         });
         state.open_overlay(Overlay::ChannelInfo(Box::new(info_confirm)));
-        let (ci_confirm_text, _) = draw_and_capture(&state)?;
+        let (ci_confirm_text, ci_confirm_cancel) = draw_and_capture(&state)?;
         assert!(
             ci_confirm_text.contains(&format!("[n/Ctrl+Q] {cancel_lbl}")),
             "expected [n/Ctrl+Q] {cancel_lbl} in {locale}:\n{ci_confirm_text}"
         );
+        assert_ne!(state.layout.get().modal_cancel_btn, Rect::default());
+        assert_eq!(ci_confirm_cancel, format!("[n/Ctrl+Q] {cancel_lbl}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn text_input_form_modals_omit_bare_confirm_while_confirm_dialogs_keep_it() -> TestResult {
+    let bare_confirm = load_keymap(
+        KeymapPreset::Default,
+        "[common.global]\ndismiss = [\"Ctrl+Q\"]\n\
+         [common.nav]\nconfirm = [\"y\"]\ncancel = []\n",
+    );
+    let ctrl_confirm = load_keymap(
+        KeymapPreset::Default,
+        "[common.global]\ndismiss = [\"Ctrl+Q\"]\n\
+         [common.nav]\nconfirm = [\"Ctrl+Y\"]\ncancel = []\n",
+    );
+
+    for (locale, cancel_lbl) in [("en", "Cancel"), ("fr", "Annuler")] {
+        let _locale = TestLocaleGuard::set(locale);
+        let mut state = AppState::new(ThemePreset::Charm);
+        state.keymap = bare_confirm.clone();
+
+        // CategoryInput (text-input form modal): omits bare-printable [y] confirm keycap.
+        state.open_overlay(Overlay::CategoryInput(Box::new(
+            CategoryInputModalState::open_create(),
+        )));
+        let (input_bare, input_cancel) = draw_and_capture(&state)?;
+        assert!(
+            !input_bare.contains("[y]"),
+            "CategoryInput must omit bare-printable [y] in {locale}:\n{input_bare}"
+        );
+        assert_eq!(input_cancel, format!("[Ctrl+Q] {cancel_lbl}"));
+
+        // Non-printable confirm [Ctrl+Y] is displayed in CategoryInput.
+        state.keymap = ctrl_confirm.clone();
+        let (input_ctrl, _) = draw_and_capture(&state)?;
+        assert!(
+            input_ctrl.contains("[Ctrl+Y]"),
+            "CategoryInput must render non-printable [Ctrl+Y] in {locale}:\n{input_ctrl}"
+        );
+
+        // BroadcastConfirm (non-text confirmation dialog): keeps bare-printable [y].
+        state.keymap = bare_confirm.clone();
+        state.open_overlay(Overlay::BroadcastConfirm(Box::new(BroadcastConfirmState {
+            target: BroadcastSendTarget::Channel {
+                channel_id: Uuid::from_u128(1),
+            },
+            channel_name: "general".to_owned(),
+            channel_kind: ChannelType::Public,
+            member_count: 42,
+            raw_trimmed: "@all hello".to_owned(),
+            message: "@all hello".to_owned(),
+            mentions: vec![BroadcastMention::All],
+        })));
+        let (broadcast_text, broadcast_cancel) = draw_and_capture(&state)?;
+        assert!(
+            broadcast_text.contains("[y]"),
+            "BroadcastConfirm must render [y] in {locale}:\n{broadcast_text}"
+        );
+        assert_eq!(broadcast_cancel, format!("[Ctrl+Q] {cancel_lbl}"));
     }
     Ok(())
 }

@@ -30,6 +30,7 @@ use super::{
     schedule_modal::paste_schedule_modal_input,
     search::{open_mentions_modal, open_search_modal, paste_search_input},
     sidebar_input::handle_sidebar_key,
+    sidebar_move::cancel_sidebar_move,
     switcher::{open_quick_switcher, trigger_switcher_query_search},
     thread::{handle_thread_messages_dismiss, handle_thread_messages_key},
     thread_composer::{
@@ -121,6 +122,7 @@ fn handle_pane_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         FocusPane::ThreadComposer => handle_thread_paste(state, text),
         _ => {
             if let Some(path) = parse_dropped_file_path(text) {
+                let effects = cancel_sidebar_move(state);
                 let in_thread = state.focus == FocusPane::ThreadMessages && state.thread.is_some();
                 attach_local_path(state, path, in_thread);
                 state.focus = if in_thread {
@@ -129,6 +131,7 @@ fn handle_pane_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
                     FocusPane::Composer
                 };
                 state.sync_composer_focus();
+                return effects;
             }
             Vec::new()
         }
@@ -203,7 +206,8 @@ fn dispatch_chat_global(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effec
 
 fn apply_chat_global_action(state: &mut AppState, action: ChatGlobalAction) -> Vec<Effect> {
     state.keymap.reset_pending();
-    match action {
+    let mut effects = cancel_sidebar_move(state);
+    let action_effects = match action {
         ChatGlobalAction::QuickSwitcher => open_quick_switcher(state),
         ChatGlobalAction::OpenDmPicker => open_dm_picker(state, None),
         ChatGlobalAction::Search => open_search_modal(state, None),
@@ -243,7 +247,9 @@ fn apply_chat_global_action(state: &mut AppState, action: ChatGlobalAction) -> V
         ChatGlobalAction::FocusThreadComposer => {
             focus_thread_pane(state, FocusPane::ThreadComposer)
         }
-    }
+    };
+    effects.extend(action_effects);
+    effects
 }
 
 fn jump_adjacent_unread_channel(state: &mut AppState, forward: bool) -> Vec<Effect> {
@@ -268,6 +274,9 @@ fn jump_adjacent_unread_channel(state: &mut AppState, forward: bool) -> Vec<Effe
 
 fn handle_global_dismiss(state: &mut AppState) -> Vec<Effect> {
     state.keymap.reset_pending();
+    if state.sidebar_move.is_some() {
+        return cancel_sidebar_move(state);
+    }
     if state.banner.is_some() {
         state.clear_banner();
         return Vec::new();

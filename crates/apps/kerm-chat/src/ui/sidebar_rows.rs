@@ -1,21 +1,20 @@
 //! Sidebar list item builders for pinned view entries, section headers, pagination, and channels.
 
 mod channel;
+mod header;
 
+use kerm_chat_core::sidebar::{SidebarMoveSession, SidebarMoveTarget, category_matches_section_id};
 use kerm_tui::Theme;
 use ratatui::{
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::ListItem,
 };
 use rust_i18n::t;
 
-use self::channel::build_channel_item;
+use self::{channel::build_channel_item, header::build_header_item};
 use super::sidebar::{UnreadBadge, truncate_to_width};
-use crate::{
-    format::sanitize_terminal_text,
-    state::{AppState, MainView, SidebarHeader, SidebarRow},
-};
+use crate::state::{AppState, MainView, SidebarRow};
 
 /// Builds a rendered Ratatui [`ListItem`] for a single [`SidebarRow`].
 pub(super) fn build_row_item<'a>(
@@ -25,6 +24,7 @@ pub(super) fn build_row_item<'a>(
     width: usize,
     state: &AppState,
 ) -> ListItem<'a> {
+    let grabbed = is_grabbed_row(row, state);
     match row {
         SidebarRow::ThreadsView => {
             build_threads_view_item(is_selected, sidebar_focused, width, state)
@@ -32,15 +32,37 @@ pub(super) fn build_row_item<'a>(
         SidebarRow::DraftsView => {
             build_drafts_view_item(is_selected, sidebar_focused, width, state)
         }
-        SidebarRow::Header(header) => {
-            build_header_item(header, is_selected, sidebar_focused, width, state)
-        }
-        SidebarRow::Channel(entry) => {
-            build_channel_item(entry, is_selected, sidebar_focused, width, state)
-        }
+        SidebarRow::Header(header) => build_header_item(
+            header,
+            (is_selected && sidebar_focused, grabbed),
+            width,
+            state,
+        ),
+        SidebarRow::Channel(entry) => build_channel_item(
+            entry,
+            (is_selected && sidebar_focused, grabbed),
+            width,
+            state,
+        ),
         SidebarRow::ShowMore { remaining, .. } => {
             build_show_more_item(*remaining, is_selected, sidebar_focused, width, state)
         }
+    }
+}
+
+fn is_grabbed_row(row: &SidebarRow, state: &AppState) -> bool {
+    let Some(target) = state.sidebar_move.as_ref().map(SidebarMoveSession::target) else {
+        return false;
+    };
+    match (row, target) {
+        (SidebarRow::Header(header), SidebarMoveTarget::Category { category_id }) => state
+            .categories
+            .iter()
+            .any(|c| c.id == *category_id && category_matches_section_id(c, &header.id)),
+        (SidebarRow::Channel(entry), SidebarMoveTarget::Channel { channel_id, .. }) => {
+            entry.channel.id == *channel_id
+        }
+        _ => false,
     }
 }
 
@@ -70,86 +92,16 @@ fn build_show_more_item<'a>(
     ]))
 }
 
-fn build_header_item<'a>(
-    header: &'a SidebarHeader,
-    is_selected: bool,
-    sidebar_focused: bool,
-    width: usize,
-    state: &AppState,
-) -> ListItem<'a> {
-    let focused_selection = is_selected && sidebar_focused;
-    let bar = selection_bar(focused_selection, &state.theme);
-    let chevron = if header.collapsed { "▸ " } else { "▾ " };
-    let badge_span = collapsed_header_badge(header, &state.theme);
-    let muted_span = header
-        .muted
-        .then(|| Span::styled(" 🔇", Style::default().fg(state.theme.text_muted)));
-
-    let title = sanitize_terminal_text(&crate::i18n::format_sidebar_section_title(&header.title));
-    let raw_label = if header.collapsed {
-        format!("{title} ({})", header.item_count)
+pub(super) fn wrap_grabbed_item(
+    item: ListItem<'_>,
+    grabbed: bool,
+    badge_style: Style,
+) -> ListItem<'_> {
+    if grabbed {
+        item.style(badge_style)
     } else {
-        title
-    };
-    let left_prefix_w = 2 + Span::raw(chevron).width();
-    let muted_w = muted_span.as_ref().map_or(0, Span::width);
-    let badge_w = badge_span.as_ref().map_or(0, Span::width);
-    let max_label_w =
-        width.saturating_sub(left_prefix_w + muted_w + badge_w + usize::from(badge_w > 0) + 1);
-    let label = truncate_to_width(&raw_label, max_label_w);
-    let label_w = Span::raw(&label).width();
-    let label_fg = if focused_selection {
-        state.theme.text
-    } else {
-        state.theme.text_muted
-    };
-    let label_style =
-        Style::new()
-            .fg(label_fg)
-            .add_modifier(if header.muted && !focused_selection {
-                Modifier::DIM
-            } else {
-                Modifier::BOLD
-            });
-
-    let mut spans = vec![
-        bar,
-        Span::styled(chevron, Style::default().fg(state.theme.text_muted)),
-        Span::styled(label, label_style),
-    ];
-    if let Some(muted) = muted_span {
-        spans.push(muted);
+        item
     }
-    if let Some(badge) = badge_span {
-        let pad = width
-            .saturating_sub(left_prefix_w + label_w + muted_w + badge_w + 1)
-            .max(1);
-        spans.push(Span::raw(" ".repeat(pad)));
-        spans.push(badge);
-    }
-    ListItem::new(Line::from(spans))
-}
-
-fn collapsed_header_badge(header: &SidebarHeader, theme: &Theme) -> Option<Span<'static>> {
-    if !header.collapsed {
-        return None;
-    }
-    if header.unread_mentions > 0 {
-        return Some(Span::styled(
-            format!("@{}", header.unread_mentions),
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
-        ));
-    }
-    (header.unread_count > 0).then(|| {
-        Span::styled(
-            format!("• {}", header.unread_count),
-            Style::default()
-                .fg(theme.accent_secondary)
-                .add_modifier(Modifier::BOLD),
-        )
-    })
 }
 
 struct PinnedViewSpec<'a> {
@@ -284,4 +236,20 @@ fn selection_bar(active: bool, theme: &Theme) -> Span<'static> {
     } else {
         Span::raw("  ")
     }
+}
+
+fn grabbed_or_fg_span(
+    text: &'static str,
+    grabbed: bool,
+    badge_style: Style,
+    normal_fg: Color,
+) -> Span<'static> {
+    Span::styled(
+        text,
+        if grabbed {
+            badge_style
+        } else {
+            Style::default().fg(normal_fg)
+        },
+    )
 }

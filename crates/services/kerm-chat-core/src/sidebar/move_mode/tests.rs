@@ -34,6 +34,13 @@ fn vis(ids: &[Uuid]) -> HashSet<Uuid> {
     ids.iter().copied().collect()
 }
 
+fn vis_all(channels: &HashSet<Uuid>) -> SidebarMoveVisibility<'_> {
+    SidebarMoveVisibility {
+        channels,
+        categories: None,
+    }
+}
+
 fn standard_workspace(
     ch_a: Uuid,
     ch_b: Uuid,
@@ -86,17 +93,20 @@ fn start_category_checks_eligibility_and_normalizes_order() {
     let weird = make_cat("weird", "unknown", "W", CategorySorting::Default, vec![]);
 
     assert_eq!(
-        SidebarMoveSession::start_category("ch", std::slice::from_ref(&ch), &[]),
+        SidebarMoveSession::start_category("ch", std::slice::from_ref(&ch), &[], None),
         None
     );
     let cats = vec![fav, ch, weird];
     for id in ["weird", "missing"] {
-        assert_eq!(SidebarMoveSession::start_category(id, &cats, &[]), None);
+        assert_eq!(
+            SidebarMoveSession::start_category(id, &cats, &[], None),
+            None
+        );
     }
 
     // Stale IDs in category_order are normalized away on start.
     let stale_order = vec!["stale".to_owned(), "ch".to_owned()];
-    let session = SidebarMoveSession::start_category("fav", &cats, &stale_order);
+    let session = SidebarMoveSession::start_category("fav", &cats, &stale_order, None);
     assert!(session.is_some());
     if let Some(session) = session {
         assert_eq!(
@@ -115,16 +125,16 @@ fn category_step_commit_and_cancel_lifecycle() {
     let (mut cats, mut order) = standard_workspace(uid(10), uid(11), uid(12), uid(20));
     let empty_vis = HashSet::new();
 
-    let session = SidebarMoveSession::start_category("ops", &cats, &order);
+    let session = SidebarMoveSession::start_category("ops", &cats, &order, None);
     assert!(session.is_some());
     if let Some(session) = session {
-        assert!(!session.step(0, &mut cats, &mut order, &empty_vis));
-        assert!(session.step(-1, &mut cats, &mut order, &empty_vis));
+        assert!(!session.step(0, &mut cats, &mut order, vis_all(&empty_vis)));
+        assert!(session.step(-1, &mut cats, &mut order, vis_all(&empty_vis)));
         assert_eq!(order, vec!["fav", "ops", "dm", "ch"]);
-        assert!(session.step(-1, &mut cats, &mut order, &empty_vis));
+        assert!(session.step(-1, &mut cats, &mut order, vis_all(&empty_vis)));
         assert_eq!(order, vec!["ops", "fav", "dm", "ch"]);
         // Already at top bound.
-        assert!(!session.step(-1, &mut cats, &mut order, &empty_vis));
+        assert!(!session.step(-1, &mut cats, &mut order, vis_all(&empty_vis)));
 
         // Commit produces new order + original rollback_order.
         let commit = session.commit(&cats, &order, uid(1), uid(2));
@@ -149,13 +159,49 @@ fn category_step_commit_and_cancel_lifecycle() {
 
     // Cancel restores exact original order.
     let before_cancel = order.clone();
-    let session2 = SidebarMoveSession::start_category("ops", &cats, &order);
+    let session2 = SidebarMoveSession::start_category("ops", &cats, &order, None);
     assert!(session2.is_some());
     if let Some(session2) = session2 {
-        assert!(session2.step(1, &mut cats, &mut order, &empty_vis));
+        assert!(session2.step(1, &mut cats, &mut order, vis_all(&empty_vis)));
         assert_ne!(order, before_cancel);
         session2.cancel(&mut cats, &mut order);
         assert_eq!(order, before_cancel);
+    }
+}
+
+#[test]
+fn category_step_skips_hidden_empty_standard_categories() {
+    let (mut cats, mut order) = standard_workspace(uid(10), uid(11), uid(12), uid(20));
+    let empty_vis = HashSet::new();
+    // Suppose `fav` and `ops` are hidden, leaving only `dm` and `ch` visible?
+    // Or `fav` (idx 0) and `ch` (idx 3) hidden, leaving `dm` (idx 1) and `ops` (idx 2):
+    // Better: order = [fav(hidden), dm(visible), ops(hidden), ch(visible)]
+    let vis_cats: HashSet<String> = ["dm".to_owned(), "ch".to_owned()].into_iter().collect();
+    let visibility = SidebarMoveVisibility {
+        channels: &empty_vis,
+        categories: Some(&vis_cats),
+    };
+
+    // Single visible category is ineligible.
+    let single_vis: HashSet<String> = HashSet::from(["dm".to_owned()]);
+    assert_eq!(
+        SidebarMoveSession::start_category("dm", &cats, &order, Some(&single_vis)),
+        None
+    );
+
+    let session = SidebarMoveSession::start_category("dm", &cats, &order, Some(&vis_cats));
+    assert!(session.is_some());
+    if let Some(session) = session {
+        // Stepping up from `dm` cannot swap with hidden `fav`.
+        assert!(!session.step(-1, &mut cats, &mut order, visibility));
+        // Stepping down skips hidden `ops` and lands directly after visible `ch`.
+        assert!(session.step(1, &mut cats, &mut order, visibility));
+        assert_eq!(order, vec!["fav", "ops", "ch", "dm"]);
+        // Already at bottom of visible categories.
+        assert!(!session.step(1, &mut cats, &mut order, visibility));
+        // Stepping back up skips directly before visible `ch`.
+        assert!(session.step(-1, &mut cats, &mut order, visibility));
+        assert_eq!(order, vec!["fav", "ops", "dm", "ch"]);
     }
 }
 
@@ -262,18 +308,18 @@ fn channel_manual_intra_category_reorder_skips_invisible_uuids_and_commits_singl
     assert!(session.is_some());
     if let Some(session) = session {
         // Move C up past hidden h2 to immediately precede visible B.
-        assert!(session.step(-1, &mut cats, &mut order, &visible));
+        assert!(session.step(-1, &mut cats, &mut order, vis_all(&visible)));
         assert_eq!(cats[0].channel_ids, vec![a, h1, c, b, h2]);
 
         // Move C up again past hidden h1 to immediately precede visible A.
-        assert!(session.step(-1, &mut cats, &mut order, &visible));
+        assert!(session.step(-1, &mut cats, &mut order, vis_all(&visible)));
         assert_eq!(cats[0].channel_ids, vec![c, a, h1, b, h2]);
 
         // At top with no other compatible category -> no-op.
-        assert!(!session.step(-1, &mut cats, &mut order, &visible));
+        assert!(!session.step(-1, &mut cats, &mut order, vis_all(&visible)));
 
         // Move C down once to immediately follow visible A.
-        assert!(session.step(1, &mut cats, &mut order, &visible));
+        assert!(session.step(1, &mut cats, &mut order, vis_all(&visible)));
         assert_eq!(cats[0].channel_ids, vec![a, c, h1, b, h2]);
 
         // Commit produces exactly 1 UpdateChannelCategoryRequest preserving metadata.
@@ -307,13 +353,13 @@ fn channel_boundary_crossing_skips_incompatible_categories_and_uses_correct_inse
     assert!(session.is_some());
     if let Some(session) = session {
         // Step up crosses out of `ops`, skips `dm` (incompatible with Public), appends to `fav`.
-        assert!(session.step(-1, &mut cats, &mut order, &visible));
+        assert!(session.step(-1, &mut cats, &mut order, vis_all(&visible)));
         assert_eq!(cats[0].channel_ids, vec![uid(30), a]);
         assert_eq!(cats[1].channel_ids, vec![dm1]);
         assert_eq!(cats[2].channel_ids, vec![b]);
 
         // Step down crosses back out of `fav`, skips `dm`, prepends to `ops` at index 0.
-        assert!(session.step(1, &mut cats, &mut order, &visible));
+        assert!(session.step(1, &mut cats, &mut order, vis_all(&visible)));
         assert_eq!(cats[0].channel_ids, vec![uid(30)]);
         assert_eq!(cats[2].channel_ids, vec![a, b]);
 
@@ -332,13 +378,13 @@ fn channel_boundary_crossing_skips_incompatible_categories_and_uses_correct_inse
     );
     assert!(dm_session.is_some());
     if let Some(dm_session) = dm_session {
-        assert!(dm_session.step(1, &mut cats, &mut order, &visible));
+        assert!(dm_session.step(1, &mut cats, &mut order, vis_all(&visible)));
         assert_eq!(cats[1].channel_ids, Vec::<Uuid>::new());
         assert_eq!(cats[2].channel_ids, vec![dm1, a, b]);
         // Moving down past `ops` (after stepping past a and b) must NOT enter `ch`.
-        assert!(dm_session.step(2, &mut cats, &mut order, &visible));
+        assert!(dm_session.step(2, &mut cats, &mut order, vis_all(&visible)));
         assert_eq!(cats[2].channel_ids, vec![a, b, dm1]);
-        assert!(!dm_session.step(1, &mut cats, &mut order, &visible));
+        assert!(!dm_session.step(1, &mut cats, &mut order, vis_all(&visible)));
         assert_eq!(cats[3].channel_ids, vec![c]);
 
         // Cross-category commit returns 2 requests (`dm` and `ops`).
@@ -370,7 +416,7 @@ fn channel_in_alphabetical_or_recent_category_jumps_without_mutating_sorting() {
     );
     assert!(session.is_some());
     if let Some(session) = session {
-        assert!(session.step(-1, &mut cats, &mut order, &visible));
+        assert!(session.step(-1, &mut cats, &mut order, vis_all(&visible)));
         assert_eq!(cats[3].channel_ids, vec![c1]);
         assert_eq!(cats[3].sorting, CategorySorting::Default);
         assert_eq!(cats[2].channel_ids, vec![a, b, c2]);
@@ -400,9 +446,9 @@ fn uncategorized_fallback_channel_steps_into_adjacent_compatible_category() {
     assert!(session.is_some());
     if let Some(session) = session {
         // Stepping down from `ch` (last compatible category) is a no-op.
-        assert!(!session.step(1, &mut cats, &mut order, &visible));
+        assert!(!session.step(1, &mut cats, &mut order, vis_all(&visible)));
         // Stepping up jumps to `ops` at the end.
-        assert!(session.step(-1, &mut cats, &mut order, &visible));
+        assert!(session.step(-1, &mut cats, &mut order, vis_all(&visible)));
         assert_eq!(cats[2].channel_ids, vec![a, b, uncat_pub]);
 
         let commit = session.commit(&cats, &order, uid(1), uid(2));
@@ -438,7 +484,7 @@ fn uncategorized_channel_in_manual_fallback_reorders_within_fallback_first() {
     );
     assert!(session.is_some());
     if let Some(session) = session {
-        assert!(session.step(-1, &mut cats, &mut order, &visible));
+        assert!(session.step(-1, &mut cats, &mut order, vis_all(&visible)));
         assert_eq!(cats[0].channel_ids, vec![uncat_pub, a]);
     }
 }
