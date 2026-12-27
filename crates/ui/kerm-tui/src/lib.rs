@@ -177,8 +177,8 @@ pub use text_wrap::{
 pub use theme::{
     NamedColor, PaletteEntry, PaletteRegistry, Rgb, Theme, ThemeColor, ThemeCommandArg,
     ThemeEditTargetError, ThemeEntry, ThemeFileOutcome, ThemePalette, ThemePreset, ThemeRegistry,
-    create_and_open_theme_file, create_theme_file, normalize_custom_theme_name,
-    open_existing_theme_file, parse_theme_command_arg, resolve_existing_theme_file,
-    resolve_theme_edit_target, theme_file_outcome_banner_parts,
+    clear_surface_rect, create_and_open_theme_file, create_theme_file, fill_surface,
+    normalize_custom_theme_name, open_existing_theme_file, parse_theme_command_arg,
+    resolve_existing_theme_file, resolve_theme_edit_target, theme_file_outcome_banner_parts,
 };
 pub use update::{format_cli_update_line, run_cli_update_printed};

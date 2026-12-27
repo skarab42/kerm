@@ -1,11 +1,17 @@
 use std::{fs, io};
 
-use ratatui::style::{Color, Modifier};
+use ratatui::{
+    Terminal,
+    backend::TestBackend,
+    layout::Rect,
+    style::{Color, Modifier, Style},
+    widgets::Paragraph,
+};
 
 use super::{
     NamedColor, Theme, ThemeColor, ThemeCommandArg, ThemePalette, ThemePreset, ThemeRegistry,
-    create_theme_file, normalize_custom_theme_name, parse_theme_command_arg,
-    resolve_existing_theme_file,
+    clear_surface_rect, create_theme_file, fill_surface, normalize_custom_theme_name,
+    parse_theme_command_arg, resolve_existing_theme_file, to_ratatui_color,
 };
 
 #[test]
@@ -25,8 +31,13 @@ fn all_presets_construct_distinct_accents_and_adaptive_text() {
     assert_ne!(laurent.accent, light.accent);
     assert_ne!(charm.accent, light.accent);
     for preset in ThemePreset::ALL {
+        let palette = ThemePalette::from_preset(*preset);
         let theme = Theme::from_preset(*preset);
-        assert_eq!(theme.text, Color::Reset);
+        assert!(theme.surface_base.is_some());
+        assert!(theme.surface_panel.is_some());
+        assert!(theme.surface_input.is_some());
+        assert!(theme.surface_elevated.is_some());
+        assert_eq!(theme.text, to_ratatui_color(palette.surface_fg));
         assert!(
             !theme.nick_palette.contains(&theme.accent),
             "preset {} nick_palette must not collide with primary accent",
@@ -39,8 +50,17 @@ fn all_presets_construct_distinct_accents_and_adaptive_text() {
 fn monochrome_theme_uses_reset_colors_and_reversed_selection() {
     let mono = Theme::resolve(ThemePreset::Charm, true);
     assert!(mono.monochrome);
+    assert_eq!(mono.surface_base, None);
+    assert_eq!(mono.surface_panel, None);
+    assert_eq!(mono.surface_input, None);
+    assert_eq!(mono.surface_elevated, None);
+    assert_eq!(mono.text, Color::Reset);
     assert_eq!(mono.accent, Color::Reset);
     assert_eq!(mono.selection_bg, Color::Reset);
+    assert_eq!(mono.surface_style(Some(Color::Red)), Style::new());
+    assert!(!mono.has_elevated_surface());
+    assert!(!mono.has_input_surface());
+    assert!(!mono.has_panel_surface());
     assert!(
         mono.selection_style()
             .add_modifier
@@ -93,7 +113,10 @@ fn loads_custom_themes_with_color_formats_defaults_and_sorting() -> Result<(), i
     assert_eq!(zebra.theme.accent, Color::Rgb(0xff, 0x88, 0x00));
     assert_eq!(zebra.theme.accent_secondary, Color::Cyan);
     assert_eq!(zebra.theme.border_inactive, Color::Indexed(141));
-    assert_eq!(zebra.theme.text, Color::Reset);
+    assert_eq!(
+        zebra.theme.text,
+        to_ratatui_color(ThemePalette::CHARM.surface_fg)
+    );
     assert_eq!(
         zebra.theme.badge_fg,
         Theme::from_preset(ThemePreset::Charm).badge_fg
@@ -337,7 +360,8 @@ fn create_and_resolve_theme_files_clone_uncommented_and_round_trip() -> Result<(
     let path = create_theme_file(dir, "My-Nord", tokyo_palette)?;
     assert_eq!(path, dir.join("my-nord.toml"));
     let body = fs::read_to_string(&path)?;
-    assert!(!body.contains("base ="));
+    assert!(!body.contains("\nbase ="));
+    assert!(body.contains("\nsurface_base = \"#"));
     assert!(body.contains("\naccent = \"#"));
     assert!(body.contains("\nnick_palette = ["));
     assert!(body.contains("#RRGGBBAA"));
@@ -376,6 +400,10 @@ fn create_theme_file_clones_custom_theme_with_all_color_variants() -> Result<(),
         is_light: true,
         surface_bg: ThemeColor::rgb(0xfa, 0xf8, 0xf5),
         surface_fg: ThemeColor::rgb(0x11, 0x11, 0x11),
+        surface_base: Some(ThemeColor::rgb(0xfa, 0xf8, 0xf5)),
+        surface_panel: Some(ThemeColor::Named(NamedColor::Gray)),
+        surface_input: Some(ThemeColor::Indexed(254)),
+        surface_elevated: None,
         accent: ThemeColor::Named(NamedColor::Cyan),
         accent_secondary: ThemeColor::Named(NamedColor::LightMagenta),
         badge_fg: ThemeColor::Named(NamedColor::Black),
@@ -411,6 +439,106 @@ fn create_theme_file_clones_custom_theme_with_all_color_variants() -> Result<(),
     assert!(mixed_entry.is_custom);
     assert_eq!(mixed_entry.palette, mixed);
     assert_eq!(mixed_entry.theme, Theme::from_palette(mixed));
+
+    Ok(())
+}
+
+#[test]
+fn from_palette_maps_surfaces_normalizes_reset_and_resolves_text() {
+    // Some(ThemeColor::Reset) normalizes to None, and surface_base == None preserves Color::Reset text.
+    let transparent = ThemePalette {
+        surface_base: Some(ThemeColor::Reset),
+        surface_panel: None,
+        surface_input: Some(ThemeColor::rgb(0x20, 0x22, 0x30)),
+        surface_elevated: Some(ThemeColor::Reset),
+        text: ThemeColor::Reset,
+        ..ThemePalette::CHARM
+    };
+    let theme = Theme::from_palette(transparent);
+    assert_eq!(theme.surface_base, None);
+    assert_eq!(theme.surface_panel, None);
+    assert_eq!(theme.surface_input, Some(Color::Rgb(0x20, 0x22, 0x30)));
+    assert_eq!(theme.surface_elevated, None);
+    assert_eq!(theme.text, Color::Reset);
+    assert!(!theme.has_panel_surface());
+    assert!(theme.has_input_surface());
+    assert!(!theme.has_elevated_surface());
+    assert_eq!(theme.surface_style(theme.surface_panel), Style::new());
+    assert_eq!(
+        theme.surface_style(theme.surface_input),
+        Style::new().bg(Color::Rgb(0x20, 0x22, 0x30))
+    );
+
+    // Explicit non-Reset text is preserved even when surface_base is Some.
+    let explicit_text = ThemePalette {
+        surface_base: Some(ThemeColor::rgb(0x18, 0x18, 0x25)),
+        text: ThemeColor::rgb(0xee, 0xdd, 0xcc),
+        ..ThemePalette::CHARM
+    };
+    let explicit_theme = Theme::from_palette(explicit_text);
+    assert_eq!(explicit_theme.text, Color::Rgb(0xee, 0xdd, 0xcc));
+}
+
+#[test]
+fn fill_surface_and_clear_surface_rect_paint_and_clear_cells()
+-> Result<(), std::convert::Infallible> {
+    let backend = TestBackend::new(10, 4);
+    let mut terminal = Terminal::new(backend)?;
+    let bg = Color::Rgb(0x24, 0x24, 0x36);
+
+    terminal.draw(|frame| {
+        frame.render_widget(Paragraph::new("hello world"), Rect::new(0, 0, 10, 1));
+        // None leaves existing cells untouched.
+        fill_surface(frame, Rect::new(0, 0, 10, 1), None);
+        // Out-of-bounds and zero-sized rects are safe no-ops.
+        fill_surface(frame, Rect::new(20, 20, 4, 2), Some(bg));
+        fill_surface(frame, Rect::new(0, 0, 0, 2), Some(bg));
+        // Paint row 0..2, cols 1..5 preserving symbols.
+        fill_surface(frame, Rect::new(1, 0, 4, 2), Some(bg));
+        // Clear + paint row 0, cols 6..9 (wipes "wor" and applies bg).
+        clear_surface_rect(frame, Rect::new(6, 0, 3, 1), Some(bg));
+    })?;
+
+    let buf = terminal.backend().buffer();
+    assert_eq!(buf[(0, 0)].symbol(), "h");
+    assert_eq!(buf[(0, 0)].bg, Color::Reset);
+    assert_eq!(buf[(1, 0)].symbol(), "e");
+    assert_eq!(buf[(1, 0)].bg, bg);
+    assert_eq!(buf[(4, 1)].bg, bg);
+    assert_eq!(buf[(5, 0)].bg, Color::Reset);
+    // Cleared cells have blank symbol and painted bg.
+    assert_eq!(buf[(6, 0)].symbol(), " ");
+    assert_eq!(buf[(6, 0)].bg, bg);
+    assert_eq!(buf[(8, 0)].symbol(), " ");
+    assert_eq!(buf[(8, 0)].bg, bg);
+
+    Ok(())
+}
+
+#[test]
+fn clear_surface_rect_sanitizes_wide_glyph_on_left_edge() -> Result<(), std::convert::Infallible> {
+    let backend = TestBackend::new(10, 2);
+    let mut terminal = Terminal::new(backend)?;
+    let glyph_fg = Color::Yellow;
+    let bg = Color::Rgb(0x2a, 0x2a, 0x3e);
+
+    terminal.draw(|frame| {
+        frame.render_widget(
+            Paragraph::new("ab👀cd").style(Style::new().fg(glyph_fg)),
+            Rect::new(0, 0, 10, 1),
+        );
+        // "👀" occupies columns 2 and 3; clearing starting at x=3 overlaps its right half.
+        clear_surface_rect(frame, Rect::new(3, 0, 4, 1), Some(bg));
+    })?;
+
+    let buf = terminal.backend().buffer();
+    assert_eq!(buf[(2, 0)].symbol(), " ");
+    assert_eq!(buf[(2, 0)].fg, glyph_fg);
+    assert_eq!(buf[(2, 0)].bg, Color::Reset);
+    for x in 3..7 {
+        assert_eq!(buf[(x, 0)].symbol(), " ");
+        assert_eq!(buf[(x, 0)].bg, bg);
+    }
 
     Ok(())
 }

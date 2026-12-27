@@ -16,6 +16,10 @@ struct ThemeFile {
     is_light: Option<bool>,
     surface_bg: Option<String>,
     surface_fg: Option<String>,
+    surface_base: Option<String>,
+    surface_panel: Option<String>,
+    surface_input: Option<String>,
+    surface_elevated: Option<String>,
     accent: Option<String>,
     accent_secondary: Option<String>,
     badge_fg: Option<String>,
@@ -81,6 +85,7 @@ fn build_palette_from_file(file: &ThemeFile, path: &Path) -> Option<ThemePalette
         "surface_fg",
         path,
     )?;
+    apply_elevation_tokens(&mut palette, file, path)?;
     apply_surface_tokens(&mut palette, file, path)?;
     apply_semantic_tokens(&mut palette, file, path)?;
     match file.nick_palette.as_deref() {
@@ -181,6 +186,65 @@ fn apply_semantic_tokens(palette: &mut ThemePalette, file: &ThemeFile, path: &Pa
         apply_color(target, raw, field, path)?;
     }
     Some(())
+}
+
+fn apply_elevation_tokens(palette: &mut ThemePalette, file: &ThemeFile, path: &Path) -> Option<()> {
+    apply_optional_surface_elevation(
+        &mut palette.surface_base,
+        file.surface_base.as_deref(),
+        "surface_base",
+        path,
+    )?;
+    apply_optional_surface_elevation(
+        &mut palette.surface_panel,
+        file.surface_panel.as_deref(),
+        "surface_panel",
+        path,
+    )?;
+    apply_optional_surface_elevation(
+        &mut palette.surface_input,
+        file.surface_input.as_deref(),
+        "surface_input",
+        path,
+    )?;
+    apply_optional_surface_elevation(
+        &mut palette.surface_elevated,
+        file.surface_elevated.as_deref(),
+        "surface_elevated",
+        path,
+    )?;
+    Some(())
+}
+
+fn apply_optional_surface_elevation(
+    target: &mut Option<ThemeColor>,
+    raw: Option<&str>,
+    field: &str,
+    path: &Path,
+) -> Option<()> {
+    let Some(raw) = raw else {
+        return Some(());
+    };
+    match parse_color(raw) {
+        Ok(ThemeColor::Reset) => {
+            *target = None;
+            Some(())
+        }
+        Ok(color) => {
+            *target = Some(color);
+            Some(())
+        }
+        Err(err) => {
+            warn!(
+                filename = %kerm_core::log_filename(path),
+                field,
+                value = raw,
+                error = %err,
+                "invalid color in custom theme; skipping theme"
+            );
+            None
+        }
+    }
 }
 
 fn apply_optional_color(

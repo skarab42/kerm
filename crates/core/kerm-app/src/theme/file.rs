@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{PaletteRegistry, ThemePalette, ThemePreset, color::format_color_toml};
+use super::{PaletteRegistry, ThemeColor, ThemePalette, ThemePreset, color::format_color_toml};
 use crate::{
     custom_file::{
         RawCustomCommandArg, normalize_custom_name, parse_custom_command_arg,
@@ -191,17 +191,26 @@ pub fn open_existing_theme_file(dir: &Path, raw_name: &str) -> ThemeFileOutcome 
     }
 }
 
-fn starter_theme_template(name: &str, source: ThemePalette) -> String {
-    let mut out = format!(
-        "# kerm custom theme: {name}\n\
-         # Edit any color below, save, and run `/theme reload` inside kerm.\n\
-         # Formats: \"#RRGGBB\", \"#RRGGBBAA\" (alpha ignored), \"#RGB\", named ANSI, \"0\"..\"255\", \"reset\".\n\n\
-         is_light = {}\n",
-        source.is_light
-    );
-    let tokens = [
+fn palette_toml_tokens(source: ThemePalette) -> [(&'static str, ThemeColor); 23] {
+    [
         ("surface_bg", source.surface_bg),
         ("surface_fg", source.surface_fg),
+        (
+            "surface_base",
+            source.surface_base.unwrap_or(ThemeColor::Reset),
+        ),
+        (
+            "surface_panel",
+            source.surface_panel.unwrap_or(ThemeColor::Reset),
+        ),
+        (
+            "surface_input",
+            source.surface_input.unwrap_or(ThemeColor::Reset),
+        ),
+        (
+            "surface_elevated",
+            source.surface_elevated.unwrap_or(ThemeColor::Reset),
+        ),
         ("accent", source.accent),
         ("accent_secondary", source.accent_secondary),
         ("badge_fg", source.badge_fg),
@@ -219,8 +228,18 @@ fn starter_theme_template(name: &str, source: ThemePalette) -> String {
         ("status_dnd", source.status_dnd),
         ("status_offline", source.status_offline),
         ("error", source.error),
-    ];
-    for (key, color) in tokens {
+    ]
+}
+
+fn starter_theme_template(name: &str, source: ThemePalette) -> String {
+    let mut out = format!(
+        "# kerm custom theme: {name}\n\
+         # Edit any color below, save, and run `/theme reload` inside kerm.\n\
+         # Formats: \"#RRGGBB\", \"#RRGGBBAA\" (alpha ignored), \"#RGB\", named ANSI, \"0\"..\"255\", \"reset\".\n\n\
+         is_light = {}\n",
+        source.is_light
+    );
+    for (key, color) in palette_toml_tokens(source) {
         out.push_str(key);
         out.push_str(" = \"");
         out.push_str(&format_color_toml(color));

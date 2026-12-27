@@ -110,6 +110,14 @@ pub struct ThemePalette {
     pub surface_bg: ThemeColor,
     /// Explicit surface foreground color for GUI/web frontends.
     pub surface_fg: ThemeColor,
+    /// Optional tonal background for the main reading canvas (`None` inherits terminal default).
+    pub surface_base: Option<ThemeColor>,
+    /// Optional tonal background for secondary panels (sidebar, status strip).
+    pub surface_panel: Option<ThemeColor>,
+    /// Optional tonal background for interactive inputs (composers, form inputs, modal filters).
+    pub surface_input: Option<ThemeColor>,
+    /// Optional tonal background for floating overlays (modals, toasts).
+    pub surface_elevated: Option<ThemeColor>,
     /// Primary UI accent color (focused indicators, brand pill).
     pub accent: ThemeColor,
     /// Secondary UI accent color (links, highlights, metadata).
@@ -154,6 +162,10 @@ impl ThemePalette {
         is_light: false,
         surface_bg: ThemeColor::rgb(24, 24, 37),
         surface_fg: ThemeColor::rgb(235, 237, 250),
+        surface_base: Some(ThemeColor::rgb(24, 24, 37)),
+        surface_panel: Some(ThemeColor::rgb(30, 30, 46)),
+        surface_input: Some(ThemeColor::rgb(36, 36, 54)),
+        surface_elevated: Some(ThemeColor::rgb(42, 42, 62)),
         accent: ThemeColor::rgb(177, 156, 255),
         accent_secondary: ThemeColor::rgb(102, 217, 239),
         badge_fg: ThemeColor::rgb(24, 24, 37),
@@ -186,6 +198,10 @@ impl ThemePalette {
         is_light: false,
         surface_bg: ThemeColor::rgb(26, 27, 38),
         surface_fg: ThemeColor::rgb(216, 222, 248),
+        surface_base: Some(ThemeColor::rgb(26, 27, 38)),
+        surface_panel: Some(ThemeColor::rgb(31, 33, 47)),
+        surface_input: Some(ThemeColor::rgb(37, 40, 57)),
+        surface_elevated: Some(ThemeColor::rgb(43, 47, 67)),
         accent: ThemeColor::rgb(130, 170, 255),
         accent_secondary: ThemeColor::rgb(125, 207, 255),
         badge_fg: ThemeColor::rgb(26, 27, 38),
@@ -218,6 +234,10 @@ impl ThemePalette {
         is_light: false,
         surface_bg: ThemeColor::rgb(42, 37, 33),
         surface_fg: ThemeColor::rgb(246, 239, 222),
+        surface_base: Some(ThemeColor::rgb(42, 37, 33)),
+        surface_panel: Some(ThemeColor::rgb(49, 43, 38)),
+        surface_input: Some(ThemeColor::rgb(57, 50, 44)),
+        surface_elevated: Some(ThemeColor::rgb(65, 57, 50)),
         accent: ThemeColor::rgb(235, 224, 198),
         accent_secondary: ThemeColor::rgb(204, 186, 152),
         badge_fg: ThemeColor::rgb(42, 37, 33),
@@ -250,6 +270,10 @@ impl ThemePalette {
         is_light: true,
         surface_bg: ThemeColor::rgb(248, 248, 250),
         surface_fg: ThemeColor::rgb(28, 28, 42),
+        surface_base: Some(ThemeColor::rgb(248, 248, 250)),
+        surface_panel: Some(ThemeColor::rgb(240, 241, 245)),
+        surface_input: Some(ThemeColor::rgb(233, 235, 242)),
+        surface_elevated: Some(ThemeColor::rgb(252, 252, 254)),
         accent: ThemeColor::rgb(108, 72, 204),
         accent_secondary: ThemeColor::rgb(0, 118, 152),
         badge_fg: ThemeColor::rgb(248, 248, 250),
