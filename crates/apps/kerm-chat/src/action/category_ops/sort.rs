@@ -2,8 +2,8 @@
 
 use kerm_chat_api::models::channel::{CategorySorting, ChannelCategory};
 use kerm_chat_core::sidebar::{
-    apply_optimistic_category_sort, category_matches_section_id, category_section_meta,
-    effective_section_sorting, resolve_category_by_query,
+    apply_optimistic_category_sort, category_matches_section_id, effective_section_sorting,
+    is_category_sort_unchanged, resolve_category_by_query,
 };
 use rust_i18n::t;
 
@@ -91,20 +91,15 @@ pub(crate) fn cmd_category_sort(
     target: &str,
     sorting: CategorySorting,
 ) -> Vec<Effect> {
-    let Some((cat_id, section_id, current_sorting)) =
+    let Some((cat_id, unchanged)) =
         resolve_category_by_query(&state.categories, target).and_then(|cat| {
-            let (sec_id, _) = category_section_meta(cat)?;
-            Some((cat.id.clone(), sec_id, cat.sorting))
+            let unchanged = is_category_sort_unchanged(cat, sorting)?;
+            Some((cat.id.clone(), unchanged))
         })
     else {
         let safe = sanitize_terminal_text(target.trim());
         state.set_error(t!("cmd.category_target_not_found", query = safe.as_str()).into_owned());
         return Vec::new();
-    };
-    let unchanged = if sorting == CategorySorting::Default {
-        current_sorting == CategorySorting::Default
-    } else {
-        effective_section_sorting(&section_id, current_sorting) == sorting
     };
     if unchanged {
         return Vec::new();

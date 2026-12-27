@@ -25,7 +25,7 @@ pub use self::{
     priority::{
         ACK_UNACK_WINDOW_MS, AckActionState, ComposerPriority, PriorityParseError,
         can_unacknowledge, normalize_scoped_priority, parse_priority_command_arg,
-        resolve_ack_action,
+        resolve_ack_action, sort_acknowledgements,
     },
     voice::{
         VOICE_TRANSCRIPT_COLLAPSE_CHARS, VoiceTranscriptState, format_voice_duration,

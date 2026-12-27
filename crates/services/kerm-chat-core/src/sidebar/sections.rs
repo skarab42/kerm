@@ -213,6 +213,19 @@ pub fn effective_section_sorting(section_id: &str, sorting: CategorySorting) -> 
     }
 }
 
+/// Returns `Some(true)` when applying `sorting` to `cat` would be a no-op, `Some(false)` when it
+/// changes the category's sort mode, or `None` if `cat` has an unsupported kind.
+#[must_use]
+pub fn is_category_sort_unchanged(cat: &ChannelCategory, sorting: CategorySorting) -> Option<bool> {
+    let (section_id, _) = category_section_meta(cat)?;
+    let unchanged = if sorting == CategorySorting::Default {
+        cat.sorting == CategorySorting::Default
+    } else {
+        effective_section_sorting(&section_id, cat.sorting) == sorting
+    };
+    Some(unchanged)
+}
+
 /// Sorts each sidebar section according to its effective [`CategorySorting`] mode.
 pub fn sort_sections(sections: &mut [ChannelSection]) {
     for section in sections {
@@ -315,5 +328,88 @@ pub fn push_channel_section(
             section_id,
             remaining,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kerm_chat_api::models::channel::{CategorySorting, ChannelCategory};
+
+    use super::is_category_sort_unchanged;
+
+    fn sample_cat(id: &str, kind: &str, sorting: CategorySorting) -> ChannelCategory {
+        ChannelCategory {
+            id: id.to_owned(),
+            user_id: None,
+            team_id: None,
+            kind: kind.to_owned(),
+            display_name: kind.to_owned(),
+            channel_ids: Vec::new(),
+            muted: false,
+            collapsed: false,
+            sorting,
+        }
+    }
+
+    #[test]
+    fn is_category_sort_unchanged_resolves_defaults_explicit_modes_and_unknown_kinds() {
+        use CategorySorting::{Alphabetical, Default, Manual, Recent};
+
+        // Standard `channels` defaults to Alphabetical.
+        let ch_default = sample_cat("ch", "channels", Default);
+        assert_eq!(is_category_sort_unchanged(&ch_default, Default), Some(true));
+        assert_eq!(
+            is_category_sort_unchanged(&ch_default, Alphabetical),
+            Some(true)
+        );
+        assert_eq!(is_category_sort_unchanged(&ch_default, Manual), Some(false));
+        assert_eq!(is_category_sort_unchanged(&ch_default, Recent), Some(false));
+
+        let ch_alpha = sample_cat("ch", "channels", Alphabetical);
+        assert_eq!(is_category_sort_unchanged(&ch_alpha, Default), Some(false));
+        assert_eq!(
+            is_category_sort_unchanged(&ch_alpha, Alphabetical),
+            Some(true)
+        );
+
+        // Standard `direct_messages` defaults to Recent.
+        let dm_default = sample_cat("dm", "direct_messages", Default);
+        assert_eq!(is_category_sort_unchanged(&dm_default, Default), Some(true));
+        assert_eq!(is_category_sort_unchanged(&dm_default, Recent), Some(true));
+        assert_eq!(
+            is_category_sort_unchanged(&dm_default, Alphabetical),
+            Some(false)
+        );
+        assert_eq!(is_category_sort_unchanged(&dm_default, Manual), Some(false));
+
+        // `favorites` and `custom` default to Manual.
+        for kind in ["favorites", "custom"] {
+            let cat_default = sample_cat("id-1", kind, Default);
+            assert_eq!(
+                is_category_sort_unchanged(&cat_default, Default),
+                Some(true)
+            );
+            assert_eq!(is_category_sort_unchanged(&cat_default, Manual), Some(true));
+            assert_eq!(
+                is_category_sort_unchanged(&cat_default, Alphabetical),
+                Some(false)
+            );
+            assert_eq!(
+                is_category_sort_unchanged(&cat_default, Recent),
+                Some(false)
+            );
+
+            let cat_manual = sample_cat("id-1", kind, Manual);
+            assert_eq!(
+                is_category_sort_unchanged(&cat_manual, Default),
+                Some(false)
+            );
+            assert_eq!(is_category_sort_unchanged(&cat_manual, Manual), Some(true));
+        }
+
+        // Unknown category kinds return None.
+        let unknown = sample_cat("u1", "unknown_kind", Default);
+        assert_eq!(is_category_sort_unchanged(&unknown, Default), None);
+        assert_eq!(is_category_sort_unchanged(&unknown, Manual), None);
     }
 }

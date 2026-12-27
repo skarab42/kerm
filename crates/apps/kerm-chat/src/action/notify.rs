@@ -5,21 +5,19 @@ use std::time::Instant;
 use crossterm::event::KeyEvent;
 use kerm_chat_api::{
     ChannelNotifyProps,
-    models::{
-        channel::{ChannelMember, ChannelType},
-        post::Post,
-    },
+    models::{channel::ChannelMember, post::Post},
 };
 use kerm_chat_core::{
     config::NotifyMode,
-    markdown::strip_markdown_to_plain_text,
     notify::{
-        IncomingPostNotifyContext, NotifyChannelArg, parse_notify_channel_arg,
-        resolve_thread_follow_state, should_notify_incoming_post,
-        should_notify_persistent_notification,
+        IncomingPostNotifyContext, NotifyChannelArg, NotifyCommandArg,
+        format_notification_body as format_core_notification_body,
+        format_notification_title as format_core_notification_title, format_window_title,
+        is_locally_authored_root, parse_notify_command_arg, resolve_thread_follow_state,
+        should_notify_incoming_post, should_notify_persistent_notification,
     },
 };
-use kerm_tui::{NotifySettingsOutcome, sanitize_terminal_text};
+use kerm_tui::NotifySettingsOutcome;
 use rust_i18n::t;
 
 use super::{Effect, SessionEffect};
@@ -53,11 +51,7 @@ pub(crate) fn sync_window_title(state: &mut AppState) -> Option<Effect> {
         return clear_window_title(state);
     }
     let unread = total_unread_badge_count(state);
-    let desired = if unread > 0 {
-        format!("({unread}) {BASE_WINDOW_TITLE}")
-    } else {
-        BASE_WINDOW_TITLE.to_owned()
-    };
+    let desired = format_window_title(BASE_WINDOW_TITLE, unread);
     if state.last_window_title.as_deref() == Some(desired.as_str()) {
         return None;
     }
@@ -112,9 +106,13 @@ fn build_incoming_post_notify_context<'a>(
         ChannelMember::parsed_notify_props,
     );
     let (viewed_channel_id, viewed_thread_id) = resolve_viewed_targets(state);
-    let locally_authored_root = post
-        .root_id
-        .is_some_and(|root_id| is_locally_authored_root(state, root_id, me.id));
+    let thread_root = state
+        .thread
+        .as_deref()
+        .and_then(|t| t.session.root_post(&t.stream.buffer));
+    let locally_authored_root = post.root_id.is_some_and(|root_id| {
+        is_locally_authored_root(&state.stream.buffer.posts, thread_root, root_id, me.id)
+    });
     let thread_follow = resolve_thread_follow_state(
         &state.threads_view.inbox,
         post.root_id,
@@ -155,21 +153,23 @@ pub(super) fn cmd_notify(state: &mut AppState, arg: Option<&str>) -> Vec<Effect>
         )));
         return Vec::new();
     };
-    let trimmed = raw.trim();
-    if let Some(ch_arg) = parse_notify_channel_arg(trimmed) {
-        let target = match ch_arg {
-            NotifyChannelArg::Active => None,
-            NotifyChannelArg::Target(t) => Some(t),
-        };
-        return super::channel_notify::cmd_notify_channel(state, target);
-    }
-    if trimmed.eq_ignore_ascii_case("test") {
-        state.set_info(t!("notify.test_sent").into_owned());
-        return vec![build_test_notification_effect(state)];
-    }
-    let Some(mode) = NotifyMode::parse_arg(trimmed) else {
-        state.set_error(t!("notify.usage").into_owned());
-        return Vec::new();
+    let mode = match parse_notify_command_arg(raw) {
+        Some(NotifyCommandArg::Channel(ch_arg)) => {
+            let target = match ch_arg {
+                NotifyChannelArg::Active => None,
+                NotifyChannelArg::Target(t) => Some(t),
+            };
+            return super::channel_notify::cmd_notify_channel(state, target);
+        }
+        Some(NotifyCommandArg::Test) => {
+            state.set_info(t!("notify.test_sent").into_owned());
+            return vec![build_test_notification_effect(state)];
+        }
+        Some(NotifyCommandArg::Mode(mode)) => mode,
+        None => {
+            state.set_error(t!("notify.usage").into_owned());
+            return Vec::new();
+        }
     };
     state.notifications.mode = mode;
     let label = match mode {
@@ -262,20 +262,6 @@ fn resolve_viewed_targets(state: &AppState) -> (Option<uuid::Uuid>, Option<uuid:
     (viewed_channel_id, viewed_thread_id)
 }
 
-fn is_locally_authored_root(state: &AppState, root_id: uuid::Uuid, me_id: uuid::Uuid) -> bool {
-    state
-        .stream
-        .buffer
-        .posts
-        .iter()
-        .any(|p| p.id == root_id && p.user_id == me_id)
-        || state
-            .thread
-            .as_deref()
-            .and_then(|t| t.session.root_post(&t.stream.buffer))
-            .is_some_and(|root| root.id == root_id && root.user_id == me_id)
-}
-
 fn is_channel_muted(state: &AppState, channel_id: uuid::Uuid) -> bool {
     state
         .members
@@ -289,44 +275,14 @@ fn is_channel_muted(state: &AppState, channel_id: uuid::Uuid) -> bool {
 }
 
 fn format_notification_title(state: &AppState, channel_id: uuid::Uuid) -> String {
-    let Some(entry) = state
-        .channel_entries
-        .iter()
-        .find(|entry| entry.channel.id == channel_id)
-    else {
-        return BASE_WINDOW_TITLE.to_owned();
-    };
-    let clean = sanitize_terminal_text(&entry.label);
-    match entry.channel.kind {
-        ChannelType::Public | ChannelType::Private => {
-            if clean.starts_with('#') {
-                clean
-            } else {
-                format!("#{clean}")
-            }
-        }
-        ChannelType::Direct | ChannelType::Group => clean,
-    }
+    format_core_notification_title(&state.channel_entries, channel_id, BASE_WINDOW_TITLE)
 }
 
 fn format_notification_body(state: &AppState, post: &Post, show_preview: bool) -> String {
-    if !show_preview {
-        return t!("notify.new_message").into_owned();
-    }
-    let plain = strip_markdown_to_plain_text(&post.message);
-    let text = sanitize_terminal_text(&plain);
-    let snippet = if !text.trim().is_empty() {
-        text.trim().to_owned()
-    } else if let Some(summary) = post.attachment_summary() {
-        let plain_summary = strip_markdown_to_plain_text(&summary);
-        sanitize_terminal_text(&plain_summary).trim().to_owned()
-    } else {
-        t!("notify.new_message").into_owned()
-    };
-    state
-        .users
-        .get(&post.user_id)
-        .map(|user| sanitize_terminal_text(user.display_label()))
-        .filter(|author| !author.is_empty())
-        .map_or_else(|| snippet.clone(), |author| format!("{author}: {snippet}"))
+    format_core_notification_body(
+        post,
+        &state.users,
+        show_preview,
+        t!("notify.new_message").as_ref(),
+    )
 }
