@@ -107,8 +107,8 @@ fn renders_composer_priority_chip_standalone_and_with_attachments() -> TestResul
             "missing Persistent chip at {w}x{h}:\n{out}"
         );
         assert!(
-            out.contains("[Alt+m]"),
-            "missing [Alt+m] hint at {w}x{h}:\n{out}"
+            out.contains("Alt+m"),
+            "missing Alt+m hint at {w}x{h}:\n{out}"
         );
     }
 

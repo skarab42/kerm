@@ -8,7 +8,7 @@
 
 **Design direction** *(loosely inspired by Charm's open terminal layouts)*:
 - Breathable open layout with tonal surface elevation (clean tonal seam between sidebar and workspace, falling back to a subtle vertical divider `│` in transparent/`NO_COLOR` mode), horizontal focus rules (`─` / `━`), pill brand header (` kerm-chat `), frameless elevated modals (`┃` left accent bar), and zero heavy nested boxes.
-- Author-grouped message stream (`▎ alice  14:23` with 5-minute grouping, Markdown via `tui-markdown`, Unicode emojis via `emojis`), anchored error/info toasts (`[Esc]`, technical details logged to `kerm-chat.log`), and a responsive keycap help bar.
+- Author-grouped message stream (`▎ alice  14:23` with 5-minute grouping, Markdown via `tui-markdown`, Unicode emojis via `emojis`), anchored error/info toasts (`Esc Dismiss`, technical details logged to `kerm-chat.log`), and a responsive bracketless keycap help bar.
 - **Layout stability & minimum size:**
   - Terminals smaller than `60×16` display a centered, localized resize notice instead of breaking layout or clipping modals.
   - A fixed 1-line transient slot above the composer divider holds typing and voice-recording indicators (combined with `·` when both are active, sanitized and width-truncated), while slash completions and error/info toasts render as anchored overlays (`Clear`)—preventing the message stream from jumping. When a modal overlay is open, active error/info toasts render above the modal anchored to the bottom edge so in-modal actions (`y`, `o`, `s`, and error notices) stay immediately visible.
@@ -38,36 +38,35 @@
 ## 2. Screen Layout & Views
 
 ```text
-  kerm-chat  workspace-name │  # general   Topic or channel header     ↑ 12l · [End]
-                          │ ───────────────────────────────────────────────────────
-  FAVORITES               │               ──── 2026-12-06 ────
-▎ # general               │
-  # dev                3  │  ▎ alice  14:10
-                          │  ▎ Salut ! On déploie la **v0.1** ?
-  CHANNELS                │
-  # random                │  ▎ bob  14:11
-  # ops               @1  │  ▎ Carrément 🚀
-                          │  ▎ `cargo test --workspace` est au vert.
-  DIRECT MESSAGES         │  ▎ ↳ 2 rep
-  ● alice                 │  ▎ [file: report.pdf]
-  ○ charlie            1  │
-                          │  · alice joined #general  (14:12)
-                          │  bob is typing...
-                          │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-                          │  Message #general...
-───────────────────────────────────────────────────────────────────────────────────
-  ● workspace-name / #general  •  24 msgs  •  ● alice
+  kerm-chat  workspace-name    # general   Topic or channel header      ↑ 12l · End
 
- [↵] Send  [Shift+↵] New line  [Ctrl+K] Jump  [Tab] Focus  [/?] Help  [Ctrl+C] Quit
+  FAVORITES                                ──── 2026-12-06 ────
+▎ # general
+  # dev                3      ▎ alice  14:10
+                              ▎ Salut ! On déploie la **v0.1** ?
+  CHANNELS
+  # random                    ▎ bob  14:11
+  # ops               @1      ▎ Carrément 🚀
+                              ▎ `cargo test --workspace` est au vert.
+  DIRECT MESSAGES             ▎ ↳ 2 rep
+  ● alice                     ▎ [file: report.pdf]
+  ○ charlie            1
+                              · alice joined #general  (14:12)
+                              bob is typing...
+
+                              ┃ Message #general...
+
+  ● workspace-name / #general  •  24 msgs  •  ● alice
+  ↵ Send   Shift+↵ New line   Ctrl+K Jump   Tab Focus   /? Help   Ctrl+C Quit
 ```
 
 ### 2.1 Chrome & Focus Indicators
 
-- **Focus indicators:** Active pane uses thick accent rules (`┃` on sidebar divider, `━` under channel header for Messages, `━` above composer for Composer).
-- **Channel header:** Truncates long topics with `…` and displays a right-aligned `↑ Nl · [End]` badge when scrolled up in history.
+- **Frameless tonal layout & focus indicators:** Surface-enabled themes separate regions through tonal elevation (`surface_panel` sidebar, `surface_base` workspace, `surface_input` composer, `surface_elevated` modals/toasts/completions) with zero vertical `│` seam or `━` rule above the composer. Focus is signaled by a thick accent bar (`┃` on the composer and active selections, `━` under the channel header when Messages is focused). Transparent and `NO_COLOR` themes fall back cleanly to thin dividers (`│` / `─` / `━`).
+- **Channel header:** Truncates long topics with `…` and displays a right-aligned `↑ Nl · End` badge when scrolled up in history.
 - **Loading & empty states:** Subtle Braille spinner (`⠋⠙⠹…`, or static `⋯` in reduced-motion mode) during workspace/channel loads (zero idle CPU wakeups), `OSC 9;4` native terminal progress bar (Windows Terminal, Ghostty, WezTerm, ConEmu, with `tmux` passthrough) during attachment uploads, downloads, and `/update` installs, action hint on empty channels, and a quiet top divider (`──── History limited by kSuite plan ────`) when `has_limitation == true`.
 - **Modern terminal protocols:** Progressively enables the Kitty Keyboard Protocol (`Shift+Enter` newline disambiguation on supporting terminals, preserving `Alt+Enter` and `Ctrl+J` fallbacks) and DEC Mode 2027 (Unicode Core) for accurate grapheme-cluster width rendering across emoji and combining marks, restoring all modes cleanly on suspend, exit, or panic.
-- **Footer chrome:** Priority-aware status strip (preserves connection state, `mouse: off` indicator when mouse capture is disabled, and own presence on narrow widths by truncating `workspace / #channel` first) and responsive help bar that compacts spacing on 80-column terminals.
+- **Unified footer & bracketless keycaps:** The status strip and responsive help bar share a unified footer band (with priority-aware truncation that preserves connection state, `mouse: off`, and own presence on narrow widths). Help bar, modal footers, completion strips, inline banners, and toasts render bold bracketless keycaps (`Tab`, `Esc`, `↵`).
 - **Deactivated DM read-only guard:** 1-on-1 DMs with deactivated users (`delete_at > 0`) remain readable (including threads and `/commands`), while the channel and thread composers display a read-only indicator/placeholder and block outgoing messages, attachments, thread replies, and scheduled posts with a localized notice.
 - **Public Channel Preview Mode:** Selecting an unjoined public channel from `/browse` opens it read-only (header `Preview` badge, read-only join banner replacing the composer, no read receipts or typing presence). Press `Enter` (or click the banner) to join and unlock messaging; press `Esc` to close preview and return to your previous joined channel.
 - **Composer validation & broadcast confirmation:** Both main and thread composers enforce workspace `MaxPostSize` (loaded from `GET /api/v4/config/client?format=old`, default `16383`), showing a live character counter on the composer divider once within `500` chars of the limit (warning/exceeded states, hidden for `/` commands). Sending a message containing `@all`, `@channel`, or `@here` in a channel above the member threshold (`GET /api/v4/channels/:id/stats`) opens a confirmation modal showing the affected member count before posting.
@@ -131,8 +130,8 @@ All centered modals render as frameless surface-elevated panels with a left acce
 
 - **Author grouping & badges:** `▎ <username>  HH:MM` headers with consistent per-author color, 5-minute grouping window (separating human posts from webhook/bot overrides sharing the same creator `user_id`), subtle ` BOT ` pill, ` IMPORTANT ` (`status_away`) / ` URGENT ` (`error`) priority pills, and `Pinned` / `Épinglé` badge respecting `NO_COLOR`, and muted `(edited)` tag. Selected messages use a thick accent `┃` bar.
 - **Message priority, acknowledgements & persistent notifications:**
-  - Press `Alt+m` (or run `/priority`) in the main channel composer to open the **Message Priority** picker (`Standard`, `Important`, `Urgent`, plus `Request acknowledgement` for Important/Urgent and `Persistent notifications` for Urgent). While elevated priority is active, a compact priority chip (`IMPORTANT` / `URGENT` + `✓ Ack` / `🔔 Persistent` + `[Alt+m]`) renders above the composer (and prefixes the pending attachments chip or scheduled-post edit banner when active). Priority persists on channel root drafts and scheduled posts (captured on `Alt+s`/`/schedule` and reset on confirmation, editable on root scheduled posts, preserved on reschedule, and forwarded on send-now), resets after sending or on `Ctrl+U`, and is preserved across `@all`/`@channel`/`@here` broadcast confirmation.
-  - Posts requesting acknowledgement render an inline acknowledgement bar (`✓ Acknowledge [a]` for recipients, `✓ Acknowledged (N)` once confirmed, or `✓ N acknowledged` for authors). Press `a` on a selected post to acknowledge or undo within Mattermost's **5-minute undo window** (or open the detail modal on your own post), and `A` to open the **Acknowledgements** modal listing acknowledgers and timestamps with live Pusher updates (`post_acknowledgement_added` / `post_acknowledgement_removed`).
+  - Press `Alt+m` (or run `/priority`) in the main channel composer to open the **Message Priority** picker (`Standard`, `Important`, `Urgent`, plus `Request acknowledgement` for Important/Urgent and `Persistent notifications` for Urgent). While elevated priority is active, a compact priority chip (`IMPORTANT` / `URGENT` + `✓ Ack` / `🔔 Persistent` + `Alt+m`) renders above the composer (and prefixes the pending attachments chip or scheduled-post edit banner when active). Priority persists on channel root drafts and scheduled posts (captured on `Alt+s`/`/schedule` and reset on confirmation, editable on root scheduled posts, preserved on reschedule, and forwarded on send-now), resets after sending or on `Ctrl+U`, and is preserved across `@all`/`@channel`/`@here` broadcast confirmation.
+  - Posts requesting acknowledgement render an inline acknowledgement bar (`○ Acknowledge` / `○ Acknowledge (N)` for recipients, `✓ Acknowledged (N)` once confirmed, or `✓ N acknowledged` for authors). Press `a` on a selected post to acknowledge or undo within Mattermost's **5-minute undo window** (or open the detail modal on your own post), and `A` to open the **Acknowledgements** modal listing acknowledgers and timestamps with live Pusher updates (`post_acknowledgement_added` / `post_acknowledgement_removed`).
   - Incoming `persistent_notification_triggered` events for `Urgent` posts bypass the per-channel notification cooldown (while respecting global `NotifyMode::Off` and muted channels) to re-alert recipients via desktop/bell notifications.
 - **Ephemeral posts:** Rendered inline with a muted dotted gutter (`┆`), localized ` SYSTEM ` / ` SYSTÈME ` pill (or bot/override author + ` BOT ` pill), italic `(Only visible to you)` tag, and full Markdown + `props.attachments` support. Dismiss locally with `d`; auto-cleared on channel switch, thread close, or `/clear`.
 - **Markdown, code & wide blocks:** Rendered via `tui-markdown` with clean markerless headings, muted `─ <lang>` code headers (raw fences hidden), pure-Rust `syntect` foreground-only syntax highlighting (adapting to dark/light themes and `NO_COLOR`), column-budget `table_width` cell wrapping, horizontal slicing for wide GFM tables & fenced code blocks (pinned left gutter + slim inline scrollbar `◂ ━━━━──── ▸`), clickable OSC 8 hyperlinks, compact `[label](url)` rendering (falling back to `label (url)` on unsupported terminals or `tmux`), and inline `@mention` (distinct broadcast `@all`/`@channel`/`@here` vs user mentions), `#hashtag`, and `~channel` highlighting (skipping code blocks, inline code, links, URLs, and `~~strikethrough~~`, with monochrome modifier fallbacks under `NO_COLOR`).
@@ -184,7 +183,7 @@ Typed directly in either the main channel composer or the thread reply composer 
 | `/priority [standard\|important\|urgent] [ack] [persistent]` | Open the Message Priority picker (`Alt+m` in the main composer) or directly set priority and delivery flags (`ack` for Important/Urgent, `persistent` for Urgent) for the next channel root message. |
 | `/attach <path\|clipboard>` | Alias `/upload`. Queue a local file or OS clipboard PNG image on the active channel or thread composer (drag & drop onto the terminal also attaches automatically). |
 | `/ws [name]` | Open the workspace picker or switch directly to workspace `<name>`. The current workspace stays active while the target loads or refuses access. If the target fails to load, its name appears in the banner. Only a successful switch saves the new workspace to `config.toml`. |
-| `/status [online\|away\|dnd\|offline\|:emoji: [text]\|custom <text>\|clear\|unset]` | Open the interactive status picker (with `[x]` to clear custom status), set presence, or set/clear a custom emoji + text status (text clamped to 100 chars; bare `/status custom` prints usage). Quick presence aliases `/online`, `/away`, `/dnd`, and `/offline` are also handled locally. |
+| `/status [online\|away\|dnd\|offline\|:emoji: [text]\|custom <text>\|clear\|unset]` | Open the interactive status picker (with `x` to clear custom status), set presence, or set/clear a custom emoji + text status (text clamped to 100 chars; bare `/status custom` prints usage). Quick presence aliases `/online`, `/away`, `/dnd`, and `/offline` are also handled locally. |
 | `/theme [name\|new <name>\|edit [name]\|reload]` | Open the live-preview scrollable theme picker (built-in + custom themes, revert on `Esc`), switch directly to `<name>` (persisted to `config.toml`), create & activate a self-contained custom `.toml` cloned from the active theme in your OS editor (`new <name>`), reopen an existing custom theme (`edit [name]`), or reload custom themes live (`reload`). |
 | `/keymap [name\|new\|edit\|reload\|update]` | Open the scrollable keymap picker (`Enter` applies & saves to `config.toml`, `Esc` cancels), switch built-in/custom keymaps, scaffold a new custom keymap (`new <name>`), open a custom keymap in your OS editor (`edit [name]`), non-destructively add new actions/sections (`update [name]`), or reload `keymaps/*.toml` live (`reload`). |
 | `/mouse [on\|off]` | Toggle or set terminal mouse capture (persisted as `[tui] mouse` in `config.toml`) to allow free native terminal text selection. |

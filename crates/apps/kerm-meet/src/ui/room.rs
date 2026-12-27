@@ -310,12 +310,12 @@ fn render_transient_overlays(
     if let Some(banner) = &state.banner
         && state.overlay == Overlay::None
     {
-        let dismiss = format!("[{}]", t!("error.dismiss"));
+        let dismiss = t!("error.dismiss");
         render_banner_toast(
             frame,
             (stream_area, slot_area, overlay_bottom),
             state.banner_kind,
-            (banner, &dismiss),
+            (banner, dismiss.as_ref()),
             &state.theme,
         );
     }

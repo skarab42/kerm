@@ -118,7 +118,7 @@ mod tests {
         state.room_focus = crate::state::RoomFocus::Chat;
         state.replace_composer_text("/th");
         let with_completion = render_to_string(&state, 80, 24);
-        assert!(with_completion.contains("[Tab]"));
+        assert!(with_completion.contains("  Tab "));
         assert!(with_completion.contains("/theme"));
     }
 

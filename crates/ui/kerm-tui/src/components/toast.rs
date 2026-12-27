@@ -1,4 +1,4 @@
-//! Accent-bar toast overlay (`  ┃ ! <text>  [Esc]`).
+//! Accent-bar toast overlay (`  ┃ ! <text>  Esc`).
 
 use ratatui::{
     Frame,
@@ -19,7 +19,7 @@ pub enum BannerKind {
     Info,
 }
 
-/// Renders an accent-bar toast (`  ┃ ! <text>  [Esc]`) anchored above a composer, returning the
+/// Renders an accent-bar toast (`  ┃ ! <text>  Esc`) anchored above a composer, returning the
 /// painted rectangle when non-empty.
 pub fn render_banner_toast(
     frame: &mut Frame<'_>,
@@ -77,7 +77,7 @@ mod tests {
                 frame,
                 (Rect::default(), Rect::default(), 0),
                 BannerKind::Error,
-                ("network error", "[Esc]"),
+                ("network error", "Esc"),
                 &theme,
             );
             assert_eq!(area, None);
@@ -99,7 +99,7 @@ mod tests {
                 frame,
                 (Rect::new(0, 0, 50, 6), Rect::new(0, 6, 50, 1), 7),
                 BannerKind::Info,
-                ("saved", "[Esc]"),
+                ("saved", "Esc"),
                 &theme,
             );
         })?;
@@ -113,7 +113,7 @@ mod tests {
                 frame,
                 (Rect::new(0, 0, 50, 6), Rect::new(0, 6, 50, 1), 7),
                 BannerKind::Error,
-                ("failed", "[Esc]"),
+                ("failed", "Esc"),
                 &mono,
             );
         })?;

@@ -9,7 +9,7 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use crate::{components::dividers::render_horizontal_divider, theme::Theme};
+use crate::{components::dividers::render_header_rule, theme::Theme};
 
 /// Display width (in terminal columns) of a 7×7 dot-matrix glyph (`● · · · · · ●`).
 pub const BRAND_GLYPH_WIDTH: u16 = 13;
@@ -106,7 +106,8 @@ pub fn split_brand_card(frame: &mut Frame<'_>, area: Rect, icon: BrandIcon, them
     cols[2]
 }
 
-/// Renders a 2-row brand header (` brand ` pill + title on row 0, subtle rule on row 1).
+/// Renders a 2-row brand header (` brand ` pill + title on row 0, subtle rule on row 1
+/// in transparent/`NO_COLOR` mode or clean breathing space on surface-enabled themes).
 pub fn render_brand_card_header(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -133,7 +134,7 @@ pub fn render_brand_card_header(
     frame.render_widget(Paragraph::new(header), rows[0]);
 
     if area.height >= 2 {
-        render_horizontal_divider(frame, rows[1], theme, false);
+        render_header_rule(frame, rows[1], theme, false);
     }
 }
 
@@ -142,7 +143,8 @@ mod tests {
     use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
     use super::{
-        BRAND_GLYPH_HEIGHT, BRAND_GLYPH_WIDTH, BrandIcon, brand_glyph_lines, render_brand_panel,
+        BRAND_GLYPH_HEIGHT, BRAND_GLYPH_WIDTH, BrandIcon, brand_glyph_lines,
+        render_brand_card_header, render_brand_panel,
     };
     use crate::theme::{Theme, ThemePreset};
 
@@ -215,6 +217,32 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(!rendered.contains('●'));
+        Ok(())
+    }
+
+    #[test]
+    fn brand_card_header_suppresses_rule_on_surface_themes_and_keeps_fallback()
+    -> Result<(), std::convert::Infallible> {
+        let render_row1 = |theme: &Theme| -> Result<String, std::convert::Infallible> {
+            let mut terminal = Terminal::new(TestBackend::new(40, 2))?;
+            terminal.draw(|frame| {
+                render_brand_card_header(
+                    frame,
+                    Rect::new(0, 0, 40, 2),
+                    "kerm-meet",
+                    "Join or create a room",
+                    theme,
+                );
+            })?;
+            let buf = terminal.backend().buffer();
+            Ok((0..40).map(|x| buf[(x, 1)].symbol()).collect())
+        };
+
+        let surface = Theme::from_preset(ThemePreset::Charm);
+        assert_eq!(render_row1(&surface)?, " ".repeat(40));
+
+        let mono = Theme::monochrome();
+        assert_eq!(render_row1(&mono)?, "─".repeat(40));
         Ok(())
     }
 }

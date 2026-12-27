@@ -211,11 +211,11 @@ fn format_image_decode_error_covers_all_variants() {
     let _locale = TestLocaleGuard::set("en");
     assert_eq!(
         format_image_decode_error(ImageDecodeError::Unsupported),
-        "Preview not supported for this format — press [o] to open externally."
+        "Preview not supported for this format — press o to open externally."
     );
     assert_eq!(
         format_image_decode_error(ImageDecodeError::Failed),
-        "Unable to decode media — press [o] to open externally."
+        "Unable to decode media — press o to open externally."
     );
 }
 
@@ -228,7 +228,7 @@ fn format_file_save_error_covers_all_variants() {
     );
     assert_eq!(
         format_file_save_error(&FileSaveError::OpenBlocked("run.sh".into())),
-        "Refused to execute run.sh — press [s] to save it instead."
+        "Refused to execute run.sh — press s to save it instead."
     );
     assert_eq!(
         format_file_save_error(&FileSaveError::OpenFailed("photo.png".into())),

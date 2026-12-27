@@ -253,8 +253,8 @@ fn editing_scheduled_banner_preserves_save_and_cancel_at_80x24_en_and_fr()
         }))?);
         state.editing_scheduled = Some(entry);
         let out = render_to_string(&state, 80, 24)?;
-        assert!(out.contains("[↵]"), "missing [↵] in {locale}:\n{out}");
-        assert!(out.contains("[Esc]"), "missing [Esc] in {locale}:\n{out}");
+        assert!(out.contains("↵"), "missing ↵ in {locale}:\n{out}");
+        assert!(out.contains("Esc"), "missing Esc in {locale}:\n{out}");
     }
     Ok(())
 }
@@ -391,14 +391,14 @@ fn drafts_and_scheduled_rows_render_priority_badges_and_ack_at_80x24_and_no_colo
         assert!(out_s.contains('✓'), "missing ack marker:\n{out_s}");
     }
 
-    // Editing a root scheduled post with priority shows priority badge + [↵]/[Esc] at 80x24.
+    // Editing a root scheduled post with priority shows priority badge + ↵/Esc at 80x24.
     state.main_view = MainView::Channel;
     state.focus = FocusPane::Composer;
     state.editing_scheduled = Some(sched);
     state.composer_priority = ComposerPriority::from_api_priority(Some(&urgent_ack));
     let out_edit = render_to_string(&state, 80, 24)?;
     assert!(out_edit.contains("URGENT"), "missing URGENT:\n{out_edit}");
-    assert!(out_edit.contains("[↵]"), "missing [↵]:\n{out_edit}");
-    assert!(out_edit.contains("[Esc]"), "missing [Esc]:\n{out_edit}");
+    assert!(out_edit.contains("↵"), "missing ↵:\n{out_edit}");
+    assert!(out_edit.contains("Esc"), "missing Esc:\n{out_edit}");
     Ok(())
 }

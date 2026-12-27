@@ -269,7 +269,7 @@ fn operator_completion_strip_renders_on_messages_and_files_tabs_and_hides_when_d
                 "input row must remain intact on {tab:?} {w}x{h}:\n{out}"
             );
             assert!(
-                out.contains("[Tab] @alice"),
+                out.contains("  Tab @alice"),
                 "expected operator completion strip on {tab:?} {w}x{h}:\n{out}"
             );
             assert!(
@@ -289,7 +289,7 @@ fn operator_completion_strip_renders_on_messages_and_files_tabs_and_hides_when_d
         }
         let (_buf, out) = render_frame(&state, 80, 24)?;
         assert!(
-            !out.contains("[Tab] @alice"),
+            !out.contains("  Tab @alice"),
             "dismissed completion strip must not render on {tab:?}:\n{out}"
         );
         assert!(

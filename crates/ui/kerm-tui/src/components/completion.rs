@@ -15,7 +15,7 @@ use crate::{
     ghost_suffix, sanitize_terminal_text, truncate_to_width,
 };
 
-/// Clears `area` and renders the inline `[Tab] ...` completion suggestion strip,
+/// Clears `area` and renders the inline `Tab ...` completion suggestion strip,
 /// truncating cleanly to `area.width` so wide emojis never overflow or misalign.
 fn render_completion_strip(
     frame: &mut Frame<'_>,
@@ -26,7 +26,7 @@ fn render_completion_strip(
 ) {
     clear_surface_rect(frame, area, theme.surface_elevated);
     let max_width = usize::from(area.width);
-    let prefix = "  [Tab] ";
+    let prefix = "  Tab ";
     let mut used = Span::raw(prefix).width();
     if used >= max_width {
         return;
@@ -173,7 +173,7 @@ fn render_completion_detail(
     true
 }
 
-/// Renders only the 1-line `[Tab] ...` completion strip into `area` without painting a detail
+/// Renders only the 1-line `Tab ...` completion strip into `area` without painting a detail
 /// bar above `area` (ideal for compact modal inputs where the row above is the input itself).
 pub fn render_inline_completion_strip(
     frame: &mut Frame<'_>,
@@ -466,7 +466,7 @@ mod tests {
 
         let buf = terminal.backend().buffer();
         let strip_row: String = (0..30).map(|x| buf[(x, 2)].symbol()).collect();
-        assert!(strip_row.contains("[Tab]"));
+        assert!(strip_row.contains("  Tab "));
         assert!(strip_row.contains(":rocket:"));
         Ok(())
     }
@@ -497,7 +497,7 @@ mod tests {
             detail_row.contains("/shrug [message] — Appends"),
             "expected detail bar above strip, got: {detail_row:?}"
         );
-        assert!(strip_row.contains("[Tab]") && strip_row.contains("/shrug"));
+        assert!(strip_row.contains("  Tab ") && strip_row.contains("/shrug"));
         Ok(())
     }
 

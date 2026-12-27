@@ -93,7 +93,7 @@ fn reminders_modal_renders_loading_empty_and_error_states_at_80x24_and_120x36() 
     })));
     for (w, h) in [(80, 24), (120, 36)] {
         let out = render_text(&state, w, h)?;
-        assert!(out.contains("No active reminders") && out.contains("[m]"));
+        assert!(out.contains("No active reminders") && out.contains("press m"));
     }
 
     state.open_overlay(Overlay::RemindersModal(Box::new(RemindersModalState {

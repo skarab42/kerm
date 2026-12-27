@@ -221,12 +221,11 @@ pub(super) fn render_composer_priority_line(frame: &mut Frame<'_>, area: Rect, s
     let Some(pill) = build_priority_badge(priority.level, theme) else {
         return;
     };
-    let key_label = state
+    let hint = state
         .keymap
         .composer
         .primary_key(ChatComposerAction::MessagePriority)
         .unwrap_or_else(|| "Alt+m".to_owned());
-    let hint = format!("[{key_label}]");
 
     let mut flags = Vec::new();
     if priority.requested_ack {

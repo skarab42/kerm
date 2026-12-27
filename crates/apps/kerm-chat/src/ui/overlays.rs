@@ -32,7 +32,9 @@ pub(super) struct FilterableModalSpec<'a> {
     pub placeholder: &'a str,
 }
 
-/// Renders a centered rounded filterable modal frame with prompt input and horizontal divider.
+/// Renders a centered frameless surface-elevated filterable modal shell (falling back to a
+/// rounded border on transparent/`NO_COLOR` themes) with prompt input, a 1-row breathing spacer
+/// before the footer, and an optional fallback divider.
 pub(super) fn render_filterable_modal_shell(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -44,8 +46,9 @@ pub(super) fn render_filterable_modal_shell(
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1), // filter input
-            Constraint::Length(1), // divider
+            Constraint::Length(1), // divider / breathing room
             Constraint::Min(3),    // results list
+            Constraint::Length(1), // breathing spacer before footer
             Constraint::Length(1), // footer hint
         ])
         .split(modal.inner);
@@ -58,7 +61,7 @@ pub(super) fn render_filterable_modal_shell(
     FilterableModalAreas {
         outer: modal.outer,
         results: chunks[2],
-        footer: chunks[3],
+        footer: chunks[4],
     }
 }
 
@@ -311,8 +314,8 @@ pub(super) fn record_modal_list_regions(state: &AppState, modal: Rect, list: Rec
     });
 }
 
-/// Renders a centered rounded filterable picker frame, records its modal rect, renders its
-/// `[nav] [confirm] [cancel]` footer, and returns the inner results list [`Rect`].
+/// Renders a centered frameless filterable picker shell, records its modal rect, renders its
+/// bracketless `nav / confirm / cancel` footer, and returns the inner results list [`Rect`].
 pub(super) fn render_filterable_picker_chrome(
     frame: &mut Frame<'_>,
     area: Rect,

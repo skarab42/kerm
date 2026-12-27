@@ -89,7 +89,7 @@ fn error_toast_wraps_and_help_bar_is_pane_aware_on_80x24() -> Result<(), Box<dyn
 
     let out = render_to_string(&state, 80, 24)?;
     assert!(out.contains("kchat.infomaniak.com"));
-    assert!(out.contains("[Esc]"));
+    assert!(out.contains("Esc Dismiss"));
     assert!(out.contains("Ctrl+K"));
     assert!(out.contains("Ctrl+C"));
     assert!(out.contains("↑/↓"));
@@ -419,7 +419,7 @@ fn scroll_badge_truncated_topic_and_help_cue_render_cleanly_on_80x24()
     state.stream.scroll_from_bottom.set(12);
 
     let out = render_to_string(&state, 80, 24)?;
-    assert!(out.contains("↑ 12l · [End]"));
+    assert!(out.contains("↑ 12l · End"));
     assert!(out.contains('…'));
     assert!(out.contains("/?"));
     Ok(())
@@ -795,7 +795,7 @@ fn pending_attachment_chip_renders_in_transient_slot_without_shifting_layout()
 
     let out = render_to_string(&state, 80, 24)?;
     assert!(out.contains("capture.png"));
-    assert!(out.contains("[Esc]"));
+    assert!(out.contains("Esc Remove"));
     Ok(())
 }
 
@@ -2068,7 +2068,7 @@ fn pending_scroll_to_selected_reveals_jumped_post_on_first_render()
         "target post should be scrolled into view on first render:\n{out}"
     );
     assert!(
-        out.contains("· [End]"),
+        out.contains("· End"),
         "missing scroll badge on first frame:\n{out}"
     );
     assert!(!state.stream.pending_scroll_to_selected.get());
@@ -2132,7 +2132,7 @@ fn append_newer_posts_anchors_viewport_without_teleporting_to_bottom()
     assert!(after.contains("ANCHOR_BOTTOM_POST"), "anchor:\n{after}");
     assert!(!after.contains("NEW_TAIL_POST_35"), "teleported:\n{after}");
     assert!(
-        after.contains("· [End]"),
+        after.contains("· End"),
         "missing scroll badge on first frame:\n{after}"
     );
     assert!(state.stream.scroll_from_bottom.get() > 0);
@@ -2156,7 +2156,7 @@ fn detached_header_shows_end_badge_and_bottom_loading_newer_divider()
 
     let out = render_to_string(&state, 100, 24)?;
     assert!(
-        out.contains("↓ History · [End]"),
+        out.contains("↓ History · End"),
         "missing detached badge:\n{out}"
     );
     assert!(
@@ -3441,7 +3441,7 @@ fn server_slash_commands_completion_and_ephemeral_toast_render_on_80x24()
     state.set_info("Channel header updated.".to_owned());
     let toast_out = render_to_string(&state, 80, 24)?;
     assert!(toast_out.contains("Channel header updated."));
-    assert!(toast_out.contains("[Esc]"));
+    assert!(toast_out.contains("Esc Dismiss"));
     Ok(())
 }
 
@@ -3747,8 +3747,8 @@ fn error_banner_renders_above_open_modal_overlays_at_80x24()
         .lines()
         .find(|line| line.contains("! Clipboard backend unavailable."))
         .ok_or_else(|| format!("missing error toast above MediaPreview:\n{preview_out}"))?;
-    assert!(preview_toast.contains('┃') && !preview_toast.contains("[Esc]"));
-    assert!(!preview_out.contains("[Esc] Dismiss"));
+    assert!(preview_toast.contains('┃') && !preview_toast.contains("Esc Dismiss"));
+    assert!(!preview_out.contains("Esc Dismiss"));
 
     state.overlay = Overlay::Help;
     let help_out = render_to_string(&state, 80, 24)?;
@@ -3756,8 +3756,8 @@ fn error_banner_renders_above_open_modal_overlays_at_80x24()
         .lines()
         .find(|line| line.contains("! Clipboard backend unavailable."))
         .ok_or_else(|| format!("missing error toast above Help modal:\n{help_out}"))?;
-    assert!(help_toast.contains('┃') && !help_toast.contains("[Esc]"));
-    assert!(!help_out.contains("[Esc] Dismiss"));
+    assert!(help_toast.contains('┃') && !help_toast.contains("Esc Dismiss"));
+    assert!(!help_out.contains("Esc Dismiss"));
 
     state.overlay = Overlay::None;
     let main_out = render_to_string(&state, 80, 24)?;
@@ -3765,7 +3765,7 @@ fn error_banner_renders_above_open_modal_overlays_at_80x24()
         .lines()
         .find(|line| line.contains("! Clipboard backend unavailable."))
         .ok_or_else(|| format!("missing error toast after modal close:\n{main_out}"))?;
-    assert!(main_toast.contains("[Esc] Dismiss"));
+    assert!(main_toast.contains("Esc Dismiss"));
     Ok(())
 }
 
