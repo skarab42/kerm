@@ -143,10 +143,17 @@ impl MockStore {
 
     pub(crate) fn remove_channel_member(&self, channel_id: Uuid, user_id: Uuid) -> bool {
         self.write(|state| {
-            state
+            let removed = state
                 .channel_roster
                 .get_mut(&channel_id)
-                .is_some_and(|roster| retain_removed(roster, |m| m.user_id != user_id))
+                .is_some_and(|roster| retain_removed(roster, |m| m.user_id != user_id));
+            if removed && user_id == state.me_id {
+                state.members.remove(&channel_id);
+                for cat in &mut state.categories {
+                    cat.channel_ids.retain(|id| *id != channel_id);
+                }
+            }
+            removed
         })
     }
 

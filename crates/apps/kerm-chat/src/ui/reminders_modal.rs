@@ -1,4 +1,4 @@
-//! Centered rounded active message reminders modal (`/reminders`).
+//! Centered frameless surface-elevated active message reminders modal (`/reminders`).
 
 use kerm_chat_core::reminders::ReminderEntry;
 use kerm_tui::truncate_to_width;

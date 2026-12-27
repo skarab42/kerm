@@ -653,7 +653,11 @@ async fn browse_channels_pins_and_reminders_round_trip() -> TestResult {
     let public = client
         .list_public_team_channels(&sub, team_id, 0, 50)
         .await?;
-    assert!(public.iter().any(|c| c.name == "announcements"));
+    let announcements = public
+        .iter()
+        .find(|c| c.name == "announcements")
+        .ok_or("missing #announcements")?;
+    verify_join_and_leave_channel(&client, &sub, announcements.id, snap.me.id).await?;
     let archived = client
         .search_channels(
             &sub,
@@ -689,5 +693,35 @@ async fn browse_channels_pins_and_reminders_round_trip() -> TestResult {
     assert_eq!(client.list_reminders(&sub).await?.len(), 1);
 
     server.shutdown().await;
+    Ok(())
+}
+
+async fn verify_join_and_leave_channel(
+    client: &ChatClient,
+    sub: &Subdomain,
+    channel_id: Uuid,
+    user_id: Uuid,
+) -> TestResult {
+    client.join_channel(sub, channel_id, user_id).await?;
+    let joined = load_acme(client).await?;
+    assert!(joined.members.iter().any(|m| m.channel_id == channel_id));
+    assert!(
+        joined
+            .categories
+            .iter()
+            .any(|c| c.channel_ids.contains(&channel_id))
+    );
+
+    client
+        .remove_channel_member(sub, channel_id, user_id)
+        .await?;
+    let left = load_acme(client).await?;
+    assert!(!left.members.iter().any(|m| m.channel_id == channel_id));
+    assert!(
+        !left
+            .categories
+            .iter()
+            .any(|c| c.channel_ids.contains(&channel_id))
+    );
     Ok(())
 }

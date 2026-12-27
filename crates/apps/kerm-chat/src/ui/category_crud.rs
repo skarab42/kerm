@@ -1,4 +1,4 @@
-//! Centered rounded modals for creating, renaming, and deleting custom sidebar categories.
+//! Centered frameless surface-elevated modals for creating, renaming, and deleting custom sidebar categories.
 
 use kerm_tui::{InputBoxProps, render_input_box};
 use ratatui::{
@@ -38,7 +38,7 @@ pub(super) fn render_input(
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3), // rounded input box
+            Constraint::Length(3), // frameless input box
             Constraint::Min(2),    // inline error / submitting / placeholder hint
             Constraint::Length(1), // footer buttons
         ])

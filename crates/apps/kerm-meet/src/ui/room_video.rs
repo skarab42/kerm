@@ -53,11 +53,11 @@ fn render_stage_bar(
     };
     let stage_nick = resolve_stage_nick(state, source);
     let mode_tag = if is_pinned {
-        format!(" [{}]", t!("room.video_pinned"))
+        format!(" · {}", t!("room.video_pinned"))
     } else {
         match source {
-            VideoStageSource::LocalPreview => format!(" [{}]", t!("room.video_preview")),
-            VideoStageSource::Remote(_) => format!(" [{}]", t!("room.video_auto")),
+            VideoStageSource::LocalPreview => format!(" · {}", t!("room.video_preview")),
+            VideoStageSource::Remote(_) => format!(" · {}", t!("room.video_auto")),
         }
     };
     let meta = format_video_meta(state, source);

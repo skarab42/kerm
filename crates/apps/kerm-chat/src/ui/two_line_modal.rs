@@ -1,4 +1,4 @@
-//! Shared centered rounded 2-line list modal chrome (used by `/reminders` and `/pins`).
+//! Shared centered frameless surface-elevated 2-line list modal chrome (used by `/reminders` and `/pins`).
 
 use kerm_tui::{Theme, render_modal_frame, truncate_to_width};
 use ratatui::{
@@ -25,7 +25,7 @@ pub(super) struct TwoLineListModalSpec<'a, T> {
     pub footer: &'a [(FooterKey, &'a str)],
 }
 
-/// Renders a centered rounded 2-line list modal with loading spinner, empty/error states,
+/// Renders a centered frameless surface-elevated 2-line list modal with loading spinner, empty/error states,
 /// windowed rows, optional non-blocking bottom error line, and responsive keycap footer.
 pub(super) fn render_two_line_list_modal<T>(
     frame: &mut Frame<'_>,

@@ -1,4 +1,4 @@
-//! Centered rounded post reminder picker modal (`m` on a selected message).
+//! Centered frameless surface-elevated post reminder picker modal (`m` on a selected message).
 
 use kerm_chat_api::ReminderPreset;
 use kerm_tui::{Theme, render_modal_divider, render_modal_frame};

@@ -450,17 +450,22 @@ mod tests {
         assert!(!modal.contains("Device 1"));
     }
 
-    #[test]
-    fn renders_halfblocks_video_stage_waiting_and_collapsed_at_80x24_and_120x36() {
-        use kerm_meet_rt::{ConnectionState, MediaFlags, Participant};
-        use kerm_tui::{GraphicsProtocol, RgbaFrame};
-
-        let _locale = crate::i18n::TestLocaleGuard::set("en");
+    fn connected_halfblocks_room_state() -> AppState {
         let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
-        state.graphics_protocol = GraphicsProtocol::Halfblocks;
+        state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
         state.screen = Screen::Room;
         state.active_room = Some("standup-dev".to_owned());
         state.connection = ConnectionState::Connected;
+        state
+    }
+
+    #[test]
+    fn renders_halfblocks_video_stage_waiting_and_collapsed_at_80x24_and_120x36() {
+        use kerm_meet_rt::{MediaFlags, Participant};
+        use kerm_tui::RgbaFrame;
+
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let mut state = connected_halfblocks_room_state();
         state.upsert_participant(Participant {
             endpoint_id: "ep-bob".to_owned(),
             nick: "\x1b[31mBob\x1b[0m".to_owned(),
@@ -476,6 +481,8 @@ mod tests {
         // Waiting for keyframe state at 80x24
         let waiting = render_to_string(&state, 80, 24);
         assert!(waiting.contains("Bob"));
+        assert!(waiting.contains("· Auto"));
+        assert!(!waiting.contains("[Auto]"));
         assert!(!waiting.contains('\x1b'));
         assert!(state.layout.get().video_stage_area.height > 0);
 
@@ -495,6 +502,8 @@ mod tests {
         assert!(live.contains("16×16 · Halfblocks"));
         assert!(live.contains("PIN"));
         assert!(!live.contains("[PIN]"));
+        assert!(live.contains("· Pinned"));
+        assert!(!live.contains("[Pinned]"));
 
         // Minimum terminal size (60x16) preserves chat stream rows instead of crushing chat to 0
         let _narrow = render_to_string(&state, 60, 16);
@@ -510,14 +519,10 @@ mod tests {
 
     #[test]
     fn renders_local_webcam_preview_at_80x24_and_120x36() {
-        use kerm_meet_rt::ConnectionState;
-        use kerm_tui::{GraphicsProtocol, RgbaFrame};
+        use kerm_tui::RgbaFrame;
 
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
-        state.graphics_protocol = GraphicsProtocol::Halfblocks;
-        state.screen = Screen::Room;
-        state.active_room = Some("standup-dev".to_owned());
-        state.connection = ConnectionState::Connected;
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let mut state = connected_halfblocks_room_state();
         state.local_media.video_muted = false;
         state.upsert_participant(self_video_participant());
 
@@ -533,6 +538,8 @@ mod tests {
         let preview = render_to_string(&state, 120, 36);
         assert!(preview.contains('▀'));
         assert!(preview.contains("32×18 · Halfblocks"));
+        assert!(preview.contains("· Preview"));
+        assert!(!preview.contains("[Preview]"));
     }
 
     #[test]

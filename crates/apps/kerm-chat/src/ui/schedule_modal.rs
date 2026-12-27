@@ -1,4 +1,4 @@
-//! Centered rounded schedule time-picker modal (`Alt+S` / reschedule `r`).
+//! Centered frameless surface-elevated schedule time-picker modal (`Alt+S` / reschedule `r`).
 
 use kerm_chat_core::scheduled::{SchedulePreset, SchedulePresetKind};
 use kerm_tui::{Theme, render_modal_divider, render_modal_frame};

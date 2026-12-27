@@ -31,7 +31,7 @@ pub(super) struct SimplePickerModalSpec<'a> {
     pub confirm_label: &'a str,
 }
 
-/// Renders a centered rounded simple list picker modal with windowed rows and confirm/cancel footer.
+/// Renders a centered frameless surface-elevated simple list picker modal with windowed rows and confirm/cancel footer.
 pub(super) fn render_simple_picker_modal(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -78,7 +78,7 @@ pub(super) fn render_simple_picker_modal(
     render_modal_footer(frame, chunks[2], &bindings, state);
 }
 
-/// Renders a centered rounded simple list picker modal over `items` with a per-item row builder.
+/// Renders a centered frameless surface-elevated simple list picker modal over `items` with a per-item row builder.
 pub(super) fn render_simple_picker_items<T>(
     frame: &mut Frame<'_>,
     area: Rect,
