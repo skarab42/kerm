@@ -1,9 +1,6 @@
 //! JSON-over-TCP protocol and session discovery for `tui-pilot`.
 
 use std::{
-    fs,
-    io::{BufRead, BufReader, Write},
-    net::TcpStream,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -131,37 +128,18 @@ pub(crate) struct SessionFile {
 
 /// Compute the temp-directory path for a named session file.
 pub(crate) fn session_path(session: &str) -> PathBuf {
-    let safe: String = session
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    let safe = crate::pilot_rpc::sanitize_session_name(session);
     std::env::temp_dir().join(format!("kerm-tui-pilot-{safe}.json"))
 }
 
 /// Write a session file atomically enough for local CLI use.
 pub(crate) fn write_session(path: &Path, info: &SessionFile) -> Result<(), String> {
-    let json = serde_json::to_string_pretty(info)
-        .map_err(|err| format!("failed to serialize session metadata: {err}"))?;
-    fs::write(path, json)
-        .map_err(|err| format!("failed to write session file `{}`: {err}", path.display()))
+    crate::pilot_rpc::write_json_file(path, info)
 }
 
 /// Read an active session file.
 pub(crate) fn read_session(path: &Path) -> Result<SessionFile, String> {
-    let raw = fs::read_to_string(path).map_err(|err| {
-        format!(
-            "no active tui-pilot session at `{}` ({err}); run `tui-pilot start` first",
-            path.display()
-        )
-    })?;
-    serde_json::from_str(&raw)
-        .map_err(|err| format!("corrupted session file `{}`: {err}", path.display()))
+    crate::pilot_rpc::read_json_file(path, "tui-pilot", "run `tui-pilot start` first")
 }
 
 /// Send a single JSON-line request to the daemon and read its response.
@@ -180,33 +158,5 @@ pub(crate) fn send_to_port(
     request: &Request,
     timeout: Duration,
 ) -> Result<Response, String> {
-    let addr = format!("127.0.0.1:{port}");
-    let mut stream = TcpStream::connect(&addr)
-        .map_err(|err| format!("failed to connect to tui-pilot daemon on {addr}: {err}"))?;
-    stream
-        .set_read_timeout(Some(timeout))
-        .map_err(|err| format!("failed to set read timeout: {err}"))?;
-    stream
-        .set_write_timeout(Some(Duration::from_secs(5)))
-        .map_err(|err| format!("failed to set write timeout: {err}"))?;
-
-    let mut payload = serde_json::to_string(request)
-        .map_err(|err| format!("failed to serialize request: {err}"))?;
-    payload.push('\n');
-    stream
-        .write_all(payload.as_bytes())
-        .map_err(|err| format!("failed to write request: {err}"))?;
-    stream
-        .flush()
-        .map_err(|err| format!("failed to flush request: {err}"))?;
-
-    let mut reader = BufReader::new(stream);
-    let mut line = String::new();
-    let bytes = reader
-        .read_line(&mut line)
-        .map_err(|err| format!("failed to read daemon response: {err}"))?;
-    if bytes == 0 {
-        return Err("tui-pilot daemon closed the connection unexpectedly".to_owned());
-    }
-    serde_json::from_str(&line).map_err(|err| format!("invalid daemon response JSON: {err}"))
+    crate::pilot_rpc::send_json_line(port, request, timeout, "tui-pilot")
 }
