@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn reaction_picker_renders_complete_right_border() -> Result<(), std::convert::Infallible> {
-        let state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Charm);
         let picker = ReactionPickerState {
             post_id: Uuid::from_u128(1),
             query: String::new(),
@@ -171,10 +171,27 @@ mod tests {
         let bottom_y = modal.y + modal.height - 1;
         let buf = terminal.backend().buffer();
 
-        assert_eq!(buf[(right_x, top_y)].symbol(), "╮");
-        assert_eq!(buf[(right_x, bottom_y)].symbol(), "╯");
+        let expected_bg = state
+            .theme
+            .surface_elevated
+            .unwrap_or_else(|| unreachable!("Charm has surface_elevated"));
+        for y in top_y..=bottom_y {
+            assert_eq!(buf[(modal.x, y)].symbol(), "┃");
+            assert_eq!(buf[(right_x, y)].bg, expected_bg);
+        }
+
+        // Transparent / NO_COLOR fallback preserves complete rounded right border
+        state.theme = Theme::monochrome();
+        let mut mono_terminal = Terminal::new(TestBackend::new(80, 24))?;
+        mono_terminal.draw(|frame| {
+            let area = frame.area();
+            render(frame, area, &state, &picker);
+        })?;
+        let mono_buf = mono_terminal.backend().buffer();
+        assert_eq!(mono_buf[(right_x, top_y)].symbol(), "╮");
+        assert_eq!(mono_buf[(right_x, bottom_y)].symbol(), "╯");
         for y in (top_y + 1)..bottom_y {
-            assert_eq!(buf[(right_x, y)].symbol(), "│");
+            assert_eq!(mono_buf[(right_x, y)].symbol(), "│");
         }
         Ok(())
     }

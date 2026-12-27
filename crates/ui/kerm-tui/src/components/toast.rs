@@ -8,7 +8,7 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
-use crate::{Theme, clear_overlay_rect, sanitize_terminal_text};
+use crate::{Theme, clear_surface_rect, sanitize_terminal_text};
 
 /// Visual severity for [`render_banner_toast`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,17 +56,17 @@ pub fn render_banner_toast(
         .clamp(1, max_h);
     let top_y = overlay_bottom.saturating_sub(toast_h).max(stream_area.y);
     let toast_area = Rect::new(slot_area.x, top_y, slot_area.width, toast_h);
-    clear_overlay_rect(frame, toast_area);
+    clear_surface_rect(frame, toast_area, theme.surface_elevated);
     frame.render_widget(toast, toast_area);
     Some(toast_area)
 }
 
 #[cfg(test)]
 mod tests {
-    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect, style::Color};
 
     use super::{BannerKind, render_banner_toast};
-    use crate::Theme;
+    use crate::{Theme, ThemePreset};
 
     #[test]
     fn zero_height_bounds_do_not_panic() -> Result<(), std::convert::Infallible> {
@@ -82,6 +82,45 @@ mod tests {
             );
             assert_eq!(area, None);
         })?;
+        Ok(())
+    }
+
+    #[test]
+    fn banner_toast_paints_surface_elevated_and_respects_no_color()
+    -> Result<(), std::convert::Infallible> {
+        let theme = Theme::from_preset(ThemePreset::Charm);
+        let expected_bg = theme
+            .surface_elevated
+            .unwrap_or_else(|| unreachable!("Charm has surface_elevated"));
+        let mut term = Terminal::new(TestBackend::new(50, 8))?;
+        let mut painted = None;
+        term.draw(|frame| {
+            painted = render_banner_toast(
+                frame,
+                (Rect::new(0, 0, 50, 6), Rect::new(0, 6, 50, 1), 7),
+                BannerKind::Info,
+                ("saved", "[Esc]"),
+                &theme,
+            );
+        })?;
+        let rect = painted.unwrap_or_else(|| unreachable!("toast must render"));
+        assert_eq!(term.backend().buffer()[(rect.x, rect.y)].bg, expected_bg);
+
+        let mono = Theme::monochrome();
+        let mut mono_term = Terminal::new(TestBackend::new(50, 8))?;
+        mono_term.draw(|frame| {
+            let _ = render_banner_toast(
+                frame,
+                (Rect::new(0, 0, 50, 6), Rect::new(0, 6, 50, 1), 7),
+                BannerKind::Error,
+                ("failed", "[Esc]"),
+                &mono,
+            );
+        })?;
+        for cell in mono_term.backend().buffer().content() {
+            assert_eq!(cell.fg, Color::Reset);
+            assert_eq!(cell.bg, Color::Reset);
+        }
         Ok(())
     }
 }

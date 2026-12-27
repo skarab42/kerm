@@ -99,15 +99,40 @@ mod tests {
         let regions = state.layout.get();
         let slot_y = regions.messages.bottom();
         let composer_text_y = regions.composer.y.saturating_add(1);
+        // Surface-painted Charm rows must not emit destructive EL clears that wipe tonal bg.
         assert!(
-            fixes.line_tails.iter().any(|&(_, y)| y == slot_y),
-            "expected EL tail clear on blank completion slot row y={slot_y}, got {:?}",
+            !fixes.line_tails.iter().any(|&(_, y)| y == slot_y),
+            "painted surface slot row y={slot_y} must not emit EL clear, got {:?}",
             fixes.line_tails
         );
         assert!(
-            fixes.line_tails.iter().any(|&(_, y)| y == composer_text_y),
-            "expected EL tail clear on composer row y={composer_text_y}, got {:?}",
+            !fixes.line_tails.iter().any(|&(_, y)| y == composer_text_y),
+            "painted surface composer row y={composer_text_y} must not emit EL clear, got {:?}",
             fixes.line_tails
+        );
+
+        // In NO_COLOR / transparent mode (Color::Reset bg), EL tail clears are emitted.
+        state.theme = kerm_tui::Theme::monochrome();
+        state.replace_composer_text(":ro");
+        terminal.draw(|frame| crate::ui::draw(frame, &state))?;
+        state.replace_composer_text(":r");
+        let mut mono_fixes = kerm_tui::FrameFixes::default();
+        terminal.draw(|frame| {
+            crate::ui::draw(frame, &state);
+            mono_fixes = collect_frame_fixes(frame.buffer_mut(), &state);
+        })?;
+        assert!(
+            mono_fixes.line_tails.iter().any(|&(_, y)| y == slot_y),
+            "expected EL tail clear on blank completion slot row y={slot_y}, got {:?}",
+            mono_fixes.line_tails
+        );
+        assert!(
+            mono_fixes
+                .line_tails
+                .iter()
+                .any(|&(_, y)| y == composer_text_y),
+            "expected EL tail clear on composer row y={composer_text_y}, got {:?}",
+            mono_fixes.line_tails
         );
         Ok(())
     }

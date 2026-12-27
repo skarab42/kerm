@@ -172,7 +172,17 @@ fn sidebar_actions_modal_sanitizes_and_truncates_long_emoji_target_names()
     assert!(!text.contains('\x1b'));
     assert!(text.contains("Actions: 🚀") && text.contains('🔥'));
     assert!(text.contains('…'));
-    assert!(text.contains('╭') && text.contains('╮') && text.contains('╰') && text.contains('╯'));
+    assert!(text.contains('┃'));
+
+    let mut mono_state = state;
+    mono_state.theme = kerm_tui::Theme::monochrome();
+    let mono_text = render_app_to_string(&mono_state, 80, 24)?;
+    assert!(
+        mono_text.contains('╭')
+            && mono_text.contains('╮')
+            && mono_text.contains('╰')
+            && mono_text.contains('╯')
+    );
     Ok(())
 }
 

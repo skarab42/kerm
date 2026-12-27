@@ -80,7 +80,7 @@ fn delete_category_confirm_modal_renders_and_sanitizes_at_80x24_and_120x36()
             "missing sanitized name:\n{text}"
         );
         let normalized = text
-            .replace('│', " ")
+            .replace(['│', '┃'], " ")
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ");

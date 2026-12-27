@@ -9,8 +9,8 @@ use ratatui::{
 };
 
 use crate::{
-    Theme, render_horizontal_divider, render_vertical_divider, sanitize_terminal_text,
-    truncate_to_width,
+    Theme, fill_surface, render_horizontal_divider, render_vertical_divider,
+    sanitize_terminal_text, truncate_to_width,
 };
 
 /// Minimum terminal width supported by `kerm` TUIs before showing a resize notice.
@@ -32,8 +32,11 @@ pub struct ShellLayout {
     pub help_bar: Rect,
 }
 
-/// Renders the canonical 5-row root frame, ambient vertical divider (`│`), and footer rule.
+/// Renders the canonical 5-row root frame, tonal surface fills, vertical seam/divider,
+/// and footer rule.
 pub fn render_app_shell(frame: &mut Frame<'_>, area: Rect, theme: &Theme) -> ShellLayout {
+    fill_surface(frame, area, theme.surface_base);
+
     let root = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -59,7 +62,12 @@ pub fn render_app_shell(frame: &mut Frame<'_>, area: Rect, theme: &Theme) -> She
         ])
         .split(root[0]);
 
-    render_vertical_divider(frame, columns[1], theme);
+    fill_surface(frame, columns[0], theme.surface_panel);
+    fill_surface(frame, root[2], theme.surface_panel);
+
+    if !(theme.has_panel_surface() && theme.surface_panel != theme.surface_base) {
+        render_vertical_divider(frame, columns[1], theme);
+    }
     render_horizontal_divider(frame, root[1], theme, false);
 
     ShellLayout {
@@ -103,6 +111,7 @@ pub fn render_brand_header(
 
 /// Renders the centered 2-line resize notice when the terminal is below `60×16`.
 pub fn render_too_small(frame: &mut Frame<'_>, area: Rect, title: &str, hint: &str, theme: &Theme) {
+    fill_surface(frame, area, theme.surface_base);
     let lines = vec![
         Line::from(Span::styled(
             title.to_owned(),
@@ -128,4 +137,112 @@ pub fn render_too_small(frame: &mut Frame<'_>, area: Rect, title: &str, hint: &s
             .wrap(Wrap { trim: true }),
         box_area,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect, style::Color};
+
+    use super::{ShellLayout, render_app_shell, render_too_small};
+    use crate::{Theme, ThemePreset};
+
+    #[test]
+    fn app_shell_paints_surfaces_and_uses_tonal_seam_when_panel_differs()
+    -> Result<(), std::convert::Infallible> {
+        let theme = Theme::from_preset(ThemePreset::Charm);
+        let base_bg = theme
+            .surface_base
+            .unwrap_or_else(|| unreachable!("Charm has surface_base"));
+        let panel_bg = theme
+            .surface_panel
+            .unwrap_or_else(|| unreachable!("Charm has surface_panel"));
+        assert_ne!(base_bg, panel_bg);
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+        let mut layout = ShellLayout {
+            sidebar: Rect::default(),
+            main: Rect::default(),
+            status_strip: Rect::default(),
+            help_bar: Rect::default(),
+        };
+        terminal.draw(|f| {
+            layout = render_app_shell(f, f.area(), &theme);
+        })?;
+        let buf = terminal.backend().buffer();
+        assert_eq!(buf[(layout.sidebar.x, layout.sidebar.y)].bg, panel_bg);
+        assert_eq!(
+            buf[(layout.status_strip.x, layout.status_strip.y)].bg,
+            panel_bg
+        );
+        assert_eq!(buf[(layout.main.x, layout.main.y)].bg, base_bg);
+        assert_eq!(buf[(layout.help_bar.x, layout.help_bar.y)].bg, base_bg);
+        // Clean tonal seam: no vertical box-drawing divider glyph
+        let seam_x = layout.sidebar.right();
+        assert_eq!(buf[(seam_x, layout.sidebar.y)].symbol(), " ");
+        assert_eq!(buf[(seam_x, layout.sidebar.y)].bg, base_bg);
+        Ok(())
+    }
+
+    #[test]
+    fn app_shell_keeps_vertical_divider_in_transparent_and_no_color_modes()
+    -> Result<(), std::convert::Infallible> {
+        let mut transparent = Theme::from_preset(ThemePreset::Charm);
+        transparent.surface_base = None;
+        transparent.surface_panel = None;
+        let mut t_term = Terminal::new(TestBackend::new(80, 24))?;
+        let mut t_layout = ShellLayout {
+            sidebar: Rect::default(),
+            main: Rect::default(),
+            status_strip: Rect::default(),
+            help_bar: Rect::default(),
+        };
+        t_term.draw(|f| {
+            t_layout = render_app_shell(f, f.area(), &transparent);
+        })?;
+        let t_buf = t_term.backend().buffer();
+        assert_eq!(
+            t_buf[(t_layout.sidebar.right(), t_layout.sidebar.y)].symbol(),
+            "│"
+        );
+        assert_eq!(
+            t_buf[(t_layout.sidebar.x, t_layout.sidebar.y)].bg,
+            Color::Reset
+        );
+
+        let mono = Theme::monochrome();
+        let mut m_term = Terminal::new(TestBackend::new(80, 24))?;
+        let mut m_layout = ShellLayout {
+            sidebar: Rect::default(),
+            main: Rect::default(),
+            status_strip: Rect::default(),
+            help_bar: Rect::default(),
+        };
+        m_term.draw(|f| {
+            m_layout = render_app_shell(f, f.area(), &mono);
+        })?;
+        let m_buf = m_term.backend().buffer();
+        assert_eq!(
+            m_buf[(m_layout.sidebar.right(), m_layout.sidebar.y)].symbol(),
+            "│"
+        );
+        for cell in m_buf.content() {
+            assert_eq!(cell.fg, Color::Reset);
+            assert_eq!(cell.bg, Color::Reset);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn too_small_paints_surface_base() -> Result<(), std::convert::Infallible> {
+        let theme = Theme::from_preset(ThemePreset::Charm);
+        let base_bg = theme
+            .surface_base
+            .unwrap_or_else(|| unreachable!("Charm has surface_base"));
+        let mut terminal = Terminal::new(TestBackend::new(40, 10))?;
+        terminal.draw(|f| {
+            render_too_small(f, f.area(), "Too small", "Resize terminal", &theme);
+        })?;
+        assert_eq!(terminal.backend().buffer()[(0, 0)].bg, base_bg);
+        Ok(())
+    }
 }

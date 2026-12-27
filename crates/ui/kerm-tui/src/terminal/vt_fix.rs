@@ -349,4 +349,26 @@ mod tests {
         assert_eq!(backend.buffer()[(10, 2)].symbol(), "│");
         assert_eq!(backend.buffer()[(10, 3)].symbol(), "│");
     }
+
+    #[test]
+    fn frameless_painted_modal_emits_zero_destructive_ech_clears() {
+        use ratatui::style::Color;
+
+        let modal = Rect::new(1, 1, 10, 4);
+        let mut buf = Buffer::empty(Rect::new(0, 0, 14, 6));
+        let surface_bg = Color::Rgb(35, 38, 52);
+        buf.set_style(modal, Style::default().bg(surface_bg));
+        for y in modal.y..modal.bottom() {
+            buf.set_string(modal.x, y, "┃", Style::default().bg(surface_bg));
+        }
+        buf.set_string(3, 2, "👍 ok", Style::default().bg(surface_bg));
+
+        let mut fixes = FrameFixes::default();
+        fixes.collect_modal_fixes(&buf, modal);
+        assert!(
+            fixes.interior_clears.is_empty(),
+            "painted surface modal must emit zero ECH clears, got {:?}",
+            fixes.interior_clears
+        );
+    }
 }

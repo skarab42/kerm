@@ -129,6 +129,15 @@ mod tests {
         state.active_room = Some("standup-dev".to_owned());
         state.connection = ConnectionState::Connected;
 
+        let base_bg = state
+            .theme
+            .surface_base
+            .unwrap_or_else(|| unreachable!("Charm has surface_base"));
+        let panel_bg = state
+            .theme
+            .surface_panel
+            .unwrap_or_else(|| unreachable!("Charm has surface_panel"));
+
         for focus in [
             crate::state::RoomFocus::Controls,
             crate::state::RoomFocus::Chat,
@@ -139,10 +148,11 @@ mod tests {
             let _ = terminal.draw(|f| draw(f, &state));
             let buf = terminal.backend().buffer();
 
-            // Vertical divider at x = 28 must ALWAYS be thin `│` in `theme.divider`.
+            // Surface-enabled Charm uses a clean tonal seam at x = 28 (no `│` glyph).
             for y in 0..19 {
-                assert_eq!(buf[(28, y)].symbol(), "│");
-                assert_eq!(buf[(28, y)].fg, state.theme.divider);
+                assert_eq!(buf[(27, y)].bg, panel_bg);
+                assert_eq!(buf[(28, y)].symbol(), " ");
+                assert_eq!(buf[(28, y)].bg, base_bg);
             }
             // Sidebar header horizontal rule at (0, 1) highlights ONLY on Controls focus.
             let sidebar_rule_sym = if focus == crate::state::RoomFocus::Controls {
@@ -151,6 +161,25 @@ mod tests {
                 "─"
             };
             assert_eq!(buf[(0, 1)].symbol(), sidebar_rule_sym);
+        }
+
+        // Transparent fallback keeps the ambient thin `│` vertical divider in `theme.divider`.
+        state.theme.surface_base = None;
+        state.theme.surface_panel = None;
+        for focus in [
+            crate::state::RoomFocus::Controls,
+            crate::state::RoomFocus::Chat,
+        ] {
+            state.room_focus = focus;
+            let backend = TestBackend::new(80, 24);
+            let mut terminal = Terminal::new(backend).unwrap_or_else(|_| unreachable!());
+            let _ = terminal.draw(|f| draw(f, &state));
+            let buf = terminal.backend().buffer();
+
+            for y in 0..19 {
+                assert_eq!(buf[(28, y)].symbol(), "│");
+                assert_eq!(buf[(28, y)].fg, state.theme.divider);
+            }
         }
     }
 

@@ -1,4 +1,4 @@
-//! Open multi-line composer (`  ❯ ` + `ratatui-textarea`) shared across `kerm` TUIs.
+//! Frameless multi-line composer (`┃ ❯ ` + `ratatui-textarea`) shared across `kerm` TUIs.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::{
@@ -16,7 +16,8 @@ pub use line_edit::{apply_composer_paste, apply_line_key, apply_line_paste};
 
 use super::completion::accept_ghost_completion;
 use crate::{
-    CompletionVisibility, InputHistory, SlashCompletion, Theme, next_completion, prev_completion,
+    CompletionVisibility, InputHistory, SlashCompletion, Theme, fill_surface, input_accent_bar,
+    next_completion, prev_completion,
 };
 
 /// Visual styling and focus state applied to a shared composer [`TextArea`].
@@ -264,8 +265,9 @@ pub fn composer_height(textarea: &TextArea<'_>) -> u16 {
     lines.saturating_add(2)
 }
 
-/// Renders the open composer (`1`-row top/bottom breathing room, 4-col `  ❯ ` prompt,
-/// and `textarea`) and returns the inner `textarea` rectangle (for optional ghost completions).
+/// Renders the frameless composer (`surface_input` fill, full-height `┃`/`▎` left accent bar,
+/// 4-col `┃ ❯ ` / `▎ ❯ ` prompt, and `textarea`) and returns the inner `textarea` rectangle
+/// (for optional ghost completions).
 pub fn render_open_composer(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -273,6 +275,10 @@ pub fn render_open_composer(
     textarea: &TextArea<'_>,
     theme: &Theme,
 ) -> Rect {
+    fill_surface(frame, area, theme.surface_input);
+    let (accent_glyph, accent_style) = input_accent_bar(focused, theme);
+    crate::theme::paint_left_accent_column(frame, area, accent_glyph, accent_style);
+
     let inner = Rect::new(
         area.x,
         area.y.saturating_add(1),
@@ -297,7 +303,10 @@ pub fn render_open_composer(
             .fg(theme.text_muted)
             .add_modifier(Modifier::BOLD)
     };
-    let prompt = Line::from(Span::styled("  ❯ ", prompt_style));
+    let prompt = Line::from(vec![
+        Span::styled(accent_glyph, accent_style),
+        Span::styled(" ❯ ", prompt_style),
+    ]);
     frame.render_widget(Paragraph::new(prompt), cols[0]);
     frame.render_widget(textarea, cols[1]);
     cols[1]
