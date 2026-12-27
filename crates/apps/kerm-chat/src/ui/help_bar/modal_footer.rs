@@ -139,7 +139,7 @@ fn resolve_standard_keys(
     }
 }
 
-/// Renders a standard `[nav] [confirm] [cancel]` modal footer from `state.keymap.common`.
+/// Renders a standard `nav · confirm · cancel` modal footer from `state.keymap.common`.
 pub(crate) fn render_nav_confirm_cancel_footer(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -155,7 +155,7 @@ pub(crate) fn render_nav_confirm_cancel_footer(
     render_owned_modal_footer(frame, area, &items, state);
 }
 
-/// Renders a `[nav] [Tab] [confirm] [cancel]` modal footer where `Tab` is a modal-local literal
+/// Renders a `nav · Tab · confirm · cancel` modal footer where `Tab` is a modal-local literal
 /// shortcut (e.g. toggling filters, GM peers, or custom input focus).
 pub(crate) fn render_nav_tab_confirm_cancel_footer(
     frame: &mut Frame<'_>,

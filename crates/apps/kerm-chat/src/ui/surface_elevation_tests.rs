@@ -320,3 +320,45 @@ fn monochrome_and_transparent_modes_keep_reset_colors_and_rounded_modal_fallback
     assert_eq!(trans_buf[(t_modal.x, t_modal.y)].symbol(), "╭");
     Ok(())
 }
+
+#[test]
+fn thread_split_pane_and_files_search_spacer_align_with_tonal_surfaces() -> TestResult {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let panel_bg = theme
+        .surface_panel
+        .unwrap_or_else(|| unreachable!("Charm defines surface_panel"));
+    let input_bg = theme
+        .surface_input
+        .unwrap_or_else(|| unreachable!("Charm defines surface_input"));
+    let elevated_bg = theme
+        .surface_elevated
+        .unwrap_or_else(|| unreachable!("Charm defines surface_elevated"));
+
+    // Wide split thread pane paints surface_panel and omits vertical `│` divider glyph.
+    let mut state = ready_chat_state(theme)?;
+    let ch_id = state.channels[0].id;
+    let root = state.stream.buffer.posts[0].clone();
+    let _ = state.open_thread(ch_id, root);
+    let buf = draw_buffer(&state, 120, 36)?;
+    let thread_area = state.layout.get().thread_area;
+    assert!(thread_area.width > 0);
+    assert_eq!(buf[(thread_area.x, thread_area.y)].bg, panel_bg);
+    assert_eq!(buf[(thread_area.x, thread_area.y + 2)].bg, panel_bg);
+    let seam_x = thread_area.x.saturating_sub(1);
+    assert_ne!(buf[(seam_x, thread_area.y + 2)].symbol(), "│");
+
+    // Search modal Files tab has a 1-row blank spacer between surface_input and filter chips.
+    state.thread = None;
+    let mut search = SearchModalState::open_search("", &state.theme);
+    search.tab = crate::state::SearchTab::Files;
+    state.overlay = Overlay::Search(Box::new(search));
+    let sbuf = draw_buffer(&state, 80, 24)?;
+    let modal = state.layout.get().overlay_modal;
+    let input_x = modal.x + 3;
+    let input_y = modal.y + 5;
+    assert_eq!(sbuf[(input_x, input_y)].bg, input_bg);
+    assert_eq!(sbuf[(input_x, input_y + 1)].symbol(), " ");
+    assert_eq!(sbuf[(input_x, input_y + 1)].bg, elevated_bg);
+    Ok(())
+}

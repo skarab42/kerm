@@ -52,7 +52,7 @@ pub use components::{
     dividers::{
         STATIC_SPINNER_GLYPH, SpinnerFrame, render_centered_spinner, render_composer_rule,
         render_header_rule, render_horizontal_divider, render_horizontal_divider_with_right_label,
-        render_vertical_divider, spinner_glyph,
+        render_modal_divider, render_vertical_divider, spinner_glyph,
     },
     help_bar::{
         build_help_bar_line, build_responsive_help_bar, modal_cancel_key, modal_confirm_key,

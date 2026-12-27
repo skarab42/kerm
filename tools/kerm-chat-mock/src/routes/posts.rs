@@ -3,7 +3,10 @@
 use serde::Deserialize;
 use uuid::Uuid;
 
-use super::{parse_json, parse_uuid, query_usize, query_uuid, with_json_ok, with_uuid_lookup};
+use super::{
+    parse_json, parse_uuid, query_usize, query_uuid, with_json_ok, with_uuid_lookup,
+    with_uuid_status_ok,
+};
 use crate::{
     http::{HttpRequest, HttpResponse},
     store::{MockStore, NewPostInput, PostsPageParams},
@@ -65,7 +68,9 @@ pub(crate) fn dispatch(
         ("PUT", ["api", "v4", "posts", post_id, "patch"]) => {
             Some(handle_patch_post(post_id, req, store))
         }
-        ("DELETE", ["api", "v4", "posts", post_id]) => Some(handle_delete_post(post_id, store)),
+        ("DELETE", ["api", "v4", "posts", post_id]) => {
+            Some(with_uuid_status_ok(post_id, |id| store.delete_post(id)))
+        }
         ("POST", ["api", "v4", "reactions"]) => Some(handle_add_reaction(req, store)),
         (
             "DELETE",
@@ -143,18 +148,6 @@ fn handle_patch_post(post_id: &str, req: &HttpRequest, store: &MockStore) -> Htt
         || HttpResponse::not_found(post_id),
         |v| HttpResponse::ok(&v),
     )
-}
-
-fn handle_delete_post(post_id: &str, store: &MockStore) -> HttpResponse {
-    let id = match parse_uuid(post_id) {
-        Ok(id) => id,
-        Err(resp) => return resp,
-    };
-    if store.delete_post(id) {
-        HttpResponse::status_ok()
-    } else {
-        HttpResponse::not_found(post_id)
-    }
 }
 
 fn handle_add_reaction(req: &HttpRequest, store: &MockStore) -> HttpResponse {

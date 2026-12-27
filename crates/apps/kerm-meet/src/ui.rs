@@ -347,7 +347,7 @@ mod tests {
         let connected = render_to_string(&state, 80, 24);
         assert!(connected.contains("Mic on") && connected.contains("Cam on"));
         assert!(
-            connected.contains("● Alice") && connected.contains("[V]"),
+            connected.contains("● Alice") && connected.contains(" V "),
             "{connected}"
         );
 
@@ -360,7 +360,7 @@ mod tests {
             "{disconnected}"
         );
         assert!(
-            disconnected.contains("○ Alice") && !disconnected.contains("[V]"),
+            disconnected.contains("○ Alice") && !disconnected.contains(" V "),
             "{disconnected}"
         );
         assert!(!state.local_media.audio_muted && !state.local_media.video_muted);
@@ -388,13 +388,13 @@ mod tests {
         });
         assert!(!state.effective_local_media().video_muted);
         let solo = render_to_string(&state, 80, 24);
-        assert!(solo.contains("Cam on") && solo.contains("[V]"), "{solo}");
+        assert!(solo.contains("Cam on") && solo.contains(" V "), "{solo}");
 
         state.connection = ConnectionState::Disconnected;
         assert!(state.effective_local_media().video_muted);
         let disconnected = render_to_string(&state, 80, 24);
         assert!(
-            disconnected.contains("Cam off") && !disconnected.contains("[V]"),
+            disconnected.contains("Cam off") && !disconnected.contains(" V "),
             "{disconnected}"
         );
     }
@@ -493,7 +493,8 @@ mod tests {
         let live = render_to_string(&state, 120, 36);
         assert!(live.contains('▀'));
         assert!(live.contains("16×16 · Halfblocks"));
-        assert!(live.contains("[PIN]"));
+        assert!(live.contains("PIN"));
+        assert!(!live.contains("[PIN]"));
 
         // Minimum terminal size (60x16) preserves chat stream rows instead of crushing chat to 0
         let _narrow = render_to_string(&state, 60, 16);

@@ -596,3 +596,98 @@ async fn dm_conference_derives_readable_peer_slug() -> TestResult {
     server.shutdown().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn channel_info_and_files_search_round_trip() -> TestResult {
+    use kerm_chat_api::models::channel::ChannelMember;
+
+    let (server, client, sub) = start_mock_client().await?;
+    let snap = load_acme(&client).await?;
+    let team_id = snap.servers[0].effective_team_id();
+    let general_id = channel_id_by_name(&snap, "general")?;
+
+    let stats = client.get_channel_stats(&sub, general_id).await?;
+    assert_eq!(stats.member_count, 6);
+    assert_eq!(stats.pinnedpost_count, 1);
+    assert_eq!(stats.files_count, 2);
+    let members = client.get_channel_members(&sub, general_id, 0, 50).await?;
+    assert_eq!(members.len(), 6);
+    assert!(members.iter().any(ChannelMember::is_channel_admin));
+    assert_eq!(client.list_channel_groups(&sub, general_id).await?.len(), 1);
+    assert!(
+        client
+            .list_channel_guests(&sub, general_id)
+            .await?
+            .is_empty()
+    );
+    assert_eq!(
+        client
+            .list_channel_pending_guests(&sub, general_id)
+            .await?
+            .len(),
+        1
+    );
+
+    let general_files = client
+        .search_files(&sub, team_id, "in:general", SearchOptions::new(0, 20))
+        .await?;
+    assert_eq!(general_files.order.len(), 2);
+    let pdf_files = client
+        .search_files(&sub, team_id, "ext:pdf", SearchOptions::new(0, 20))
+        .await?;
+    assert_eq!(pdf_files.order.len(), 1);
+
+    server.shutdown().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn browse_channels_pins_and_reminders_round_trip() -> TestResult {
+    use kerm_chat_api::{ReminderPreset, ReminderTarget, models::channel::SearchChannelsRequest};
+
+    let (server, client, sub) = start_mock_client().await?;
+    let snap = load_acme(&client).await?;
+    let team_id = snap.servers[0].effective_team_id();
+    let general_id = channel_id_by_name(&snap, "general")?;
+
+    let public = client
+        .list_public_team_channels(&sub, team_id, 0, 50)
+        .await?;
+    assert!(public.iter().any(|c| c.name == "announcements"));
+    let archived = client
+        .search_channels(
+            &sub,
+            &SearchChannelsRequest {
+                term: String::new(),
+                deleted: Some(true),
+                ..SearchChannelsRequest::default()
+            },
+        )
+        .await?;
+    assert!(
+        archived
+            .iter()
+            .any(|c| c.name == "legacy-v1" && c.is_archived())
+    );
+
+    let pinned = client.list_pinned_posts(&sub, general_id).await?;
+    assert_eq!(pinned.order.len(), 1);
+
+    let limits = client.get_cloud_limits(&sub).await?;
+    assert_eq!(limits.reminder_custom_date, Some(true));
+    let reminders = client.list_reminders(&sub).await?;
+    assert_eq!(reminders.len(), 2);
+    let post_id = pinned.order[0];
+    client
+        .set_post_reminder(
+            &sub,
+            post_id,
+            ReminderTarget::Preset(ReminderPreset::Hours1),
+        )
+        .await?;
+    client.delete_reminder(&sub, reminders[1].id).await?;
+    assert_eq!(client.list_reminders(&sub).await?.len(), 1);
+
+    server.shutdown().await;
+    Ok(())
+}

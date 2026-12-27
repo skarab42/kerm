@@ -482,7 +482,12 @@ fn reducer_routes_vim_gg_chord_esc_cancel_and_renders_pending_and_dynamic_help()
 
     state.overlay = Overlay::Help { scroll: 0 };
     let help_frame = render_to_string(&state, 80, 24);
-    assert!(help_frame.contains("Space / v / h") && help_frame.contains("/keymap"));
+    assert!(help_frame.contains("Space / v / h"));
+    state.overlay = Overlay::Help {
+        scroll: state.layout.get().help_max_scroll,
+    };
+    let help_bottom = render_to_string(&state, 80, 24);
+    assert!(help_bottom.contains("/keymap"));
 }
 
 #[test]

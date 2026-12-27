@@ -1,7 +1,7 @@
 //! `Info` tab renderer for the Channel Info & Members modal.
 
 use kerm_chat_core::sidebar::is_channel_favorited;
-use kerm_tui::{Theme, format_inline_text, render_horizontal_divider, truncate_to_width};
+use kerm_tui::{Theme, format_inline_text, render_modal_divider, truncate_to_width};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -39,7 +39,7 @@ pub(super) fn render_info_tab(
         .split(area);
 
     render_metadata(frame, chunks[0], state, modal);
-    render_horizontal_divider(frame, chunks[1], &state.theme, false);
+    render_modal_divider(frame, chunks[1], &state.theme);
     render_quick_actions(frame, chunks[2], state, modal);
 }
 

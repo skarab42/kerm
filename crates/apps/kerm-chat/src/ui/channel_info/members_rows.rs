@@ -27,6 +27,7 @@ pub(super) fn render_display_row(
 ) -> Line<'static> {
     let theme = &state.theme;
     match row {
+        ChannelMembersDisplayRow::Spacer => Line::raw(""),
         ChannelMembersDisplayRow::SectionHeader(kind, count) => {
             let heading = match kind {
                 MembersSectionKind::Admins => {
@@ -85,13 +86,17 @@ fn render_member_row(
 ) -> Line<'static> {
     let theme = &state.theme;
     let badge = if entry.is_admin() {
-        Some((
-            format!(" {} ", t!("channel_info.badge_admin")),
-            theme.badge_style(theme.accent),
-        ))
+        let style = if theme.monochrome {
+            Style::default().add_modifier(Modifier::BOLD)
+        } else {
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD)
+        };
+        Some((t!("channel_info.badge_admin").into_owned(), style))
     } else if entry.is_guest {
         Some((
-            format!(" {} ", t!("channel_info.badge_guest")),
+            t!("channel_info.badge_guest").into_owned(),
             Style::default().fg(theme.accent_secondary),
         ))
     } else {
@@ -258,7 +263,8 @@ fn append_name_and_handle(
     }
 }
 
-fn append_right_badge(
+/// Appends a right-aligned styled badge span to `spans`, padding with selection-styled spaces.
+pub(in crate::ui) fn append_right_badge(
     spans: &mut Vec<Span<'static>>,
     badge: Option<(String, Style)>,
     width: usize,

@@ -66,7 +66,7 @@ fn action_row_line(
     theme: &Theme,
 ) -> Line<'static> {
     let marker = if selected { "▸ " } else { "  " };
-    let key_hint = menu_action_key_hint(action, keymap).map_or_default(|key| format!("[{key}]"));
+    let key_hint = menu_action_key_hint(action, keymap).unwrap_or_default();
 
     let marker_w = Span::raw(marker).width();
     let hint_w = Span::raw(&key_hint).width();

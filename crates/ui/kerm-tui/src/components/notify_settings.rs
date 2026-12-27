@@ -104,7 +104,7 @@ pub struct NotifySettingsLayout {
     pub list: Rect,
     /// Footer help-bar bounds.
     pub footer: Rect,
-    /// Hit-rect of the `[Esc]` close cue in the footer.
+    /// Hit-rect of the cancel/close cue in the footer.
     pub cancel_btn: Option<Rect>,
 }
 

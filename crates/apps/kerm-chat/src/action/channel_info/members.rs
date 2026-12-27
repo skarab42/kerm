@@ -51,7 +51,7 @@ pub(super) fn selected_member_row_action(state: &AppState) -> Option<SelectedMem
         }
         ChannelMembersDisplayRow::LoadMore => Some(SelectedMemberTarget::LoadMore),
         ChannelMembersDisplayRow::Group(_) => Some(SelectedMemberTarget::Group),
-        ChannelMembersDisplayRow::SectionHeader(_, _) => None,
+        ChannelMembersDisplayRow::Spacer | ChannelMembersDisplayRow::SectionHeader(_, _) => None,
     }
 }
 

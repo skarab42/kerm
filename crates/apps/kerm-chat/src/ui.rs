@@ -202,7 +202,7 @@ fn render_main_workspace(frame: &mut Frame<'_>, area: Rect, total_width: u16, st
         .split(area);
 
     render_chat_column(frame, split[0], state);
-    render_vertical_divider(frame, split[1], &state.theme);
+    prepare_right_split_pane(frame, split[1], split[2], &state.theme);
     thread::render(frame, split[2], state, false);
 }
 
@@ -231,11 +231,19 @@ fn render_threads_workspace(
         .split(area);
 
     threads_view::render_list(frame, split[0], state);
-    render_vertical_divider(frame, split[1], &state.theme);
+    prepare_right_split_pane(frame, split[1], split[2], &state.theme);
     if state.thread.is_some() {
         thread::render(frame, split[2], state, false);
     } else {
         threads_view::render_empty_detail(frame, split[2], state);
+    }
+}
+
+fn prepare_right_split_pane(frame: &mut Frame<'_>, seam: Rect, right_pane: Rect, theme: &Theme) {
+    if theme.has_panel_surface() && theme.surface_panel != theme.surface_base {
+        kerm_tui::fill_surface(frame, right_pane, theme.surface_panel);
+    } else {
+        render_vertical_divider(frame, seam, theme);
     }
 }
 

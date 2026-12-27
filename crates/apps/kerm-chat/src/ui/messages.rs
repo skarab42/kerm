@@ -53,6 +53,7 @@ pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState)
             force_refresh: false,
             osc8_hyperlinks: state.osc8_hyperlinks,
             theme: state.theme,
+            surface_bg: state.theme.surface_base,
         },
         hyperlink_out,
         |width, post_cache| build_stream_lines(state, width, post_cache),

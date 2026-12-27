@@ -91,7 +91,14 @@ impl MockStore {
     }
 
     pub(crate) fn list_channels(&self) -> Value {
-        self.read(|state| json!(state.channels.values().collect::<Vec<_>>()))
+        self.read(|state| {
+            let joined: Vec<_> = state
+                .channels
+                .values()
+                .filter(|ch| state.members.contains_key(&ch.id))
+                .collect();
+            json!(joined)
+        })
     }
 
     pub(crate) fn list_members(&self) -> Value {
@@ -214,6 +221,7 @@ impl MockStore {
                 total_msg_count: 0,
                 total_msg_count_root: 0,
                 creator_id: state.me_id,
+                delete_at: 0,
             };
             let member = MemberRecord {
                 channel_id: id,

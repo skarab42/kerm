@@ -6,7 +6,7 @@ mod members_rows;
 mod members_tab;
 
 use kerm_chat_core::channel_info::ChannelInfoTab;
-use kerm_tui::{Theme, render_horizontal_divider, render_modal_frame, truncate_to_width};
+use kerm_tui::{Theme, render_modal_divider, render_modal_frame, truncate_to_width};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -16,6 +16,7 @@ use ratatui::{
 };
 use rust_i18n::t;
 
+pub(super) use self::members_rows::append_right_badge;
 use self::{
     files_tab::render_files_tab, info_tab::render_info_tab, members_tab::render_members_tab,
 };
@@ -57,7 +58,7 @@ pub(super) fn render(
         .split(frame_areas.inner);
 
     render_tab_bar(frame, chunks[0], state, modal);
-    render_horizontal_divider(frame, chunks[1], &state.theme, false);
+    render_modal_divider(frame, chunks[1], &state.theme);
 
     match modal.active_tab {
         ChannelInfoTab::Info => render_info_tab(frame, chunks[2], state, modal),

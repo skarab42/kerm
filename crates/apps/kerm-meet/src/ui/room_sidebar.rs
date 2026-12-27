@@ -232,27 +232,17 @@ pub(crate) fn vu_meter_glyphs(level: f32) -> &'static str {
 }
 
 fn participant_badges(p: &Participant, media: MediaFlags, is_pinned: bool) -> String {
-    let mut badges = String::new();
+    let mut parts: Vec<std::borrow::Cow<'_, str>> = Vec::with_capacity(3);
     if is_pinned {
-        badges.push('[');
-        badges.push_str(&t!("room.pin_tag"));
-        badges.push(']');
+        parts.push(t!("room.pin_tag"));
     } else if !media.video_muted {
-        badges.push_str("[V]");
+        parts.push(std::borrow::Cow::Borrowed("V"));
     }
     if media.raised_hand {
-        if !badges.is_empty() {
-            badges.push(' ');
-        }
-        badges.push_str("[!]");
+        parts.push(std::borrow::Cow::Borrowed("!"));
     }
     if p.role.as_deref() == Some("moderator") {
-        if !badges.is_empty() {
-            badges.push(' ');
-        }
-        badges.push('[');
-        badges.push_str(&t!("room.mod_tag"));
-        badges.push(']');
+        parts.push(t!("room.mod_tag"));
     }
-    badges
+    parts.join(" ")
 }

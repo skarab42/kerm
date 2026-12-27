@@ -230,12 +230,20 @@ fn help_modal_fits_all_commands_on_80x24_in_en_and_fr() -> Result<(), Box<dyn st
             "missing /help in locale {locale}"
         );
         assert!(
-            out.contains("/quit | /q"),
-            "missing /quit in locale {locale}"
-        );
-        assert!(
             out.contains("Esc Close") || out.contains("Esc Fermer"),
             "missing close footer in locale {locale}"
+        );
+        state.help_scroll = state.layout.get().overlay_max_scroll;
+        let scrolled = render_to_string(&state, 80, 24)?;
+        assert!(
+            scrolled.contains("/quit | /q"),
+            "missing /quit after scroll in locale {locale}"
+        );
+        state.help_scroll = 0;
+        let wide = render_to_string(&state, 120, 36)?;
+        assert!(
+            wide.contains("/quit | /q") && state.layout.get().overlay_max_scroll == 0,
+            "missing /quit without scroll at 120x36 in locale {locale}"
         );
     }
     Ok(())

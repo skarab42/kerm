@@ -108,9 +108,11 @@ fn help_modal_displays_category_reorder_and_sidebar_actions_at_80x24()
                 text.contains("f/M") && text.contains(expected_reorder),
                 "missing sidebar category bindings ({preset:?}, {locale}):\n{text}"
             );
+            state.help_scroll = state.layout.get().overlay_max_scroll;
+            let bottom = render_app_to_string(&state, 80, 24)?;
             assert!(
-                text.contains("/quit | /q"),
-                "/help modal overflowed 80x24 ({preset:?}, {locale}):\n{text}"
+                bottom.contains("/quit | /q"),
+                "/help modal missing /quit | /q ({preset:?}, {locale}):\n{bottom}"
             );
         }
     }

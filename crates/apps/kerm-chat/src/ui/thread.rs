@@ -56,7 +56,7 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
         .split(area);
 
     record_thread_regions(state, area, sections[1], sections[4]);
-    render_stream(frame, sections[1], state, thread);
+    render_stream(frame, sections[1], state, thread, is_narrow);
     render_header(frame, sections[0], state, thread, is_narrow);
     let composer_focused = state.is_thread_composer_focused();
     let completions = if !previewing
@@ -154,11 +154,25 @@ fn record_thread_regions(state: &AppState, area: Rect, stream: Rect, composer: R
     state.layout.set(regions);
 }
 
-fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState, thread: &ThreadState) {
+fn render_stream(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    thread: &ThreadState,
+    is_narrow: bool,
+) {
     let focused = state.focus == FocusPane::ThreadMessages;
     let force_refresh = thread.session.loading && thread.reply_count() == 0;
     let hyperlink_out = (state.osc8_hyperlinks && state.overlay == Overlay::None)
         .then_some(&state.hyperlink_regions);
+    let surface_bg = if !is_narrow
+        && state.theme.has_panel_surface()
+        && state.theme.surface_panel != state.theme.surface_base
+    {
+        state.theme.surface_panel
+    } else {
+        state.theme.surface_base
+    };
     let top_line = render_cached_stream(
         frame,
         &thread.stream,
@@ -168,6 +182,7 @@ fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState, thread: &T
             force_refresh,
             osc8_hyperlinks: state.osc8_hyperlinks,
             theme: state.theme,
+            surface_bg,
         },
         hyperlink_out,
         |width, post_cache| build_thread_lines(state, thread, width, focused, post_cache),

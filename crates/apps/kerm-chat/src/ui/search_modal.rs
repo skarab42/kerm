@@ -67,6 +67,7 @@ pub(super) fn render(
         row += 1;
     }
     if is_files {
+        row += 1; // 1-row breathing spacer between input and file-type filter chips
         render_file_filter_chips(frame, chunks[row], state, modal.file_search.filter);
         row += 1;
     }
@@ -80,7 +81,7 @@ pub(super) fn render(
 }
 
 fn modal_row_constraints(has_completion: bool, is_files: bool) -> Vec<Constraint> {
-    let mut constraints = Vec::with_capacity(8);
+    let mut constraints = Vec::with_capacity(9);
     constraints.push(Constraint::Length(1)); // tab strip
     constraints.push(Constraint::Length(1)); // breathing spacer
     constraints.push(Constraint::Length(1)); // search/filter input
@@ -88,6 +89,7 @@ fn modal_row_constraints(has_completion: bool, is_files: bool) -> Vec<Constraint
         constraints.push(Constraint::Length(1)); // operator completion strip
     }
     if is_files {
+        constraints.push(Constraint::Length(1)); // breathing spacer below input
         constraints.push(Constraint::Length(1)); // file type filter chips
     }
     constraints.push(Constraint::Length(1)); // divider / spacer

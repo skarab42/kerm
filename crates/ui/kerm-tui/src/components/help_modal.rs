@@ -118,13 +118,13 @@ pub fn render_help_modal(
 ) -> HelpModalLayout {
     let (sections, scroll) = content;
     let (theme, common) = ctx;
-    let modal_height = 22 + u16::from(theme.has_elevated_surface());
+    let modal_height = 24 + u16::from(theme.has_elevated_surface());
     let ModalFrame { outer, inner } = render_modal_frame_with_padding(
         frame,
         area,
         ModalFrameSpec {
             size: (76, modal_height),
-            padding: Padding::new(2, 2, 0, 0),
+            padding: Padding::new(2, 2, 1, 0),
             title: labels.title,
             border_style: None,
         },
@@ -133,7 +133,11 @@ pub fn render_help_modal(
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Min(4), Constraint::Length(1)])
+        .constraints([
+            Constraint::Min(4),
+            Constraint::Length(1), // breathing spacer above footer
+            Constraint::Length(1),
+        ])
         .split(inner);
 
     let lines = build_help_lines(sections, theme);
@@ -145,7 +149,7 @@ pub fn render_help_modal(
     let (owned_bindings, cancel_key) = help_footer_bindings(common, labels, max_scroll > 0);
     let cancel_btn = render_modal_footer_bar(
         frame,
-        chunks[1],
+        chunks[2],
         &owned_bindings,
         cancel_key.as_deref(),
         theme,

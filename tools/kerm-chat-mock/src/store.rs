@@ -1,6 +1,8 @@
 //! Thread-safe in-memory workspace state and Pusher broadcast hub.
 
+mod channel_info;
 mod conferences;
+mod extras;
 mod posts;
 mod threads;
 mod users;
@@ -21,7 +23,9 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 pub(crate) use self::{
+    channel_info::{ChannelGroupRecord, ChannelRosterEntry, PendingGuestRecord},
     conferences::ConferenceRecord,
+    extras::{ChannelSearchParams, FileInfoRecord, ReminderRecord},
     posts::{NewPostInput, PostsPageParams},
     threads::ThreadsFilter,
     workspace::{UpdateCategoryInput, UpsertDraftInput},
@@ -81,6 +85,7 @@ pub(crate) struct ChannelRecord {
     pub(crate) total_msg_count: u64,
     pub(crate) total_msg_count_root: u64,
     pub(crate) creator_id: Uuid,
+    pub(crate) delete_at: u64,
 }
 
 /// Serializable channel membership snapshot for the current user.
@@ -195,9 +200,14 @@ pub(crate) struct MockState {
     pub(crate) statuses: BTreeMap<Uuid, StatusRecord>,
     pub(crate) channels: BTreeMap<Uuid, ChannelRecord>,
     pub(crate) members: BTreeMap<Uuid, MemberRecord>,
+    pub(crate) channel_roster: BTreeMap<Uuid, Vec<ChannelRosterEntry>>,
+    pub(crate) channel_groups: BTreeMap<Uuid, Vec<ChannelGroupRecord>>,
+    pub(crate) pending_guests: Vec<PendingGuestRecord>,
     pub(crate) categories: Vec<CategoryRecord>,
     pub(crate) category_order: Vec<String>,
     pub(crate) posts: BTreeMap<Uuid, PostRecord>,
+    pub(crate) files: Vec<FileInfoRecord>,
+    pub(crate) reminders: Vec<ReminderRecord>,
     pub(crate) drafts: Vec<DraftRecord>,
     pub(crate) threads: BTreeMap<Uuid, ThreadState>,
     pub(crate) flagged_posts: HashSet<Uuid>,
@@ -320,6 +330,12 @@ pub(crate) fn to_json_value<T: Serialize>(value: &T, kind: &'static str) -> Opti
             None
         }
     }
+}
+
+pub(crate) fn retain_removed<T>(items: &mut Vec<T>, keep: impl FnMut(&T) -> bool) -> bool {
+    let before = items.len();
+    items.retain(keep);
+    items.len() != before
 }
 
 pub(crate) fn serialize_or_empty<T: Serialize>(value: Option<&T>) -> Value {

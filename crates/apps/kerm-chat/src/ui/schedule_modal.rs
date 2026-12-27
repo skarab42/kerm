@@ -1,7 +1,7 @@
 //! Centered rounded schedule time-picker modal (`Alt+S` / reschedule `r`).
 
 use kerm_chat_core::scheduled::{SchedulePreset, SchedulePresetKind};
-use kerm_tui::{Theme, render_horizontal_divider, render_modal_frame};
+use kerm_tui::{Theme, render_modal_divider, render_modal_frame};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -58,7 +58,7 @@ pub(super) fn render(
     state.layout.set(regions);
 
     render_presets(frame, chunks[0], modal, &state.theme);
-    render_horizontal_divider(frame, chunks[1], &state.theme, false);
+    render_modal_divider(frame, chunks[1], &state.theme);
     render_custom_section(
         frame,
         (chunks[2], chunks[3], chunks[4]),

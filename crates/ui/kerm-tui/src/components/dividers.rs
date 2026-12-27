@@ -56,6 +56,14 @@ pub fn render_horizontal_divider(frame: &mut Frame<'_>, area: Rect, theme: &Them
     render_horizontal_divider_with_right_label(frame, area, theme, focused, None);
 }
 
+/// Renders an internal modal divider: thin `─` in transparent or `NO_COLOR` modes, and clean
+/// `surface_elevated` breathing space when the theme provides an elevated modal surface.
+pub fn render_modal_divider(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
+    if !theme.has_elevated_surface() {
+        render_horizontal_divider(frame, area, theme, false);
+    }
+}
+
 /// Renders a header focus rule: heavy `━` in `theme.accent` when focused, thin `─` when unfocused
 /// only in transparent or `NO_COLOR` modes (clean breathing space on panel surfaces).
 pub fn render_header_rule(frame: &mut Frame<'_>, area: Rect, theme: &Theme, focused: bool) {
@@ -183,7 +191,8 @@ mod tests {
 
     use super::{
         STATIC_SPINNER_GLYPH, SpinnerFrame, render_centered_spinner, render_composer_rule,
-        render_header_rule, render_horizontal_divider_with_right_label, spinner_glyph,
+        render_header_rule, render_horizontal_divider_with_right_label, render_modal_divider,
+        spinner_glyph,
     };
     use crate::{Theme, ThemePreset};
 
@@ -254,58 +263,80 @@ mod tests {
         Ok(())
     }
 
+    fn render_divider_row(
+        theme: &Theme,
+        draw_fn: impl FnOnce(&mut ratatui::Frame<'_>, Rect, &Theme),
+    ) -> Result<String, std::convert::Infallible> {
+        let mut terminal = Terminal::new(TestBackend::new(20, 1))?;
+        terminal.draw(|frame| draw_fn(frame, Rect::new(0, 0, 20, 1), theme))?;
+        let buf = terminal.backend().buffer();
+        Ok((0..20).map(|x| buf[(x, 0)].symbol()).collect::<String>())
+    }
+
     #[test]
     fn header_and_composer_rules_suppress_redundant_lines_on_surface_themes()
     -> Result<(), std::convert::Infallible> {
-        let render_with = |theme: &Theme,
-                           draw_fn: &dyn Fn(&mut ratatui::Frame<'_>, Rect, &Theme)|
-         -> Result<String, std::convert::Infallible> {
-            let mut terminal = Terminal::new(TestBackend::new(20, 1))?;
-            terminal.draw(|frame| draw_fn(frame, Rect::new(0, 0, 20, 1), theme))?;
-            let buf = terminal.backend().buffer();
-            Ok((0..20).map(|x| buf[(x, 0)].symbol()).collect::<String>())
-        };
-
         let surface = Theme::from_preset(ThemePreset::Charm);
         let mono = Theme::monochrome();
         let mut transparent = Theme::from_preset(ThemePreset::Charm);
         transparent.surface_panel = None;
         transparent.surface_input = None;
+        transparent.surface_elevated = None;
 
         // Header rule: focused always draws `━`; unfocused is blank on surface, `─` on mono/transparent.
         assert_eq!(
-            render_with(&surface, &|f, a, t| render_header_rule(f, a, t, true))?,
+            render_divider_row(&surface, |f, a, t| render_header_rule(f, a, t, true))?,
             "━".repeat(20)
         );
         assert_eq!(
-            render_with(&surface, &|f, a, t| render_header_rule(f, a, t, false))?,
+            render_divider_row(&surface, |f, a, t| render_header_rule(f, a, t, false))?,
             " ".repeat(20)
         );
         for fallback in [&mono, &transparent] {
             assert_eq!(
-                render_with(fallback, &|f, a, t| render_header_rule(f, a, t, false))?,
+                render_divider_row(fallback, |f, a, t| render_header_rule(f, a, t, false))?,
                 "─".repeat(20)
             );
         }
 
         // Composer rule: blank on surface_input (with optional right badge), `━`/`─` on fallback.
         assert_eq!(
-            render_with(&surface, &|f, a, t| render_composer_rule(
+            render_divider_row(&surface, |f, a, t| render_composer_rule(
                 f, a, t, true, None
             ))?,
             " ".repeat(20)
         );
-        let badge_row = render_with(&surface, &|f, a, t| {
+        let badge_row = render_divider_row(&surface, |f, a, t| {
             render_composer_rule(f, a, t, true, Some((" 10/12 ", Style::default())));
         })?;
         assert!(badge_row.ends_with(" 10/12 "));
         assert!(!badge_row.contains('━') && !badge_row.contains('─'));
         for fallback in [&mono, &transparent] {
             assert_eq!(
-                render_with(fallback, &|f, a, t| render_composer_rule(
+                render_divider_row(fallback, |f, a, t| render_composer_rule(
                     f, a, t, true, None
                 ))?,
                 "━".repeat(20)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn modal_divider_suppresses_line_on_elevated_surface() -> Result<(), std::convert::Infallible> {
+        let surface = Theme::from_preset(ThemePreset::Charm);
+        let mono = Theme::monochrome();
+        let mut transparent = Theme::from_preset(ThemePreset::Charm);
+        transparent.surface_elevated = None;
+
+        assert_eq!(
+            render_divider_row(&surface, render_modal_divider)?,
+            " ".repeat(20)
+        );
+        for fallback in [&mono, &transparent] {
+            assert_eq!(
+                render_divider_row(fallback, render_modal_divider)?,
+                "─".repeat(20)
             );
         }
         Ok(())

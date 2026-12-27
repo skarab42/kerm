@@ -1,6 +1,7 @@
 //! Deterministic curated demo workspace (`acme` — "Acme Engineering").
 
 mod channels;
+mod extras;
 mod misc_posts;
 mod posts;
 
@@ -35,7 +36,8 @@ pub(crate) fn build_mock_state() -> MockState {
     let users = seed_users();
     let statuses = seed_statuses();
     let seeded_posts = posts::seed_posts();
-    let (channels, members) = channels::seed_channels_and_members(&seeded_posts);
+    let (mut channels, members) = channels::seed_channels_and_members(&seeded_posts);
+    extras::seed_unjoined_and_archived_channels(&mut channels);
     let (categories, category_order) = channels::seed_categories();
     let threads = channels::seed_threads(&seeded_posts);
     let flagged_posts = HashSet::from([posts::POST_GENERAL_SAVED]);
@@ -49,9 +51,14 @@ pub(crate) fn build_mock_state() -> MockState {
         statuses,
         channels,
         members,
+        channel_roster: extras::seed_channel_rosters(),
+        channel_groups: extras::seed_channel_groups(),
+        pending_guests: extras::seed_pending_guests(),
         categories,
         category_order,
         posts: seeded_posts,
+        files: extras::seed_files(),
+        reminders: extras::seed_reminders(),
         drafts: channels::seed_drafts(),
         threads,
         flagged_posts,

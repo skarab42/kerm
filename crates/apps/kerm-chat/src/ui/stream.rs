@@ -11,7 +11,7 @@ use kerm_tui::{HyperlinkRegion, Theme, clear_surface_rect};
 use ratatui::{
     Frame,
     layout::Rect,
-    style::Style,
+    style::{Color, Style},
     text::{Line, Span},
     widgets::{Paragraph, Wrap},
 };
@@ -33,6 +33,7 @@ pub(super) struct StreamViewport {
     pub(super) force_refresh: bool,
     pub(super) osc8_hyperlinks: bool,
     pub(super) theme: Theme,
+    pub(super) surface_bg: Option<Color>,
 }
 
 /// Output produced by [`StreamBuilder`] for [`MessageRenderCache`].
@@ -203,7 +204,7 @@ pub(super) fn render_cached_stream(
     let clamped_offset = stream.scroll_from_bottom.get().min(max_scroll);
     let top_line = max_scroll.saturating_sub(clamped_offset);
 
-    clear_surface_rect(frame, viewport.area, viewport.theme.surface_base);
+    clear_surface_rect(frame, viewport.area, viewport.surface_bg);
     let window = visible_line_window(&cache.line_offsets, top_line, viewport.area.height);
     let slice = cache
         .lines

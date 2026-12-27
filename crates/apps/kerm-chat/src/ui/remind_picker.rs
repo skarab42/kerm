@@ -1,7 +1,7 @@
 //! Centered rounded post reminder picker modal (`m` on a selected message).
 
 use kerm_chat_api::ReminderPreset;
-use kerm_tui::{Theme, render_horizontal_divider, render_modal_frame};
+use kerm_tui::{Theme, render_modal_divider, render_modal_frame};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -61,9 +61,9 @@ pub(super) fn render(
     state.layout.set(regions);
 
     render_preview(frame, chunks[0], &modal.preview, &state.theme);
-    render_horizontal_divider(frame, chunks[1], &state.theme, false);
+    render_modal_divider(frame, chunks[1], &state.theme);
     render_presets(frame, chunks[2], modal, &state.theme);
-    render_horizontal_divider(frame, chunks[3], &state.theme, false);
+    render_modal_divider(frame, chunks[3], &state.theme);
     render_custom_section(frame, (chunks[4], chunks[5], chunks[6]), state, modal);
     render_footer(frame, chunks[7], state, modal);
 }

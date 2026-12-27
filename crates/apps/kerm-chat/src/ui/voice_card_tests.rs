@@ -124,11 +124,11 @@ fn renders_collapsed_and_expanded_long_transcript_and_contextual_help_bar() -> T
     state.focus = FocusPane::Messages;
     state.stream.selected_post_id = Some(long.id);
 
-    // Collapsed: shows preview + Show more [Space], hides tail, help bar shows Play and More.
+    // Collapsed: shows preview + Show more · Space, hides tail, help bar shows Play and More.
     for (w, h) in [(80, 24), (120, 36)] {
         let collapsed = render_app_to_string(&state, w, h)?;
         assert!(
-            collapsed.contains("▸ Show more [Space]"),
+            collapsed.contains("▸ Show more · Space"),
             "expected Show more at {w}x{h}:\n{collapsed}"
         );
         assert!(
@@ -138,15 +138,15 @@ fn renders_collapsed_and_expanded_long_transcript_and_contextual_help_bar() -> T
     }
     let wide_collapsed = render_app_to_string(&state, 120, 36)?;
     assert!(
-        wide_collapsed.contains("[o] Play"),
-        "expected [o] Play in 120x36:\n{wide_collapsed}"
+        wide_collapsed.contains("  o Play"),
+        "expected o Play in 120x36:\n{wide_collapsed}"
     );
     assert!(
         wide_collapsed.contains("Play") && wide_collapsed.contains("More"),
         "expected Play and More in contextual help bar:\n{wide_collapsed}"
     );
 
-    // Expanded: shows full transcript including TAIL_MARKER_END + Show less [Space] + Less in help bar.
+    // Expanded: shows full transcript including TAIL_MARKER_END + Show less · Space + Less in help bar.
     state.stream.toggle_transcript_expanded(long.id);
     for (w, h) in [(80, 24), (120, 36)] {
         let expanded = render_app_to_string(&state, w, h)?;
@@ -155,7 +155,7 @@ fn renders_collapsed_and_expanded_long_transcript_and_contextual_help_bar() -> T
             "expected tail when expanded at {w}x{h}:\n{expanded}"
         );
         assert!(
-            expanded.contains("▾ Show less [Space]"),
+            expanded.contains("▾ Show less · Space"),
             "expected Show less at {w}x{h}:\n{expanded}"
         );
     }
@@ -219,7 +219,7 @@ fn renders_voice_card_inside_thread_stream() -> TestResult {
 
     let collapsed = render_app_to_string(&state, 120, 36)?;
     assert!(
-        collapsed.contains("▸ Show more [Space]"),
+        collapsed.contains("▸ Show more · Space"),
         "expected collapsed thread voice card:\n{collapsed}"
     );
     if let Some(thread) = state.thread.as_deref_mut() {
@@ -227,7 +227,7 @@ fn renders_voice_card_inside_thread_stream() -> TestResult {
     }
     let expanded = render_app_to_string(&state, 120, 36)?;
     assert!(
-        expanded.contains("TAIL_MARKER_END") && expanded.contains("▾ Show less [Space]"),
+        expanded.contains("TAIL_MARKER_END") && expanded.contains("▾ Show less · Space"),
         "expected expanded thread voice card:\n{expanded}"
     );
     Ok(())
@@ -258,7 +258,7 @@ fn expanding_long_voice_near_top_of_scrolled_stream_keeps_header_visible() -> Te
     assert_eq!(state.stream.selected_post_id, Some(voice.id));
     let before = render_app_to_string(&state, 80, 24)?;
     assert!(
-        before.contains("▶ Voice message") && before.contains("▸ Show more [Space]"),
+        before.contains("▶ Voice message") && before.contains("▸ Show more · Space"),
         "expected collapsed voice header at top before toggle:\n{before}"
     );
 
@@ -274,7 +274,7 @@ fn expanding_long_voice_near_top_of_scrolled_stream_keeps_header_visible() -> Te
         "voice header must remain visible after expanding near top of scrolled stream:\n{after}"
     );
     assert!(
-        after.contains("TAIL_MARKER_END") && after.contains("▾ Show less [Space]"),
+        after.contains("TAIL_MARKER_END") && after.contains("▾ Show less · Space"),
         "expanded transcript must be visible after toggle:\n{after}"
     );
     Ok(())
