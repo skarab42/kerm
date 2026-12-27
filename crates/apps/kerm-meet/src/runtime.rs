@@ -40,7 +40,7 @@ use self::{
 use crate::{
     action::{Action, reduce},
     config::{ConfigStore, MeetConfig},
-    state::{AppState, Overlay, Screen},
+    state::{AppState, Overlay},
     ui,
 };
 
@@ -207,16 +207,19 @@ fn draw_frame(
     hd_video: &mut HdVideoRenderer,
     full_repaint: bool,
 ) -> Result<()> {
+    session.sync_background(state.theme.surface_base);
     session.draw_synchronized(
         full_repaint,
         |frame| {
             let mut fixes = FrameFixes::default();
             ui::draw(frame, state);
-            if state.overlay != Overlay::None {
-                fixes.collect_modal_fixes(frame.buffer_mut(), state.layout.get().overlay_modal);
-            } else if state.screen == Screen::Room {
-                fixes.collect_line_tails(frame.buffer_mut(), state.layout.get().chat_area);
+            let buf = frame.buffer_mut();
+            if state.overlay == Overlay::None {
+                fixes.collect_line_tails(buf, buf.area);
+            } else {
+                fixes.collect_modal_fixes(buf, state.layout.get().overlay_modal);
             }
+            fixes.strip_tails(buf);
             fixes
         },
         |fixes, terminal, out| {

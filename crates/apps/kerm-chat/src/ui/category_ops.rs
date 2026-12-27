@@ -1,4 +1,4 @@
-//! Centered rounded modals for sidebar category sort mode selection and mark-category-read.
+//! Centered frameless surface-elevated modals for sidebar category sort mode selection and mark-category-read.
 
 use kerm_chat_api::models::channel::CategorySorting;
 use kerm_tui::Theme;

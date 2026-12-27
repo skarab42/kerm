@@ -124,7 +124,7 @@ fn format_play_hint(has_file: bool, state: &AppState) -> String {
     else {
         return String::new();
     };
-    format!("  [{open_key}] {}", t!("messages.voice_play_hint"))
+    format!("  {open_key} {}", t!("messages.voice_play_hint"))
 }
 
 fn append_transcript_body(
@@ -202,7 +202,7 @@ fn format_toggle_label(expanded: bool, state: &AppState) -> String {
         .primary_key(ChatMessagesAction::ToggleTranscript)
         .map_or_else(
             || format!("{glyph} {label}"),
-            |key| format!("{glyph} {label} [{key}]"),
+            |key| format!("{glyph} {label} · {key}"),
         )
 }
 

@@ -1,4 +1,4 @@
-//! Centered rounded channel Pinned Posts modal (`/pins`, `/pinned`, `Alt+p`).
+//! Centered frameless surface-elevated channel Pinned Posts modal (`/pins`, `/pinned`, `Alt+p`).
 
 use kerm_chat_api::models::post::Post;
 use kerm_tui::truncate_to_width;

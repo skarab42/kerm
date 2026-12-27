@@ -2,7 +2,7 @@
 
 use kerm_meet_rt::{MediaFlags, Participant};
 use kerm_tui::{
-    Theme, render_brand_header, render_horizontal_divider, sanitize_terminal_text,
+    Theme, render_brand_header, render_brand_header_with_subtitle_style, sanitize_terminal_text,
     truncate_to_width,
 };
 use ratatui::{
@@ -14,12 +14,13 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use crate::state::{AppState, RoomFocus, VideoStageSource};
+use crate::state::{AppState, Overlay, RoomFocus, VideoStageSource};
 
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let header_h = kerm_tui::header_height(frame.area().height, &state.theme);
     let sections = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(2), Constraint::Min(4)])
+        .constraints([Constraint::Length(header_h), Constraint::Min(4)])
         .split(area);
 
     render_sidebar_header(frame, sections[0], state);
@@ -28,35 +29,24 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
 
 fn render_sidebar_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let brand = t!("app.brand");
-    let focused = state.room_focus == RoomFocus::Controls;
+    let focused = state.room_focus == RoomFocus::Controls && state.overlay == Overlay::None;
     if !state.launch.from_chat {
         let subtitle = state.room_display_title("…");
         render_brand_header(frame, area, (&brand, &subtitle), focused, &state.theme);
         return;
     }
 
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Length(1)])
-        .split(area);
-    let theme = &state.theme;
-    let pill = Span::styled(format!(" {brand} "), theme.pill_style());
     let badge = t!("status.from_chat");
-    let budget = usize::from(rows[0].width).saturating_sub(2 + pill.width() + 2 + 1);
-    let trimmed = truncate_to_width(&badge, budget);
-
-    let line = Line::from(vec![
-        Span::raw("  "),
-        pill,
-        Span::styled(
-            format!("  {trimmed}"),
-            Style::default()
-                .fg(theme.accent_secondary)
-                .add_modifier(Modifier::BOLD),
-        ),
-    ]);
-    frame.render_widget(Paragraph::new(line), rows[0]);
-    render_horizontal_divider(frame, rows[1], theme, focused);
+    let subtitle_style = Style::default()
+        .fg(state.theme.accent_secondary)
+        .add_modifier(Modifier::BOLD);
+    render_brand_header_with_subtitle_style(
+        frame,
+        area,
+        (&brand, &badge, subtitle_style),
+        focused,
+        &state.theme,
+    );
 }
 
 fn render_participants(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -233,27 +223,17 @@ pub(crate) fn vu_meter_glyphs(level: f32) -> &'static str {
 }
 
 fn participant_badges(p: &Participant, media: MediaFlags, is_pinned: bool) -> String {
-    let mut badges = String::new();
+    let mut parts: Vec<std::borrow::Cow<'_, str>> = Vec::with_capacity(3);
     if is_pinned {
-        badges.push('[');
-        badges.push_str(&t!("room.pin_tag"));
-        badges.push(']');
+        parts.push(t!("room.pin_tag"));
     } else if !media.video_muted {
-        badges.push_str("[V]");
+        parts.push(std::borrow::Cow::Borrowed("V"));
     }
     if media.raised_hand {
-        if !badges.is_empty() {
-            badges.push(' ');
-        }
-        badges.push_str("[!]");
+        parts.push(std::borrow::Cow::Borrowed("!"));
     }
     if p.role.as_deref() == Some("moderator") {
-        if !badges.is_empty() {
-            badges.push(' ');
-        }
-        badges.push('[');
-        badges.push_str(&t!("room.mod_tag"));
-        badges.push(']');
+        parts.push(t!("room.mod_tag"));
     }
-    badges
+    parts.join(" ")
 }

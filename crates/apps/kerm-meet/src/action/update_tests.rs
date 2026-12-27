@@ -189,9 +189,21 @@ fn meet_room_footer_renders_update_badge_cleanly_at_80x24() {
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap_or_else(|_| unreachable!());
     let _ = terminal.draw(|f| ui::draw(f, &state));
     let buf = terminal.backend().buffer();
-    let row: String = (0..80).map(|x| buf[(x, 21)].symbol()).collect();
+    let row: String = (0..80).map(|x| buf[(x, 23)].symbol()).collect();
     assert!(
         row.contains("↑ v0.3.0"),
         "expected update badge in 80x24 meet footer row, got: {row:?}"
+    );
+
+    // Wide French mic label (`Micro coupé`) truncates cleanly to preserve the update badge.
+    let _fr = crate::i18n::TestLocaleGuard::set("fr");
+    state.local_media.audio_muted = true;
+    let _ = terminal.draw(|f| ui::draw(f, &state));
+    let fr_strip: String = (0..28)
+        .map(|x| terminal.backend().buffer()[(x, 23)].symbol())
+        .collect();
+    assert!(
+        fr_strip.contains("↑ v0.3.0"),
+        "expected update badge with French mic label in compact 28-col strip, got: {fr_strip:?}"
     );
 }

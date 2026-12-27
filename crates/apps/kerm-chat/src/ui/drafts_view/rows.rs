@@ -52,7 +52,7 @@ pub(super) fn build_draft_row(
     } else {
         preview_trimmed.to_owned()
     };
-    let preview = truncate_to_width(&preview_text, width.saturating_sub(5));
+    let preview = truncate_to_width(&preview_text, width.saturating_sub(8));
     let preview_style = if draft.delete_failed {
         Style::default().fg(theme.error)
     } else {
@@ -107,7 +107,7 @@ pub(super) fn build_scheduled_row(
             format!("{preview_trimmed}  📎 {attach_tag}")
         }
     };
-    let preview = truncate_to_width(&preview_full, width.saturating_sub(5));
+    let preview = truncate_to_width(&preview_full, width.saturating_sub(8));
     let body_line = Line::from(vec![
         bar,
         Span::raw("  "),
@@ -153,11 +153,11 @@ fn build_row_header(
     let priority_w: usize = priority_spans.iter().map(Span::width).sum();
     let err_str = spec.err_badge.map(|b| format!(" [{b}]"));
     let err_w = err_str.as_deref().map_or(0, |s| Span::raw(s).width());
-    let max_target_w = width.saturating_sub(2 + glyph_w + priority_w + err_w + ts_w + 3);
+    let max_target_w = width.saturating_sub(4 + glyph_w + priority_w + err_w + ts_w + 4);
     let label = truncate_to_width(&sanitize_terminal_text(spec.target), max_target_w);
     let label_w = Span::raw(&label).width();
     let pad = width
-        .saturating_sub(2 + glyph_w + label_w + priority_w + err_w + ts_w + 1)
+        .saturating_sub(4 + glyph_w + label_w + priority_w + err_w + ts_w + 2)
         .max(1);
 
     let title_style = if selected && focused {
@@ -193,11 +193,11 @@ fn build_row_header(
 
 fn selection_bar(selected: bool, focused: bool, theme: &Theme) -> Span<'static> {
     if selected && focused {
-        Span::styled("▎ ", Style::default().fg(theme.accent))
+        Span::styled("  ┃ ", Style::default().fg(theme.accent))
     } else if selected {
-        Span::styled("▎ ", Style::default().fg(theme.text_muted))
+        Span::styled("  ▎ ", Style::default().fg(theme.text_muted))
     } else {
-        Span::raw("  ")
+        Span::raw("    ")
     }
 }
 

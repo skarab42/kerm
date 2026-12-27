@@ -15,15 +15,15 @@ use self::rows::{build_draft_row, build_scheduled_row};
 use super::threads_view::{
     clamped_two_row_list_rect, compute_tab_rects, render_tabbed_view_shell, tab_style,
 };
-use crate::state::{AppState, DraftsTab, FocusPane};
+use crate::state::{AppState, DraftsTab, FocusPane, Overlay};
 
 /// Renders the dedicated Drafts & Scheduled workspace panel.
 pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let focused = state.focus == FocusPane::DraftsList;
+    let focused = state.focus == FocusPane::DraftsList && state.overlay == Overlay::None;
     render_tabbed_view_shell(frame, area, state, focused, (render_header, render_body));
 }
 
-fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState, focused: bool) {
     let theme = &state.theme;
     let title = format!(" ✎ {}  ", t!("drafts_view.title"));
     let drafts_label = format_tab_label("drafts_view.tab_drafts", state.drafts.len());
@@ -48,11 +48,12 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         .saturating_sub(left_w + right_w + 1)
         .max(1);
 
+    let title_color = if focused { theme.accent } else { theme.text };
     let mut spans = vec![
         Span::styled(
             title,
             Style::default()
-                .fg(theme.accent)
+                .fg(title_color)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
@@ -93,8 +94,11 @@ fn map_indexed_items<T>(
         .collect()
 }
 
-fn build_drafts_view_items(state: &AppState, width: usize) -> Vec<ListItem<'static>> {
-    let focused = state.focus == FocusPane::DraftsList;
+fn build_drafts_view_items(
+    state: &AppState,
+    width: usize,
+    focused: bool,
+) -> Vec<ListItem<'static>> {
     let sel = state.drafts_view.selected_index;
     match state.drafts_view.tab {
         DraftsTab::Drafts => {
@@ -112,8 +116,8 @@ fn build_drafts_view_items(state: &AppState, width: usize) -> Vec<ListItem<'stat
     }
 }
 
-fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let items = build_drafts_view_items(state, usize::from(area.width));
+fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState, focused: bool) {
+    let items = build_drafts_view_items(state, usize::from(area.width), focused);
     if items.is_empty() {
         render_empty_state(frame, area, state);
         let mut regions = state.layout.get();

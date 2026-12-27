@@ -2,20 +2,20 @@
 
 use ratatui::{
     Frame,
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::Paragraph,
 };
 use rust_i18n::t;
 
-use super::{render_horizontal_divider, sidebar::truncate_to_width};
+use super::sidebar::truncate_to_width;
 use crate::{
     format::sanitize_terminal_text,
-    state::{AppState, FocusPane, ThreadState},
+    state::{AppState, FocusPane, Overlay, ThreadState},
 };
 
-/// Renders the thread header bar, optional scroll badge, close button, and focus divider.
+/// Renders the aligned thread header bar, optional scroll badge, close button, and focus divider.
 pub(super) fn render_header(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -23,11 +23,8 @@ pub(super) fn render_header(
     thread: &ThreadState,
     is_narrow: bool,
 ) {
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Length(1)])
-        .split(area);
-
+    let focused = state.focus == FocusPane::ThreadMessages && state.overlay == Overlay::None;
+    let text_row = prepare_header_row(frame, area, state, is_narrow, focused);
     let hint = if is_narrow {
         t!("thread.back_hint").into_owned()
     } else {
@@ -41,16 +38,21 @@ pub(super) fn render_header(
         .map_or_else(|| hint.clone(), |badge| format!("{badge}  {hint}"));
     let title = build_header_title(state, thread, is_narrow);
     let right_w = Span::raw(&right_text).width();
-    let max_left = usize::from(rows[0].width).saturating_sub(right_w + 4);
+    let max_left = usize::from(text_row.width).saturating_sub(right_w + 4);
     let trimmed_left = truncate_to_width(&title, max_left);
     let left_w = Span::raw(&trimmed_left).width();
-    let pad = usize::from(rows[0].width).saturating_sub(left_w + right_w + 3);
+    let pad = usize::from(text_row.width).saturating_sub(left_w + right_w + 3);
 
+    let title_color = if focused {
+        state.theme.accent
+    } else {
+        state.theme.text
+    };
     let mut header_spans = vec![
         Span::styled(
             format!("  {trimmed_left}"),
             Style::default()
-                .fg(state.theme.text)
+                .fg(title_color)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::raw(" ".repeat(pad)),
@@ -63,15 +65,27 @@ pub(super) fn render_header(
                 .add_modifier(Modifier::BOLD),
         ));
     }
-    record_thread_close_btn(state, rows[0], &hint);
+    record_thread_close_btn(state, text_row, &hint);
     header_spans.push(Span::styled(
         hint,
         Style::default().fg(state.theme.text_muted),
     ));
-    frame.render_widget(Paragraph::new(Line::from(header_spans)), rows[0]);
+    frame.render_widget(Paragraph::new(Line::from(header_spans)), text_row);
+}
 
-    let stream_focused = state.focus == FocusPane::ThreadMessages;
-    render_horizontal_divider(frame, rows[1], &state.theme, stream_focused);
+fn prepare_header_row(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    is_narrow: bool,
+    focused: bool,
+) -> Rect {
+    let bg = if is_narrow {
+        state.theme.surface_input
+    } else {
+        state.theme.surface_elevated
+    };
+    kerm_tui::prepare_pane_header(frame, area, bg, focused, &state.theme)
 }
 
 fn record_thread_close_btn(state: &AppState, header_row: Rect, hint: &str) {

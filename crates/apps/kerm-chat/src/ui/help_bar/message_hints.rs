@@ -14,6 +14,24 @@ use crate::{
     state::{AppState, FocusPane},
 };
 
+pub(super) fn message_drop_priority(km: &crate::keymap::ChatKeymap) -> Vec<String> {
+    [
+        ChatMessagesAction::CopyPermalink,
+        ChatMessagesAction::MarkUnread,
+        ChatMessagesAction::Remind,
+        ChatMessagesAction::PinPost,
+        ChatMessagesAction::Bookmark,
+        ChatMessagesAction::Copy,
+        ChatMessagesAction::Delete,
+        ChatMessagesAction::Edit,
+        ChatMessagesAction::React,
+        ChatMessagesAction::OpenThread,
+    ]
+    .into_iter()
+    .filter_map(|action| km.messages.primary_key(action))
+    .collect()
+}
+
 pub(super) fn selected_post_for_help(state: &AppState) -> Option<&Post> {
     let in_thread = match state.focus {
         FocusPane::Messages => false,

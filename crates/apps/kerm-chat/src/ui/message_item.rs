@@ -24,6 +24,9 @@ use crate::{format::format_hhmm, state::AppState};
 /// Display width of the left gutter (`"  ▎ "`, `"  ┆ "`, or `"  ┃ "`).
 const GUTTER_WIDTH: usize = 4;
 
+/// Uniform right breathing margin mirroring the 2-column left gutter padding.
+const RIGHT_MARGIN: usize = 2;
+
 /// Width and horizontal-scroll context shared across a post body and its webhook attachments.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct BodyLayout {
@@ -89,7 +92,7 @@ pub(super) fn append_post_lines(
 ) {
     let time_str = format_hhmm(post.create_at);
     let body_width = usize::from(opts.max_width)
-        .saturating_sub(GUTTER_WIDTH)
+        .saturating_sub(GUTTER_WIDTH + RIGHT_MARGIN)
         .max(8);
     if post.is_system() {
         append_system_post(lines, post, &time_str, body_width, state);

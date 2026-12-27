@@ -2,7 +2,7 @@
 
 use kerm_chat_api::{ChannelAutoFollowThreads, ChannelMarkUnread, ChannelNotifyProps};
 use kerm_tui::{
-    Theme, render_horizontal_divider, render_modal_frame, sanitize_terminal_text, truncate_to_width,
+    Theme, render_modal_divider, render_modal_frame, sanitize_terminal_text, truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -57,7 +57,7 @@ pub(super) fn render(
 
     render_preference_rows(frame, chunks[0], modal, &state.theme);
     render_status_area(frame, chunks[2], modal, state);
-    render_horizontal_divider(frame, chunks[3], &state.theme, false);
+    render_modal_divider(frame, chunks[3], &state.theme);
 
     super::overlays::record_modal_list_regions(state, shell.outer, chunks[0]);
     render_footer_spec(frame, chunks[4], state, FOOTER);

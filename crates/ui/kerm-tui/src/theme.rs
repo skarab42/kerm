@@ -3,6 +3,7 @@
 //! Widgets must consume [`Theme`] tokens rather than hardcoding terminal colors.
 
 mod custom;
+mod surface;
 #[cfg(test)]
 mod tests;
 
@@ -14,7 +15,11 @@ pub use kerm_app::theme::{
 };
 use ratatui::style::{Color, Modifier, Style};
 
-pub use self::custom::{ThemeEntry, ThemeRegistry};
+pub(crate) use self::surface::paint_left_accent_column;
+pub use self::{
+    custom::{ThemeEntry, ThemeRegistry},
+    surface::{clear_surface_rect, fill_surface, input_accent_bar},
+};
 use crate::BannerKind;
 
 /// Semantic Ratatui color tokens adapted from [`ThemePalette`] for all `kerm` TUI widgets.
@@ -24,6 +29,14 @@ pub struct Theme {
     pub monochrome: bool,
     /// True when the palette is tuned for a light terminal background.
     pub is_light: bool,
+    /// Optional tonal background for the main reading canvas (`None` inherits terminal default).
+    pub surface_base: Option<Color>,
+    /// Optional tonal background for secondary panels (sidebar, status strip).
+    pub surface_panel: Option<Color>,
+    /// Optional tonal background for interactive inputs (composers, form inputs, modal filters).
+    pub surface_input: Option<Color>,
+    /// Optional tonal background for floating overlays (modals, toasts).
+    pub surface_elevated: Option<Color>,
     /// Primary UI accent color (focused indicators, brand pill).
     pub accent: Color,
     /// Secondary UI accent color (links, highlights, metadata).
@@ -36,7 +49,8 @@ pub struct Theme {
     pub border_inactive: Color,
     /// Subtle structural divider color.
     pub divider: Color,
-    /// Primary body text color (`Color::Reset` to adapt to terminal background).
+    /// Primary body text color (`ThemeColor::Reset` resolves to `surface_fg` when `surface_base`
+    /// is `Some(_)`, and stays `Color::Reset` when `surface_base` is `None` or monochrome).
     pub text: Color,
     /// Muted secondary text color (timestamps, hints, inactive labels).
     pub text_muted: Color,
@@ -90,6 +104,13 @@ pub const fn to_ratatui_color(color: ThemeColor) -> Color {
     }
 }
 
+const fn to_surface_color(color: Option<ThemeColor>) -> Option<Color> {
+    match color {
+        Some(ThemeColor::Reset) | None => None,
+        Some(c) => Some(to_ratatui_color(c)),
+    }
+}
+
 impl From<ThemePalette> for Theme {
     fn from(palette: ThemePalette) -> Self {
         Self::from_palette(palette)
@@ -123,16 +144,25 @@ impl Theme {
     /// Adapts a UI-agnostic [`ThemePalette`] into a Ratatui [`Theme`].
     #[must_use]
     pub const fn from_palette(p: ThemePalette) -> Self {
+        let surface_base = to_surface_color(p.surface_base);
+        let text = match (surface_base, p.text) {
+            (Some(_), ThemeColor::Reset) => to_ratatui_color(p.surface_fg),
+            (_, other) => to_ratatui_color(other),
+        };
         Self {
             monochrome: false,
             is_light: p.is_light,
+            surface_base,
+            surface_panel: to_surface_color(p.surface_panel),
+            surface_input: to_surface_color(p.surface_input),
+            surface_elevated: to_surface_color(p.surface_elevated),
             accent: to_ratatui_color(p.accent),
             accent_secondary: to_ratatui_color(p.accent_secondary),
             badge_fg: to_ratatui_color(p.badge_fg),
             border_active: to_ratatui_color(p.border_active),
             border_inactive: to_ratatui_color(p.border_inactive),
             divider: to_ratatui_color(p.divider),
-            text: to_ratatui_color(p.text),
+            text,
             text_muted: to_ratatui_color(p.text_muted),
             selection_bg: to_ratatui_color(p.selection_bg),
             selection_fg: to_ratatui_color(p.selection_fg),
@@ -160,6 +190,10 @@ impl Theme {
         Self {
             monochrome: true,
             is_light: false,
+            surface_base: None,
+            surface_panel: None,
+            surface_input: None,
+            surface_elevated: None,
             accent: Color::Reset,
             accent_secondary: Color::Reset,
             badge_fg: Color::Reset,
@@ -236,6 +270,37 @@ impl Theme {
         } else {
             Style::default().bg(self.selection_bg).fg(self.selection_fg)
         }
+    }
+
+    /// Returns a background-only [`Style`] for `surface`, or an empty style in monochrome mode
+    /// or when `surface` is `None`.
+    #[must_use]
+    pub const fn surface_style(&self, surface: Option<Color>) -> Style {
+        if self.monochrome {
+            return Style::new();
+        }
+        match surface {
+            Some(bg) => Style::new().bg(bg),
+            None => Style::new(),
+        }
+    }
+
+    /// Returns `true` when an elevated overlay surface color is active (and not monochrome).
+    #[must_use]
+    pub const fn has_elevated_surface(&self) -> bool {
+        !self.monochrome && self.surface_elevated.is_some()
+    }
+
+    /// Returns `true` when an input surface color is active (and not monochrome).
+    #[must_use]
+    pub const fn has_input_surface(&self) -> bool {
+        !self.monochrome && self.surface_input.is_some()
+    }
+
+    /// Returns `true` when a secondary panel surface color is active (and not monochrome).
+    #[must_use]
+    pub const fn has_panel_surface(&self) -> bool {
+        !self.monochrome && self.surface_panel.is_some()
     }
 }
 

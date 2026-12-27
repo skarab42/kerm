@@ -3,7 +3,7 @@
 mod rows;
 
 use kerm_chat_core::model::MAX_GM_PEERS;
-use kerm_tui::{Theme, list_window, render_horizontal_divider, render_modal_frame};
+use kerm_tui::{Theme, list_window, render_input_divider, render_modal_frame};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -63,7 +63,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, picker
         &t!("dm_picker.placeholder"),
         &state.theme,
     );
-    render_horizontal_divider(frame, chunks[idx + 1], &state.theme, false);
+    render_input_divider(frame, chunks[idx + 1], &state.theme);
     let results_area = chunks[idx + 2];
     idx += 3;
     if let Some(notice) = &picker.limit_notice {

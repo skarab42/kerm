@@ -1,7 +1,7 @@
 //! `Files` tab layout for the Channel Info & Members modal (`Ctrl+Alt+I`).
 
 use kerm_chat_core::search::FileTypeFilter;
-use kerm_tui::render_horizontal_divider;
+use kerm_tui::render_modal_divider;
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -15,11 +15,11 @@ use crate::{
     format::sanitize_terminal_text,
     state::{AppState, ChannelInfoModalState},
     ui::{
-        overlays::render_two_line_modal_rows,
         search_modal::{
             chips::{filter_label, render_file_filter_chips_rects},
             rows::append_file_item,
         },
+        two_line_modal::render_two_line_modal_rows,
     },
 };
 
@@ -48,7 +48,7 @@ pub(super) fn render_files_tab(
     regions.channel_info_file_chips = chip_rects;
     state.layout.set(regions);
 
-    render_horizontal_divider(frame, chunks[1], &state.theme, false);
+    render_modal_divider(frame, chunks[1], &state.theme);
     render_files_body(frame, chunks[2], state, modal);
 }
 

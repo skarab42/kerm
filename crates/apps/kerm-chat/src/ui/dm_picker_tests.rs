@@ -20,10 +20,20 @@ fn render_checked_modal(
     let buf = terminal.backend().buffer();
     let modal = state.layout.get().overlay_modal;
     let right_x = modal.x + modal.width - 1;
-    assert_eq!(buf[(right_x, modal.y)].symbol(), "╮");
-    assert_eq!(buf[(right_x, modal.y + modal.height - 1)].symbol(), "╯");
-    for y in (modal.y + 1)..(modal.y + modal.height - 1) {
-        assert_eq!(buf[(right_x, y)].symbol(), "│");
+    if state.theme.has_elevated_surface()
+        && let Some(expected_bg) = state.theme.surface_elevated
+    {
+        for y in modal.y..modal.bottom() {
+            assert_eq!(buf[(modal.x, y)].symbol(), "┃");
+            assert_eq!(buf[(modal.x, y)].bg, expected_bg);
+            assert_eq!(buf[(right_x, y)].bg, expected_bg);
+        }
+    } else {
+        assert_eq!(buf[(right_x, modal.y)].symbol(), "╮");
+        assert_eq!(buf[(right_x, modal.y + modal.height - 1)].symbol(), "╯");
+        for y in (modal.y + 1)..(modal.y + modal.height - 1) {
+            assert_eq!(buf[(right_x, y)].symbol(), "│");
+        }
     }
     let text = (0..height)
         .map(|y| (0..width).map(|x| buf[(x, y)].symbol()).collect::<String>())

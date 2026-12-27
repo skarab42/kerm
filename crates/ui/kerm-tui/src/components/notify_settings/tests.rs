@@ -220,19 +220,19 @@ fn notify_settings_footer_reflects_custom_keymap_and_unbinding()
     );
     let custom = CommonKeymap::load(KeymapPreset::Default, &custom_file);
     let (rendered, _, cancel_slice) = render(&custom)?;
-    assert!(rendered.contains("[x] Toggle"));
-    assert!(rendered.contains("[F9] Test"));
-    assert!(rendered.contains("[Ctrl+G] Close"));
-    assert!(!rendered.contains("[Space]"));
-    assert!(!rendered.contains("[Esc]"));
-    assert_eq!(cancel_slice.as_deref(), Some("[Ctrl+G] Close"));
+    assert!(rendered.contains("x Toggle"));
+    assert!(rendered.contains("F9 Test"));
+    assert!(rendered.contains("Ctrl+G Close"));
+    assert!(!rendered.contains("Space Toggle"));
+    assert!(!rendered.contains("Esc Close"));
+    assert_eq!(cancel_slice.as_deref(), Some("Ctrl+G Close"));
 
     let fallback_file = crate::KeymapFile::parse_toml(
         "[common.global]\ndismiss = []\n[common.nav]\ncancel = \"q\"\n",
     );
     let fallback = CommonKeymap::load(KeymapPreset::Default, &fallback_file);
     let (_, _, fallback_cancel) = render(&fallback)?;
-    assert_eq!(fallback_cancel.as_deref(), Some("[q] Close"));
+    assert_eq!(fallback_cancel.as_deref(), Some("q Close"));
 
     let unbound_file = crate::KeymapFile::parse_toml(
         "[common.global]\ndismiss = []\n[common.nav]\ncancel = []\n\

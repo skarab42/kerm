@@ -1,7 +1,7 @@
-//! Centered rounded post reminder picker modal (`m` on a selected message).
+//! Centered frameless surface-elevated post reminder picker modal (`m` on a selected message).
 
 use kerm_chat_api::ReminderPreset;
-use kerm_tui::{Theme, render_horizontal_divider, render_modal_frame};
+use kerm_tui::{Theme, render_modal_divider, render_modal_frame};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -61,9 +61,9 @@ pub(super) fn render(
     state.layout.set(regions);
 
     render_preview(frame, chunks[0], &modal.preview, &state.theme);
-    render_horizontal_divider(frame, chunks[1], &state.theme, false);
+    render_modal_divider(frame, chunks[1], &state.theme);
     render_presets(frame, chunks[2], modal, &state.theme);
-    render_horizontal_divider(frame, chunks[3], &state.theme, false);
+    render_modal_divider(frame, chunks[3], &state.theme);
     render_custom_section(frame, (chunks[4], chunks[5], chunks[6]), state, modal);
     render_footer(frame, chunks[7], state, modal);
 }
@@ -138,7 +138,13 @@ fn render_custom_section(
         ))),
         label_area,
     );
-    render_custom_input(frame, input_area, modal, custom_focused, theme);
+    super::overlays::render_textarea_input_row(
+        frame,
+        input_area,
+        &modal.custom_input,
+        custom_focused,
+        theme,
+    );
     render_custom_feedback(frame, hint_area, state, modal);
 }
 
@@ -207,30 +213,6 @@ fn render_custom_feedback(
         Paragraph::new(feedback_line).wrap(Wrap { trim: true }),
         area,
     );
-}
-
-fn render_custom_input(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    modal: &RemindPickerState,
-    focused: bool,
-    theme: &Theme,
-) {
-    let chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Length(2), Constraint::Min(1)])
-        .split(area);
-    let prompt_fg = if focused {
-        theme.accent
-    } else {
-        theme.text_muted
-    };
-    let prompt = Paragraph::new(Line::from(Span::styled(
-        "❯ ",
-        Style::default().fg(prompt_fg).add_modifier(Modifier::BOLD),
-    )));
-    frame.render_widget(prompt, chunks[0]);
-    frame.render_widget(&modal.custom_input, chunks[1]);
 }
 
 fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, modal: &RemindPickerState) {

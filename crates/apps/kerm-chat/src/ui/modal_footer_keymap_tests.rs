@@ -90,19 +90,19 @@ fn media_preview_footer_updates_copy_keycap_and_cancel_hit_rect_in_en_and_fr() -
 
         let (text, cancel_slice) = draw_and_capture(&state)?;
         assert!(
-            text.contains(&format!("[c] {copy_lbl}")),
-            "expected [c] {copy_lbl} in {locale}:\n{text}"
+            text.contains(&format!("c {copy_lbl}")),
+            "expected c {copy_lbl} in {locale}:\n{text}"
         );
         assert!(
-            text.contains(&format!("[e] {open_lbl}")),
-            "expected [e] {open_lbl} in {locale}:\n{text}"
+            text.contains(&format!("e {open_lbl}")),
+            "expected e {open_lbl} in {locale}:\n{text}"
         );
         assert!(
-            text.contains(&format!("[w] {save_lbl}")),
-            "expected [w] {save_lbl} in {locale}:\n{text}"
+            text.contains(&format!("w {save_lbl}")),
+            "expected w {save_lbl} in {locale}:\n{text}"
         );
-        assert!(!text.contains(&format!("[y] {copy_lbl}")));
-        assert_eq!(cancel_slice, format!("[Ctrl+Q] {close_lbl}"));
+        assert!(!text.contains(&format!("y {copy_lbl}")));
+        assert_eq!(cancel_slice, format!("Ctrl+Q {close_lbl}"));
 
         state.keymap = unbound.clone();
         let (unbound_text, unbound_cancel) = draw_and_capture(&state)?;
@@ -145,13 +145,13 @@ fn pinned_modal_footer_resolves_custom_and_unbound_keymap_in_en_and_fr() -> Test
         })));
 
         let (text, cancel_slice) = draw_and_capture(&state)?;
-        assert!(text.contains(&format!("[Ctrl+Y/g] {jump_lbl}")));
-        assert!(text.contains(&format!("[p/n] {nav_lbl}")));
-        assert_eq!(cancel_slice, format!("[Ctrl+Q] {close_lbl}"));
+        assert!(text.contains(&format!("Ctrl+Y/g {jump_lbl}")));
+        assert!(text.contains(&format!("p/n {nav_lbl}")));
+        assert_eq!(cancel_slice, format!("Ctrl+Q {close_lbl}"));
 
         state.keymap = unbound_confirm.clone();
         let (unbound_text, _) = draw_and_capture(&state)?;
-        assert!(unbound_text.contains(&format!("[g] {jump_lbl}")));
+        assert!(unbound_text.contains(&format!("g {jump_lbl}")));
         assert!(!unbound_text.contains(nav_lbl));
         assert!(!unbound_text.contains(close_lbl));
         assert_eq!(state.layout.get().modal_cancel_btn, Rect::default());
@@ -188,9 +188,9 @@ fn status_picker_footer_resolves_clear_custom_status_override_and_unbinding() ->
         state.open_overlay(Overlay::StatusPicker(StatusPickerState { selected: 0 }));
 
         let (text, cancel_slice) = draw_and_capture(&state)?;
-        assert!(text.contains(&format!("[y] {apply_lbl}")));
-        assert!(text.contains(&format!("[X] {clear_lbl}")));
-        assert_eq!(cancel_slice, format!("[q] {cancel_lbl}"));
+        assert!(text.contains(&format!("y {apply_lbl}")));
+        assert!(text.contains(&format!("X {clear_lbl}")));
+        assert_eq!(cancel_slice, format!("q {cancel_lbl}"));
 
         state.keymap = unbound.clone();
         let (unbound_text, _) = draw_and_capture(&state)?;
@@ -226,11 +226,11 @@ fn search_saved_tab_footer_resolves_unsave_post_focus_and_dismiss_in_en_and_fr()
 
         let (text, cancel_slice) = draw_and_capture(&state)?;
         assert!(
-            text.contains(&format!("[Ctrl+X] {unsave_lbl}")),
-            "expected [Ctrl+X] {unsave_lbl} in {locale}:\n{text}"
+            text.contains(&format!("Ctrl+X {unsave_lbl}")),
+            "expected Ctrl+X {unsave_lbl} in {locale}:\n{text}"
         );
-        assert!(text.contains("[F6]"));
-        assert_eq!(cancel_slice, format!("[q] {close_lbl}"));
+        assert!(text.contains("F6 "));
+        assert_eq!(cancel_slice, format!("q {close_lbl}"));
 
         state.keymap = unbound.clone();
         let (unbound_text, _) = draw_and_capture(&state)?;
@@ -244,8 +244,8 @@ fn search_saved_tab_footer_resolves_unsave_post_focus_and_dismiss_in_en_and_fr()
             "[chat.modals]\nunsave_post = [\"x\", \"Ctrl+U\"]\n",
         );
         let (fallback_text, _) = draw_and_capture(&state)?;
-        assert!(fallback_text.contains(&format!("[Ctrl+U] {unsave_lbl}")));
-        assert!(!fallback_text.contains(&format!("[x] {unsave_lbl}")));
+        assert!(fallback_text.contains(&format!("Ctrl+U {unsave_lbl}")));
+        assert!(!fallback_text.contains(&format!("x {unsave_lbl}")));
 
         state.keymap = load_keymap(
             KeymapPreset::Default,
@@ -273,23 +273,21 @@ fn filterable_and_channel_info_confirm_footers_resolve_vim_keymap() -> TestResul
     for (locale, cancel_lbl) in [("en", "Cancel"), ("fr", "Annuler")] {
         let _locale = TestLocaleGuard::set(locale);
 
-        // QuickSwitcher (filterable): Vim skips bare k/j -> [↑/↓], omits bare-char confirm [y]
+        // QuickSwitcher (filterable): Vim skips bare k/j -> ↑/↓, omits bare-char confirm y
         let mut state = AppState::new(ThemePreset::Charm);
         state.keymap = vim_bare_confirm.clone();
         state.open_overlay(Overlay::QuickSwitcher(QuickSwitcherState::default()));
         let (sw_bare, sw_bare_cancel) = draw_and_capture(&state)?;
-        assert!(
-            sw_bare.contains("[↑/↓]") && !sw_bare.contains("[k/j]") && !sw_bare.contains("[y]")
-        );
-        assert_eq!(sw_bare_cancel, format!("[q] {cancel_lbl}"));
+        assert!(sw_bare.contains("↑/↓ ") && !sw_bare.contains("k/j ") && !sw_bare.contains(" y "));
+        assert_eq!(sw_bare_cancel, format!("q {cancel_lbl}"));
 
-        // QuickSwitcher (filterable): non-printable confirm [Ctrl+Y] is displayed
+        // QuickSwitcher (filterable): non-printable confirm Ctrl+Y is displayed
         state.keymap = vim_ctrl_confirm.clone();
         let (sw_ctrl, sw_ctrl_cancel) = draw_and_capture(&state)?;
-        assert!(sw_ctrl.contains("[↑/↓]") && sw_ctrl.contains("[Ctrl+Y]"));
-        assert_eq!(sw_ctrl_cancel, format!("[Ctrl+Q] {cancel_lbl}"));
+        assert!(sw_ctrl.contains("↑/↓ ") && sw_ctrl.contains("Ctrl+Y "));
+        assert_eq!(sw_ctrl_cancel, format!("Ctrl+Q {cancel_lbl}"));
 
-        // ChannelInfo (inline pending_confirm): dynamic CancelOr("n") -> [n/Ctrl+Q]
+        // ChannelInfo (inline pending_confirm): dynamic CancelOr("n") -> n/Ctrl+Q
         let mut info_confirm =
             ChannelInfoModalState::open(Uuid::from_u128(1), ChannelInfoTab::Members);
         info_confirm.pending_confirm = Some(ChannelInfoConfirm::RemoveMember {
@@ -299,11 +297,11 @@ fn filterable_and_channel_info_confirm_footers_resolve_vim_keymap() -> TestResul
         state.open_overlay(Overlay::ChannelInfo(Box::new(info_confirm)));
         let (ci_confirm_text, ci_confirm_cancel) = draw_and_capture(&state)?;
         assert!(
-            ci_confirm_text.contains(&format!("[n/Ctrl+Q] {cancel_lbl}")),
-            "expected [n/Ctrl+Q] {cancel_lbl} in {locale}:\n{ci_confirm_text}"
+            ci_confirm_text.contains(&format!("n/Ctrl+Q {cancel_lbl}")),
+            "expected n/Ctrl+Q {cancel_lbl} in {locale}:\n{ci_confirm_text}"
         );
         assert_ne!(state.layout.get().modal_cancel_btn, Rect::default());
-        assert_eq!(ci_confirm_cancel, format!("[n/Ctrl+Q] {cancel_lbl}"));
+        assert_eq!(ci_confirm_cancel, format!("n/Ctrl+Q {cancel_lbl}"));
     }
     Ok(())
 }
@@ -326,26 +324,26 @@ fn text_input_form_modals_omit_bare_confirm_while_confirm_dialogs_keep_it() -> T
         let mut state = AppState::new(ThemePreset::Charm);
         state.keymap = bare_confirm.clone();
 
-        // CategoryInput (text-input form modal): omits bare-printable [y] confirm keycap.
+        // CategoryInput (text-input form modal): omits bare-printable y confirm keycap.
         state.open_overlay(Overlay::CategoryInput(Box::new(
             CategoryInputModalState::open_create(),
         )));
         let (input_bare, input_cancel) = draw_and_capture(&state)?;
         assert!(
-            !input_bare.contains("[y]"),
-            "CategoryInput must omit bare-printable [y] in {locale}:\n{input_bare}"
+            !input_bare.contains(" y "),
+            "CategoryInput must omit bare-printable y in {locale}:\n{input_bare}"
         );
-        assert_eq!(input_cancel, format!("[Ctrl+Q] {cancel_lbl}"));
+        assert_eq!(input_cancel, format!("Ctrl+Q {cancel_lbl}"));
 
-        // Non-printable confirm [Ctrl+Y] is displayed in CategoryInput.
+        // Non-printable confirm Ctrl+Y is displayed in CategoryInput.
         state.keymap = ctrl_confirm.clone();
         let (input_ctrl, _) = draw_and_capture(&state)?;
         assert!(
-            input_ctrl.contains("[Ctrl+Y]"),
-            "CategoryInput must render non-printable [Ctrl+Y] in {locale}:\n{input_ctrl}"
+            input_ctrl.contains("Ctrl+Y "),
+            "CategoryInput must render non-printable Ctrl+Y in {locale}:\n{input_ctrl}"
         );
 
-        // BroadcastConfirm (non-text confirmation dialog): keeps bare-printable [y].
+        // BroadcastConfirm (non-text confirmation dialog): keeps bare-printable y.
         state.keymap = bare_confirm.clone();
         state.open_overlay(Overlay::BroadcastConfirm(Box::new(BroadcastConfirmState {
             target: BroadcastSendTarget::Channel {
@@ -360,10 +358,10 @@ fn text_input_form_modals_omit_bare_confirm_while_confirm_dialogs_keep_it() -> T
         })));
         let (broadcast_text, broadcast_cancel) = draw_and_capture(&state)?;
         assert!(
-            broadcast_text.contains("[y]"),
-            "BroadcastConfirm must render [y] in {locale}:\n{broadcast_text}"
+            broadcast_text.contains(" y "),
+            "BroadcastConfirm must render y in {locale}:\n{broadcast_text}"
         );
-        assert_eq!(broadcast_cancel, format!("[Ctrl+Q] {cancel_lbl}"));
+        assert_eq!(broadcast_cancel, format!("Ctrl+Q {cancel_lbl}"));
     }
     Ok(())
 }
@@ -385,22 +383,22 @@ fn non_filterable_modal_footers_retain_vim_nav_and_bare_confirm_in_en_and_fr() -
         let info = ChannelInfoModalState::open(Uuid::from_u128(1), ChannelInfoTab::Info);
         state.open_overlay(Overlay::ChannelInfo(Box::new(info)));
         let (ci_text, ci_cancel) = draw_and_capture(&state)?;
-        assert!(ci_text.contains("[k/j]") && ci_text.contains("[y]"));
-        assert_eq!(ci_cancel, format!("[q] {close_lbl}"));
+        assert!(ci_text.contains("k/j ") && ci_text.contains(" y "));
+        assert_eq!(ci_cancel, format!("q {close_lbl}"));
 
         let remind =
             RemindPickerState::open(Uuid::from_u128(2), "hi".to_owned(), true, &state.theme);
         state.open_overlay(Overlay::RemindPicker(Box::new(remind)));
         let (rm_text, rm_cancel) = draw_and_capture(&state)?;
-        assert!(rm_text.contains("[k/j]") && rm_text.contains("[Tab]") && rm_text.contains("[y]"));
-        assert_eq!(rm_cancel, format!("[q] {cancel_lbl}"));
+        assert!(rm_text.contains("k/j ") && rm_text.contains("Tab ") && rm_text.contains(" y "));
+        assert_eq!(rm_cancel, format!("q {cancel_lbl}"));
 
         state.open_overlay(Overlay::WorkspacePicker(WorkspacePickerState {
             selected: 0,
         }));
         let (ws_text, ws_cancel) = draw_and_capture(&state)?;
-        assert!(ws_text.contains("[Tab/k/j]") && ws_text.contains("[y]"));
-        assert_eq!(ws_cancel, format!("[q] {cancel_lbl}"));
+        assert!(ws_text.contains("Tab/k/j ") && ws_text.contains(" y "));
+        assert_eq!(ws_cancel, format!("q {cancel_lbl}"));
     }
     Ok(())
 }

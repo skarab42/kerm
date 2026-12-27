@@ -10,12 +10,12 @@ use ratatui::{
 use ratatui_textarea::TextArea;
 
 use crate::{
-    CompletionVisibility, ComposerStyle, SlashCompletion, Theme, clear_overlay_rect,
+    CompletionVisibility, ComposerStyle, SlashCompletion, Theme, clear_surface_rect,
     completion::{char_col_to_byte, detect_inline_token, replace_inline_token},
     ghost_suffix, sanitize_terminal_text, truncate_to_width,
 };
 
-/// Clears `area` and renders the inline `[Tab] ...` completion suggestion strip,
+/// Clears `area` and renders the inline `Tab ...` completion suggestion strip,
 /// truncating cleanly to `area.width` so wide emojis never overflow or misalign.
 fn render_completion_strip(
     frame: &mut Frame<'_>,
@@ -24,9 +24,9 @@ fn render_completion_strip(
     completions: &[SlashCompletion],
     theme: &Theme,
 ) {
-    clear_overlay_rect(frame, area);
+    clear_surface_rect(frame, area, theme.surface_elevated);
     let max_width = usize::from(area.width);
-    let prefix = "  [Tab] ";
+    let prefix = "  Tab ";
     let mut used = Span::raw(prefix).width();
     if used >= max_width {
         return;
@@ -141,7 +141,7 @@ fn render_completion_detail(
         return false;
     }
 
-    clear_overlay_rect(frame, area);
+    clear_surface_rect(frame, area, theme.surface_elevated);
     let max_width = usize::from(area.width);
     let indent = "  ";
     let used = Span::raw(indent).width();
@@ -173,7 +173,7 @@ fn render_completion_detail(
     true
 }
 
-/// Renders only the 1-line `[Tab] ...` completion strip into `area` without painting a detail
+/// Renders only the 1-line `Tab ...` completion strip into `area` without painting a detail
 /// bar above `area` (ideal for compact modal inputs where the row above is the input itself).
 pub fn render_inline_completion_strip(
     frame: &mut Frame<'_>,
@@ -466,7 +466,7 @@ mod tests {
 
         let buf = terminal.backend().buffer();
         let strip_row: String = (0..30).map(|x| buf[(x, 2)].symbol()).collect();
-        assert!(strip_row.contains("[Tab]"));
+        assert!(strip_row.contains("  Tab "));
         assert!(strip_row.contains(":rocket:"));
         Ok(())
     }
@@ -497,7 +497,7 @@ mod tests {
             detail_row.contains("/shrug [message] — Appends"),
             "expected detail bar above strip, got: {detail_row:?}"
         );
-        assert!(strip_row.contains("[Tab]") && strip_row.contains("/shrug"));
+        assert!(strip_row.contains("  Tab ") && strip_row.contains("/shrug"));
         Ok(())
     }
 
@@ -533,6 +533,44 @@ mod tests {
             zero_y = render_completion_slot(frame, slot, &textarea, &completions, &theme);
         })?;
         assert_eq!(zero_y, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn completion_overlays_paint_surface_elevated_and_respect_no_color()
+    -> Result<(), std::convert::Infallible> {
+        use ratatui::style::Color;
+
+        let theme = Theme::from_preset(crate::ThemePreset::Charm);
+        let expected_bg = theme
+            .surface_elevated
+            .unwrap_or_else(|| unreachable!("Charm has surface_elevated"));
+        let mut textarea = TextArea::default();
+        textarea.insert_str("/sh");
+        let completions = vec![
+            SlashCompletion::new("/shrug", "/shrug ")
+                .with_meta(Some("[msg]".to_owned()), Some("Appends shrug".to_owned())),
+        ];
+
+        let mut term = Terminal::new(TestBackend::new(60, 5))?;
+        term.draw(|frame| {
+            let slot = ratatui::layout::Rect::new(0, 3, 60, 1);
+            let _ = render_completion_slot(frame, slot, &textarea, &completions, &theme);
+        })?;
+        let buf = term.backend().buffer();
+        assert_eq!(buf[(0, 2)].bg, expected_bg);
+        assert_eq!(buf[(0, 3)].bg, expected_bg);
+
+        let mono = Theme::monochrome();
+        let mut mono_term = Terminal::new(TestBackend::new(60, 5))?;
+        mono_term.draw(|frame| {
+            let slot = ratatui::layout::Rect::new(0, 3, 60, 1);
+            let _ = render_completion_slot(frame, slot, &textarea, &completions, &mono);
+        })?;
+        for cell in mono_term.backend().buffer().content() {
+            assert_eq!(cell.fg, Color::Reset);
+            assert_eq!(cell.bg, Color::Reset);
+        }
         Ok(())
     }
 }

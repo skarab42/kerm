@@ -25,6 +25,7 @@ pub(crate) fn render(
     onboarding: &OnboardingState,
     theme: &Theme,
 ) {
+    kerm_tui::fill_surface(frame, area, theme.surface_base);
     let vertical = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Min(14), Constraint::Length(1)])
@@ -196,10 +197,10 @@ fn render_storage_radio_group(
             Style::default()
                 .fg(theme.accent)
                 .add_modifier(Modifier::BOLD),
-            "  [↑/↓]",
+            "  ↑/↓",
         )
     } else {
-        (Style::default().fg(theme.text_muted), "  [Tab]")
+        (Style::default().fg(theme.text_muted), "  Tab")
     };
 
     let lines = vec![
@@ -299,7 +300,7 @@ mod tests {
         assert!(rendered.contains("token/list"));
         assert!(rendered.contains(".env"));
         assert!(rendered.contains("HTTP 401"));
-        assert!(rendered.contains("[Ctrl+C] Quitter"));
+        assert!(rendered.contains("Ctrl+C Quitter"));
         Ok(())
     }
 
@@ -416,11 +417,11 @@ mod tests {
         let theme = Theme::from_preset(ThemePreset::Charm);
         let mut state = OnboardingState::new("/home/alice/.config/kerm/.env".to_owned(), None);
 
-        // TokenInput focused: header shows [Tab] in muted style.
+        // TokenInput focused: header shows Tab in muted style.
         let unfocused_text = render_onboarding_text(&state, &theme)?;
-        assert!(unfocused_text.contains("Token storage  [Tab]"));
+        assert!(unfocused_text.contains("Token storage  Tab"));
 
-        // StorageMode focused: header shows [↑/↓] in bold accent (without redundant · Tab).
+        // StorageMode focused: header shows ↑/↓ in bold accent (without redundant · Tab).
         state.focus = super::OnboardingFocus::StorageMode;
         let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
         terminal.draw(|frame| render(frame, frame.area(), &state, &theme))?;
@@ -428,8 +429,8 @@ mod tests {
         let mut header_pos = None;
         for y in 0..24 {
             let row: String = (0..80).map(|x| buffer[(x, y)].symbol()).collect();
-            assert!(!row.contains("[↑/↓ · Tab]"));
-            if let Some(idx) = row.find("Token storage  [↑/↓]") {
+            assert!(!row.contains("↑/↓ · Tab"));
+            if let Some(idx) = row.find("Token storage  ↑/↓") {
                 header_pos = Some((u16::try_from(idx).unwrap_or(0), y));
                 break;
             }

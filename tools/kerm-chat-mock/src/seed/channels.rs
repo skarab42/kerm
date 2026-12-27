@@ -148,6 +148,7 @@ fn build_channel_pair(
         total_msg_count: stats.total,
         total_msg_count_root: stats.roots,
         creator_id: USER_ALEX,
+        delete_at: 0,
     };
     let mut notify_props = BTreeMap::new();
     if spec.muted {

@@ -333,13 +333,13 @@ fn slash_server_command_detail_bar_renders_and_stacks_below_toast_in_main_and_th
     }];
     state.set_info("Toast notice".to_owned());
 
-    // Main composer at 80x24 and 120x36: detail bar renders above [Tab] strip, toast stacks above detail bar.
+    // Main composer at 80x24 and 120x36: detail bar renders above Tab strip, toast stacks above detail bar.
     type_str(&mut state, "/shrug ");
     for (width, height) in [(80, 24), (120, 36)] {
         let rows = render_rows(&state, width, height)?;
         let strip_y = rows
             .iter()
-            .position(|r| r.contains("[Tab]") && r.contains("/shrug"));
+            .position(|r| r.contains("  Tab ") && r.contains("/shrug"));
         let detail_y = rows
             .iter()
             .position(|r| r.contains("/shrug [message] — Appends"));
@@ -361,7 +361,7 @@ fn slash_server_command_detail_bar_renders_and_stacks_below_toast_in_main_and_th
             .position(|r| r.contains("/shrug [message] — Appends"));
         let strip_y = rows
             .iter()
-            .position(|r| r.contains("[Tab]") && r.contains("/shrug"));
+            .position(|r| r.contains("  Tab ") && r.contains("/shrug"));
         assert!(
             matches!((detail_y, strip_y), (Some(d), Some(s)) if d + 1 == s),
             "expected thread detail bar directly above strip at {width}x{height}; got detail={detail_y:?}, strip={strip_y:?}"

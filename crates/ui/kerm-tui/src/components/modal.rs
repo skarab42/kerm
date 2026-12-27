@@ -1,16 +1,17 @@
-//! Centered `BorderType::Rounded` modal frame and rectangle centering helper.
+//! Centered frameless elevated modal frame (with rounded-border fallback) and centering helper.
 
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
-    style::Style,
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph},
 };
 
 use crate::{
-    CommonKeymap, Theme, build_help_bar_line, modal_cancel_key, modal_confirm_key,
-    modal_footer_key_rect, modal_picker_nav_key,
+    CommonKeymap, Theme, build_help_bar_line, clear_surface_rect, modal_cancel_key,
+    modal_confirm_key, modal_footer_key_rect, modal_picker_nav_key, sanitize_terminal_text,
+    truncate_to_width,
 };
 
 /// Outer and inner rectangles returned by [`render_modal_frame`] and
@@ -71,7 +72,11 @@ pub fn clear_overlay_rect(frame: &mut Frame<'_>, rect: Rect) {
     }
 }
 
-/// Clears and renders a centered `BorderType::Rounded` modal frame with custom inner padding.
+/// Clears and renders a centered modal frame with custom inner padding.
+///
+/// Renders a frameless elevated surface with a full-height `┃` left accent bar when
+/// [`Theme::has_elevated_surface`] is `true`, and falls back to `BorderType::Rounded` borders in
+/// transparent or `NO_COLOR` modes.
 pub fn render_modal_frame_with_padding(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -79,6 +84,13 @@ pub fn render_modal_frame_with_padding(
     theme: &Theme,
 ) -> ModalFrame {
     let outer = centered_rect(area, spec.size.0, spec.size.1);
+
+    if theme.has_elevated_surface()
+        && let Some(bg) = theme.surface_elevated
+    {
+        return render_frameless_modal_frame(frame, outer, spec, theme, bg);
+    }
+
     clear_overlay_rect(frame, outer);
 
     let border_style = spec
@@ -99,7 +111,64 @@ pub fn render_modal_frame_with_padding(
     ModalFrame { outer, inner }
 }
 
-/// Clears and renders a centered `BorderType::Rounded` modal frame using the default inner padding
+fn render_frameless_modal_frame(
+    frame: &mut Frame<'_>,
+    outer: Rect,
+    spec: ModalFrameSpec<'_>,
+    theme: &Theme,
+    bg: ratatui::style::Color,
+) -> ModalFrame {
+    clear_surface_rect(frame, outer, Some(bg));
+
+    let accent_fg = spec
+        .border_style
+        .and_then(|s| s.fg)
+        .unwrap_or(theme.border_active);
+    let accent_style = Style::default()
+        .fg(accent_fg)
+        .bg(bg)
+        .add_modifier(Modifier::BOLD);
+    crate::theme::paint_left_accent_column(frame, outer, "┃", accent_style);
+
+    let top_pad = u16::from(outer.height >= 4);
+    let title_y = outer.y.saturating_add(top_pad);
+    let inner = frameless_modal_inner(outer, spec.padding);
+    if title_y < outer.bottom() && inner.width > 0 {
+        let clean = sanitize_terminal_text(spec.title);
+        let trimmed = truncate_to_width(&clean, usize::from(inner.width));
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(trimmed, theme.title_style(true)))),
+            Rect::new(inner.x, title_y, inner.width, 1),
+        );
+    }
+
+    ModalFrame { outer, inner }
+}
+
+fn frameless_modal_inner(outer: Rect, padding: Padding) -> Rect {
+    let top_pad = u16::from(outer.height >= 4);
+    let top_inset = top_pad.saturating_add(1).saturating_add(padding.top);
+    let bottom_inset = 1_u16.saturating_add(padding.bottom);
+    Rect::new(
+        outer
+            .x
+            .saturating_add(1)
+            .saturating_add(padding.left)
+            .min(outer.right()),
+        outer.y.saturating_add(top_inset).min(outer.bottom()),
+        outer
+            .width
+            .saturating_sub(2)
+            .saturating_sub(padding.left)
+            .saturating_sub(padding.right),
+        outer
+            .height
+            .saturating_sub(top_inset)
+            .saturating_sub(bottom_inset),
+    )
+}
+
+/// Clears and renders a centered modal frame using the default inner padding
 /// (`Padding::new(2, 2, 1, 0)`).
 pub fn render_modal_frame(
     frame: &mut Frame<'_>,
@@ -242,13 +311,13 @@ pub(crate) mod tests {
         );
         let custom = CommonKeymap::load(crate::KeymapPreset::Default, &custom_file);
         let (rendered, cancel_slice) = render(&custom)?;
-        assert!(rendered.contains(&format!("[Ctrl+Y] {confirm_label}")));
-        assert!(rendered.contains(&format!("[Ctrl+G] {cancel_label}")));
-        assert!(!rendered.contains("[Esc]"));
-        assert!(!rendered.contains("[↵]"));
+        assert!(rendered.contains(&format!("Ctrl+Y {confirm_label}")));
+        assert!(rendered.contains(&format!("Ctrl+G {cancel_label}")));
+        assert!(!rendered.contains(&format!("Esc {cancel_label}")));
+        assert!(!rendered.contains(&format!("↵ {confirm_label}")));
         assert_eq!(
             cancel_slice.as_deref(),
-            Some(format!("[Ctrl+G] {cancel_label}").as_str())
+            Some(format!("Ctrl+G {cancel_label}").as_str())
         );
 
         let fallback_file = crate::KeymapFile::parse_toml(
@@ -259,7 +328,7 @@ pub(crate) mod tests {
         let (_, fallback_cancel) = render(&fallback)?;
         assert_eq!(
             fallback_cancel.as_deref(),
-            Some(format!("[q] {cancel_label}").as_str())
+            Some(format!("q {cancel_label}").as_str())
         );
         Ok(())
     }
@@ -341,13 +410,31 @@ pub(crate) mod tests {
         })?;
 
         assert_eq!(default_frame.outer, Rect::new(20, 7, 40, 10));
-        // 1px border on all sides + (left=2, right=2, top=1, bottom=0) padding
-        assert_eq!(default_frame.inner, Rect::new(23, 9, 34, 7));
+        // 1px top pad + 1px title + 1px bottom margin + (left=2, right=2, top=1, bottom=0) padding
+        assert_eq!(default_frame.inner, Rect::new(23, 10, 34, 6));
 
         assert_eq!(custom_frame.outer, Rect::new(20, 7, 40, 10));
-        // 1px border on all sides + (left=2, right=2, top=0, bottom=0) padding
-        assert_eq!(custom_frame.inner, Rect::new(23, 8, 34, 8));
+        // 1px top pad + 1px title + 1px bottom margin + (left=2, right=2, top=0, bottom=0) padding
+        assert_eq!(custom_frame.inner, Rect::new(23, 9, 34, 7));
         Ok(())
+    }
+
+    fn draw_frameless_spec(
+        spec: ModalFrameSpec<'_>,
+        theme: &Theme,
+    ) -> Result<(ModalFrame, ratatui::buffer::Buffer, Color), std::convert::Infallible> {
+        let expected_bg = theme
+            .surface_elevated
+            .unwrap_or_else(|| unreachable!("preset has surface_elevated"));
+        let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+        let mut modal = ModalFrame {
+            outer: Rect::default(),
+            inner: Rect::default(),
+        };
+        terminal.draw(|frame| {
+            modal = render_modal_frame_with_padding(frame, frame.area(), spec, theme);
+        })?;
+        Ok((modal, terminal.backend().buffer().clone(), expected_bg))
     }
 
     #[test]
@@ -367,40 +454,140 @@ pub(crate) mod tests {
         let _frame = terminal.draw(|frame| {
             let area = frame.area();
             let buf = frame.buffer_mut();
-            buf.set_string(19, 7, "👀", bg_style);
-            buf.set_string(19, 8, "🔥", bg_style);
-            buf.set_string(19, 9, "中", bg_style);
-            buf.set_string(19, 10, "x", bg_style);
-            buf.set_string(19, 16, "👀", bg_style);
+            for (y, sym) in [(7, "👀"), (8, "🔥"), (9, "中"), (10, "x"), (16, "👀")] {
+                buf.set_string(19, y, sym, bg_style);
+            }
             modal = render_modal_frame(frame, area, (40, 10), "Search", &theme);
         })?;
 
         assert_eq!(modal.outer, Rect::new(20, 7, 40, 10));
         let buf = terminal.backend().buffer();
-        for y in [7, 8, 9, 16] {
+        let expected_style = (Color::Yellow, Color::Blue, Modifier::BOLD);
+        for (y, expected_sym) in [(7, " "), (8, " "), (9, " "), (10, "x"), (16, " ")] {
             let cell = &buf[(19, y)];
-            assert_eq!(
-                cell.symbol(),
-                " ",
-                "wide glyph at (19, {y}) must be cleared"
-            );
-            assert_eq!(cell.fg, Color::Yellow, "fg at (19, {y}) preserved");
-            assert_eq!(cell.bg, Color::Blue, "bg at (19, {y}) preserved");
-            assert_eq!(
-                cell.modifier,
-                Modifier::BOLD,
-                "modifier at (19, {y}) preserved"
-            );
+            assert_eq!(cell.symbol(), expected_sym);
+            assert_eq!((cell.fg, cell.bg, cell.modifier), expected_style);
         }
-        assert_eq!(buf[(19, 10)].symbol(), "x");
-        assert_eq!(buf[(19, 10)].fg, Color::Yellow);
-        assert_eq!(buf[(19, 10)].bg, Color::Blue);
-        assert_eq!(buf[(19, 10)].modifier, Modifier::BOLD);
-        assert_eq!(buf[(20, 7)].symbol(), "╭");
-        assert_eq!(buf[(20, 8)].symbol(), "│");
-        assert_eq!(buf[(20, 9)].symbol(), "│");
-        assert_eq!(buf[(20, 10)].symbol(), "│");
-        assert_eq!(buf[(20, 16)].symbol(), "╰");
+        let expected_bg = theme
+            .surface_elevated
+            .unwrap_or_else(|| unreachable!("default preset has surface_elevated"));
+        for y in 7..17 {
+            assert_eq!(buf[(20, y)].symbol(), "┃");
+            assert_eq!(
+                (buf[(20, y)].fg, buf[(20, y)].bg),
+                (theme.border_active, expected_bg)
+            );
+            assert!(buf[(20, y)].modifier.contains(Modifier::BOLD));
+            assert_eq!(buf[(59, y)].bg, expected_bg);
+        }
+        // Top padding row (outer.y = 7) is blank on surface_elevated; title sits at outer.y + 1 (8).
+        for x in 23..57 {
+            assert_eq!((buf[(x, 7)].symbol(), buf[(x, 7)].bg), (" ", expected_bg));
+        }
+        let title_row: String = (23..30).map(|x| buf[(x, 8)].symbol()).collect();
+        assert!(title_row.starts_with("Search"), "got {title_row:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn frameless_modal_respects_custom_border_style_accent() -> Result<(), std::convert::Infallible>
+    {
+        let theme = Theme::from_preset(ThemePreset::Charm);
+        let (modal, buf, expected_bg) = draw_frameless_spec(
+            ModalFrameSpec {
+                size: (40, 8),
+                padding: Padding::new(2, 2, 1, 0),
+                title: "Delete Channel",
+                border_style: Some(Style::default().fg(theme.error)),
+            },
+            &theme,
+        )?;
+        for y in modal.outer.y..modal.outer.bottom() {
+            assert_eq!(buf[(modal.outer.x, y)].symbol(), "┃");
+            assert_eq!(buf[(modal.outer.x, y)].fg, theme.error);
+            assert_eq!(buf[(modal.outer.x, y)].bg, expected_bg);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn frameless_modal_title_truncates_to_inner_width_with_right_margin()
+    -> Result<(), std::convert::Infallible> {
+        let theme = Theme::from_preset(ThemePreset::Charm);
+        let padding = Padding::new(2, 2, 1, 0);
+        let (modal, buf, expected_bg) = draw_frameless_spec(
+            ModalFrameSpec {
+                size: (30, 8),
+                padding,
+                title: "A Very Long Modal Title That Exceeds Inner Width By Far",
+                border_style: None,
+            },
+            &theme,
+        )?;
+        let title_y = modal.outer.y + 1;
+        // Row outer.y is clean top breathing padding on surface_elevated.
+        for x in modal.inner.x..modal.outer.right() {
+            assert_eq!(buf[(x, modal.outer.y)].symbol(), " ");
+            assert_eq!(buf[(x, modal.outer.y)].bg, expected_bg);
+        }
+        let title_slice: String = (modal.inner.x..modal.inner.right())
+            .map(|x| buf[(x, title_y)].symbol())
+            .collect();
+        assert!(
+            title_slice.ends_with('…'),
+            "expected title truncated to inner.width, got {title_slice:?}"
+        );
+        // Rightmost `1 + padding.right` cells on title_y remain blank on surface_elevated
+        let margin_start = modal.outer.right().saturating_sub(1 + padding.right);
+        assert_eq!(margin_start, modal.inner.right());
+        for x in margin_start..modal.outer.right() {
+            assert_eq!(buf[(x, title_y)].symbol(), " ");
+            assert_eq!(buf[(x, title_y)].bg, expected_bg);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn transparent_and_no_color_modals_fallback_to_rounded_borders()
+    -> Result<(), std::convert::Infallible> {
+        let mut transparent = Theme::from_preset(ThemePreset::Charm);
+        transparent.surface_elevated = None;
+        let mut t_term = Terminal::new(TestBackend::new(80, 24))?;
+        let mut t_modal = ModalFrame {
+            outer: Rect::default(),
+            inner: Rect::default(),
+        };
+        t_term.draw(|frame| {
+            t_modal = render_modal_frame(frame, frame.area(), (40, 10), "Fallback", &transparent);
+        })?;
+        let t_buf = t_term.backend().buffer();
+        assert_eq!(t_buf[(t_modal.outer.x, t_modal.outer.y)].symbol(), "╭");
+        assert_eq!(t_buf[(t_modal.outer.x, t_modal.outer.y + 1)].symbol(), "│");
+        assert_eq!(
+            t_buf[(t_modal.outer.x, t_modal.outer.bottom() - 1)].symbol(),
+            "╰"
+        );
+
+        let mono = Theme::monochrome();
+        let mut m_term = Terminal::new(TestBackend::new(80, 24))?;
+        let mut m_modal = ModalFrame {
+            outer: Rect::default(),
+            inner: Rect::default(),
+        };
+        m_term.draw(|frame| {
+            m_modal = render_modal_frame(frame, frame.area(), (40, 10), "Mono", &mono);
+        })?;
+        let m_buf = m_term.backend().buffer();
+        assert_eq!(m_buf[(m_modal.outer.x, m_modal.outer.y)].symbol(), "╭");
+        assert_eq!(m_buf[(m_modal.outer.x, m_modal.outer.y + 1)].symbol(), "│");
+        assert_eq!(
+            m_buf[(m_modal.outer.x, m_modal.outer.bottom() - 1)].symbol(),
+            "╰"
+        );
+        for cell in m_buf.content() {
+            assert_eq!(cell.fg, Color::Reset);
+            assert_eq!(cell.bg, Color::Reset);
+        }
         Ok(())
     }
 

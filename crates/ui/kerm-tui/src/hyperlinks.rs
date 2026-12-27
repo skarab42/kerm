@@ -196,7 +196,7 @@ fn apply_cell_style<W: Write>(out: &mut W, cell: &Cell) -> std::io::Result<()> {
     Ok(())
 }
 
-const fn to_crossterm_color(color: Color) -> CtColor {
+pub(crate) const fn to_crossterm_color(color: Color) -> CtColor {
     match color {
         Color::Reset => CtColor::Reset,
         Color::Black => CtColor::Black,

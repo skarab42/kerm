@@ -2,7 +2,7 @@
 
 mod rows;
 
-use kerm_tui::render_horizontal_divider;
+use kerm_tui::prepare_pane_header;
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
@@ -14,38 +14,46 @@ use rust_i18n::t;
 
 use self::rows::build_thread_row;
 use super::composer::render_banner_if_present;
-use crate::state::{AppState, FocusPane, ThreadsFilter};
+use crate::state::{AppState, FocusPane, Overlay, ThreadsFilter};
 
-/// Renders a full-height tabbed workspace view shell (header, focus rule, body, and toast banner).
+/// Renders a full-height tabbed workspace view shell (header, optional focus rule, body, and toast).
 pub(super) fn render_tabbed_view_shell(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &AppState,
     focused: bool,
     render_parts: (
-        impl FnOnce(&mut Frame<'_>, Rect, &AppState),
-        impl FnOnce(&mut Frame<'_>, Rect, &AppState),
+        impl FnOnce(&mut Frame<'_>, Rect, &AppState, bool),
+        impl FnOnce(&mut Frame<'_>, Rect, &AppState, bool),
     ),
 ) {
+    let (draw_header, draw_body) = render_parts;
+    let header_h = kerm_tui::header_height(frame.area().height, &state.theme);
+    let top_gap = u16::from(header_h >= 3);
     let sections = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(1),
-            Constraint::Length(1),
+            Constraint::Length(header_h),
+            Constraint::Length(top_gap),
             Constraint::Min(3),
             Constraint::Length(1),
         ])
         .split(area);
-    let (draw_header, draw_body) = render_parts;
-    draw_header(frame, sections[0], state);
-    render_horizontal_divider(frame, sections[1], &state.theme, focused);
-    draw_body(frame, sections[2], state);
+    let text_row = prepare_pane_header(
+        frame,
+        sections[0],
+        state.theme.surface_input,
+        focused,
+        &state.theme,
+    );
+    draw_header(frame, text_row, state, focused);
+    draw_body(frame, sections[2], state, focused);
     render_banner_if_present(frame, sections[2], sections[3], sections[3].y, state);
 }
 
 /// Renders the dedicated Threads list column (header with `All` / `Unread` tabs + 2-line thread rows).
 pub(crate) fn render_list(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let focused = state.focus == FocusPane::ThreadsList;
+    let focused = state.focus == FocusPane::ThreadsList && state.overlay == Overlay::None;
     render_tabbed_view_shell(frame, area, state, focused, (render_header, render_body));
 }
 
@@ -73,7 +81,7 @@ pub(crate) fn render_empty_detail(frame: &mut Frame<'_>, area: Rect, state: &App
     );
 }
 
-fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState, focused: bool) {
     let theme = &state.theme;
     let title = format!(" ↳ {}  ", t!("threads.title"));
     let all_label = t!("threads.tab_all").into_owned();
@@ -110,11 +118,12 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         .saturating_sub(left_w + right_w + usize::from(right_w > 0))
         .max(1);
 
+    let title_color = if focused { theme.accent } else { theme.text };
     let mut spans = vec![
         Span::styled(
             title,
             Style::default()
-                .fg(theme.accent)
+                .fg(title_color)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(all_label, all_style),
@@ -193,7 +202,7 @@ pub(super) fn clamped_two_row_list_rect(area: Rect, total_items: usize, offset: 
     }
 }
 
-fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState, focused: bool) {
     let mut regions = state.layout.get();
     regions.threads_list = area;
     regions.threads_list_offset = 0;
@@ -209,7 +218,6 @@ fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         return;
     }
 
-    let focused = state.focus == FocusPane::ThreadsList;
     let width = usize::from(area.width);
     let items: Vec<ListItem<'_>> = tv
         .inbox

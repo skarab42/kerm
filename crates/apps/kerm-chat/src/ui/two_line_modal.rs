@@ -1,4 +1,4 @@
-//! Shared centered rounded 2-line list modal chrome (used by `/reminders` and `/pins`).
+//! Shared centered frameless surface-elevated 2-line list modal chrome (used by `/reminders` and `/pins`).
 
 use kerm_tui::{Theme, render_modal_frame, truncate_to_width};
 use ratatui::{
@@ -9,10 +9,7 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
-use super::{
-    help_bar::{FooterKey, render_footer_spec},
-    overlays::render_two_line_modal_rows,
-};
+use super::help_bar::{FooterKey, render_footer_spec};
 use crate::{format::sanitize_terminal_text, state::AppState};
 
 /// Display parameters for [`render_two_line_list_modal`].
@@ -28,7 +25,7 @@ pub(super) struct TwoLineListModalSpec<'a, T> {
     pub footer: &'a [(FooterKey, &'a str)],
 }
 
-/// Renders a centered rounded 2-line list modal with loading spinner, empty/error states,
+/// Renders a centered frameless surface-elevated 2-line list modal with loading spinner, empty/error states,
 /// windowed rows, optional non-blocking bottom error line, and responsive keycap footer.
 pub(super) fn render_two_line_list_modal<T>(
     frame: &mut Frame<'_>,
@@ -190,4 +187,35 @@ pub(super) fn append_two_line_modal_row(
             Span::styled(preview, preview_style),
         ]));
     }
+}
+
+/// Renders a windowed list of 2-line modal rows and records `overlay_list` hit-test geometry.
+pub(super) fn render_two_line_modal_rows<T>(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    (items, selected): (&[T], usize),
+    mut append_item: impl FnMut(&mut Vec<Line<'static>>, &T, bool, usize),
+) {
+    let visible_slots = (usize::from(area.height) / 2).max(1);
+    let clamped = selected.min(items.len().saturating_sub(1));
+    let (start, end) = kerm_tui::list_window(clamped, items.len(), visible_slots);
+
+    let rendered_height = u16::try_from((end - start).saturating_mul(2))
+        .unwrap_or(area.height)
+        .min(area.height);
+    let mut regions = state.layout.get();
+    regions.overlay_list = Rect {
+        height: rendered_height,
+        ..area
+    };
+    regions.overlay_list_offset = start;
+    state.layout.set(regions);
+
+    let width = usize::from(area.width);
+    let mut lines = Vec::with_capacity((end - start) * 2);
+    for (offset, item) in items[start..end].iter().enumerate() {
+        append_item(&mut lines, item, start + offset == clamped, width);
+    }
+    frame.render_widget(Paragraph::new(lines), area);
 }

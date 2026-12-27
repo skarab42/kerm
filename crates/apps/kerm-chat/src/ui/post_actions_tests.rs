@@ -123,9 +123,12 @@ fn help_modal_shows_mark_unread_permalink_and_post_id_at_80x24() -> TestResult {
             out.contains("g/U/K/I") && out.contains(extra_label),
             "missing g/U/K/I row in /help modal ({locale}):\n{out}"
         );
+        state.help_scroll = state.layout.get().overlay_max_scroll;
+        let bottom = render_to_string(&state, 80, 24)?;
+        state.help_scroll = 0;
         assert!(
-            out.contains("/quit | /q"),
-            "missing /quit | /q in /help modal ({locale}):\n{out}"
+            bottom.contains("/quit | /q"),
+            "missing /quit | /q in /help modal ({locale}):\n{bottom}"
         );
     }
     Ok(())

@@ -1,7 +1,7 @@
-//! Centered rounded schedule time-picker modal (`Alt+S` / reschedule `r`).
+//! Centered frameless surface-elevated schedule time-picker modal (`Alt+S` / reschedule `r`).
 
 use kerm_chat_core::scheduled::{SchedulePreset, SchedulePresetKind};
-use kerm_tui::{Theme, render_horizontal_divider, render_modal_frame};
+use kerm_tui::{Theme, render_modal_divider, render_modal_frame};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -58,7 +58,7 @@ pub(super) fn render(
     state.layout.set(regions);
 
     render_presets(frame, chunks[0], modal, &state.theme);
-    render_horizontal_divider(frame, chunks[1], &state.theme, false);
+    render_modal_divider(frame, chunks[1], &state.theme);
     render_custom_section(
         frame,
         (chunks[2], chunks[3], chunks[4]),
@@ -197,6 +197,8 @@ fn render_custom_input(
     focused: bool,
     theme: &Theme,
 ) {
+    kerm_tui::fill_surface(frame, area, theme.surface_input);
+    let (bar_glyph, bar_style) = kerm_tui::input_accent_bar(focused, theme);
     let prompt_fg = if focused {
         theme.accent
     } else {
@@ -206,7 +208,7 @@ fn render_custom_input(
         "❯ ",
         Style::default().fg(prompt_fg).add_modifier(Modifier::BOLD),
     );
-    let mut spans = vec![prompt];
+    let mut spans = vec![Span::styled(format!("{bar_glyph} "), bar_style), prompt];
     if value.is_empty() {
         if focused {
             spans.push(Span::styled("█", Style::default().fg(theme.accent)));
@@ -216,7 +218,7 @@ fn render_custom_input(
             Style::default().fg(theme.text_muted),
         ));
     } else {
-        let text_budget = usize::from(area.width).saturating_sub(2 + usize::from(focused));
+        let text_budget = usize::from(area.width).saturating_sub(4 + usize::from(focused));
         let visible = kerm_tui::tail_to_width(&sanitize_terminal_text(value), text_budget);
         spans.push(Span::styled(visible, Style::default().fg(theme.text)));
         if focused {

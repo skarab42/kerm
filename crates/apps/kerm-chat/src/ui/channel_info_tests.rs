@@ -92,7 +92,7 @@ fn members_tab_renders_grouped_sections_and_badges_at_120x36_and_80x24()
             "PENDING INVITATIONS (1)",
             "guest@partner.example",
             "Pending",
-            "[a] Add",
+            "a Add",
         ] {
             assert!(
                 text.contains(needle),
@@ -274,7 +274,7 @@ fn preview_mode_hides_membership_quick_actions_and_member_management_hints()
         members_text.contains("CHANNEL ADMINS (1)") && members_text.contains("Bob Builder"),
         "expected read-only member list in preview Members tab:\n{members_text}"
     );
-    for hidden in ["[a] Add", "Role", "Remove"] {
+    for hidden in ["a Add", "Role", "Remove"] {
         assert!(
             !members_text.contains(hidden),
             "unexpected member management hint {hidden:?} in preview Members tab:\n{members_text}"

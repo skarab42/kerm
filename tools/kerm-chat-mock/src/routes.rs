@@ -1,6 +1,7 @@
 //! Route dispatcher for kChat v4 REST and `/broadcasting/auth` endpoints.
 
 mod conferences;
+mod extras;
 mod posts;
 mod threads;
 mod users;
@@ -34,6 +35,9 @@ pub(crate) fn dispatch(req: &HttpRequest, store: &MockStore) -> HttpResponse {
     if let Some(resp) = threads::dispatch(method, &segs, req, store) {
         return resp;
     }
+    if let Some(resp) = extras::dispatch(method, &segs, req, store) {
+        return resp;
+    }
     HttpResponse::not_found(&format!("/{}", segs.join("/")))
 }
 
@@ -64,6 +68,18 @@ pub(crate) fn with_uuid_lookup(
         Err(resp) => return resp,
     };
     lookup(id).map_or_else(|| HttpResponse::not_found(raw_id), |v| HttpResponse::ok(&v))
+}
+
+pub(crate) fn with_uuid_status_ok(raw_id: &str, action: impl FnOnce(Uuid) -> bool) -> HttpResponse {
+    let id = match parse_uuid(raw_id) {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
+    if action(id) {
+        HttpResponse::status_ok()
+    } else {
+        HttpResponse::not_found(raw_id)
+    }
 }
 
 pub(crate) fn query_usize(req: &HttpRequest, key: &str, default: usize) -> usize {

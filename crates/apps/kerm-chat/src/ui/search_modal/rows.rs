@@ -17,7 +17,7 @@ use crate::{
     format::sanitize_terminal_text,
     i18n::format_byte_size,
     state::{AppState, SearchModalState, SearchTab},
-    ui::{message_item::resolve_author, overlays::render_two_line_modal_rows},
+    ui::{message_item::resolve_author, two_line_modal::render_two_line_modal_rows},
 };
 
 pub(super) fn render_post_rows(

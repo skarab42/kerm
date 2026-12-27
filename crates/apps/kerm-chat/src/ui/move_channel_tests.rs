@@ -108,9 +108,11 @@ fn help_modal_displays_category_reorder_and_sidebar_actions_at_80x24()
                 text.contains("f/M") && text.contains(expected_reorder),
                 "missing sidebar category bindings ({preset:?}, {locale}):\n{text}"
             );
+            state.help_scroll = state.layout.get().overlay_max_scroll;
+            let bottom = render_app_to_string(&state, 80, 24)?;
             assert!(
-                text.contains("/quit | /q"),
-                "/help modal overflowed 80x24 ({preset:?}, {locale}):\n{text}"
+                bottom.contains("/quit | /q"),
+                "/help modal missing /quit | /q ({preset:?}, {locale}):\n{bottom}"
             );
         }
     }
@@ -144,14 +146,17 @@ fn simple_picker_footer_resolves_custom_keymap_and_unbinding_in_en_and_fr()
         let cancel_slice: String = (regions.modal_cancel_btn.x..regions.modal_cancel_btn.right())
             .map(|x| buf[(x, regions.modal_cancel_btn.y)].symbol())
             .collect();
-        assert_eq!(cancel_slice, format!("[Ctrl+G] {cancel_lbl}"));
+        assert_eq!(cancel_slice, format!("Ctrl+G {cancel_lbl}"));
         let text = render_app_to_string(&state, 80, 24)?;
         assert!(
-            text.contains(&format!("[Ctrl+Y] {confirm_lbl}"))
-                && text.contains(&format!("[Ctrl+G] {cancel_lbl}")),
+            text.contains(&format!("Ctrl+Y {confirm_lbl}"))
+                && text.contains(&format!("Ctrl+G {cancel_lbl}")),
             "expected custom footer in {locale}:\n{text}"
         );
-        assert!(!text.contains("[Esc]") && !text.contains("[↵]"));
+        assert!(
+            !text.contains(&format!("Esc {cancel_lbl}"))
+                && !text.contains(&format!("↵ {confirm_lbl}"))
+        );
 
         state.keymap =
             crate::keymap::ChatKeymap::load(kerm_tui::KeymapPreset::Default, &unbound_file);

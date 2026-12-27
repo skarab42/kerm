@@ -6,8 +6,8 @@ use super::{
     ComposerContext, ComposerStyle, apply_composer_fallback_key, apply_composer_key,
     apply_composer_paste, apply_line_key, apply_line_paste, composer_height,
     configure_composer_textarea, handle_composer_tab_key, line_edit::delete_prev_word,
-    new_composer_textarea, replace_composer_text, set_composer_cursor, step_composer_history,
-    try_accept_ghost_completion, try_autocomplete_slash,
+    new_composer_textarea, render_open_composer, replace_composer_text, set_composer_cursor,
+    step_composer_history, try_accept_ghost_completion, try_autocomplete_slash,
 };
 use crate::{CompletionVisibility, InputHistory, SlashCompletion, Theme, ThemePreset};
 
@@ -470,5 +470,85 @@ fn replace_composer_text_sanitizes_terminal_escapes_and_preserves_newlines()
     assert!(!rendered.contains('\x1b'));
     assert!(!rendered.contains('\x07'));
     assert!(!rendered.chars().any(char::is_control));
+    Ok(())
+}
+
+#[test]
+fn render_open_composer_paints_surface_input_and_focus_bar() -> Result<(), std::convert::Infallible>
+{
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect, style::Modifier};
+
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let expected_bg = theme
+        .surface_input
+        .unwrap_or_else(|| unreachable!("Charm has surface_input"));
+    let mut ta = new_composer_textarea(ComposerStyle::new(&theme, "Write", true));
+    ta.insert_str("hello\nworld");
+
+    let mut term = Terminal::new(TestBackend::new(30, 4))?;
+    let mut textarea_rect = Rect::default();
+    term.draw(|f| {
+        textarea_rect = render_open_composer(f, Rect::new(0, 0, 30, 4), true, &ta, &theme);
+    })?;
+    assert_eq!(textarea_rect, Rect::new(4, 1, 26, 2));
+    let buf = term.backend().buffer();
+    for y in 0..4 {
+        assert_eq!(buf[(0, y)].symbol(), "┃");
+        assert_eq!(buf[(0, y)].fg, theme.accent);
+        assert!(buf[(0, y)].modifier.contains(Modifier::BOLD));
+        assert_eq!(buf[(0, y)].bg, expected_bg);
+        assert_eq!(buf[(29, y)].bg, expected_bg);
+    }
+    assert_eq!(buf[(2, 1)].symbol(), "❯");
+    assert_eq!(buf[(4, 1)].symbol(), "h");
+    assert_eq!(buf[(4, 1)].bg, expected_bg);
+
+    // Unfocused uses ▎ bar
+    let mut unfocused_term = Terminal::new(TestBackend::new(30, 3))?;
+    unfocused_term.draw(|f| {
+        let _ = render_open_composer(f, Rect::new(0, 0, 30, 3), false, &ta, &theme);
+    })?;
+    let ubuf = unfocused_term.backend().buffer();
+    for y in 0..3 {
+        assert_eq!(ubuf[(0, y)].symbol(), "▎");
+        assert_eq!(ubuf[(0, y)].fg, theme.border_inactive);
+        assert_eq!(ubuf[(0, y)].bg, expected_bg);
+    }
+    Ok(())
+}
+
+#[test]
+fn render_open_composer_supports_transparent_and_no_color() -> Result<(), std::convert::Infallible>
+{
+    use ratatui::{
+        Terminal,
+        backend::TestBackend,
+        layout::Rect,
+        style::{Color, Modifier},
+    };
+
+    let mut transparent = Theme::from_preset(ThemePreset::Charm);
+    transparent.surface_input = None;
+    let ta = new_composer_textarea(ComposerStyle::new(&transparent, "Write", true));
+    let mut trans_term = Terminal::new(TestBackend::new(30, 3))?;
+    trans_term.draw(|f| {
+        let _ = render_open_composer(f, Rect::new(0, 0, 30, 3), true, &ta, &transparent);
+    })?;
+    assert_eq!(trans_term.backend().buffer()[(0, 0)].symbol(), "┃");
+    assert_eq!(trans_term.backend().buffer()[(0, 0)].bg, Color::Reset);
+
+    let mono = Theme::monochrome();
+    let mono_ta = new_composer_textarea(ComposerStyle::new(&mono, "Write", false));
+    let mut mono_term = Terminal::new(TestBackend::new(30, 3))?;
+    mono_term.draw(|f| {
+        let _ = render_open_composer(f, Rect::new(0, 0, 30, 3), false, &mono_ta, &mono);
+    })?;
+    let mbuf = mono_term.backend().buffer();
+    assert_eq!(mbuf[(0, 0)].symbol(), "▎");
+    assert!(mbuf[(0, 0)].modifier.contains(Modifier::DIM));
+    for cell in mbuf.content() {
+        assert_eq!(cell.fg, Color::Reset);
+        assert_eq!(cell.bg, Color::Reset);
+    }
     Ok(())
 }

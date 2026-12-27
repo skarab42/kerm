@@ -221,15 +221,16 @@ fn draw_frame_once(
     full_repaint: bool,
     hd_cache: &mut HdPreviewCache,
 ) -> Result<()> {
+    session.sync_background(state.theme.surface_base);
     session.draw_synchronized(
         full_repaint,
         |frame| {
             ui::draw(frame, state);
             let buf = frame.buffer_mut();
-            (
-                collect_frame_fixes(buf, state),
-                encode_osc8_overlays(buf, state),
-            )
+            let fixes = collect_frame_fixes(buf, state);
+            let osc8_bytes = encode_osc8_overlays(buf, state);
+            fixes.strip_tails(buf);
+            (fixes, osc8_bytes)
         },
         |(fixes, osc8_bytes), terminal, out| {
             fixes.flush(terminal.backend_mut(), out);

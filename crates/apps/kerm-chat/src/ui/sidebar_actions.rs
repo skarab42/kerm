@@ -32,7 +32,9 @@ pub(super) fn render(
 ) {
     let title = modal_title(&modal.target_label, area.width);
     let confirm = t!("sidebar_actions.confirm");
-    let height = u16::try_from(modal.actions.len().clamp(1, 12).saturating_add(6)).unwrap_or(12);
+    let chrome = 6_usize + usize::from(state.theme.has_elevated_surface());
+    let height =
+        u16::try_from(modal.actions.len().clamp(1, 12).saturating_add(chrome)).unwrap_or(12);
     let spec = SimplePickerModalSpec {
         width: MODAL_WIDTH,
         height,
@@ -64,7 +66,7 @@ fn action_row_line(
     theme: &Theme,
 ) -> Line<'static> {
     let marker = if selected { "▸ " } else { "  " };
-    let key_hint = menu_action_key_hint(action, keymap).map_or_default(|key| format!("[{key}]"));
+    let key_hint = menu_action_key_hint(action, keymap).unwrap_or_default();
 
     let marker_w = Span::raw(marker).width();
     let hint_w = Span::raw(&key_hint).width();

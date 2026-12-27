@@ -97,7 +97,7 @@ fn update_modal_renders_spinner_and_status_phases_at_80x24() -> Result<(), std::
         render_update(&checking, SpinnerFrame::Animated(3), &common)?;
     assert!(rendered.contains(spinner_glyph(SpinnerFrame::Animated(3))));
     assert!(rendered.contains("Checking for updates..."));
-    assert_eq!(cancel_slice.as_deref(), Some("[Esc] Close"));
+    assert_eq!(cancel_slice.as_deref(), Some("Esc Close"));
     assert_eq!(layout.max_scroll, 0);
 
     let (rendered_static, _, _) = render_update(&checking, SpinnerFrame::Static, &common)?;
@@ -177,11 +177,11 @@ fn update_modal_available_distinguishes_self_updatable_and_managed()
         render_update(&self_updatable, SpinnerFrame::Animated(0), &common)?;
     assert!(rendered.contains("v0.1.4 → v0.1.5"));
     assert!(rendered.contains("Highlights"));
-    assert!(rendered.contains("[↑/↓] Scroll"));
-    assert!(rendered.contains("[↵] Install"));
+    assert!(rendered.contains("↑/↓ Scroll"));
+    assert!(rendered.contains("↵ Install"));
     assert!(!rendered.contains("brew upgrade kerm"));
     assert!(layout.max_scroll > 0);
-    assert_eq!(cancel_slice.as_deref(), Some("[Esc] Close"));
+    assert_eq!(cancel_slice.as_deref(), Some("Esc Close"));
 
     let managed = UpdateModalState {
         phase: UpdateModalPhase::Available {
@@ -195,7 +195,7 @@ fn update_modal_available_distinguishes_self_updatable_and_managed()
     let (rendered, _, _) = render_update(&managed, SpinnerFrame::Animated(0), &common)?;
     assert!(rendered.contains("v0.1.4 → v0.1.5"));
     assert!(rendered.contains("brew upgrade kerm"));
-    assert!(!rendered.contains("[↵] Install"));
+    assert!(!rendered.contains("↵ Install"));
     Ok(())
 }
 
@@ -334,7 +334,7 @@ fn whats_new_modal_renders_scrolls_and_closes_with_custom_keymap()
     assert!(rendered.contains("Highlights"));
     assert!(rendered.contains("Feature 1"));
     assert!(layout.max_scroll > 0);
-    assert_eq!(cancel_slice.as_deref(), Some("[Ctrl+G] Close"));
+    assert_eq!(cancel_slice.as_deref(), Some("Ctrl+G Close"));
 
     let max_s = layout.max_scroll;
     let unmatched = DispatchOutcome::Unmatched;

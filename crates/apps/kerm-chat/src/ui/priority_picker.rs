@@ -3,7 +3,7 @@
 
 use kerm_chat_api::models::post::PostPriorityLevel;
 use kerm_chat_core::messages::ComposerPriority;
-use kerm_tui::{Theme, render_horizontal_divider, render_modal_frame, truncate_to_width};
+use kerm_tui::{Theme, render_modal_divider, render_modal_frame, truncate_to_width};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -59,7 +59,7 @@ pub(super) fn render(
 
     render_rows(frame, chunks[0], modal, &state.theme);
     render_hint(frame, chunks[2], modal, &state.theme);
-    render_horizontal_divider(frame, chunks[3], &state.theme, false);
+    render_modal_divider(frame, chunks[3], &state.theme);
 
     super::overlays::record_modal_list_regions(state, shell.outer, chunks[0]);
     render_footer_spec(frame, chunks[4], state, FOOTER);
@@ -221,12 +221,11 @@ pub(super) fn render_composer_priority_line(frame: &mut Frame<'_>, area: Rect, s
     let Some(pill) = build_priority_badge(priority.level, theme) else {
         return;
     };
-    let key_label = state
+    let hint = state
         .keymap
         .composer
         .primary_key(ChatComposerAction::MessagePriority)
         .unwrap_or_else(|| "Alt+m".to_owned());
-    let hint = format!("[{key_label}]");
 
     let mut flags = Vec::new();
     if priority.requested_ack {

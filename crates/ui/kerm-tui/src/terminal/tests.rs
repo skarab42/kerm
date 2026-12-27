@@ -21,9 +21,10 @@ use super::{
     TerminalEvent, TerminalOptions, TerminalProgress, TerminalSession, drain_wheel_burst,
     encode_osc9_progress, map_terminal_event,
     modes::{
-        DISABLE_UNICODE_CORE_SEQ, ENABLE_UNICODE_CORE_SEQ, apply_steady_cursor_if_requested,
-        disable_kitty_keyboard_if_enabled, disable_unicode_core_mode_if_enabled,
-        enable_kitty_keyboard_if_supported, enable_unicode_core_mode,
+        DISABLE_AUTOWRAP_SEQ, DISABLE_UNICODE_CORE_SEQ, ENABLE_AUTOWRAP_SEQ,
+        ENABLE_UNICODE_CORE_SEQ, apply_steady_cursor_if_requested,
+        disable_kitty_keyboard_if_enabled, disable_mode_with, disable_unicode_core_mode_if_enabled,
+        enable_kitty_keyboard_if_supported, enable_mode_with, enable_unicode_core_mode,
         reset_cursor_style_if_modified,
     },
     normalize_altgr_key,
@@ -602,4 +603,38 @@ fn progress_tracker_serializes_concurrent_drop_and_begin_emissions() {
         events.lock().map_or_default(|g| g.clone()).last().copied(),
         Some(TerminalProgress::Hidden)
     );
+}
+
+#[test]
+fn autowrap_mode_disables_and_restores_idempotently() {
+    let disabled = AtomicBool::new(false);
+    let mut seqs = Vec::new();
+    assert!(enable_mode_with(
+        &disabled,
+        "DECAWM autowrap disable",
+        DISABLE_AUTOWRAP_SEQ,
+        |s| {
+            seqs.push(s);
+            Ok(())
+        }
+    ));
+    assert!(disable_mode_with(
+        &disabled,
+        "DECAWM autowrap",
+        ENABLE_AUTOWRAP_SEQ,
+        |s| {
+            seqs.push(s);
+            Ok(())
+        }
+    ));
+    assert!(!disable_mode_with(
+        &disabled,
+        "DECAWM autowrap",
+        ENABLE_AUTOWRAP_SEQ,
+        |s| {
+            seqs.push(s);
+            Ok(())
+        }
+    ));
+    assert_eq!(seqs, vec!["\x1b[?7l", "\x1b[?7h"]);
 }

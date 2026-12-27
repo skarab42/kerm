@@ -320,7 +320,7 @@ fn confirm_modal_renders_all_variants_at_80x24() -> TestResult {
         let text = frame_text(&terminal);
         assert!(!text.contains("mark_all_read."));
         assert!(!text.contains("%{"));
-        assert!(text.contains("[Esc]"));
+        assert!(text.contains("Esc Cancel"));
     }
     Ok(())
 }

@@ -2,7 +2,7 @@
 
 use kerm_tui::{
     Theme, build_help_bar_line, list_window, modal_cancel_key, modal_confirm_key,
-    modal_focus_next_key, modal_footer_key_rect, render_horizontal_divider, render_modal_frame,
+    modal_focus_next_key, modal_footer_key_rect, render_modal_divider, render_modal_frame,
     sanitize_terminal_text, truncate_to_width,
 };
 use ratatui::{
@@ -66,7 +66,7 @@ pub(super) fn render_audio_picker(
             &state.theme,
         ),
     );
-    render_horizontal_divider(frame, sections[3], &state.theme, false);
+    render_modal_divider(frame, sections[3], &state.theme);
     let regions = render_audio_picker_footer(frame, modal.outer, sections[4], state);
     state.layout.set(LayoutRegions {
         audio_input_list,
@@ -146,7 +146,7 @@ pub(super) fn render_camera_picker(
         &items,
         (picker.selected, true, &state.theme),
     );
-    render_horizontal_divider(frame, sections[1], &state.theme, false);
+    render_modal_divider(frame, sections[1], &state.theme);
 
     let common = &state.keymap.common;
     let (app_lbl, can_lbl) = (t!("device_picker.apply"), t!("device_picker.cancel"));
@@ -394,10 +394,10 @@ mod tests {
         extra: Option<(&str, &str)>,
     ) {
         if let Some((key, label)) = extra {
-            assert!(text.contains(&format!("[{key}] {label}")), "{text}");
+            assert!(text.contains(&format!("{key} {label}")), "{text}");
         }
-        assert!(text.contains(&format!("[Ctrl+Y] {apply_lbl}")), "{text}");
-        assert_eq!(cancel_slice, format!("[Ctrl+Q] {cancel_lbl}"));
+        assert!(text.contains(&format!("Ctrl+Y {apply_lbl}")), "{text}");
+        assert_eq!(cancel_slice, format!("Ctrl+Q {cancel_lbl}"));
     }
 
     #[test]

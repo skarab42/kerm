@@ -23,10 +23,13 @@ fn render_frame(
 }
 
 fn buffer_to_string(buf: &Buffer) -> String {
-    let area = buf.area;
-    (0..area.height)
+    buffer_rect_to_string(buf, buf.area)
+}
+
+fn buffer_rect_to_string(buf: &Buffer, area: ratatui::layout::Rect) -> String {
+    (area.y..area.bottom())
         .map(|y| {
-            (0..area.width)
+            (area.x..area.right())
                 .map(|x| buf[(x, y)].symbol())
                 .collect::<String>()
         })
@@ -137,11 +140,12 @@ fn selection_focus_and_hscroll_reuse_cached_markdown_with_identical_output()
     let target_post_id = state.stream.buffer.posts[11].id;
     state.stream.selected_post_id = Some(target_post_id);
     let (focused_buf, _) = render_frame(&state, 80, 24)?;
-    assert!(buffer_to_string(&focused_buf).contains("  ┃ "));
+    let msg_rect = state.layout.get().messages;
+    assert!(buffer_rect_to_string(&focused_buf, msg_rect).contains("  ┃ "));
 
     state.focus = FocusPane::Composer;
     let (unfocused_buf, _) = render_frame(&state, 80, 24)?;
-    assert!(!buffer_to_string(&unfocused_buf).contains("  ┃ "));
+    assert!(!buffer_rect_to_string(&unfocused_buf, msg_rect).contains("  ┃ "));
 
     state.focus = FocusPane::Messages;
     let _ = render_frame(&state, 80, 24)?;

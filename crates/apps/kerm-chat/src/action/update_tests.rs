@@ -226,6 +226,27 @@ fn status_strip_renders_update_badge_cleanly_at_80x24() {
         full_text.contains("↑ v0.2.0"),
         "expected update badge in 80x24 footer, got:\n{full_text}"
     );
+
+    // Long username + custom status in connected mode still preserves the update badge.
+    state.connection_state = kerm_chat_rt::ConnectionState::Connected;
+    state.me = Some(
+        serde_json::from_str(
+            r#"{"id":"550e8400-e29b-41d4-a716-446655440010","user_id":10,"username":"alexandre_dupont_long"}"#,
+        )
+        .unwrap_or_else(|_| unreachable!()),
+    );
+    state.my_custom_status = Some(kerm_chat_api::models::user::CustomStatus {
+        emoji: "rocket".to_owned(),
+        text: "Deep focus session".to_owned(),
+    });
+    let _ = terminal.draw(|f| ui::draw(f, &state));
+    let bottom_row: String = (0..28)
+        .map(|x| terminal.backend().buffer()[(x, 23)].symbol())
+        .collect();
+    assert!(
+        bottom_row.contains("↑ v0.2.0"),
+        "expected update badge with long username/status in compact 28-col strip, got: {bottom_row:?}"
+    );
 }
 
 fn minimal_workspace_snapshot() -> Result<WorkspaceSnapshot, serde_json::Error> {

@@ -62,14 +62,15 @@ fn parse_color_accepts_hex_named_indexed_and_reset() -> Result<(), Box<dyn std::
     Ok(())
 }
 
-#[test]
-fn create_theme_file_preserves_is_light_surface_tokens_and_all_variants() -> Result<(), io::Error> {
-    let tmp = tempfile::tempdir()?;
-    let dir = tmp.path();
-    let custom = ThemePalette {
+fn sample_mixed_palette() -> ThemePalette {
+    ThemePalette {
         is_light: true,
         surface_bg: ThemeColor::Rgb(Rgb::new(0xfa, 0xf8, 0xf5)),
         surface_fg: ThemeColor::Rgb(Rgb::new(0x1e, 0x1e, 0x2e)),
+        surface_base: Some(ThemeColor::Rgb(Rgb::new(0xfa, 0xf8, 0xf5))),
+        surface_panel: Some(ThemeColor::Named(NamedColor::Gray)),
+        surface_input: Some(ThemeColor::Indexed(254)),
+        surface_elevated: None,
         accent: ThemeColor::Named(NamedColor::Cyan),
         accent_secondary: ThemeColor::Named(NamedColor::LightMagenta),
         badge_fg: ThemeColor::Named(NamedColor::Black),
@@ -95,12 +96,23 @@ fn create_theme_file_preserves_is_light_surface_tokens_and_all_variants() -> Res
             ThemeColor::Named(NamedColor::DarkGray),
             ThemeColor::Named(NamedColor::LightMagenta),
         ],
-    };
+    }
+}
+
+#[test]
+fn create_theme_file_preserves_is_light_surface_tokens_and_all_variants() -> Result<(), io::Error> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    let custom = sample_mixed_palette();
     let path = create_theme_file(dir, "mixed", custom)?;
     let raw = fs::read_to_string(&path)?;
     assert!(raw.contains("is_light = true"));
     assert!(raw.contains("surface_bg = \"#faf8f5\""));
     assert!(raw.contains("surface_fg = \"#1e1e2e\""));
+    assert!(raw.contains("surface_base = \"#faf8f5\""));
+    assert!(raw.contains("surface_panel = \"gray\""));
+    assert!(raw.contains("surface_input = \"254\""));
+    assert!(raw.contains("surface_elevated = \"reset\""));
 
     let reg = PaletteRegistry::load_from_dir(dir);
     let Some(entry) = reg.find("mixed") else {
@@ -199,6 +211,20 @@ fn all_palette_colors(palette: &ThemePalette) -> Vec<(&'static str, ThemeColor)>
         ("status_offline", palette.status_offline),
         ("error", palette.error),
     ];
+    for (name, surface) in [
+        ("surface_base", palette.surface_base),
+        ("surface_panel", palette.surface_panel),
+        ("surface_input", palette.surface_input),
+        ("surface_elevated", palette.surface_elevated),
+    ] {
+        assert!(
+            surface.is_some(),
+            "built-in preset token `{name}` must be populated"
+        );
+        if let Some(color) = surface {
+            colors.push((name, color));
+        }
+    }
     for color in palette.nick_palette {
         colors.push(("nick_palette", color));
     }
@@ -298,6 +324,100 @@ fn custom_toml_theme_is_accepted_even_when_low_contrast() -> Result<(), io::Erro
     };
     assert!(entry.is_custom);
     assert_eq!(entry.palette.surface_fg, ThemeColor::rgb(0x30, 0x30, 0x30));
+
+    Ok(())
+}
+
+#[test]
+fn builtin_presets_have_distinct_tonal_surface_steps() {
+    for &preset in ThemePreset::ALL {
+        let p = ThemePalette::from_preset(preset);
+        let surfaces = [
+            p.surface_base,
+            p.surface_panel,
+            p.surface_input,
+            p.surface_elevated,
+        ];
+        for (idx, surface) in surfaces.iter().enumerate() {
+            assert!(
+                surface.is_some(),
+                "preset {} surface #{idx} must be Some",
+                preset.as_str()
+            );
+            if let Some(color) = surface {
+                assert_ne!(
+                    *color,
+                    p.selection_bg,
+                    "preset {} surface #{idx} must stay distinct from selection_bg",
+                    preset.as_str()
+                );
+            }
+            for other in &surfaces[idx + 1..] {
+                assert_ne!(
+                    *surface,
+                    *other,
+                    "preset {} surface steps must be distinct",
+                    preset.as_str()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn surface_elevation_tokens_parse_hex_reset_inherit_and_reject_invalid() -> Result<(), io::Error> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+
+    fs::write(
+        dir.join("transparent.toml"),
+        "surface_base = \"reset\"\n\
+         surface_panel = \"#202230\"\n\
+         surface_input = \"reset\"\n",
+    )?;
+    fs::write(
+        dir.join("badsurface.toml"),
+        "surface_elevated = \"not-a-color\"\n",
+    )?;
+
+    let reg = PaletteRegistry::load_from_dir(dir);
+    assert!(reg.find("badsurface").is_none());
+
+    let Some(entry) = reg.find("transparent") else {
+        return Err(io::Error::other("transparent palette should load cleanly"));
+    };
+    assert_eq!(entry.palette.surface_base, None);
+    assert_eq!(
+        entry.palette.surface_panel,
+        Some(ThemeColor::rgb(0x20, 0x22, 0x30))
+    );
+    assert_eq!(entry.palette.surface_input, None);
+    // Omitted surface_elevated inherits from base CHARM preset.
+    assert_eq!(
+        entry.palette.surface_elevated,
+        ThemePalette::CHARM.surface_elevated
+    );
+
+    // Round-trip a palette with all None surface tokens through create_theme_file.
+    let all_transparent = ThemePalette {
+        surface_base: None,
+        surface_panel: None,
+        surface_input: None,
+        surface_elevated: None,
+        ..ThemePalette::CHARM
+    };
+    let path = create_theme_file(dir, "clear", all_transparent)?;
+    let raw = fs::read_to_string(&path)?;
+    assert!(raw.contains("surface_base = \"reset\""));
+    assert!(raw.contains("surface_panel = \"reset\""));
+    assert!(raw.contains("surface_input = \"reset\""));
+    assert!(raw.contains("surface_elevated = \"reset\""));
+
+    let reloaded = PaletteRegistry::load_from_dir(dir);
+    let Some(clear) = reloaded.find("clear") else {
+        return Err(io::Error::other("clear palette should reload cleanly"));
+    };
+    assert_eq!(clear.palette, all_transparent);
 
     Ok(())
 }

@@ -27,11 +27,11 @@ pub(super) fn build_thread_row<'a>(
         .as_deref()
         .is_some_and(|t| t.session.root_post_id == summary.id);
     let bar = if is_selected && focused {
-        Span::styled("┃ ", Style::default().fg(state.theme.accent))
+        Span::styled("  ┃ ", Style::default().fg(state.theme.accent))
     } else if is_open || is_selected {
-        Span::styled("▎ ", Style::default().fg(state.theme.accent_secondary))
+        Span::styled("  ▎ ", Style::default().fg(state.theme.accent_secondary))
     } else {
-        Span::raw("  ")
+        Span::raw("    ")
     };
 
     let line1 = build_row_header_line(summary, bar.clone(), width, state);
@@ -55,9 +55,9 @@ fn build_row_header_line(
         Style::default().fg(theme.text_muted),
     );
 
-    let prefix_w = 2 + unread_prefix.as_ref().map_or(0, Span::width);
+    let prefix_w = 4 + unread_prefix.as_ref().map_or(0, Span::width);
     let ts_w = ts_span.width();
-    let avail = width.saturating_sub(prefix_w + ts_w + 2);
+    let avail = width.saturating_sub(prefix_w + ts_w + 3);
     let author_str = truncate_to_width(&author, avail.min(24));
     let author_w = Span::raw(&author_str).width();
     let ch_avail = avail.saturating_sub(author_w + 1);
@@ -87,7 +87,7 @@ fn build_row_header_line(
         ));
     }
     let pad = width
-        .saturating_sub(prefix_w + author_w + ch_w + ts_w + 1)
+        .saturating_sub(prefix_w + author_w + ch_w + ts_w + 2)
         .max(1);
     spans.push(Span::raw(" ".repeat(pad)));
     spans.push(ts_span);
@@ -139,7 +139,7 @@ fn build_row_preview_line(
     let replies_span = Span::styled(replies_text, Style::default().fg(theme.text_muted));
     let right_w = replies_span.width() + unread_suffix.as_ref().map_or(0, Span::width);
 
-    let max_preview_w = width.saturating_sub(2 + right_w + 2);
+    let max_preview_w = width.saturating_sub(4 + right_w + 3);
     let preview = thread_preview_text(summary, max_preview_w);
     let preview_w = Span::raw(&preview).width();
     let preview_style = if is_unread {
@@ -147,7 +147,7 @@ fn build_row_preview_line(
     } else {
         Style::default().fg(theme.text_muted)
     };
-    let pad = width.saturating_sub(2 + preview_w + right_w + 1).max(1);
+    let pad = width.saturating_sub(4 + preview_w + right_w + 2).max(1);
 
     let mut spans = vec![
         bar,

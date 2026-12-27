@@ -314,7 +314,7 @@ fn push_confirm_button(
     (key_style, label_style): (Style, Style),
 ) -> (Rect, u16) {
     let width = if let Some(key) = key {
-        let keycap = format!("[{key}]");
+        let keycap = key.to_owned();
         let text = format!(" {label}");
         let w = Span::raw(&keycap).width() + Span::raw(&text).width();
         spans.push(Span::styled(keycap, key_style));

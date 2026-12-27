@@ -50,8 +50,9 @@ pub use components::{
         render_open_composer, replace_composer_text, set_composer_cursor, step_composer_history,
     },
     dividers::{
-        STATIC_SPINNER_GLYPH, SpinnerFrame, render_centered_spinner, render_horizontal_divider,
-        render_horizontal_divider_with_right_label, render_vertical_divider, spinner_glyph,
+        STATIC_SPINNER_GLYPH, SpinnerFrame, render_centered_spinner, render_composer_rule,
+        render_header_rule, render_horizontal_divider, render_horizontal_divider_with_right_label,
+        render_input_divider, render_modal_divider, render_vertical_divider, spinner_glyph,
     },
     help_bar::{
         build_help_bar_line, build_responsive_help_bar, modal_cancel_key, modal_confirm_key,
@@ -84,8 +85,9 @@ pub use components::{
         render_notify_settings_modal_with,
     },
     shell::{
-        MIN_TERMINAL_HEIGHT, MIN_TERMINAL_WIDTH, ShellLayout, render_app_shell,
-        render_brand_header, render_too_small,
+        MIN_TERMINAL_HEIGHT, MIN_TERMINAL_WIDTH, ShellLayout, header_height, prepare_pane_header,
+        render_app_shell, render_brand_header, render_brand_header_with_subtitle_style,
+        render_too_small,
     },
     theme_picker::{
         ThemePickerLabels, ThemePickerLayout, ThemePickerOutcome, ThemePickerState,
@@ -150,13 +152,15 @@ pub use notify::{
 };
 pub use os::{open_file_in_os, open_target_in_os};
 pub use terminal::{
-    BorderCell, FrameFixes, MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, ProgressGuard,
+    BorderCell, FrameFixes, LineTail, MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, ProgressGuard,
     ProgressTracker, RectRowClear, SplitRowReanchor, TerminalCapabilities, TerminalEvent,
     TerminalOptions, TerminalProgress, TerminalSession, UI_TICK_INTERVAL,
     collect_rect_interior_clears, collect_rect_line_tails, collect_split_reanchors,
-    drain_wheel_burst, encode_osc9_progress, flush_interior_clears, flush_line_tails,
-    flush_split_reanchors, map_terminal_event, normalize_altgr_key, poll_ready_terminal_event,
-    reset_terminal_progress_if_active, set_terminal_progress, wheel_scroll_direction,
+    drain_wheel_burst, encode_osc9_progress, encode_osc11_background, flush_interior_clears,
+    flush_line_tails, flush_split_reanchors, map_terminal_event, normalize_altgr_key,
+    poll_ready_terminal_event, reset_terminal_background_if_modified,
+    reset_terminal_progress_if_active, set_terminal_progress, sync_terminal_background,
+    wheel_scroll_direction,
 };
 pub use text::{
     current_unix_ms, format_date, format_hhmm, init_local_offset, local_today,
@@ -177,8 +181,9 @@ pub use text_wrap::{
 pub use theme::{
     NamedColor, PaletteEntry, PaletteRegistry, Rgb, Theme, ThemeColor, ThemeCommandArg,
     ThemeEditTargetError, ThemeEntry, ThemeFileOutcome, ThemePalette, ThemePreset, ThemeRegistry,
-    create_and_open_theme_file, create_theme_file, normalize_custom_theme_name,
-    open_existing_theme_file, parse_theme_command_arg, resolve_existing_theme_file,
-    resolve_theme_edit_target, theme_file_outcome_banner_parts,
+    clear_surface_rect, create_and_open_theme_file, create_theme_file, fill_surface,
+    input_accent_bar, normalize_custom_theme_name, open_existing_theme_file,
+    parse_theme_command_arg, resolve_existing_theme_file, resolve_theme_edit_target,
+    theme_file_outcome_banner_parts,
 };
 pub use update::{format_cli_update_line, run_cli_update_printed};

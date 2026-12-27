@@ -148,7 +148,7 @@ fn assert_files_tab_frame(
         "#Ops Alerts",
         "Alice Ops",
         "Loading more results...",
-        "[Esc] Close",
+        "Esc Close",
     ] {
         assert!(
             out.contains(needle),
@@ -209,8 +209,8 @@ fn files_tab_french_chips_window_safely_and_keep_esc_visible_on_80x24()
         "expected active Vidéo chip visible on 80x24:\n{out}"
     );
     assert!(
-        out.contains("[Esc] Fermer"),
-        "expected [Esc] Fermer visible on 80x24:\n{out}"
+        out.contains("Esc Fermer"),
+        "expected Esc Fermer visible on 80x24:\n{out}"
     );
     assert!(
         out.contains("Aucun fichier ne correspond au filtre"),
@@ -269,11 +269,11 @@ fn operator_completion_strip_renders_on_messages_and_files_tabs_and_hides_when_d
                 "input row must remain intact on {tab:?} {w}x{h}:\n{out}"
             );
             assert!(
-                out.contains("[Tab] @alice"),
+                out.contains("  Tab @alice"),
                 "expected operator completion strip on {tab:?} {w}x{h}:\n{out}"
             );
             assert!(
-                out.contains("[Tab] Complete"),
+                out.contains("Tab Complete"),
                 "expected updated footer Tab hint on {tab:?} {w}x{h}:\n{out}"
             );
             if tab == SearchTab::Files {
@@ -289,17 +289,17 @@ fn operator_completion_strip_renders_on_messages_and_files_tabs_and_hides_when_d
         }
         let (_buf, out) = render_frame(&state, 80, 24)?;
         assert!(
-            !out.contains("[Tab] @alice"),
+            !out.contains("  Tab @alice"),
             "dismissed completion strip must not render on {tab:?}:\n{out}"
         );
         assert!(
-            !out.contains("[Tab] Complete"),
-            "footer must clear [Tab] Complete after dismissal on {tab:?}:\n{out}"
+            !out.contains("Tab Complete"),
+            "footer must clear Tab Complete after dismissal on {tab:?}:\n{out}"
         );
         if tab == SearchTab::Search {
             assert!(
-                out.contains("[Tab] Switch"),
-                "footer must revert to [Tab] Switch after dismissal on {tab:?}:\n{out}"
+                out.contains("Tab Switch"),
+                "footer must revert to Tab Switch after dismissal on {tab:?}:\n{out}"
             );
         }
     }
@@ -327,12 +327,12 @@ fn mentions_tab_renders_all_four_tabs_highlighted_terms_and_loading_more_en_and_
         (
             "en",
             ["Messages", "Files", "Mentions", "Saved"],
-            "[Esc] Close",
+            "Esc Close",
         ),
         (
             "fr",
             ["Messages", "Fichiers", "Mentions", "Sauvés"],
-            "[Esc] Fermer",
+            "Esc Fermer",
         ),
     ] {
         let _guard = crate::i18n::TestLocaleGuard::set(locale);

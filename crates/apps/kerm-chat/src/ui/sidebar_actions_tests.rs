@@ -67,15 +67,15 @@ fn sidebar_actions_modal_renders_channel_actions_at_80x24_and_120x36()
         for needle in [
             "Actions: general",
             "Move to…",
-            "[M]",
+            " M",
             "Add to Favorites",
-            "[f]",
+            " f",
             "Unmute",
-            "[m]",
+            " m",
             "Notification preferences…",
-            "[n]",
+            " n",
             "Create new category…",
-            "[c]",
+            " c",
             "Run",
             "Cancel",
         ] {
@@ -84,6 +84,7 @@ fn sidebar_actions_modal_renders_channel_actions_at_80x24_and_120x36()
                 "missing {needle:?} at {w}x{h}:\n{text}"
             );
         }
+        assert!(!text.contains("[M]"), "unexpected brackets in:\n{text}");
         let regions = state.layout.get();
         assert!(regions.overlay_modal.width > 0);
         assert!(regions.overlay_list.height > 0);
@@ -105,11 +106,11 @@ fn sidebar_actions_modal_renders_custom_category_in_fr_at_80x24()
     for needle in [
         "Actions : Ops",
         "Renommer la catégorie…",
-        "[r]",
+        " r",
         "Déplacer / Réordonner",
-        "[Shift+↑/↓]",
+        "Shift+↑/↓",
         "Masquer la section Non lus",
-        "[u]",
+        " u",
         "Exécuter",
         "Annuler",
     ] {
@@ -129,7 +130,10 @@ fn sidebar_actions_modal_reflects_preset_and_unbound_keybindings()
     let vim_state =
         state_with_actions_modal("Ops", sample_custom_category_actions(), KeymapPreset::Vim);
     let vim_text = render_app_to_string(&vim_state, 80, 24)?;
-    assert!(vim_text.contains("[K/J]"), "{vim_text}");
+    assert!(
+        vim_text.contains("K/J") && !vim_text.contains("[K/J]"),
+        "{vim_text}"
+    );
 
     let vscode_state = state_with_actions_modal(
         "Ops",
@@ -138,7 +142,9 @@ fn sidebar_actions_modal_reflects_preset_and_unbound_keybindings()
     );
     let vscode_text = render_app_to_string(&vscode_state, 80, 24)?;
     assert!(
-        vscode_text.contains("[F2]") && vscode_text.contains("[Delete]"),
+        vscode_text.contains("F2")
+            && vscode_text.contains("Delete")
+            && !vscode_text.contains("[F2]"),
         "{vscode_text}"
     );
 
@@ -153,10 +159,22 @@ fn sidebar_actions_modal_reflects_preset_and_unbound_keybindings()
     let file = KeymapFile::parse_toml("base = \"default\"\n[chat.sidebar]\nmove_channel = []\n");
     custom_state.keymap = ChatKeymap::load(KeymapPreset::Default, &file);
     let custom_text = render_app_to_string(&custom_state, 80, 24)?;
-    assert!(custom_text.contains("Move to…"));
-    assert!(!custom_text.contains("[M]"));
-    assert!(custom_text.contains("[c]"));
+    assert!(
+        find_trimmed_row(&custom_text, "Move to…").is_some_and(|row| !row.ends_with(" M")),
+        "unbound Move to… row should not show ' M' hint:\n{custom_text}"
+    );
+    assert!(
+        find_trimmed_row(&custom_text, "Create new category…")
+            .is_some_and(|row| row.ends_with(" c")),
+        "bound Create new category… row should end with ' c' hint:\n{custom_text}"
+    );
     Ok(())
+}
+
+fn find_trimmed_row<'a>(text: &'a str, needle: &str) -> Option<&'a str> {
+    text.lines()
+        .find(|line| line.contains(needle))
+        .map(|line| line.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '│' | '┃')))
 }
 
 #[test]
@@ -172,7 +190,17 @@ fn sidebar_actions_modal_sanitizes_and_truncates_long_emoji_target_names()
     assert!(!text.contains('\x1b'));
     assert!(text.contains("Actions: 🚀") && text.contains('🔥'));
     assert!(text.contains('…'));
-    assert!(text.contains('╭') && text.contains('╮') && text.contains('╰') && text.contains('╯'));
+    assert!(text.contains('┃'));
+
+    let mut mono_state = state;
+    mono_state.theme = kerm_tui::Theme::monochrome();
+    let mono_text = render_app_to_string(&mono_state, 80, 24)?;
+    assert!(
+        mono_text.contains('╭')
+            && mono_text.contains('╮')
+            && mono_text.contains('╰')
+            && mono_text.contains('╯')
+    );
     Ok(())
 }
 
@@ -196,9 +224,11 @@ fn help_modal_includes_sidebar_open_actions_and_fits_80x24_in_en_and_fr()
                 "missing 'a/m/n' or '·Ord' ({preset:?}, {locale}):\n{rendered}"
             );
             if check_bottom {
+                state.help_scroll = state.layout.get().overlay_max_scroll;
+                let bottom = render_app_to_string(&state, 80, 24)?;
                 assert!(
-                    rendered.contains("/quit | /q"),
-                    "overflow at 80x24 ({preset:?}, {locale}):\n{rendered}"
+                    bottom.contains("/quit | /q"),
+                    "missing /quit | /q at 80x24 ({preset:?}, {locale}):\n{bottom}"
                 );
             }
         }

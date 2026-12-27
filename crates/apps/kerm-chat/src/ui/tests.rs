@@ -89,9 +89,8 @@ fn error_toast_wraps_and_help_bar_is_pane_aware_on_80x24() -> Result<(), Box<dyn
 
     let out = render_to_string(&state, 80, 24)?;
     assert!(out.contains("kchat.infomaniak.com"));
-    assert!(out.contains("[Esc]"));
+    assert!(out.contains("Esc Dismiss"));
     assert!(out.contains("Ctrl+K"));
-    assert!(out.contains("Ctrl+C"));
     assert!(out.contains("↑/↓"));
     assert!(out.contains("/?"));
     assert!(!out.contains("Shift+↵"));
@@ -155,8 +154,14 @@ fn messages_focus_highlights_header_rule() -> Result<(), Box<dyn std::error::Err
     state.stream.posts_revision = 2;
 
     state.focus = FocusPane::Messages;
-    let out = render_to_string(&state, 80, 24)?;
-    assert!(out.contains('━'));
+    // Surface-enabled themes omit horizontal header rules (relying on surface_input + accent title).
+    let surface_out = render_to_string(&state, 80, 24)?;
+    assert!(!surface_out.contains('━'));
+
+    // Transparent / NO_COLOR fallback keeps the focused `━` header rule.
+    state.theme = kerm_tui::Theme::monochrome();
+    let mono_out = render_to_string(&state, 80, 24)?;
+    assert!(mono_out.contains('━'));
     Ok(())
 }
 
@@ -230,12 +235,20 @@ fn help_modal_fits_all_commands_on_80x24_in_en_and_fr() -> Result<(), Box<dyn st
             "missing /help in locale {locale}"
         );
         assert!(
-            out.contains("/quit | /q"),
-            "missing /quit in locale {locale}"
-        );
-        assert!(
-            out.contains("[Esc]"),
+            out.contains("Esc Close") || out.contains("Esc Fermer"),
             "missing close footer in locale {locale}"
+        );
+        state.help_scroll = state.layout.get().overlay_max_scroll;
+        let scrolled = render_to_string(&state, 80, 24)?;
+        assert!(
+            scrolled.contains("/quit | /q"),
+            "missing /quit after scroll in locale {locale}"
+        );
+        state.help_scroll = 0;
+        let wide = render_to_string(&state, 120, 36)?;
+        assert!(
+            wide.contains("/quit | /q") && state.layout.get().overlay_max_scroll == 0,
+            "missing /quit without scroll at 120x36 in locale {locale}"
         );
     }
     Ok(())
@@ -419,7 +432,7 @@ fn scroll_badge_truncated_topic_and_help_cue_render_cleanly_on_80x24()
     state.stream.scroll_from_bottom.set(12);
 
     let out = render_to_string(&state, 80, 24)?;
-    assert!(out.contains("↑ 12l · [End]"));
+    assert!(out.contains("↑ 12l · End"));
     assert!(out.contains('…'));
     assert!(out.contains("/?"));
     Ok(())
@@ -449,9 +462,15 @@ fn status_strip_prioritizes_connection_and_presence_on_long_names()
     };
     state.rebuild_sidebar();
 
+    // Compact surface status strip prioritizes the connection alert (`#3`).
     let out = render_to_string(&state, 80, 24)?;
     assert!(out.contains("#3"));
-    assert!(out.contains("alice"));
+
+    // Full-width transparent / NO_COLOR status strip keeps both connection alert and own presence.
+    state.theme = kerm_tui::Theme::monochrome();
+    let mono_out = render_to_string(&state, 80, 24)?;
+    assert!(mono_out.contains("#3"));
+    assert!(mono_out.contains("alice"));
     Ok(())
 }
 
@@ -620,7 +639,7 @@ fn editing_banner_and_delete_confirm_modal_render_cleanly_on_80x24()
     });
     let del_out = render_to_string(&state, 80, 24)?;
     assert!(del_out.contains("Hello world message to delete"));
-    assert!(del_out.contains("[Esc]"));
+    assert!(del_out.contains("Esc "));
     Ok(())
 }
 
@@ -769,6 +788,7 @@ fn custom_status_renders_in_status_strip_and_status_picker()
         .transpose()?
         .flatten();
 
+    state.connection_state = kerm_chat_rt::ConnectionState::Connected;
     let strip_out = render_to_string(&state, 120, 24)?;
     assert!(strip_out.contains('🚀'));
     assert!(strip_out.contains("Deep work"));
@@ -776,7 +796,7 @@ fn custom_status_renders_in_status_strip_and_status_picker()
     state.overlay = Overlay::StatusPicker(crate::state::StatusPickerState::open(None));
     let picker_out = render_to_string(&state, 80, 24)?;
     assert!(picker_out.contains("Deep work"));
-    assert!(picker_out.contains("[x]"));
+    assert!(picker_out.contains("x Clear custom"));
     Ok(())
 }
 
@@ -795,7 +815,7 @@ fn pending_attachment_chip_renders_in_transient_slot_without_shifting_layout()
 
     let out = render_to_string(&state, 80, 24)?;
     assert!(out.contains("capture.png"));
-    assert!(out.contains("[Esc]"));
+    assert!(out.contains("Esc Remove"));
     Ok(())
 }
 
@@ -1414,7 +1434,7 @@ fn media_preview_footer_fits_wide_text_gallery_without_clipping_esc()
                 "footer clipped copy/close in {locale} {w}x{h}:\n{rendered}"
             );
             let regions = state.layout.get();
-            assert!(regions.modal_cancel_btn.width >= 10);
+            assert!(regions.modal_cancel_btn.width >= 9);
             assert!(regions.modal_cancel_btn.right() <= regions.overlay_modal.right());
         }
     }
@@ -1668,7 +1688,9 @@ fn thread_composer_unhighlights_prompt_when_modal_overlay_is_open()
     state.overlay = Overlay::None;
     assert!(state.is_thread_composer_focused());
     terminal.draw(|frame| draw(frame, &state))?;
-    let mono_focused = terminal.backend().buffer()[prompt_pos].clone();
+    let mono_rect = state.layout.get().thread_composer;
+    let mono_prompt_pos = (mono_rect.x + 2, mono_rect.y + 1);
+    let mono_focused = terminal.backend().buffer()[mono_prompt_pos].clone();
     assert_eq!(mono_focused.symbol(), "❯");
     assert_eq!(mono_focused.fg, Color::Reset);
     assert!(mono_focused.modifier.contains(Modifier::BOLD));
@@ -1677,7 +1699,7 @@ fn thread_composer_unhighlights_prompt_when_modal_overlay_is_open()
     state.overlay = Overlay::Help;
     assert!(!state.is_thread_composer_focused());
     terminal.draw(|frame| draw(frame, &state))?;
-    let mono_dimmed = &terminal.backend().buffer()[prompt_pos];
+    let mono_dimmed = &terminal.backend().buffer()[mono_prompt_pos];
     assert_eq!(mono_dimmed.symbol(), "❯");
     assert_eq!(mono_dimmed.fg, Color::Reset);
     assert!(mono_dimmed.modifier.contains(Modifier::DIM));
@@ -2068,7 +2090,7 @@ fn pending_scroll_to_selected_reveals_jumped_post_on_first_render()
         "target post should be scrolled into view on first render:\n{out}"
     );
     assert!(
-        out.contains("· [End]"),
+        out.contains("· End"),
         "missing scroll badge on first frame:\n{out}"
     );
     assert!(!state.stream.pending_scroll_to_selected.get());
@@ -2132,7 +2154,7 @@ fn append_newer_posts_anchors_viewport_without_teleporting_to_bottom()
     assert!(after.contains("ANCHOR_BOTTOM_POST"), "anchor:\n{after}");
     assert!(!after.contains("NEW_TAIL_POST_35"), "teleported:\n{after}");
     assert!(
-        after.contains("· [End]"),
+        after.contains("· End"),
         "missing scroll badge on first frame:\n{after}"
     );
     assert!(state.stream.scroll_from_bottom.get() > 0);
@@ -2156,7 +2178,7 @@ fn detached_header_shows_end_badge_and_bottom_loading_newer_divider()
 
     let out = render_to_string(&state, 100, 24)?;
     assert!(
-        out.contains("↓ History · [End]"),
+        out.contains("↓ History · End"),
         "missing detached badge:\n{out}"
     );
     assert!(
@@ -2591,8 +2613,8 @@ fn search_modal_empty_search_tab_shows_search_footer_on_80x24()
     )));
     let out = render_to_string(&state, 80, 24)?;
     assert!(
-        out.contains("[↵] Search") && !out.contains("[↵] Jump"),
-        "empty Search tab should show [↵] Search:\n{out}"
+        out.contains("↵ Search") && !out.contains("↵ Jump"),
+        "empty Search tab should show ↵ Search:\n{out}"
     );
     Ok(())
 }
@@ -2670,12 +2692,12 @@ fn search_modal_french_saved_tab_fits_footer_and_empty_state_on_80x24()
 
     let out = render_to_string(&state, 80, 24)?;
     assert!(
-        out.contains("[Esc] Fermer"),
-        "French Saved footer clipped [Esc] Fermer on 80x24:\n{out}"
+        out.contains("Esc Fermer"),
+        "French Saved footer clipped Esc Fermer on 80x24:\n{out}"
     );
     assert!(
-        out.contains("[Ctrl+D] Retirer"),
-        "French Saved footer missing [Ctrl+D] Retirer on 80x24:\n{out}"
+        out.contains("Ctrl+D Retirer"),
+        "French Saved footer missing Ctrl+D Retirer on 80x24:\n{out}"
     );
     assert!(
         out.contains("Aucun message sauvé") && out.contains("enregistrer."),
@@ -3368,7 +3390,7 @@ fn osc8_banner_toast_prunes_occluded_hyperlinks_without_affecting_thread_pane()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut state = setup_osc8_state("Older filler", true)?;
     let ch_id = state.active_channel_id.ok_or("missing active channel")?;
-    let mut posts: Vec<Post> = (1_u128..=12)
+    let mut posts: Vec<Post> = (1_u128..=16)
         .map(|i| {
             let ts = 1_765_026_000_000 + u64::try_from(i).unwrap_or(0) * 60_000;
             make_post(i, ch_id, &format!("Filler message {i}"), ts)
@@ -3441,7 +3463,7 @@ fn server_slash_commands_completion_and_ephemeral_toast_render_on_80x24()
     state.set_info("Channel header updated.".to_owned());
     let toast_out = render_to_string(&state, 80, 24)?;
     assert!(toast_out.contains("Channel header updated."));
-    assert!(toast_out.contains("[Esc]"));
+    assert!(toast_out.contains("Esc Dismiss"));
     Ok(())
 }
 
@@ -3747,8 +3769,8 @@ fn error_banner_renders_above_open_modal_overlays_at_80x24()
         .lines()
         .find(|line| line.contains("! Clipboard backend unavailable."))
         .ok_or_else(|| format!("missing error toast above MediaPreview:\n{preview_out}"))?;
-    assert!(preview_toast.contains('┃') && !preview_toast.contains("[Esc]"));
-    assert!(!preview_out.contains("[Esc] Dismiss"));
+    assert!(preview_toast.contains('┃') && !preview_toast.contains("Esc Dismiss"));
+    assert!(!preview_out.contains("Esc Dismiss"));
 
     state.overlay = Overlay::Help;
     let help_out = render_to_string(&state, 80, 24)?;
@@ -3756,8 +3778,8 @@ fn error_banner_renders_above_open_modal_overlays_at_80x24()
         .lines()
         .find(|line| line.contains("! Clipboard backend unavailable."))
         .ok_or_else(|| format!("missing error toast above Help modal:\n{help_out}"))?;
-    assert!(help_toast.contains('┃') && !help_toast.contains("[Esc]"));
-    assert!(!help_out.contains("[Esc] Dismiss"));
+    assert!(help_toast.contains('┃') && !help_toast.contains("Esc Dismiss"));
+    assert!(!help_out.contains("Esc Dismiss"));
 
     state.overlay = Overlay::None;
     let main_out = render_to_string(&state, 80, 24)?;
@@ -3765,7 +3787,7 @@ fn error_banner_renders_above_open_modal_overlays_at_80x24()
         .lines()
         .find(|line| line.contains("! Clipboard backend unavailable."))
         .ok_or_else(|| format!("missing error toast after modal close:\n{main_out}"))?;
-    assert!(main_toast.contains("[Esc] Dismiss"));
+    assert!(main_toast.contains("Esc Dismiss"));
     Ok(())
 }
 
@@ -4062,59 +4084,23 @@ fn sidebar_contextual_help_bar_renders_virtual_and_utility_hints_at_120x36()
 }
 
 const SIDEBAR_HELP_80X24_EN: [&[&str]; 5] = [
-    &[
-        "↑/↓ Navigate",
-        "↵ Open",
-        "M Move",
-        "m Mute",
-        "a Actions",
-        "/? Help",
-    ],
+    &["↑/↓ Navigate", "↵ Open", "m Mute", "a Actions", "/? Help"],
     &[
         "↑/↓ Navigate",
         "↵ Toggle",
-        "r Rename",
         "m Unmute",
         "a Actions",
         "/? Help",
     ],
-    &[
-        "↑/↓ Navigate",
-        "↵ Toggle",
-        "s Sort",
-        "R Read",
-        "a Actions",
-        "/? Help",
-    ],
+    &["↑/↓ Navigate", "↵ Toggle", "R Read", "a Actions", "/? Help"],
     &["↑/↓ Navigate", "↵ Toggle", "R Read", "a Actions", "/? Help"],
     &["↑/↓ Navigate", "↵ Expand", "/? Help"],
 ];
 
 const SIDEBAR_HELP_80X24_FR: [&[&str]; 5] = [
-    &[
-        "↑/↓ Naviguer",
-        "↵ Ouvrir",
-        "M Déplacer",
-        "m Muet",
-        "a Actions",
-        "/? Aide",
-    ],
-    &[
-        "↑/↓ Naviguer",
-        "↵ Basculer",
-        "r Renommer",
-        "m Réactiver",
-        "a Actions",
-        "/? Aide",
-    ],
-    &[
-        "↑/↓ Naviguer",
-        "↵ Basculer",
-        "s Trier",
-        "R Lu",
-        "a Actions",
-        "/? Aide",
-    ],
+    &["↑/↓ Naviguer", "↵ Ouvrir", "m Muet", "a Actions", "/? Aide"],
+    &["↑/↓ Naviguer", "↵ Basculer", "m Réactiver", "/? Aide"],
+    &["↑/↓ Naviguer", "↵ Basculer", "R Lu", "a Actions", "/? Aide"],
     &["↑/↓ Naviguer", "↵ Basculer", "R Lu", "a Actions", "/? Aide"],
     &["↑/↓ Naviguer", "↵ Déplier", "/? Aide"],
 ];

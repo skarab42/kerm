@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     CommonKeymap, CommonModalAction, NotifyCapabilities, Theme,
-    components::help_bar::render_modal_footer_bar, modal_cancel_key, render_horizontal_divider,
+    components::help_bar::render_modal_footer_bar, modal_cancel_key, render_modal_divider,
     render_modal_frame, truncate_to_width,
 };
 
@@ -153,7 +153,7 @@ fn render_settings_body(
         labels,
         theme,
     );
-    render_horizontal_divider(frame, rows[1], theme, false);
+    render_modal_divider(frame, rows[1], theme);
     render_options_section(frame, rows[2], (selected, values.options), labels, theme);
 }
 

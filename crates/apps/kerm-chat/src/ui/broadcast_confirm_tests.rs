@@ -58,7 +58,7 @@ fn broadcast_confirm_renders_at_80x24_and_120x36_for_public_and_private_channels
                 );
             }
             assert!(
-                out.contains("[Esc] Cancel") && out.contains("[↵] Send"),
+                out.contains("Esc Cancel") && out.contains("↵ Send"),
                 "missing footer actions at {w}x{h}:\n{out}"
             );
             let regions = state.layout.get();
@@ -142,11 +142,11 @@ fn confirm_footer_resolves_custom_keymap_and_unbinding_in_en_and_fr() -> TestRes
         let buf = terminal.backend().buffer();
         assert_eq!(
             buffer_slice(buf, regions.modal_cancel_btn),
-            format!("[Ctrl+G] {cancel_lbl}")
+            format!("Ctrl+G {cancel_lbl}")
         );
         assert_eq!(
             buffer_slice(buf, regions.modal_confirm_btn),
-            format!("[Ctrl+Y] {confirm_lbl}")
+            format!("Ctrl+Y {confirm_lbl}")
         );
 
         state.keymap =

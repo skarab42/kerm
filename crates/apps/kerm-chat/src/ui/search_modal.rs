@@ -10,7 +10,7 @@ use kerm_tui::{Theme, render_modal_frame};
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
     widgets::{Paragraph, Wrap},
 };
@@ -21,6 +21,7 @@ use self::{
     footer::render_footer,
     rows::{render_file_rows, render_post_rows},
 };
+use super::overlays::render_textarea_input_row;
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, SearchModalState, SearchTab},
@@ -45,29 +46,15 @@ pub(super) fn render(
     let completion = state.search_operator_completion(modal);
     let has_completion = completion.is_some();
     let is_files = modal.tab == SearchTab::Files;
-
-    let mut constraints = Vec::with_capacity(7);
-    constraints.push(Constraint::Length(1)); // tab strip
-    constraints.push(Constraint::Length(1)); // search/filter input
-    if has_completion {
-        constraints.push(Constraint::Length(1)); // operator completion strip
-    }
-    if is_files {
-        constraints.push(Constraint::Length(1)); // file type filter chips
-    }
-    constraints.push(Constraint::Length(1)); // divider
-    constraints.push(Constraint::Min(3)); // results / empty / loading
-    constraints.push(Constraint::Length(1)); // footer keycaps
-
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints(constraints)
+        .constraints(modal_row_constraints(has_completion, is_files))
         .split(frame_areas.inner);
 
     let mut row = 0;
     render_tab_strip(frame, chunks[row], state, modal);
-    row += 1;
-    render_input_row(frame, chunks[row], modal, &state.theme);
+    row += 2; // 1-row breathing spacer between tabs and search input
+    render_textarea_input_row(frame, chunks[row], &modal.input, true, &state.theme);
     row += 1;
     if let Some(ref completed) = completion {
         kerm_tui::render_inline_completion_strip(
@@ -80,29 +67,33 @@ pub(super) fn render(
         row += 1;
     }
     if is_files {
+        row += 1; // 1-row breathing spacer between input and file-type filter chips
         render_file_filter_chips(frame, chunks[row], state, modal.file_search.filter);
         row += 1;
     }
-    kerm_tui::render_horizontal_divider(frame, chunks[row], &state.theme, false);
+    kerm_tui::render_input_divider(frame, chunks[row], &state.theme);
     row += 1;
     render_results_body(frame, chunks[row], state, modal);
     row += 1;
     render_footer(frame, chunks[row], state, modal, has_completion);
 }
 
-fn render_input_row(frame: &mut Frame<'_>, area: Rect, modal: &SearchModalState, theme: &Theme) {
-    let chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Length(2), Constraint::Min(1)])
-        .split(area);
-    let prompt = Paragraph::new(Line::from(Span::styled(
-        "❯ ",
-        Style::default()
-            .fg(theme.accent)
-            .add_modifier(Modifier::BOLD),
-    )));
-    frame.render_widget(prompt, chunks[0]);
-    frame.render_widget(&modal.input, chunks[1]);
+fn modal_row_constraints(has_completion: bool, is_files: bool) -> Vec<Constraint> {
+    let mut constraints = Vec::with_capacity(9);
+    constraints.push(Constraint::Length(1)); // tab strip
+    constraints.push(Constraint::Length(1)); // breathing spacer
+    constraints.push(Constraint::Length(1)); // search/filter input
+    if has_completion {
+        constraints.push(Constraint::Length(1)); // operator completion strip
+    }
+    if is_files {
+        constraints.push(Constraint::Length(1)); // breathing spacer below input
+        constraints.push(Constraint::Length(1)); // file type filter chips
+    }
+    constraints.push(Constraint::Length(1)); // divider / spacer
+    constraints.push(Constraint::Min(3)); // results / empty / loading
+    constraints.push(Constraint::Length(1)); // footer keycaps
+    constraints
 }
 
 fn render_tab_strip(frame: &mut Frame<'_>, area: Rect, state: &AppState, modal: &SearchModalState) {

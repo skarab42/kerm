@@ -39,6 +39,10 @@ pub(super) fn render_status_strip(frame: &mut Frame<'_>, area: Rect, state: &App
 }
 
 fn build_status_strip_line(state: &AppState, max_width: usize) -> Line<'static> {
+    if max_width <= 32 {
+        return build_compact_status_strip_line(state, max_width);
+    }
+
     let theme = &state.theme;
     let (dot, dot_color) = connection_dot(state);
     let prefix = Span::styled(format!("  {dot} "), Style::default().fg(dot_color));
@@ -64,6 +68,67 @@ fn build_status_strip_line(state: &AppState, max_width: usize) -> Line<'static> 
     ];
     spans.extend(suffix);
     Line::from(spans)
+}
+
+fn build_compact_status_strip_line(state: &AppState, max_width: usize) -> Line<'static> {
+    let theme = &state.theme;
+    let (dot, dot_color) = connection_dot(state);
+    let prefix = Span::styled(format!("  {dot} "), Style::default().fg(dot_color));
+    let budget = max_width.saturating_sub(prefix.width());
+
+    if let Some((text, style)) = compact_status_alert(state, dot_color) {
+        return Line::from(vec![
+            prefix,
+            Span::styled(truncate_to_width(&text, budget), style),
+        ]);
+    }
+
+    let media = state.effective_local_media();
+    let (mic_text, mic_color) = format_mic_status(state, media.audio_muted);
+    let sep = " · ";
+    if let Some(ver) = state.available_update_version.as_deref() {
+        let badge = kerm_tui::format_update_badge(ver);
+        let badge_w = Span::raw(sep).width() + Span::raw(&badge).width();
+        if budget > badge_w + 2 {
+            let trimmed = truncate_to_width(&mic_text, budget.saturating_sub(badge_w));
+            return Line::from(vec![
+                prefix,
+                Span::styled(trimmed, Style::default().fg(mic_color)),
+                Span::styled(sep, Style::default().fg(theme.text_muted)),
+                Span::styled(badge, Style::default().fg(theme.accent)),
+            ]);
+        }
+    }
+    let (cam_text, cam_color) = format_camera_status(state, media.video_muted);
+    let combined_w =
+        Span::raw(&mic_text).width() + Span::raw(sep).width() + Span::raw(&cam_text).width();
+    if combined_w <= budget {
+        return Line::from(vec![
+            prefix,
+            Span::styled(mic_text, Style::default().fg(mic_color)),
+            Span::styled(sep, Style::default().fg(theme.text_muted)),
+            Span::styled(cam_text, Style::default().fg(cam_color)),
+        ]);
+    }
+    Line::from(vec![
+        prefix,
+        Span::styled(
+            truncate_to_width(&mic_text, budget),
+            Style::default().fg(mic_color),
+        ),
+    ])
+}
+
+fn compact_status_alert(state: &AppState, dot_color: Color) -> Option<(String, Style)> {
+    if let Some(seq) = state.keymap.pending_prefix() {
+        return Some((
+            t!("status.pending_keys", seq = seq.as_str()).into_owned(),
+            Style::default()
+                .fg(state.theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ));
+    }
+    connection_label(state.connection).map(|conn| (conn, Style::default().fg(dot_color)))
 }
 
 fn suffix_badge(sep: &Span<'static>, text: String, style: Style, priority: u8) -> SuffixSegment {

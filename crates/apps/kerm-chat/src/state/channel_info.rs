@@ -121,6 +121,8 @@ pub(crate) enum MembersSectionKind {
 /// Single visual row rendered in the `Members` tab list.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum ChannelMembersDisplayRow<'a> {
+    /// Non-selectable blank separator row between member groups.
+    Spacer,
     /// Non-selectable section header with item count.
     SectionHeader(MembersSectionKind, usize),
     /// Selectable channel member entry (admin or regular/guest member).
@@ -137,7 +139,7 @@ impl ChannelMembersDisplayRow<'_> {
     /// Returns `true` if this row can be highlighted/selected by keyboard or mouse.
     #[must_use]
     pub(crate) const fn is_selectable(&self) -> bool {
-        !matches!(self, Self::SectionHeader(_, _))
+        !matches!(self, Self::Spacer | Self::SectionHeader(_, _))
     }
 }
 
@@ -188,6 +190,9 @@ fn push_section<'a, T>(
     map: impl Fn(T) -> ChannelMembersDisplayRow<'a>,
 ) {
     if !items.is_empty() {
+        if !rows.is_empty() {
+            rows.push(ChannelMembersDisplayRow::Spacer);
+        }
         rows.push(ChannelMembersDisplayRow::SectionHeader(kind, items.len()));
         rows.extend(items.into_iter().map(map));
     }

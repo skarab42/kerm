@@ -80,7 +80,7 @@ fn delete_category_confirm_modal_renders_and_sanitizes_at_80x24_and_120x36()
             "missing sanitized name:\n{text}"
         );
         let normalized = text
-            .replace('│', " ")
+            .replace(['│', '┃'], " ")
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ");
@@ -119,9 +119,11 @@ fn help_modal_shows_category_crud_bindings_and_fits_80x24_in_en_and_fr()
                 "missing category CRUD/ops keys ({preset:?}, {locale}):\n{text}"
             );
             if preset != KeymapPreset::Vscode {
+                state.help_scroll = state.layout.get().overlay_max_scroll;
+                let bottom = render_app_to_string(&state, 80, 24)?;
                 assert!(
-                    text.contains("/quit | /q"),
-                    "/help modal overflowed 80x24 ({preset:?}, {locale}):\n{text}"
+                    bottom.contains("/quit | /q"),
+                    "/help modal missing /quit | /q ({preset:?}, {locale}):\n{bottom}"
                 );
             }
         }

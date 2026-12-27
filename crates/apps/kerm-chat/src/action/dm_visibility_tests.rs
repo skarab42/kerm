@@ -347,7 +347,8 @@ fn sidebar_actions_modal_renders_close_conversation_with_x_hint_on_dm_and_gm()
             .map(ratatui::buffer::Cell::symbol)
             .collect();
         assert!(rendered.contains("Close conversation"));
-        assert!(rendered.contains("[x]"));
+        assert!(rendered.contains(" x"));
+        assert!(!rendered.contains("[x]"));
         state.dismiss_overlay();
     }
     Ok(())

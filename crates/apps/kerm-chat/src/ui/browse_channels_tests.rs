@@ -119,7 +119,7 @@ fn public_channel_preview_renders_header_badge_banner_and_joining_spinner()
         assert!(out.contains("Design Reviews"));
         assert!(out.contains("Preview"));
         assert!(out.contains("Previewing #Design Reviews"));
-        assert!(out.contains("[Enter] Join channel"));
+        assert!(out.contains("Enter Join channel"));
         assert!(out.contains("┃"));
     }
 
@@ -169,7 +169,7 @@ fn thread_pane_in_preview_renders_join_banner_at_80x24() -> Result<(), std::conv
 
     let out = render_screen(&state, 80, 24)?;
     assert!(out.contains("Previewing #Announcements"));
-    assert!(out.contains("[Enter] Join channel"));
+    assert!(out.contains("Enter Join channel"));
     assert!(!out.contains("Reply to thread"));
     Ok(())
 }

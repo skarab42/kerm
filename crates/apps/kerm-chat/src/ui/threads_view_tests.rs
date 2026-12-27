@@ -92,7 +92,7 @@ fn wide_threads_view_renders_sidebar_badge_split_rows_and_empty_detail_prompt()
     assert!(out.contains("Unread (3)"));
     assert!(out.contains("alice"));
     assert!(out.contains("#Engineering"));
-    assert!(out.contains("Deploy checklist for v0.2"));
+    assert!(out.contains("Deploy checklist for v0"));
     assert!(out.contains("Select a thread to view replies"));
     assert!(out.contains("All/Unread"));
     assert!(out.contains("Unfollow"));
@@ -144,7 +144,7 @@ fn odd_height_threads_list_trailing_blank_row_click_is_noop()
     let mut state = seeded_threads_ui_state()?;
     let ch_id = state.channels[0].id;
     let user_id = *state.users.keys().next().ok_or("expected seeded user_id")?;
-    state.threads_view.inbox.threads = (0..10_u128)
+    state.threads_view.inbox.threads = (0..11_u128)
         .map(|i| {
             let id = Uuid::from_u128(100 + i);
             serde_json::from_value(serde_json::json!({
@@ -169,8 +169,8 @@ fn odd_height_threads_list_trailing_blank_row_click_is_noop()
     let _ = render_to_string(&state, 80, 24)?;
     let list = state.layout.get().threads_list;
     assert_eq!(
-        list.height, 16,
-        "8 rendered 2-row items in the 17-row odd body at 80x24 should occupy 16 rows"
+        list.height, 20,
+        "10 rendered 2-row items in the 21-row odd body at 80x24 should occupy 20 rows"
     );
 
     let fx = crate::action::reduce(

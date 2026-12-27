@@ -93,7 +93,7 @@ fn reminders_modal_renders_loading_empty_and_error_states_at_80x24_and_120x36() 
     })));
     for (w, h) in [(80, 24), (120, 36)] {
         let out = render_text(&state, w, h)?;
-        assert!(out.contains("No active reminders") && out.contains("[m]"));
+        assert!(out.contains("No active reminders") && out.contains("press m"));
     }
 
     state.open_overlay(Overlay::RemindersModal(Box::new(RemindersModalState {
@@ -121,10 +121,10 @@ fn reminders_modal_renders_populated_rows_unavailable_post_and_deleting_spinner(
             "Deploy **v0.2** before noon",
             "[Message unavailable]",
             "⠋",
-            "[↑/↓] Select",
-            "[↵/o] Open",
-            "[d] Cancel",
-            "[Esc] Close",
+            "↑/↓ Select",
+            "↵/o Open",
+            "d Cancel",
+            "Esc Close",
         ] {
             assert!(out.contains(expected), "{w}x{h} missing {expected}:\n{out}");
         }
@@ -154,10 +154,10 @@ fn reminders_modal_french_locale_fits_cleanly_at_80x24() -> TestResult {
     for expected in [
         "Rappels (1)",
         "[Message indisponible]",
-        "[↑/↓] Choisir",
-        "[↵/o] Ouvrir",
-        "[d] Annuler",
-        "[Esc] Fermer",
+        "↑/↓ Choisir",
+        "↵/o Ouvrir",
+        "d Annuler",
+        "Esc Fermer",
     ] {
         assert!(out.contains(expected), "80x24 missing {expected}:\n{out}");
     }

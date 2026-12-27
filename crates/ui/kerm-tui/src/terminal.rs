@@ -1,6 +1,7 @@
 //! Terminal session RAII lifecycle, synchronized drawing, Windows `AltGr` normalization,
 //! bounded mouse-wheel burst coalescing, native progress reporting, and VT100 render post-passes.
 
+mod background;
 mod capabilities;
 mod events;
 mod modes;
@@ -30,6 +31,9 @@ use self::modes::{
     disable_mouse_tracking, disable_terminal_modes, enable_mouse_tracking, enable_terminal_modes,
 };
 pub use self::{
+    background::{
+        encode_osc11_background, reset_terminal_background_if_modified, sync_terminal_background,
+    },
     capabilities::TerminalCapabilities,
     events::{
         MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, TerminalEvent, drain_wheel_burst,
@@ -40,9 +44,9 @@ pub use self::{
         reset_terminal_progress_if_active, set_terminal_progress,
     },
     vt_fix::{
-        BorderCell, FrameFixes, RectRowClear, SplitRowReanchor, collect_rect_interior_clears,
-        collect_rect_line_tails, collect_split_reanchors, flush_interior_clears, flush_line_tails,
-        flush_split_reanchors,
+        BorderCell, FrameFixes, LineTail, RectRowClear, SplitRowReanchor,
+        collect_rect_interior_clears, collect_rect_line_tails, collect_split_reanchors,
+        flush_interior_clears, flush_line_tails, flush_split_reanchors,
     },
 };
 
@@ -151,6 +155,14 @@ impl TerminalSession {
             options,
             suspended: false,
         })
+    }
+
+    /// Synchronizes the terminal's native background (`OSC 11` / `OSC 111`) with `surface_base`
+    /// while the session is active (no-op while suspended).
+    pub fn sync_background(&self, surface_base: Option<ratatui::style::Color>) {
+        if !self.suspended {
+            sync_terminal_background(surface_base);
+        }
     }
 
     /// Dynamically enables or disables terminal mouse capture while the TUI session is active.

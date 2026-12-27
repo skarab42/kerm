@@ -5,7 +5,8 @@ use kerm_chat_core::channel_lifecycle::{
     BrowseChannelFilter, BrowseChannelRow, channel_display_name,
 };
 use kerm_tui::{
-    Theme, format_inline_text, render_horizontal_divider, render_modal_frame, truncate_to_width,
+    Theme, format_inline_text, render_input_divider, render_modal_divider, render_modal_frame,
+    truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -17,8 +18,10 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{
+    channel_info::append_right_badge,
     help_bar::{ModalNavMode, render_nav_tab_confirm_cancel_footer},
-    overlays::{render_filter_input, render_two_line_modal_rows},
+    overlays::render_filter_input,
+    two_line_modal::render_two_line_modal_rows,
 };
 use crate::{
     format::sanitize_terminal_text,
@@ -57,9 +60,9 @@ pub(super) fn render(
 
     let placeholder = t!("browse.placeholder");
     render_filter_input(frame, chunks[0], &modal.query, &placeholder, &state.theme);
-    render_horizontal_divider(frame, chunks[1], &state.theme, false);
+    render_input_divider(frame, chunks[1], &state.theme);
     render_filter_bar(frame, chunks[2], state, modal);
-    render_horizontal_divider(frame, chunks[3], &state.theme, false);
+    render_modal_divider(frame, chunks[3], &state.theme);
 
     let rows = state.browse_channels_rows(modal);
     render_results(frame, chunks[4], state, modal, &rows);
@@ -254,19 +257,7 @@ fn build_browse_line1(
         Span::styled(marker.to_owned(), line1_style),
         Span::styled(format!("{glyph} {truncated}"), line1_style),
     ];
-    if let Some((badge_text, badge_style)) = badge {
-        let used: usize = spans.iter().map(Span::width).sum();
-        let gap = width.saturating_sub(used + Span::raw(badge_text.as_str()).width());
-        let gap_style = if selected {
-            theme.selection_style()
-        } else {
-            Style::default()
-        };
-        if gap > 0 {
-            spans.push(Span::styled(" ".repeat(gap), gap_style));
-        }
-        spans.push(Span::styled(badge_text, badge_style));
-    }
+    append_right_badge(&mut spans, badge, width, selected, theme);
     Line::from(spans)
 }
 

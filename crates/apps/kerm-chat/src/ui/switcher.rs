@@ -179,9 +179,14 @@ fn switcher_row_line(
 }
 
 fn build_switcher_badge(badge: UnreadBadge, theme: &Theme) -> Span<'static> {
-    let (label, bg) = match badge {
-        UnreadBadge::Mention(count) => (format!(" @{count} "), theme.badge_mention),
-        UnreadBadge::Unread(count) => (format!(" {count} "), theme.badge_unread),
+    let (label, color) = match badge {
+        UnreadBadge::Mention(count) => (format!("@{count}"), theme.badge_mention),
+        UnreadBadge::Unread(count) => (count.to_string(), theme.badge_unread),
     };
-    Span::styled(label, theme.badge_style(bg))
+    let style = if theme.monochrome {
+        Style::default().add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(color).add_modifier(Modifier::BOLD)
+    };
+    Span::styled(label, style)
 }
