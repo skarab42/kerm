@@ -124,6 +124,24 @@ mod tests {
     }
 
     #[test]
+    fn renders_theme_picker_with_polarity_tags_and_16_char_names() {
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
+        state.open_theme_picker();
+        let default_modal = render_to_string(&state, 80, 24);
+        assert!(default_modal.contains("(dark)"));
+        assert!(default_modal.contains("(light)"));
+
+        state.overlay = Overlay::ThemePicker(kerm_tui::ThemePickerState::open(
+            "catppuccin-mocha",
+            &state.theme_registry,
+        ));
+        let catppuccin_modal = render_to_string(&state, 80, 24);
+        assert!(catppuccin_modal.contains("catppuccin-mocha"));
+        assert!(catppuccin_modal.contains("catppuccin-latte"));
+    }
+
+    #[test]
     fn vertical_divider_stays_ambient_and_only_active_horizontal_rule_highlights() {
         let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.screen = Screen::Room;

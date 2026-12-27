@@ -472,6 +472,8 @@ self_not_allowed_gm = "You are already included in group messages."
 
 [theme_picker]
 title = "Theme"
+dark = "dark"
+light = "light"
 preview = "Preview"
 apply = "Apply"
 current = "current"

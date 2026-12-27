@@ -130,6 +130,16 @@ fn help_and_quick_switcher_modals_render_cleanly_on_80x24() -> Result<(), Box<dy
     assert!(theme_out.contains("kerm"));
     assert!(theme_out.contains("kerm-light"));
     assert!(theme_out.contains("laurent"));
+    assert!(theme_out.contains("(dark)"));
+    assert!(theme_out.contains("(light)"));
+
+    state.overlay = Overlay::ThemePicker(crate::state::ThemePickerState::open(
+        "catppuccin-mocha",
+        &state.theme_registry,
+    ));
+    let catppuccin_out = render_to_string(&state, 80, 24)?;
+    assert!(catppuccin_out.contains("catppuccin-mocha"));
+    assert!(catppuccin_out.contains("catppuccin-latte"));
 
     state.overlay = Overlay::StatusPicker(crate::state::StatusPickerState::open(None));
     let status_out = render_to_string(&state, 80, 24)?;
