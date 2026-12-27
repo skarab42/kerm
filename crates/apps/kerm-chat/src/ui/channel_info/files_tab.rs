@@ -15,11 +15,11 @@ use crate::{
     format::sanitize_terminal_text,
     state::{AppState, ChannelInfoModalState},
     ui::{
-        overlays::render_two_line_modal_rows,
         search_modal::{
             chips::{filter_label, render_file_filter_chips_rects},
             rows::append_file_item,
         },
+        two_line_modal::render_two_line_modal_rows,
     },
 };
 

@@ -60,6 +60,7 @@ fn render_filter_bar(
     state.layout.set(regions);
 
     let theme = &state.theme;
+    kerm_tui::fill_surface(frame, area, theme.surface_input);
     let can_add = state.can_manage_channel_members(modal.channel_id);
     let add_hint = if can_add {
         format!("  {}", t!("channel_info.add_member_hint"))
@@ -68,7 +69,7 @@ fn render_filter_bar(
     };
     let add_hint_w = Span::raw(&add_hint).width();
     let total_w = usize::from(area.width);
-    let left_budget = total_w.saturating_sub(2 + add_hint_w);
+    let left_budget = total_w.saturating_sub(4 + add_hint_w);
 
     let mut spans = build_filter_left_spans(modal, left_budget, theme);
     if !add_hint.is_empty() {
@@ -90,6 +91,7 @@ fn build_filter_left_spans(
     left_budget: usize,
     theme: &kerm_tui::Theme,
 ) -> Vec<Span<'static>> {
+    let (bar_glyph, bar_style) = kerm_tui::input_accent_bar(modal.filter_focused, theme);
     let prompt_style = if modal.filter_focused {
         Style::default()
             .fg(theme.accent)
@@ -97,7 +99,10 @@ fn build_filter_left_spans(
     } else {
         Style::default().fg(theme.text_muted)
     };
-    let mut spans = vec![Span::styled("❯ ", prompt_style)];
+    let mut spans = vec![
+        Span::styled(format!("{bar_glyph} "), bar_style),
+        Span::styled("❯ ", prompt_style),
+    ];
     if modal.filter_query.is_empty() {
         let count = modal.snapshot.as_ref().map_or(0, |snap| {
             usize::try_from(snap.stats.member_count).unwrap_or(usize::MAX)

@@ -67,6 +67,9 @@ pub(super) fn render_filter_input(
     placeholder: &str,
     theme: &Theme,
 ) {
+    kerm_tui::fill_surface(frame, area, theme.surface_input);
+    let (bar_glyph, bar_style) = kerm_tui::input_accent_bar(true, theme);
+    let bar = Span::styled(format!("{bar_glyph} "), bar_style);
     let prompt = Span::styled(
         "❯ ",
         Style::default()
@@ -75,6 +78,7 @@ pub(super) fn render_filter_input(
     );
     let line = if query.is_empty() {
         Line::from(vec![
+            bar,
             prompt,
             Span::styled(
                 placeholder.to_owned(),
@@ -82,15 +86,46 @@ pub(super) fn render_filter_input(
             ),
         ])
     } else {
-        let text_budget = usize::from(area.width).saturating_sub(3);
+        let text_budget = usize::from(area.width).saturating_sub(5);
         let visible = kerm_tui::tail_to_width(&sanitize_terminal_text(query), text_budget);
         Line::from(vec![
+            bar,
             prompt,
             Span::styled(visible, Style::default().fg(theme.text)),
             Span::styled("█", Style::default().fg(theme.accent)),
         ])
     };
     frame.render_widget(Paragraph::new(line), area);
+}
+
+/// Renders a frameless single-line `TextArea` input row with `surface_input` fill and focus bar.
+pub(super) fn render_textarea_input_row(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    input: &ratatui_textarea::TextArea<'_>,
+    focused: bool,
+    theme: &Theme,
+) {
+    kerm_tui::fill_surface(frame, area, theme.surface_input);
+    let chunks = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Length(4), Constraint::Min(1)])
+        .split(area);
+    let (bar_glyph, bar_style) = kerm_tui::input_accent_bar(focused, theme);
+    let prompt_fg = if focused {
+        theme.accent
+    } else {
+        theme.text_muted
+    };
+    let prompt = Paragraph::new(Line::from(vec![
+        Span::styled(format!("{bar_glyph} "), bar_style),
+        Span::styled(
+            "❯ ",
+            Style::default().fg(prompt_fg).add_modifier(Modifier::BOLD),
+        ),
+    ]));
+    frame.render_widget(prompt, chunks[0]);
+    frame.render_widget(input, chunks[1]);
 }
 
 /// Renders the active modal overlay (if any) centered over `area`.
@@ -293,35 +328,4 @@ pub(super) fn render_filterable_picker_chrome(
         footer_labels,
     );
     modal.results
-}
-
-/// Renders a windowed list of 2-line modal rows and records `overlay_list` hit-test geometry.
-pub(super) fn render_two_line_modal_rows<T>(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    state: &AppState,
-    (items, selected): (&[T], usize),
-    mut append_item: impl FnMut(&mut Vec<Line<'static>>, &T, bool, usize),
-) {
-    let visible_slots = (usize::from(area.height) / 2).max(1);
-    let clamped = selected.min(items.len().saturating_sub(1));
-    let (start, end) = kerm_tui::list_window(clamped, items.len(), visible_slots);
-
-    let rendered_height = u16::try_from((end - start).saturating_mul(2))
-        .unwrap_or(area.height)
-        .min(area.height);
-    let mut regions = state.layout.get();
-    regions.overlay_list = Rect {
-        height: rendered_height,
-        ..area
-    };
-    regions.overlay_list_offset = start;
-    state.layout.set(regions);
-
-    let width = usize::from(area.width);
-    let mut lines = Vec::with_capacity((end - start) * 2);
-    for (offset, item) in items[start..end].iter().enumerate() {
-        append_item(&mut lines, item, start + offset == clamped, width);
-    }
-    frame.render_widget(Paragraph::new(lines), area);
 }

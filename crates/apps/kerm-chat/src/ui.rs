@@ -90,6 +90,8 @@ mod status_picker;
 mod stream;
 #[cfg(test)]
 mod stream_cache_tests;
+#[cfg(test)]
+mod surface_elevation_tests;
 mod switcher;
 #[cfg(test)]
 mod tests;

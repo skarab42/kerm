@@ -21,6 +21,7 @@ use crate::{
 
 /// Renders the centered lobby screen into `area`.
 pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    kerm_tui::fill_surface(frame, area, state.theme.surface_base);
     let vertical = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Min(14), Constraint::Length(1)])

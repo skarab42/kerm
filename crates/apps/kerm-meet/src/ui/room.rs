@@ -2,16 +2,16 @@
 
 use kerm_meet_media::{AudioDeviceStatus, VoiceState};
 use kerm_tui::{
-    CommonGlobalAction, CompletionVisibility, SlashCompletion, Theme, composer_height,
-    render_app_shell, render_banner_toast, render_completion_slot, render_ghost_text,
-    render_horizontal_divider, render_open_composer, truncate_to_width,
+    CommonGlobalAction, CompletionVisibility, SlashCompletion, Theme, clear_surface_rect,
+    composer_height, render_app_shell, render_banner_toast, render_completion_slot,
+    render_ghost_text, render_horizontal_divider, render_open_composer, truncate_to_width,
 };
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
+    widgets::Paragraph,
 };
 use rust_i18n::t;
 
@@ -155,7 +155,7 @@ fn render_room_header(frame: &mut Frame<'_>, area: Rect, state: &AppState, effec
         theme,
     );
 
-    frame.render_widget(Clear, area);
+    clear_surface_rect(frame, area, theme.surface_base);
     frame.render_widget(Paragraph::new(Line::from(spans)), rows[0]);
     render_horizontal_divider(frame, rows[1], theme, false);
 }

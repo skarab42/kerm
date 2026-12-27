@@ -1,12 +1,14 @@
 //! Remote video stage (Halfblocks + HD canvas slot + waiting spinner).
 
-use kerm_tui::{render_halfblocks_centered, sanitize_terminal_text, truncate_to_width};
+use kerm_tui::{
+    clear_surface_rect, render_halfblocks_centered, sanitize_terminal_text, truncate_to_width,
+};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
+    widgets::Paragraph,
 };
 use rust_i18n::t;
 
@@ -81,7 +83,7 @@ fn render_stage_bar(
         Span::styled(meta, Style::default().fg(theme.text_muted)),
         Span::raw("  "),
     ];
-    frame.render_widget(Clear, area);
+    clear_surface_rect(frame, area, theme.surface_base);
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
@@ -133,7 +135,7 @@ fn render_stage_canvas(
     regions.video_stage_area = area;
     state.layout.set(regions);
 
-    frame.render_widget(Clear, area);
+    clear_surface_rect(frame, area, state.theme.surface_base);
     if let Some(img) = state.active_video_frame(source) {
         if !state.graphics_protocol.is_hd() {
             render_halfblocks_centered(frame, area, img);

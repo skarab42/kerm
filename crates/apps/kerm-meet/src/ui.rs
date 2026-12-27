@@ -143,10 +143,7 @@ mod tests {
             crate::state::RoomFocus::Chat,
         ] {
             state.room_focus = focus;
-            let backend = TestBackend::new(80, 24);
-            let mut terminal = Terminal::new(backend).unwrap_or_else(|_| unreachable!());
-            let _ = terminal.draw(|f| draw(f, &state));
-            let buf = terminal.backend().buffer();
+            let buf = draw_buffer(&state, 80, 24);
 
             // Surface-enabled Charm uses a clean tonal seam at x = 28 (no `│` glyph).
             for y in 0..19 {
@@ -171,10 +168,7 @@ mod tests {
             crate::state::RoomFocus::Chat,
         ] {
             state.room_focus = focus;
-            let backend = TestBackend::new(80, 24);
-            let mut terminal = Terminal::new(backend).unwrap_or_else(|_| unreachable!());
-            let _ = terminal.draw(|f| draw(f, &state));
-            let buf = terminal.backend().buffer();
+            let buf = draw_buffer(&state, 80, 24);
 
             for y in 0..19 {
                 assert_eq!(buf[(28, y)].symbol(), "│");
@@ -508,7 +502,7 @@ mod tests {
 
     #[test]
     fn renders_local_webcam_preview_at_80x24_and_120x36() {
-        use kerm_meet_rt::{ConnectionState, MediaFlags, Participant};
+        use kerm_meet_rt::ConnectionState;
         use kerm_tui::{GraphicsProtocol, RgbaFrame};
 
         let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
@@ -517,17 +511,7 @@ mod tests {
         state.active_room = Some("standup-dev".to_owned());
         state.connection = ConnectionState::Connected;
         state.local_media.video_muted = false;
-        state.upsert_participant(Participant {
-            endpoint_id: "me".to_owned(),
-            nick: "Alice".to_owned(),
-            media: MediaFlags {
-                audio_muted: true,
-                video_muted: false,
-                raised_hand: false,
-            },
-            role: None,
-            is_self: true,
-        });
+        state.upsert_participant(self_video_participant());
 
         let starting = render_to_string(&state, 80, 24);
         assert!(starting.contains("Alice"));
@@ -754,17 +738,7 @@ mod tests {
         let mut state = room_with_wrapped_messages(15);
         state.graphics_protocol = GraphicsProtocol::Halfblocks;
         state.local_media.video_muted = false;
-        state.upsert_participant(Participant {
-            endpoint_id: "me".to_owned(),
-            nick: "Alice".to_owned(),
-            media: MediaFlags {
-                audio_muted: true,
-                video_muted: false,
-                raised_hand: false,
-            },
-            role: None,
-            is_self: true,
-        });
+        state.upsert_participant(self_video_participant());
         state.upsert_participant(Participant {
             endpoint_id: "ep-bob".to_owned(),
             nick: "Bob".to_owned(),
@@ -1089,5 +1063,146 @@ random_room = "Ctrl+R"
             "expected static spinner glyph `{}` in reduced-motion connecting room:\n{rendered}",
             kerm_tui::STATIC_SPINNER_GLYPH
         );
+    }
+
+    fn self_video_participant() -> Participant {
+        Participant {
+            endpoint_id: "me".to_owned(),
+            nick: "Alice".to_owned(),
+            media: MediaFlags {
+                audio_muted: true,
+                video_muted: false,
+                raised_hand: false,
+            },
+            role: None,
+            is_self: true,
+        }
+    }
+
+    fn draw_buffer(state: &AppState, width: u16, height: u16) -> ratatui::buffer::Buffer {
+        let mut terminal =
+            Terminal::new(TestBackend::new(width, height)).unwrap_or_else(|_| unreachable!());
+        let _ = terminal.draw(|f| draw(f, state));
+        terminal.backend().buffer().clone()
+    }
+
+    fn assert_elevated_modal_bar(
+        buf: &ratatui::buffer::Buffer,
+        modal: ratatui::layout::Rect,
+        elevated_bg: ratatui::style::Color,
+    ) {
+        assert!(modal.width > 0 && modal.height > 0);
+        for y in modal.y..modal.bottom() {
+            assert_eq!(buf[(modal.x, y)].symbol(), "┃");
+            assert_eq!(buf[(modal.x, y)].bg, elevated_bg);
+        }
+    }
+
+    #[test]
+    fn lobby_paints_surface_base_and_frameless_inputs_at_80x24() {
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let state = AppState::new(
+            ThemePreset::Charm,
+            "Alice".to_owned(),
+            vec!["standup-dev".to_owned()],
+        );
+        let base_bg = state.theme.surface_base.unwrap_or_else(|| unreachable!());
+        let input_bg = state.theme.surface_input.unwrap_or_else(|| unreachable!());
+
+        let buf = draw_buffer(&state, 80, 24);
+        assert_eq!(buf[(0, 0)].bg, base_bg);
+        assert_eq!(buf[(79, 23)].bg, base_bg);
+        let has_glyph = |glyph: &str| {
+            buf.content()
+                .iter()
+                .any(|c| c.bg == input_bg && c.symbol() == glyph)
+        };
+        assert!(has_glyph("┃"), "expected focused `┃` surface_input");
+        assert!(has_glyph("▎"), "expected unfocused `▎` surface_input");
+    }
+
+    #[test]
+    fn room_paints_tonal_surfaces_without_reset_holes_at_80x24() {
+        use ratatui::style::Color;
+
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let mut state = room_with_wrapped_messages(1);
+        state.local_media.video_muted = false;
+        state.upsert_participant(self_video_participant());
+        let base_bg = state.theme.surface_base.unwrap_or_else(|| unreachable!());
+        let panel_bg = state.theme.surface_panel.unwrap_or_else(|| unreachable!());
+        let input_bg = state.theme.surface_input.unwrap_or_else(|| unreachable!());
+
+        let buf = draw_buffer(&state, 80, 24);
+        let r = state.layout.get();
+        assert!(r.video_stage_area.height > 0);
+        let header = ratatui::layout::Rect::new(r.chat_area.x, 0, r.chat_area.width, 2);
+        for rect in [header, r.video_stage_area, r.chat_area] {
+            for y in rect.y..rect.bottom() {
+                for x in rect.x..rect.right() {
+                    assert_ne!(buf[(x, y)].bg, Color::Reset, "hole at ({x}, {y})");
+                }
+            }
+        }
+        assert_eq!(buf[(r.chat_area.x, 0)].bg, base_bg);
+        assert_eq!(buf[(r.sidebar.x, r.sidebar.y)].bg, panel_bg);
+        assert_eq!(buf[(0, 21)].bg, panel_bg);
+        assert_eq!(buf[(r.composer.x, r.composer.y)].bg, input_bg);
+    }
+
+    #[test]
+    fn room_modals_paint_surface_elevated_and_accent_bar_at_80x24() {
+        use kerm_meet_media::{AudioDeviceInfo, AudioDevices};
+
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let mut state = room_with_wrapped_messages(1);
+        let elevated_bg = state
+            .theme
+            .surface_elevated
+            .unwrap_or_else(|| unreachable!());
+
+        state.open_theme_picker();
+        let tp_buf = draw_buffer(&state, 80, 24);
+        assert_elevated_modal_bar(&tp_buf, state.layout.get().overlay_modal, elevated_bg);
+
+        let dev = AudioDeviceInfo {
+            name: "USB Mic".to_owned(),
+            is_default: true,
+        };
+        state.overlay = Overlay::AudioPicker(crate::state::AudioPickerState::open(
+            AudioDevices {
+                inputs: vec![dev.clone()],
+                outputs: vec![dev],
+            },
+            None,
+            None,
+        ));
+        let ap_buf = draw_buffer(&state, 80, 24);
+        assert_elevated_modal_bar(&ap_buf, state.layout.get().overlay_modal, elevated_bg);
+    }
+
+    #[test]
+    fn monochrome_room_uses_reset_colors_vertical_divider_and_rounded_modal_fallback() {
+        use ratatui::style::Color;
+
+        let _locale = crate::i18n::TestLocaleGuard::set("en");
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.theme = kerm_tui::Theme::monochrome();
+        state.apply_theme_name("charm");
+        state.screen = Screen::Room;
+        state.active_room = Some("standup-dev".to_owned());
+        state.connection = ConnectionState::Connected;
+        state.open_theme_picker();
+
+        let buf = draw_buffer(&state, 80, 24);
+        for cell in buf.content() {
+            assert_eq!(cell.fg, Color::Reset);
+            assert_eq!(cell.bg, Color::Reset);
+        }
+        assert_eq!(buf[(28, 0)].symbol(), "│");
+        let modal = state.layout.get().overlay_modal;
+        assert_eq!(buf[(modal.x, modal.y)].symbol(), "╭");
+        assert_eq!(buf[(modal.x, modal.y + 1)].symbol(), "│");
+        assert_eq!(buf[(modal.x, modal.bottom() - 1)].symbol(), "╰");
     }
 }

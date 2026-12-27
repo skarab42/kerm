@@ -608,6 +608,19 @@ fn collect_chat_line_tails_preserves_rendered_header_and_messages_inside_draw()
     })?;
 
     let rect = state.layout.get().messages;
+    // Surface-painted Charm header row must not emit destructive EL clears that wipe surface_base.
+    assert!(
+        !tails.iter().any(|&(_, y)| y == rect.y),
+        "painted Charm header row must not emit EL clear, got {tails:?}"
+    );
+
+    // Transparent / NO_COLOR mode emits EL tail past `# General` without overwriting rendered text.
+    state.theme = kerm_tui::Theme::monochrome();
+    tails.clear();
+    terminal.draw(|frame| {
+        crate::ui::draw(frame, &state);
+        super::collect_chat_line_tails(frame.buffer_mut(), &state, &mut tails);
+    })?;
     let header_tail = tails.iter().find(|&&(_, y)| y == rect.y).map(|&(x, _)| x);
     assert!(
         header_tail.is_some_and(|x| x > rect.x + 8),

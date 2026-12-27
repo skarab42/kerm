@@ -138,7 +138,13 @@ fn render_custom_section(
         ))),
         label_area,
     );
-    render_custom_input(frame, input_area, modal, custom_focused, theme);
+    super::overlays::render_textarea_input_row(
+        frame,
+        input_area,
+        &modal.custom_input,
+        custom_focused,
+        theme,
+    );
     render_custom_feedback(frame, hint_area, state, modal);
 }
 
@@ -207,30 +213,6 @@ fn render_custom_feedback(
         Paragraph::new(feedback_line).wrap(Wrap { trim: true }),
         area,
     );
-}
-
-fn render_custom_input(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    modal: &RemindPickerState,
-    focused: bool,
-    theme: &Theme,
-) {
-    let chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Length(2), Constraint::Min(1)])
-        .split(area);
-    let prompt_fg = if focused {
-        theme.accent
-    } else {
-        theme.text_muted
-    };
-    let prompt = Paragraph::new(Line::from(Span::styled(
-        "❯ ",
-        Style::default().fg(prompt_fg).add_modifier(Modifier::BOLD),
-    )));
-    frame.render_widget(prompt, chunks[0]);
-    frame.render_widget(&modal.custom_input, chunks[1]);
 }
 
 fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, modal: &RemindPickerState) {

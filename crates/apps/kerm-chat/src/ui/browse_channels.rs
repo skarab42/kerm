@@ -18,7 +18,8 @@ use rust_i18n::t;
 
 use super::{
     help_bar::{ModalNavMode, render_nav_tab_confirm_cancel_footer},
-    overlays::{render_filter_input, render_two_line_modal_rows},
+    overlays::render_filter_input,
+    two_line_modal::render_two_line_modal_rows,
 };
 use crate::{
     format::sanitize_terminal_text,

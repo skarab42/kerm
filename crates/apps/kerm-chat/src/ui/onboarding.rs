@@ -25,6 +25,7 @@ pub(crate) fn render(
     onboarding: &OnboardingState,
     theme: &Theme,
 ) {
+    kerm_tui::fill_surface(frame, area, theme.surface_base);
     let vertical = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Min(14), Constraint::Length(1)])
