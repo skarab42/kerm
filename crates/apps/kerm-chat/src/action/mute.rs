@@ -278,6 +278,7 @@ pub(super) fn apply_category_update_failed(
     let aborted = super::sidebar_move::abort_sidebar_move_for_rollback(state);
     let patch = CategoryRollbackPatch {
         collapsed: rollback_collapsed,
+        muted: None,
         display_name: rollback_display_name,
         sorting: rollback_sorting,
     };

@@ -76,6 +76,15 @@ impl<K: Eq + Hash, B> InFlightTracker<K, B> {
         id
     }
 
+    /// Returns `true` if `key` currently has an active in-flight entry regardless of request ID.
+    #[must_use]
+    pub fn contains_key<Q: ?Sized + Hash + Eq>(&self, key: &Q) -> bool
+    where
+        K: Borrow<Q>,
+    {
+        self.entries.contains_key(key)
+    }
+
     /// Returns `true` iff `key` is currently tracked with `request_id`.
     #[must_use]
     pub fn matches<Q: ?Sized + Hash + Eq>(&self, key: &Q, request_id: u64) -> bool
@@ -225,5 +234,30 @@ mod tests {
         // Other keys remain untouched.
         assert!(tracker.matches("post-b", id_b));
         assert_eq!(tracker.len(), 1);
+    }
+
+    #[test]
+    fn contains_key_tracks_lifecycle_with_borrowed_lookups() {
+        let mut tracker: InFlightTracker<String, bool> = InFlightTracker::new();
+        assert!(!tracker.contains_key("cat-1"));
+
+        let id1 = tracker.start("cat-1".to_owned(), false);
+        let _id2 = tracker.start("cat-2".to_owned(), true);
+        let _id3 = tracker.start("cat-3".to_owned(), false);
+        assert!(tracker.contains_key("cat-1"));
+        assert!(tracker.contains_key("cat-2"));
+        assert!(tracker.contains_key("cat-3"));
+        assert!(!tracker.contains_key("missing"));
+
+        assert!(tracker.complete("cat-1", id1));
+        assert!(!tracker.contains_key("cat-1"));
+        assert!(tracker.contains_key("cat-2"));
+
+        assert!(tracker.clear_key("cat-2"));
+        assert!(!tracker.contains_key("cat-2"));
+        assert!(tracker.contains_key("cat-3"));
+
+        tracker.clear();
+        assert!(!tracker.contains_key("cat-3"));
     }
 }

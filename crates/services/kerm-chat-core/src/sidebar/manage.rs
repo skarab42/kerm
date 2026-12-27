@@ -15,7 +15,7 @@ pub use self::mutations::{
     apply_confirmed_categories_update, apply_confirmed_category_create,
     apply_confirmed_category_delete, apply_confirmed_category_order,
     apply_optimistic_categories_update, apply_optimistic_category_rename,
-    apply_optimistic_category_sort,
+    apply_optimistic_category_sort, apply_optimistic_channel_ids, snapshot_channel_ids,
 };
 use super::{
     SECTION_MUTED, SidebarBuildContext, is_channel_entry_unread, ordered_categories,

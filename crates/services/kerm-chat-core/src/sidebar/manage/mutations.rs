@@ -13,6 +13,8 @@ use uuid::Uuid;
 pub struct CategoryRollbackPatch {
     /// Previous `collapsed` value to restore on failure.
     pub collapsed: Option<bool>,
+    /// Previous `muted` value to restore on failure.
+    pub muted: Option<bool>,
     /// Previous `display_name` to restore on failure.
     pub display_name: Option<String>,
     /// Previous `sorting` mode to restore on failure.
@@ -89,10 +91,15 @@ pub fn apply_category_rollback(
     let Some(existing) = categories.iter_mut().find(|c| c.id == category_id) else {
         return false;
     };
-    let changed =
-        patch.collapsed.is_some() || patch.display_name.is_some() || patch.sorting.is_some();
+    let changed = patch.collapsed.is_some()
+        || patch.muted.is_some()
+        || patch.display_name.is_some()
+        || patch.sorting.is_some();
     if let Some(prev_collapsed) = patch.collapsed {
         existing.collapsed = prev_collapsed;
+    }
+    if let Some(prev_muted) = patch.muted {
+        existing.muted = prev_muted;
     }
     if let Some(prev_name) = patch.display_name {
         existing.display_name = prev_name;
@@ -101,6 +108,32 @@ pub fn apply_category_rollback(
         existing.sorting = prev_sorting;
     }
     changed
+}
+
+/// Captures `(category_id, channel_ids)` pairs for every category in `categories`.
+///
+/// Useful for snapshotting membership before an optimistic multi-category move or reorder so it
+/// can be restored via [`apply_optimistic_channel_ids`] if the server rejects the update.
+#[must_use]
+pub fn snapshot_channel_ids(categories: &[ChannelCategory]) -> Vec<(String, Vec<Uuid>)> {
+    let mut snapshot = Vec::with_capacity(categories.len());
+    for cat in categories {
+        snapshot.push((cat.id.clone(), cat.channel_ids.clone()));
+    }
+    snapshot
+}
+
+/// Replaces `channel_ids` in place for every matching category ID in `updates`, ignoring unknown
+/// category IDs.
+pub fn apply_optimistic_channel_ids(
+    categories: &mut [ChannelCategory],
+    updates: &[(String, Vec<Uuid>)],
+) {
+    for (cat_id, channel_ids) in updates {
+        if let Some(cat) = categories.iter_mut().find(|c| c.id == *cat_id) {
+            cat.channel_ids.clone_from(channel_ids);
+        }
+    }
 }
 
 /// Applies planned [`UpdateChannelCategoryRequest`]s optimistically to `categories` in place.
@@ -309,9 +342,10 @@ mod tests {
     }
 
     #[test]
-    fn apply_category_rollback_handles_collapsed_empty_patch_and_missing_id() {
+    fn apply_category_rollback_handles_collapsed_muted_empty_patch_and_missing_id() {
         let mut cats = vec![sample_cat("c1", "custom", "Ops")];
         cats[0].collapsed = true;
+        cats[0].muted = true;
 
         assert!(!apply_category_rollback(
             &mut cats,
@@ -335,6 +369,57 @@ mod tests {
             }
         ));
         assert!(!cats[0].collapsed);
+        assert!(cats[0].muted);
+
+        assert!(apply_category_rollback(
+            &mut cats,
+            "c1",
+            CategoryRollbackPatch {
+                muted: Some(false),
+                ..CategoryRollbackPatch::default()
+            }
+        ));
+        assert!(!cats[0].muted);
+    }
+
+    #[test]
+    fn snapshot_and_apply_optimistic_channel_ids_roundtrip_and_ignore_unknown_ids() {
+        let (ch_a, ch_b, ch_c) = (
+            Uuid::from_u128(10),
+            Uuid::from_u128(11),
+            Uuid::from_u128(12),
+        );
+        let mut ops = sample_cat("cat-ops", "custom", "Ops");
+        ops.channel_ids = vec![ch_a, ch_b];
+        ops.muted = true;
+        let mut ch = sample_cat("cat-ch", "channels", "Channels");
+        ch.channel_ids = vec![ch_c];
+        let mut cats = vec![ops, ch];
+
+        let snapshot = snapshot_channel_ids(&cats);
+        assert_eq!(
+            snapshot,
+            vec![
+                ("cat-ops".to_owned(), vec![ch_a, ch_b]),
+                ("cat-ch".to_owned(), vec![ch_c]),
+            ]
+        );
+
+        apply_optimistic_channel_ids(
+            &mut cats,
+            &[
+                ("cat-ops".to_owned(), vec![ch_b]),
+                ("cat-ch".to_owned(), vec![ch_a, ch_c]),
+                ("unknown-cat".to_owned(), vec![ch_a]),
+            ],
+        );
+        assert_eq!(cats[0].channel_ids, vec![ch_b]);
+        assert!(cats[0].muted);
+        assert_eq!(cats[1].channel_ids, vec![ch_a, ch_c]);
+
+        apply_optimistic_channel_ids(&mut cats, &snapshot);
+        assert_eq!(cats[0].channel_ids, vec![ch_a, ch_b]);
+        assert_eq!(cats[1].channel_ids, vec![ch_c]);
     }
 
     #[test]
