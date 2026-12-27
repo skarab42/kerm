@@ -1,6 +1,6 @@
 //! Message priority composer state, `/priority` argument parsing, and acknowledgement rules.
 
-use kerm_chat_api::models::post::{Post, PostPriority, PostPriorityLevel};
+use kerm_chat_api::models::post::{Post, PostAcknowledgement, PostPriority, PostPriorityLevel};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -56,6 +56,11 @@ pub fn resolve_ack_action(post: &Post, me_id: Uuid, now_ms: u64) -> AckActionSta
             acknowledged_at: ack.acknowledged_at,
         }
     }
+}
+
+/// Sorts `acks` in-place in deterministic ascending order by `(acknowledged_at, user_id)`.
+pub fn sort_acknowledgements(acks: &mut [PostAcknowledgement]) {
+    acks.sort_by_key(|a| (a.acknowledged_at, a.user_id));
 }
 
 /// Normalizes an optional [`PostPriority`] scoped to a channel or thread target:
@@ -226,14 +231,14 @@ pub fn parse_priority_command_arg(raw: &str) -> Result<ComposerPriority, Priorit
 
 #[cfg(test)]
 mod tests {
-    use kerm_chat_api::models::post::{Post, PostPriority, PostPriorityLevel};
+    use kerm_chat_api::models::post::{Post, PostAcknowledgement, PostPriority, PostPriorityLevel};
     use serde_json::json;
     use uuid::Uuid;
 
     use super::{
         ACK_UNACK_WINDOW_MS, AckActionState, ComposerPriority, PriorityParseError,
         can_unacknowledge, normalize_scoped_priority, parse_priority_command_arg,
-        resolve_ack_action,
+        resolve_ack_action, sort_acknowledgements,
     };
 
     fn make_post(
@@ -316,6 +321,46 @@ mod tests {
             }
         );
         Ok(())
+    }
+
+    #[test]
+    fn sort_acknowledgements_orders_by_timestamp_then_user_id() {
+        let post_id = Uuid::from_u128(1);
+        let ack = |user_id: u128, acknowledged_at: u64| PostAcknowledgement {
+            user_id: Uuid::from_u128(user_id),
+            post_id,
+            acknowledged_at,
+        };
+
+        // Empty slice is a no-op.
+        let mut empty: Vec<PostAcknowledgement> = Vec::new();
+        sort_acknowledgements(&mut empty);
+        assert_eq!(empty, []);
+
+        // Single-item slice is preserved.
+        let mut single = vec![ack(10, 1_000)];
+        sort_acknowledgements(&mut single);
+        assert_eq!(single, vec![ack(10, 1_000)]);
+
+        // Multiple items sort ascending by timestamp, breaking ties by user_id ascending.
+        let mut acks = vec![
+            ack(30, 2_000),
+            ack(50, 1_000),
+            ack(10, 2_000),
+            ack(20, 2_000),
+            ack(40, 3_000),
+        ];
+        sort_acknowledgements(&mut acks);
+        assert_eq!(
+            acks,
+            vec![
+                ack(50, 1_000),
+                ack(10, 2_000),
+                ack(20, 2_000),
+                ack(30, 2_000),
+                ack(40, 3_000),
+            ]
+        );
     }
 
     #[test]

@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use kerm_chat_api::models::post::{Post, PostAcknowledgement};
+use kerm_chat_core::messages::sort_acknowledgements;
 use uuid::Uuid;
 
 use super::AppState;
@@ -77,7 +78,7 @@ impl AppState {
             return Vec::new();
         };
         let mut acks = post.acknowledgements().to_vec();
-        acks.sort_by_key(|a| (a.acknowledged_at, a.user_id));
+        sort_acknowledgements(&mut acks);
         acks
     }
 
