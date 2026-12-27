@@ -53,7 +53,7 @@ fn make_code_post(idx: u128, channel_id: Uuid, marker: &str) -> Result<Post, ser
 }
 
 fn setup_channel_with_posts(count: usize) -> Result<AppState, Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     let ch_id = Uuid::from_u128(1);
@@ -217,7 +217,7 @@ fn width_theme_and_osc8_changes_invalidate_cache_with_identical_output()
     assert_eq!(parse_count(&state), 8);
 
     // Theme switch invalidates all 4 posts and renders identically to a cold frame.
-    state.apply_theme_name("tokyo");
+    state.apply_theme_name("tokyo-night");
     let (themed_buf, themed_links) = render_frame(&state, 100, 24)?;
     assert_eq!(parse_count(&state), 12);
     assert_matches_cold_render(&state, 100, 24, &themed_buf, &themed_links)?;

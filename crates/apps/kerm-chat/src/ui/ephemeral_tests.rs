@@ -32,7 +32,7 @@ fn render_to_string(
 }
 
 fn seeded_channel_state() -> Result<(AppState, Uuid), serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"general","name":"general"}"#,
     )?;

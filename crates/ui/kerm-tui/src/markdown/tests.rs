@@ -10,7 +10,7 @@ use crate::{Theme, ThemePalette, ThemePreset};
 
 #[test]
 fn renders_all_markdown_constructs_with_theme_tokens_and_zero_hardcoded_bg() {
-    let theme = Theme::from_preset(ThemePreset::Light);
+    let theme = Theme::from_preset(ThemePreset::KermLight);
     let md = "\
 # H1
 ## H2
@@ -68,7 +68,7 @@ let url = \"https://inside-code.example\";
 
 #[test]
 fn code_block_line_starting_with_gt_is_not_autolinked() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let rendered = render_markdown("```\n> curl https://example.com\n```", &theme);
     let underlined = rendered.lines.iter().flat_map(|l| l.spans.iter()).any(|s| {
         s.content.contains("https://example.com")
@@ -113,7 +113,7 @@ fn monochrome_mode_emits_zero_fg_or_bg_colors() {
 
 #[test]
 fn bare_url_with_underscores_and_balanced_parens_is_single_underlined_linked_span() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let url = "https://en.wikipedia.org/wiki/Rust_(programming_language)";
     let rows = render_markdown_with_links(
         &format!("Read {url} today"),
@@ -143,7 +143,7 @@ fn bare_url_with_underscores_and_balanced_parens_is_single_underlined_linked_spa
 
 #[test]
 fn compact_markdown_link_drops_parenthesized_url_and_attaches_metadata() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let rows = render_markdown_with_links(
         "[Ratatui](https://ratatui.rs/)",
         &theme,
@@ -170,7 +170,7 @@ fn compact_markdown_link_drops_parenthesized_url_and_attaches_metadata() {
 
 #[test]
 fn non_compact_markdown_link_preserves_parenthesized_url_with_link_metadata() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let rows = render_markdown_with_links(
         "[Ratatui](https://ratatui.rs/)",
         &theme,
@@ -197,7 +197,7 @@ fn non_compact_markdown_link_preserves_parenthesized_url_with_link_metadata() {
 
 #[test]
 fn compact_autolink_does_not_duplicate_url() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let rows = render_markdown_with_links(
         "<https://ratatui.rs/>",
         &theme,
@@ -222,7 +222,7 @@ fn compact_autolink_does_not_duplicate_url() {
 
 #[test]
 fn compact_bold_link_preserves_bold_modifier_and_trailing_text() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let rows = render_markdown_with_links(
         "[**Bold**](https://example.com) rocks",
         &theme,
@@ -258,7 +258,7 @@ fn compact_bold_link_preserves_bold_modifier_and_trailing_text() {
 
 #[test]
 fn inline_code_markdown_link_preserves_link_url_on_http_span() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let rows = render_markdown_with_links(
         "[`code`](https://example.com)",
         &theme,
@@ -281,7 +281,7 @@ fn inline_code_markdown_link_preserves_link_url_on_http_span() {
 
 #[test]
 fn table_width_wraps_fitting_gfm_table_cells_within_budget() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let md = "\
 | Service | Description |
 | --- | --- |
@@ -323,7 +323,7 @@ Hello prose
 let box_chars = \"│ fake table │\";
 ```
 ";
-    for theme in [Theme::from_preset(ThemePreset::Charm), Theme::monochrome()] {
+    for theme in [Theme::from_preset(ThemePreset::Kerm), Theme::monochrome()] {
         let rows = render_markdown_with_links(md, &theme, MarkdownOptions::default());
         let table_rows: Vec<_> = rows
             .iter()
@@ -366,7 +366,7 @@ let box_chars = \"│ fake table │\";
 
 #[test]
 fn three_col_table_wraps_cleanly_while_six_col_table_unconstrains_to_natural_width() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let three_col = "\
 | Service | Status | Description |
 | --- | --- | --- |
@@ -416,7 +416,7 @@ fn three_col_table_wraps_cleanly_while_six_col_table_unconstrains_to_natural_wid
 
 #[test]
 fn compact_links_preserves_table_border_alignment_and_link_metadata() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let md = "\
 | Crate | Link |
 | --- | --- |
@@ -500,8 +500,8 @@ fn recognized_languages_and_aliases_emit_rgb_fg_without_bg_on_dark_and_light_the
         ("toml", "[ui]\ntheme = \"charm\"\nmouse = true"),
     ];
     for theme in [
-        Theme::from_preset(ThemePreset::Charm),
-        Theme::from_preset(ThemePreset::Light),
+        Theme::from_preset(ThemePreset::Kerm),
+        Theme::from_preset(ThemePreset::KermLight),
     ] {
         let expected_header_style = Style::new()
             .fg(theme.text_muted)
@@ -566,12 +566,12 @@ fn syntect_builtin_syntax_coverage_matches_alias_table() {
 
 #[test]
 fn custom_light_palette_uses_light_syntax_theme_distinct_from_dark() {
-    let dark = Theme::from_preset(ThemePreset::Charm);
+    let dark = Theme::from_preset(ThemePreset::Kerm);
     assert!(!dark.is_light);
-    assert!(Theme::from_preset(ThemePreset::Light).is_light);
+    assert!(Theme::from_preset(ThemePreset::KermLight).is_light);
     assert!(!Theme::monochrome().is_light);
 
-    let mut custom_palette = ThemePalette::from_preset(ThemePreset::Charm);
+    let mut custom_palette = ThemePalette::from_preset(ThemePreset::Kerm);
     custom_palette.is_light = true;
     let custom_light = Theme::from_palette(custom_palette);
     assert!(custom_light.is_light);
@@ -624,7 +624,7 @@ fn monochrome_mode_short_circuits_syntax_highlighting_on_fenced_code_blocks() {
 
 #[test]
 fn unrecognized_untagged_and_indented_code_blocks_fall_back_to_code_style() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let expected_code = Style::new().fg(theme.accent_secondary);
     let expected_header = Style::new()
         .fg(theme.text_muted)
@@ -666,7 +666,7 @@ fn unrecognized_untagged_and_indented_code_blocks_fall_back_to_code_style() {
 
 #[test]
 fn empty_fenced_code_blocks_do_not_panic_or_leave_stray_fences() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let untagged = render_markdown_with_links("```\n```", &theme, MarkdownOptions::default());
     assert!(
         untagged
@@ -688,7 +688,7 @@ fn empty_fenced_code_blocks_do_not_panic_or_leave_stray_fences() {
 
 #[test]
 fn fence_info_string_with_metadata_still_highlights_language() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     for (info, expected_label) in [
         ("rust,no_run", "─ rust"),
         ("rust title=\"main.rs\"", "─ rust"),
@@ -707,7 +707,7 @@ fn fence_info_string_with_metadata_still_highlights_language() {
 
 #[test]
 fn urls_inside_highlighted_code_blocks_are_never_autolinked() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let md =
         "```rust\n// See https://ratatui.rs/ for docs\nlet url = \"https://example.com/api\";\n```";
     let rows = render_markdown_with_links(
@@ -731,7 +731,7 @@ fn urls_inside_highlighted_code_blocks_are_never_autolinked() {
 
 #[test]
 fn fenced_code_block_inside_blockquote_preserves_blockquote_prefix_style_and_highlights_body() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let expected_quote = Style::new()
         .fg(theme.text_muted)
         .add_modifier(Modifier::ITALIC);
@@ -771,7 +771,7 @@ fn fenced_code_block_inside_blockquote_preserves_blockquote_prefix_style_and_hig
 
 #[test]
 fn wide_highlighted_code_block_preserves_code_block_kind_on_all_lines() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let wide_line = format!(
         "pub fn long_signature() -> &'static str {{ \"{}\" }}",
         "x".repeat(120)
@@ -793,7 +793,7 @@ fn wide_highlighted_code_block_preserves_code_block_kind_on_all_lines() {
 
 #[test]
 fn headings_render_without_hash_markers_while_preserving_styles() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let md = "# Title One\n\n## Title Two\n\n### Title Three\n\n#### Title Four";
     let rendered = render_markdown(md, &theme);
     let non_empty: Vec<_> = rendered
@@ -827,7 +827,7 @@ fn headings_render_without_hash_markers_while_preserving_styles() {
 
 #[test]
 fn chat_token_highlighting_disabled_by_default() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let rows = render_markdown_with_links(
         "Ping @alice and @all in \\~general about #rust",
         &theme,
@@ -852,7 +852,7 @@ fn find_span_style(row: &super::MarkdownLine, needle: &str) -> Option<Style> {
 
 #[test]
 fn chat_token_highlighting_styles_tokens_in_color_theme() {
-    let color = Theme::from_preset(ThemePreset::Charm);
+    let color = Theme::from_preset(ThemePreset::Kerm);
     let opts = MarkdownOptions {
         highlight_chat_tokens: true,
         ..MarkdownOptions::default()
@@ -935,7 +935,7 @@ fn chat_token_highlighting_styles_tokens_in_monochrome_mode() {
 
 #[test]
 fn chat_token_highlighting_skips_inline_code_links_and_urls() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let md = "Inline `@bob #nope ~nah` and [@link #tag](https://example.com/~u#h) and https://example.com/~user#sec";
     let rows = render_markdown_with_links(
         md,
@@ -983,7 +983,7 @@ fn chat_token_highlighting_skips_inline_code_links_and_urls() {
 
 #[test]
 fn chat_token_highlighting_handles_strikethrough_escaped_tilde_and_code_blocks() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let md =
         "Keep ~~strike~~ and highlight \\~general\n\n```rs\nlet msg = \"@carol #code ~chan\";\n```";
     let rows = render_markdown_with_links(
@@ -1077,8 +1077,8 @@ fn highlight_code_lines_highlights_common_extensions_and_svg_without_bg() {
         ("Dockerfile", "FROM rust:1.85\nRUN echo \"ok\""),
     ];
     for theme in [
-        Theme::from_preset(ThemePreset::Charm),
-        Theme::from_preset(ThemePreset::Light),
+        Theme::from_preset(ThemePreset::Kerm),
+        Theme::from_preset(ThemePreset::KermLight),
     ] {
         for (filename, code) in samples {
             let rows = highlight_code_lines(code, filename, &theme);
@@ -1099,12 +1099,12 @@ fn highlight_code_lines_distinguishes_dark_and_light_themes() {
     let dark = collect_highlighted_rgb_fgs(&highlight_code_lines(
         code,
         "lib.rs",
-        &Theme::from_preset(ThemePreset::Charm),
+        &Theme::from_preset(ThemePreset::Kerm),
     ));
     let light = collect_highlighted_rgb_fgs(&highlight_code_lines(
         code,
         "lib.rs",
-        &Theme::from_preset(ThemePreset::Light),
+        &Theme::from_preset(ThemePreset::KermLight),
     ));
     assert_ne!(
         dark, light,
@@ -1115,7 +1115,7 @@ fn highlight_code_lines_distinguishes_dark_and_light_themes() {
 #[test]
 fn highlight_code_lines_falls_back_to_plain_spans_on_unknown_monochrome_and_empty_lines() {
     let code = "fn main() {\n\n    println!(\"hi\");\n}";
-    let dark = Theme::from_preset(ThemePreset::Charm);
+    let dark = Theme::from_preset(ThemePreset::Kerm);
     let mono = Theme::monochrome();
 
     // Empty lines are preserved with highlighted code.
@@ -1137,7 +1137,7 @@ fn highlight_code_lines_falls_back_to_plain_spans_on_unknown_monochrome_and_empt
 
 #[test]
 fn render_markdown_re_sanitizes_decoded_char_refs_and_preserves_benign_refs() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let md = "ok &#x202e;spoof &#27;[31mred &#x200b;&#xfeff;&lrm;&ZeroWidthSpace; \
               It&#39;s &#65; &#128640;\n\n```&#x202e;rs\nlet x = 1;\n```";
     let rendered = render_markdown(md, &theme);

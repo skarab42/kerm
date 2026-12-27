@@ -1,4 +1,4 @@
-//! UI-agnostic semantic color palettes (`charm`, `tokyo`, `laurent`, `light`), custom `.toml`
+//! UI-agnostic semantic color palettes (7 dark/light paired families), custom `.toml`
 //! theme parsing, registry loading, and starter file scaffolding.
 //!
 //! Frontends (TUI, GUI, web) adapt [`ThemePalette`] and [`ThemeColor`] to their native styling
@@ -7,6 +7,7 @@
 pub mod color;
 pub mod contrast;
 pub mod file;
+mod palettes;
 pub mod parser;
 pub mod registry;
 #[cfg(test)]
@@ -157,156 +158,6 @@ pub struct ThemePalette {
 }
 
 impl ThemePalette {
-    /// Built-in `charm` palette.
-    pub const CHARM: Self = Self {
-        is_light: false,
-        surface_bg: ThemeColor::rgb(24, 24, 37),
-        surface_fg: ThemeColor::rgb(235, 237, 250),
-        surface_base: Some(ThemeColor::rgb(24, 24, 37)),
-        surface_panel: Some(ThemeColor::rgb(30, 30, 46)),
-        surface_input: Some(ThemeColor::rgb(36, 36, 54)),
-        surface_elevated: Some(ThemeColor::rgb(42, 42, 62)),
-        accent: ThemeColor::rgb(177, 156, 255),
-        accent_secondary: ThemeColor::rgb(102, 217, 239),
-        badge_fg: ThemeColor::rgb(24, 24, 37),
-        border_active: ThemeColor::rgb(177, 156, 255),
-        border_inactive: ThemeColor::rgb(112, 117, 144),
-        divider: ThemeColor::rgb(94, 98, 122),
-        text: ThemeColor::Reset,
-        text_muted: ThemeColor::rgb(176, 181, 206),
-        selection_bg: ThemeColor::rgb(49, 47, 68),
-        selection_fg: ThemeColor::rgb(235, 237, 250),
-        badge_unread: ThemeColor::rgb(116, 224, 179),
-        badge_mention: ThemeColor::rgb(255, 121, 168),
-        status_online: ThemeColor::rgb(116, 224, 179),
-        status_away: ThemeColor::rgb(249, 214, 122),
-        status_dnd: ThemeColor::rgb(255, 121, 168),
-        status_offline: ThemeColor::rgb(108, 112, 134),
-        error: ThemeColor::rgb(255, 112, 132),
-        nick_palette: [
-            ThemeColor::rgb(255, 178, 122),
-            ThemeColor::rgb(102, 217, 239),
-            ThemeColor::rgb(116, 224, 179),
-            ThemeColor::rgb(249, 214, 122),
-            ThemeColor::rgb(255, 158, 181),
-            ThemeColor::rgb(137, 180, 250),
-        ],
-    };
-
-    /// Built-in `tokyo` palette.
-    pub const TOKYO: Self = Self {
-        is_light: false,
-        surface_bg: ThemeColor::rgb(26, 27, 38),
-        surface_fg: ThemeColor::rgb(216, 222, 248),
-        surface_base: Some(ThemeColor::rgb(26, 27, 38)),
-        surface_panel: Some(ThemeColor::rgb(31, 33, 47)),
-        surface_input: Some(ThemeColor::rgb(37, 40, 57)),
-        surface_elevated: Some(ThemeColor::rgb(43, 47, 67)),
-        accent: ThemeColor::rgb(130, 170, 255),
-        accent_secondary: ThemeColor::rgb(125, 207, 255),
-        badge_fg: ThemeColor::rgb(26, 27, 38),
-        border_active: ThemeColor::rgb(130, 170, 255),
-        border_inactive: ThemeColor::rgb(110, 119, 154),
-        divider: ThemeColor::rgb(94, 102, 134),
-        text: ThemeColor::Reset,
-        text_muted: ThemeColor::rgb(176, 186, 222),
-        selection_bg: ThemeColor::rgb(40, 52, 87),
-        selection_fg: ThemeColor::rgb(226, 232, 252),
-        badge_unread: ThemeColor::rgb(158, 206, 106),
-        badge_mention: ThemeColor::rgb(247, 118, 142),
-        status_online: ThemeColor::rgb(158, 206, 106),
-        status_away: ThemeColor::rgb(224, 175, 104),
-        status_dnd: ThemeColor::rgb(247, 118, 142),
-        status_offline: ThemeColor::rgb(86, 95, 137),
-        error: ThemeColor::rgb(247, 118, 142),
-        nick_palette: [
-            ThemeColor::rgb(115, 218, 202),
-            ThemeColor::rgb(187, 154, 247),
-            ThemeColor::rgb(125, 207, 255),
-            ThemeColor::rgb(158, 206, 106),
-            ThemeColor::rgb(255, 158, 100),
-            ThemeColor::rgb(247, 118, 142),
-        ],
-    };
-
-    /// Built-in `laurent` palette.
-    pub const LAURENT: Self = Self {
-        is_light: false,
-        surface_bg: ThemeColor::rgb(42, 37, 33),
-        surface_fg: ThemeColor::rgb(246, 239, 222),
-        surface_base: Some(ThemeColor::rgb(42, 37, 33)),
-        surface_panel: Some(ThemeColor::rgb(49, 43, 38)),
-        surface_input: Some(ThemeColor::rgb(57, 50, 44)),
-        surface_elevated: Some(ThemeColor::rgb(65, 57, 50)),
-        accent: ThemeColor::rgb(235, 224, 198),
-        accent_secondary: ThemeColor::rgb(204, 186, 152),
-        badge_fg: ThemeColor::rgb(42, 37, 33),
-        border_active: ThemeColor::rgb(235, 224, 198),
-        border_inactive: ThemeColor::rgb(134, 125, 112),
-        divider: ThemeColor::rgb(116, 108, 96),
-        text: ThemeColor::Reset,
-        text_muted: ThemeColor::rgb(194, 184, 166),
-        selection_bg: ThemeColor::rgb(74, 67, 58),
-        selection_fg: ThemeColor::rgb(246, 239, 222),
-        badge_unread: ThemeColor::rgb(186, 198, 134),
-        badge_mention: ThemeColor::rgb(196, 72, 82),
-        status_online: ThemeColor::rgb(164, 184, 112),
-        status_away: ThemeColor::rgb(218, 186, 116),
-        status_dnd: ThemeColor::rgb(196, 72, 82),
-        status_offline: ThemeColor::rgb(124, 115, 102),
-        error: ThemeColor::rgb(214, 86, 94),
-        nick_palette: [
-            ThemeColor::rgb(142, 174, 166),
-            ThemeColor::rgb(204, 186, 152),
-            ThemeColor::rgb(176, 162, 136),
-            ThemeColor::rgb(196, 72, 82),
-            ThemeColor::rgb(164, 184, 112),
-            ThemeColor::rgb(218, 186, 116),
-        ],
-    };
-
-    /// Built-in `light` palette.
-    pub const LIGHT: Self = Self {
-        is_light: true,
-        surface_bg: ThemeColor::rgb(248, 248, 250),
-        surface_fg: ThemeColor::rgb(28, 28, 42),
-        surface_base: Some(ThemeColor::rgb(248, 248, 250)),
-        surface_panel: Some(ThemeColor::rgb(240, 241, 245)),
-        surface_input: Some(ThemeColor::rgb(233, 235, 242)),
-        surface_elevated: Some(ThemeColor::rgb(252, 252, 254)),
-        accent: ThemeColor::rgb(108, 72, 204),
-        accent_secondary: ThemeColor::rgb(0, 118, 152),
-        badge_fg: ThemeColor::rgb(248, 248, 250),
-        border_active: ThemeColor::rgb(108, 72, 204),
-        border_inactive: ThemeColor::rgb(166, 172, 188),
-        divider: ThemeColor::rgb(196, 200, 212),
-        text: ThemeColor::Reset,
-        text_muted: ThemeColor::rgb(96, 102, 120),
-        selection_bg: ThemeColor::rgb(226, 222, 244),
-        selection_fg: ThemeColor::rgb(28, 28, 42),
-        badge_unread: ThemeColor::rgb(18, 134, 86),
-        badge_mention: ThemeColor::rgb(196, 38, 86),
-        status_online: ThemeColor::rgb(18, 134, 86),
-        status_away: ThemeColor::rgb(176, 116, 10),
-        status_dnd: ThemeColor::rgb(196, 38, 86),
-        status_offline: ThemeColor::rgb(138, 144, 160),
-        error: ThemeColor::rgb(196, 36, 56),
-        nick_palette: [
-            ThemeColor::rgb(196, 86, 36),
-            ThemeColor::rgb(0, 118, 152),
-            ThemeColor::rgb(18, 134, 86),
-            ThemeColor::rgb(176, 116, 10),
-            ThemeColor::rgb(184, 48, 108),
-            ThemeColor::rgb(42, 96, 196),
-        ],
-    };
-
-    /// Builds a [`ThemePalette`] from a built-in [`ThemePreset`].
-    #[must_use]
-    pub const fn from_preset(preset: ThemePreset) -> Self {
-        [Self::CHARM, Self::TOKYO, Self::LAURENT, Self::LIGHT][preset as usize]
-    }
-
     /// Returns a deterministic nickname color for `author` using FNV-1a hashing.
     #[must_use]
     pub fn nick_color(&self, author: &str) -> ThemeColor {

@@ -142,7 +142,7 @@ fn main_composer_supports_multiline_midline_and_edit_mode_inline_completion() {
 
 #[test]
 fn dm_channel_prioritizes_dm_peer_in_mention_completions() {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let me_id = Uuid::from_u128(1);
     let peer_id = Uuid::from_u128(2);
     let other_id = Uuid::from_u128(3);

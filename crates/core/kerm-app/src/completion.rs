@@ -18,7 +18,7 @@ use crate::{
 /// A single autocomplete suggestion for the composer slash-command strip.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlashCompletion {
-    /// Short display label rendered in the suggestion bar (e.g. `"/theme"` or `"tokyo"`).
+    /// Short display label rendered in the suggestion bar (e.g. `"/theme"` or `"tokyo-night"`).
     pub label: String,
     /// Full composer line inserted when accepted with `Tab` or `→`.
     pub insert: String,
@@ -358,11 +358,11 @@ mod tests {
 
     #[test]
     fn completes_argument_lists_with_prefix_and_fuzzy_ranking() {
-        let presets = ["charm", "tokyo", "nord", "light"];
+        let presets = ["kerm", "tokyo-night", "nord", "kerm-light"];
         let items = complete_from_list(presets.into_iter(), "tk", "", |v| format!("/theme {v}"));
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0].label, "tokyo");
-        assert_eq!(items[0].insert, "/theme tokyo");
+        assert_eq!(items[0].label, "tokyo-night");
+        assert_eq!(items[0].insert, "/theme tokyo-night");
     }
 
     #[test]
@@ -399,10 +399,10 @@ mod tests {
         let all = complete_theme_names("", builtins());
         assert_eq!(all.len(), ThemePreset::ALL.len() + 3);
 
-        let tokyo = complete_theme_names("tk", builtins());
+        let tokyo = complete_theme_names("tkn", builtins());
         assert_eq!(tokyo.len(), 1);
-        assert_eq!(tokyo[0].label, "tokyo");
-        assert_eq!(tokyo[0].insert, "/theme tokyo");
+        assert_eq!(tokyo[0].label, "tokyo-night");
+        assert_eq!(tokyo[0].insert, "/theme tokyo-night");
 
         let new_cmd = complete_theme_names("ne", builtins());
         assert_eq!(
@@ -414,8 +414,10 @@ mod tests {
         assert_eq!(edit.first().map(|c| c.insert.as_str()), Some("/theme edit"));
 
         let reload = complete_theme_names("rel", builtins());
-        assert_eq!(reload.len(), 1);
-        assert_eq!(reload[0].insert, "/theme reload");
+        assert_eq!(
+            reload.first().map(|c| c.insert.as_str()),
+            Some("/theme reload")
+        );
     }
 
     #[test]
@@ -460,7 +462,7 @@ mod tests {
             ("/HELP", "help", ""),
             ("/?", "help", ""),
             ("/Q", "quit", ""),
-            ("/Theme   tokyo  ", "theme", "tokyo"),
+            ("/Theme   tokyo-night  ", "theme", "tokyo-night"),
         ] {
             assert_eq!(
                 parse_slash_input(raw, TEST_COMMANDS),

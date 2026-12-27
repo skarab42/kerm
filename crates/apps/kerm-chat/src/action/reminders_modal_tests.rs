@@ -64,7 +64,7 @@ fn make_entry(id: u128, post_id: u128, ms: i64, post: Option<Post>) -> ReminderE
 }
 
 fn seeded_state() -> Result<(AppState, Uuid, Uuid), serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch_id = Uuid::from_u128(10);
     let known_user_id = Uuid::from_u128(20);
     let server: Server = serde_json::from_value(json!({

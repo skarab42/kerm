@@ -18,7 +18,7 @@ const fn key(code: KeyCode) -> KeyEvent {
 }
 
 fn room_state(mode: MeetNotifyMode) -> (AppState, Instant) {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Chat;
     state.notifications.mode = mode;
@@ -63,7 +63,7 @@ fn submit_command(state: &mut AppState, cmd: &str) -> Vec<Effect> {
 
 #[test]
 fn window_title_tracks_lobby_room_unread_dedup_leave_and_toggle_off() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     assert_eq!(
         sync_window_title(&mut state),
         Some(Effect::SetWindowTitle("kerm-meet".to_owned()))
@@ -117,7 +117,7 @@ fn window_title_tracks_lobby_room_unread_dedup_leave_and_toggle_off() {
 
 #[test]
 fn window_title_prefers_subject_over_raw_uuid() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.launch.from_chat = true;
     state.launch.initial_subject = Some("Sébastien Mischler".to_owned());
     let _ = state.begin_room_join("01a24c51-8001-717c-9d46-f1514a028b70".to_owned());
@@ -147,7 +147,7 @@ fn window_title_prefers_subject_over_raw_uuid() {
 
 #[test]
 fn title_badge_disabled_from_start_never_emits_title_effects() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.notifications.title_badge = false;
     assert_eq!(sync_window_title(&mut state), None);
     let effects = handle_meet_event_at(

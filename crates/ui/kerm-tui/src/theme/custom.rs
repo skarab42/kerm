@@ -101,7 +101,7 @@ impl ThemeRegistry {
     }
 
     /// Resolves `name` to `(canonical_name, Theme)`, honoring `no_color` and falling back to
-    /// `charm` with a warning when `name` is unknown.
+    /// `kerm` with a warning when `name` is unknown.
     #[must_use]
     pub fn resolve(&self, name: &str, no_color: bool) -> (String, Theme) {
         let (canonical, palette) = self.palettes.resolve(name);
@@ -114,14 +114,14 @@ impl ThemeRegistry {
     }
 
     /// Returns the unmasked UI-agnostic [`ThemePalette`] for `active_name` (unaffected by
-    /// `NO_COLOR`), falling back to `charm` when unknown.
+    /// `NO_COLOR`), falling back to `kerm` when unknown.
     #[must_use]
     pub fn active_source_palette(&self, active_name: &str) -> ThemePalette {
         self.palettes.active_source_palette(active_name)
     }
 
     /// Returns the unmasked Ratatui [`Theme`] for `active_name` (unaffected by `NO_COLOR`),
-    /// falling back to `charm` when unknown.
+    /// falling back to `kerm` when unknown.
     #[must_use]
     pub fn active_source_theme(&self, active_name: &str) -> Theme {
         Theme::from_palette(self.active_source_palette(active_name))

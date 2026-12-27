@@ -131,7 +131,7 @@ mod tests {
     fn long_url_shows_tail_and_cursor_inside_row() {
         let url = "https://kmeet.infomaniak.com/standup-engineering-sync-token-9876";
         assert_eq!(url.len(), 64);
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let row = render_row1(
             &InputBoxProps {
                 label: "Room",
@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn wide_cjk_and_emoji_input_keeps_tail_and_cursor_inside_row() {
         let wide = "https://example.com/用户/文档/非常长的路径/🚀🎉测试终尾";
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let row = render_row1(
             &InputBoxProps {
                 label: "URL",
@@ -177,7 +177,7 @@ mod tests {
     #[test]
     fn renders_surface_input_and_focus_bar_without_clobbering_row2()
     -> Result<(), std::convert::Infallible> {
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let expected_input_bg = theme
             .surface_input
             .unwrap_or_else(|| unreachable!("Charm has surface_input"));
@@ -213,7 +213,7 @@ mod tests {
     #[test]
     fn transparent_and_no_color_modes_stay_frameless_without_painted_bg()
     -> Result<(), std::convert::Infallible> {
-        let mut transparent = Theme::from_preset(ThemePreset::Charm);
+        let mut transparent = Theme::from_preset(ThemePreset::Kerm);
         transparent.surface_input = None;
         let mut term = Terminal::new(TestBackend::new(24, 3))?;
         term.draw(|f| {

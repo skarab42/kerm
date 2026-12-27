@@ -67,7 +67,7 @@ fn search_results(
 }
 
 fn seeded_state() -> Result<(AppState, Uuid, Uuid, Uuid), serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let server: Server = serde_json::from_value(serde_json::json!({
         "id": Uuid::from_u128(1),
         "name": "acme",

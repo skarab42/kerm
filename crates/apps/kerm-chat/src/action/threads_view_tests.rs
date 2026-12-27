@@ -55,7 +55,7 @@ fn make_summary(
 }
 
 fn seeded_state() -> Result<Seeded, Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let (team_id, ch_a, ch_b) = (
         Uuid::from_u128(100),
         Uuid::from_u128(101),

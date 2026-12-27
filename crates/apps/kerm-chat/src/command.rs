@@ -308,8 +308,8 @@ mod tests {
             );
         }
         assert_eq!(
-            parse_input("/theme tokyo"),
-            ParsedInput::Command(SlashCommand::Theme(Some("tokyo".to_owned())))
+            parse_input("/theme tokyo-night"),
+            ParsedInput::Command(SlashCommand::Theme(Some("tokyo-night".to_owned())))
         );
         assert_eq!(
             parse_input("/keymap vim"),
@@ -319,7 +319,7 @@ mod tests {
             parse_input("/mouse off"),
             ParsedInput::Command(SlashCommand::Mouse(Some("off".to_owned())))
         );
-        assert!(super::is_persistable_command("/theme tokyo"));
+        assert!(super::is_persistable_command("/theme tokyo-night"));
         assert!(super::is_persistable_command("/keymap vim"));
         assert!(super::is_persistable_command("/mouse off"));
     }
@@ -373,7 +373,7 @@ mod tests {
             dm_users: &[],
             categories: &[],
             workspaces: &[],
-            themes: &["charm"],
+            themes: &["kerm"],
             keymaps: &["default"],
             server_commands: &server_commands,
         };

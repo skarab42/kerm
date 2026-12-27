@@ -11,26 +11,25 @@ use super::{
 fn nick_color_index_is_deterministic_and_handles_zero_len() {
     assert_eq!(nick_color_index("alice", 0), 0);
     assert_eq!(nick_color_index("alice", 6), nick_color_index("alice", 6));
-    let palette = ThemePalette::from_preset(ThemePreset::Charm);
+    let palette = ThemePalette::from_preset(ThemePreset::Kerm);
     assert_eq!(palette.nick_color("alice"), palette.nick_color("alice"));
 }
 
 #[test]
-fn all_presets_have_distinct_accents_adaptive_text_and_light_flag() {
-    let charm = ThemePalette::from_preset(ThemePreset::Charm);
-    let tokyo = ThemePalette::from_preset(ThemePreset::Tokyo);
-    let laurent = ThemePalette::from_preset(ThemePreset::Laurent);
-    let light = ThemePalette::from_preset(ThemePreset::Light);
-    assert!(!charm.is_light);
-    assert!(!tokyo.is_light);
-    assert!(!laurent.is_light);
-    assert!(light.is_light);
-    assert_ne!(charm.accent, tokyo.accent);
-    assert_ne!(tokyo.accent, laurent.accent);
-    assert_ne!(laurent.accent, light.accent);
-    assert_ne!(charm.accent, light.accent);
+fn all_presets_have_pairing_invariants_adaptive_text_and_light_flag() {
+    assert_eq!(ThemePreset::ALL.len(), 14);
     for &preset in ThemePreset::ALL {
         let palette = ThemePalette::from_preset(preset);
+        assert_eq!(
+            preset.is_light(),
+            palette.is_light,
+            "preset {} is_light() mismatch with palette.is_light",
+            preset.as_str()
+        );
+        assert_eq!(preset.counterpart().counterpart(), preset);
+        assert_ne!(preset.counterpart().is_light(), preset.is_light());
+        assert!(preset.with_light(true).is_light());
+        assert!(!preset.with_light(false).is_light());
         assert_eq!(palette.text, ThemeColor::Reset);
         assert!(
             !palette.nick_palette.contains(&palette.accent),
@@ -138,15 +137,21 @@ fn custom_light_theme_omitting_tokens_inherits_light_defaults() -> Result<(), io
     };
     assert!(entry.is_custom);
     assert!(entry.palette.is_light);
-    assert_eq!(entry.palette.surface_bg, ThemePalette::LIGHT.surface_bg);
-    assert_eq!(entry.palette.surface_fg, ThemePalette::LIGHT.surface_fg);
-    assert_ne!(entry.palette.surface_bg, ThemePalette::CHARM.surface_bg);
-    assert_ne!(entry.palette.surface_fg, ThemePalette::CHARM.surface_fg);
+    assert_eq!(
+        entry.palette.surface_bg,
+        ThemePalette::KERM_LIGHT.surface_bg
+    );
+    assert_eq!(
+        entry.palette.surface_fg,
+        ThemePalette::KERM_LIGHT.surface_fg
+    );
+    assert_ne!(entry.palette.surface_bg, ThemePalette::KERM.surface_bg);
+    assert_ne!(entry.palette.surface_fg, ThemePalette::KERM.surface_fg);
     assert_eq!(
         entry.palette,
         ThemePalette {
             accent: ThemeColor::rgb(0x22, 0x55, 0xaa),
-            ..ThemePalette::LIGHT
+            ..ThemePalette::KERM_LIGHT
         }
     );
 
@@ -166,10 +171,11 @@ fn parses_theme_command_arg_and_rejects_invalid_names() {
         ThemeCommandArg::Edit(Some("my-theme"))
     );
     assert_eq!(
-        parse_theme_command_arg("tokyo"),
-        ThemeCommandArg::Select("tokyo")
+        parse_theme_command_arg("tokyo-night"),
+        ThemeCommandArg::Select("tokyo-night")
     );
-    assert_eq!(normalize_custom_theme_name("charm"), None);
+    assert_eq!(normalize_custom_theme_name("kerm"), None);
+    assert_eq!(normalize_custom_theme_name("kerm-light"), None);
     assert_eq!(normalize_custom_theme_name("../evil"), None);
     assert_eq!(
         normalize_custom_theme_name("My-Nord"),
@@ -301,10 +307,81 @@ fn assert_preset_contrast(preset: ThemePreset) {
     );
 }
 
+fn assert_tokens_wcag_over_surfaces(
+    preset_name: &str,
+    tokens: &[(&str, ThemeColor)],
+    surfaces: &[(&str, Rgb)],
+    min_ratio: f64,
+) {
+    for &(tok_name, tok_color) in tokens {
+        let fg = expect_rgb(tok_color, tok_name);
+        for &(surf_name, bg) in surfaces {
+            let ratio = wcag_contrast_ratio(fg, bg);
+            assert!(
+                ratio >= min_ratio,
+                "{preset_name}: {tok_name} over {surf_name} WCAG={ratio:.2} < {min_ratio:.1}"
+            );
+        }
+    }
+}
+
+fn preset_tonal_surfaces(p: &ThemePalette) -> [(&'static str, Rgb); 4] {
+    [
+        ("surface_base", p.surface_base),
+        ("surface_panel", p.surface_panel),
+        ("surface_input", p.surface_input),
+        ("surface_elevated", p.surface_elevated),
+    ]
+    .map(|(label, color)| (label, expect_rgb(color.unwrap_or(ThemeColor::Reset), label)))
+}
+
+fn assert_preset_wcag_aa_across_surfaces(preset: ThemePreset) {
+    let p = ThemePalette::from_preset(preset);
+    let name = preset.as_str();
+    let surfaces = preset_tonal_surfaces(&p);
+
+    let text_tokens = [
+        ("surface_fg", p.surface_fg),
+        ("text_muted", p.text_muted),
+        ("accent", p.accent),
+        ("accent_secondary", p.accent_secondary),
+        ("badge_unread", p.badge_unread),
+        ("badge_mention", p.badge_mention),
+        ("error", p.error),
+    ];
+    assert_tokens_wcag_over_surfaces(name, &text_tokens, &surfaces, 4.5);
+    let nick_tokens = p.nick_palette.map(|color| ("nick_palette", color));
+    assert_tokens_wcag_over_surfaces(name, &nick_tokens, &surfaces, 4.5);
+
+    let sel_bg = [("selection_bg", expect_rgb(p.selection_bg, "selection_bg"))];
+    assert_tokens_wcag_over_surfaces(name, &[("selection_fg", p.selection_fg)], &sel_bg, 4.5);
+
+    let badge_bgs = [
+        ("accent", p.accent),
+        ("accent_secondary", p.accent_secondary),
+        ("badge_unread", p.badge_unread),
+        ("badge_mention", p.badge_mention),
+        ("error", p.error),
+    ]
+    .map(|(label, color)| (label, expect_rgb(color, label)));
+    assert_tokens_wcag_over_surfaces(name, &[("badge_fg", p.badge_fg)], &badge_bgs, 4.5);
+
+    let ui_tokens = [
+        ("border_active", p.border_active),
+        ("border_inactive", p.border_inactive),
+        ("status_online", p.status_online),
+        ("status_away", p.status_away),
+        ("status_dnd", p.status_dnd),
+        ("status_offline", p.status_offline),
+    ];
+    assert_tokens_wcag_over_surfaces(name, &ui_tokens, &surfaces, 3.0);
+}
+
 #[test]
-fn builtin_presets_satisfy_three_tier_apca_and_focus_ring_targets() {
+fn builtin_presets_satisfy_three_tier_apca_and_wcag_aa_across_all_surfaces() {
     for &preset in ThemePreset::ALL {
         assert_preset_contrast(preset);
+        assert_preset_wcag_aa_across_surfaces(preset);
     }
 }
 
@@ -392,10 +469,10 @@ fn surface_elevation_tokens_parse_hex_reset_inherit_and_reject_invalid() -> Resu
         Some(ThemeColor::rgb(0x20, 0x22, 0x30))
     );
     assert_eq!(entry.palette.surface_input, None);
-    // Omitted surface_elevated inherits from base CHARM preset.
+    // Omitted surface_elevated inherits from base KERM preset.
     assert_eq!(
         entry.palette.surface_elevated,
-        ThemePalette::CHARM.surface_elevated
+        ThemePalette::KERM.surface_elevated
     );
 
     // Round-trip a palette with all None surface tokens through create_theme_file.
@@ -404,7 +481,7 @@ fn surface_elevation_tokens_parse_hex_reset_inherit_and_reject_invalid() -> Resu
         surface_panel: None,
         surface_input: None,
         surface_elevated: None,
-        ..ThemePalette::CHARM
+        ..ThemePalette::KERM
     };
     let path = create_theme_file(dir, "clear", all_transparent)?;
     let raw = fs::read_to_string(&path)?;

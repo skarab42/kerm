@@ -16,7 +16,7 @@ use crate::{
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn seeded_state() -> Result<(AppState, Uuid), serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"general","name":"general"}"#,
     )?;
@@ -96,7 +96,7 @@ fn threads_list_help_bar_shows_copy_link_hint() -> TestResult {
 
 #[test]
 fn help_modal_shows_mark_unread_permalink_and_post_id_at_80x24() -> TestResult {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state.overlay = Overlay::Help;

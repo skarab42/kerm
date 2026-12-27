@@ -36,7 +36,7 @@ fn buffer_text(buf: &Buffer) -> String {
 }
 
 fn seeded_pin_state() -> Result<(AppState, Uuid, Uuid), serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_value(json!({
         "id": Uuid::from_u128(901), "team_id": Uuid::from_u128(900),
         "type": "O", "display_name": "general", "name": "general",

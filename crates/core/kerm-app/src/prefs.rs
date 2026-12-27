@@ -200,7 +200,7 @@ mod tests {
         blank_ui.insert("theme".to_owned(), toml::Value::String("   ".to_owned()));
         table.insert(SECTION_UI.to_owned(), toml::Value::Table(blank_ui));
         let loaded_blank = UiPreferences::load_from_table(&table);
-        assert_eq!(loaded_blank.theme, "charm");
+        assert_eq!(loaded_blank.theme, "kerm");
         Ok(())
     }
 
@@ -212,7 +212,7 @@ mod tests {
         table.insert(SECTION_UI.to_owned(), toml::Value::Table(custom_ui));
 
         let with_lang = UiPreferences {
-            theme: "tokyo".to_owned(),
+            theme: "tokyo-night".to_owned(),
             lang: Some("fr".to_owned()),
             update_check: UpdateCheckFrequency::Weekly,
             reduced_motion: true,
@@ -252,14 +252,14 @@ mod tests {
     #[test]
     fn apply_overrides_updates_only_specified_fields() {
         let mut prefs = UiPreferences {
-            theme: "charm".to_owned(),
+            theme: "kerm".to_owned(),
             lang: Some("en".to_owned()),
             update_check: UpdateCheckFrequency::Daily,
             reduced_motion: false,
         };
 
         assert!(!prefs.apply_overrides(None, None));
-        assert_eq!(prefs.theme, "charm");
+        assert_eq!(prefs.theme, "kerm");
         assert_eq!(prefs.lang.as_deref(), Some("en"));
 
         assert!(prefs.apply_overrides(Some("  Nord-Dark  "), None));
@@ -270,8 +270,8 @@ mod tests {
         assert_eq!(prefs.theme, "nord-dark");
         assert_eq!(prefs.lang.as_deref(), Some("fr"));
 
-        assert!(prefs.apply_overrides(Some("light"), Some("en")));
-        assert_eq!(prefs.theme, "light");
+        assert!(prefs.apply_overrides(Some("kerm-light"), Some("en")));
+        assert_eq!(prefs.theme, "kerm-light");
         assert_eq!(prefs.lang.as_deref(), Some("en"));
     }
 
@@ -289,7 +289,7 @@ mod tests {
         );
         initial.insert("chat".to_owned(), toml::Value::Table(chat));
         UiPreferences {
-            theme: "tokyo".to_owned(),
+            theme: "tokyo-night".to_owned(),
             lang: Some("fr".to_owned()),
             update_check: UpdateCheckFrequency::Startup,
             reduced_motion: false,
@@ -303,7 +303,7 @@ mod tests {
         assert_eq!(
             updated,
             UiPreferences {
-                theme: "tokyo".to_owned(),
+                theme: "tokyo-night".to_owned(),
                 lang: Some("fr".to_owned()),
                 update_check: UpdateCheckFrequency::Weekly,
                 reduced_motion: false,
@@ -314,10 +314,11 @@ mod tests {
         assert_eq!(UiPreferences::load_from_table(&raw), updated);
         assert!(raw.contains_key("chat"));
 
-        let broken = "[chat]\nworkspace = \"acme\"\n[ui\ntheme = \"tokyo\"\n";
+        let broken = "[chat]\nworkspace = \"acme\"\n[ui\ntheme = \"tokyo-night\"\n";
         std::fs::write(paths.config_path(), broken)?;
         assert!(
-            UiPreferences::update_in_config(&paths, |ui| ui.theme = "light".to_owned()).is_err()
+            UiPreferences::update_in_config(&paths, |ui| ui.theme = "kerm-light".to_owned())
+                .is_err()
         );
         assert_eq!(std::fs::read_to_string(paths.config_path())?, broken);
 

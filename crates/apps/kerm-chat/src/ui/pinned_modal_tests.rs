@@ -35,7 +35,7 @@ fn snapshot(state: &AppState, size: (u16, u16)) -> TestResult<String> {
 }
 
 fn populated_state(monochrome: bool) -> Result<AppState, serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     if monochrome {
         state.theme = Theme::monochrome();
     }
@@ -69,7 +69,7 @@ fn populated_state(monochrome: bool) -> Result<AppState, serde_json::Error> {
 #[test]
 fn pinned_modal_renders_loading_empty_and_error_states_at_80x24_and_120x36() -> TestResult {
     let _locale = TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
 
     state.open_overlay(Overlay::PinnedPosts(Box::new(PinnedModalState::loading(
         CH_ID,
@@ -167,7 +167,7 @@ fn pinned_modal_french_locale_fits_cleanly_at_80x24_and_120x36() -> TestResult {
         }
     }
 
-    let mut empty_state = AppState::new(ThemePreset::Charm);
+    let mut empty_state = AppState::new(ThemePreset::Kerm);
     empty_state.open_overlay(Overlay::PinnedPosts(Box::new(PinnedModalState {
         channel_id: CH_ID,
         channel_label: "#General".to_owned(),
@@ -185,7 +185,7 @@ fn pinned_modal_french_locale_fits_cleanly_at_80x24_and_120x36() -> TestResult {
 fn help_modal_includes_alt_p_and_slash_pins_at_80x24_in_en_and_fr() -> TestResult {
     for locale in ["en", "fr"] {
         let _guard = TestLocaleGuard::set(locale);
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         state.open_overlay(Overlay::Help);
         let out = snapshot(&state, (80, 24))?;
         assert!(out.contains("Alt+p"), "{locale} help missing Alt+p:\n{out}");

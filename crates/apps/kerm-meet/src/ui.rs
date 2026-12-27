@@ -65,7 +65,7 @@ mod tests {
     #[test]
     fn renders_lobby_room_modals_resize_guard_and_sanitizes_remote_text() {
         let mut state = AppState::new(
-            ThemePreset::Charm,
+            ThemePreset::Kerm,
             "Alice".to_owned(),
             vec!["standup-dev".to_owned()],
         );
@@ -107,8 +107,8 @@ mod tests {
 
         state.open_theme_picker();
         let theme_modal = render_to_string(&state, 80, 24);
-        assert!(theme_modal.contains("charm"));
-        assert!(theme_modal.contains("tokyo"));
+        assert!(theme_modal.contains("kerm"));
+        assert!(theme_modal.contains("kerm-light"));
 
         state.overlay = Overlay::Help { scroll: 0 };
         let help_modal = render_to_string(&state, 80, 24);
@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn vertical_divider_stays_ambient_and_only_active_horizontal_rule_highlights() {
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.screen = Screen::Room;
         state.active_room = Some("standup-dev".to_owned());
         state.connection = ConnectionState::Connected;
@@ -181,7 +181,7 @@ mod tests {
 
     #[test]
     fn room_chat_wraps_long_messages_and_keeps_newest_tail_visible() {
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.screen = Screen::Room;
         state.active_room = Some("standup-dev".to_owned());
         state.connection = ConnectionState::Connected;
@@ -205,7 +205,7 @@ mod tests {
 
     #[test]
     fn oversized_chat_scroll_offset_renders_clamped_without_mutating_state() {
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.screen = Screen::Room;
         state.active_room = Some("standup-dev".to_owned());
         state.connection = ConnectionState::Connected;
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn lobby_recent_rooms_scrolls_to_keep_selected_item_visible() {
         let rooms = (1..=8).map(|i| format!("room-entry-{i}")).collect();
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), rooms);
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), rooms);
         state.lobby_field = crate::state::LobbyField::Recent;
         state.recent_selected = 6;
 
@@ -271,7 +271,7 @@ mod tests {
         use kerm_meet_media::{AudioDeviceStatus, VoiceState};
         use kerm_meet_rt::{ConnectionState, MediaFlags, Participant};
 
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.screen = Screen::Room;
         state.active_room = Some("standup-dev".to_owned());
         state.connection = ConnectionState::Connected;
@@ -319,7 +319,7 @@ mod tests {
         use kerm_meet_media::{AudioDeviceStatus, CameraDeviceStatus, VoiceState};
 
         let _locale = crate::i18n::TestLocaleGuard::set("en");
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.begin_room_join("standup-dev".to_owned());
         state.connection = ConnectionState::Connected;
         state.voice_state = VoiceState::Connected { relayed: false };
@@ -361,7 +361,7 @@ mod tests {
         use kerm_meet_media::{CameraDeviceStatus, VoiceState};
 
         let _locale = crate::i18n::TestLocaleGuard::set("en");
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.begin_room_join("standup-dev".to_owned());
         state.connection = ConnectionState::Connected;
         state.voice_state = VoiceState::Idle;
@@ -393,7 +393,7 @@ mod tests {
     fn renders_audio_picker_modal_at_80x24() {
         use kerm_meet_media::{AudioDeviceInfo, AudioDevices};
 
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.screen = Screen::Room;
         let dev = |name: &str| AudioDeviceInfo {
             name: name.to_owned(),
@@ -416,7 +416,7 @@ mod tests {
     fn audio_picker_scrolls_to_keep_selected_device_visible() {
         use kerm_meet_media::{AudioDeviceInfo, AudioDevices};
 
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.screen = Screen::Room;
         let inputs = (1..=8)
             .map(|i| AudioDeviceInfo {
@@ -441,7 +441,7 @@ mod tests {
     }
 
     fn connected_halfblocks_room_state() -> AppState {
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
         state.screen = Screen::Room;
         state.active_room = Some("standup-dev".to_owned());
@@ -503,7 +503,7 @@ mod tests {
         let _narrow_mono = render_to_string(&state, 60, 16);
         assert!(state.layout.get().chat_area.height >= 4);
         assert_eq!(state.layout.get().video_stage_area.height, 0);
-        state.theme = kerm_tui::Theme::from_preset(ThemePreset::Charm);
+        state.theme = kerm_tui::Theme::from_preset(ThemePreset::Kerm);
 
         // Disabled video collapses stage cleanly
         state.video_enabled = false;
@@ -542,7 +542,7 @@ mod tests {
         use kerm_meet_media::CameraDeviceInfo;
 
         let _locale = crate::i18n::TestLocaleGuard::set("en");
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.screen = Screen::Room;
         state.overlay = Overlay::CameraPicker(crate::state::CameraPickerState::open(
             vec![
@@ -571,7 +571,7 @@ mod tests {
         use kerm_meet_media::{AudioDeviceStatus, VoiceState};
 
         let _locale = crate::i18n::TestLocaleGuard::set("en");
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.begin_room_join("standup-dev".to_owned());
         state.connection = ConnectionState::Connected;
         state.voice_state = VoiceState::Connected { relayed: false };
@@ -621,7 +621,7 @@ mod tests {
     }
 
     fn room_with_wrapped_messages(count: usize) -> AppState {
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.screen = Screen::Room;
         state.active_room = Some("standup-dev".to_owned());
         state.connection = ConnectionState::Connected;
@@ -801,7 +801,7 @@ mod tests {
         assert_eq!(state.transcript_cache.borrow().rebuilds, 2);
 
         // Theme change invalidates cache.
-        state.apply_theme_name("tokyo");
+        state.apply_theme_name("tokyo-night");
         let _ = render_to_string(&state, 80, 24);
         assert_eq!(state.transcript_cache.borrow().rebuilds, 3);
 
@@ -815,7 +815,7 @@ mod tests {
     }
 
     fn room_with_participants(count: usize) -> AppState {
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.screen = Screen::Room;
         state.room_focus = crate::state::RoomFocus::Controls;
         state.active_room = Some("standup-dev".to_owned());
@@ -990,7 +990,7 @@ mod tests {
     #[test]
     fn room_chat_dst_transition_midnight_messages_render_correct_local_times() -> Result<(), String>
     {
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.screen = Screen::Room;
         state.active_room = Some("standup-dev".to_owned());
         state.connection = ConnectionState::Connected;
@@ -1026,7 +1026,7 @@ mod tests {
     #[test]
     fn lobby_wraps_long_localized_error_banner_at_80x24() {
         let _locale = crate::i18n::TestLocaleGuard::set("fr");
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.set_error_banner(rust_i18n::t!("error.invalid_nick").into_owned());
 
         let rendered = render_to_string(&state, 80, 24);
@@ -1039,7 +1039,7 @@ mod tests {
     #[test]
     fn lobby_help_bar_reflects_custom_random_room_keybinding() {
         let _locale = crate::i18n::TestLocaleGuard::set("en");
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         let file = kerm_tui::KeymapFile::parse_toml(
             r#"[meet.lobby]
 random_room = "Ctrl+R"
@@ -1061,7 +1061,7 @@ random_room = "Ctrl+R"
     #[test]
     fn reduced_motion_renders_static_spinner_glyph_when_connecting() {
         let _locale = crate::i18n::TestLocaleGuard::set("en");
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.reduced_motion = true;
         state.begin_room_join("standup-dev".to_owned());
         state.connection = ConnectionState::Connecting;
@@ -1111,7 +1111,7 @@ random_room = "Ctrl+R"
     fn lobby_paints_surface_base_and_frameless_inputs_at_80x24() {
         let _locale = crate::i18n::TestLocaleGuard::set("en");
         let state = AppState::new(
-            ThemePreset::Charm,
+            ThemePreset::Kerm,
             "Alice".to_owned(),
             vec!["standup-dev".to_owned()],
         );
@@ -1219,9 +1219,9 @@ random_room = "Ctrl+R"
         use ratatui::style::Color;
 
         let _locale = crate::i18n::TestLocaleGuard::set("en");
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.theme = kerm_tui::Theme::monochrome();
-        state.apply_theme_name("charm");
+        state.apply_theme_name("kerm");
         state.screen = Screen::Room;
         state.active_room = Some("standup-dev".to_owned());
         state.connection = ConnectionState::Connected;

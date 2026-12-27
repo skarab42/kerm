@@ -92,7 +92,7 @@ fn create_channel_modal_renders_private_error_and_spinner_at_80x24_and_120x36()
 fn create_channel_modal_preserves_two_line_error_without_clipping_at_80x24()
 -> Result<(), std::convert::Infallible> {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let mut modal = CreateChannelModalState::open();
     modal.error = Some(
         "Unable to create channel: workspace plan limit reached or insufficient permissions."

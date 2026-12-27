@@ -42,7 +42,7 @@ fn click(state: &mut AppState, pos: (u16, u16)) {
 }
 
 fn setup_state() -> Result<(AppState, Uuid, Uuid), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let me_id = Uuid::from_u128(10);
     let ch1 = Uuid::from_u128(100);
     let ch2 = Uuid::from_u128(101);

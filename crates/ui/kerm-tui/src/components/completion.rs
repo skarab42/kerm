@@ -541,7 +541,7 @@ mod tests {
     -> Result<(), std::convert::Infallible> {
         use ratatui::style::Color;
 
-        let theme = Theme::from_preset(crate::ThemePreset::Charm);
+        let theme = Theme::from_preset(crate::ThemePreset::Kerm);
         let expected_bg = theme
             .surface_elevated
             .unwrap_or_else(|| unreachable!("Charm has surface_elevated"));

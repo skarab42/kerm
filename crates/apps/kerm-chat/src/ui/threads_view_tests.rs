@@ -33,7 +33,7 @@ fn render_to_string(
 }
 
 fn seeded_threads_ui_state() -> Result<AppState, Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     let team_id = Uuid::from_u128(10);

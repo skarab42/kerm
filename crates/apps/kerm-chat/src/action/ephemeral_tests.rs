@@ -24,7 +24,7 @@ use crate::state::{
 };
 
 fn seeded_state() -> Result<(AppState, Uuid, Uuid), serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let srv: Server = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440000","name":"acme","display_name":"Acme","team_id":"550e8400-e29b-41d4-a716-446655440000"}"#,
     )?;

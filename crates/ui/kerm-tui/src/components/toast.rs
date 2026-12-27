@@ -88,7 +88,7 @@ mod tests {
     #[test]
     fn banner_toast_paints_surface_elevated_and_respects_no_color()
     -> Result<(), std::convert::Infallible> {
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let expected_bg = theme
             .surface_elevated
             .unwrap_or_else(|| unreachable!("Charm has surface_elevated"));

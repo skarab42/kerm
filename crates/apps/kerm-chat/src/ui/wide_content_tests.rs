@@ -42,7 +42,7 @@ fn make_post(id: u128, channel_id: Uuid, message: &str) -> Result<Post, serde_js
 }
 
 fn setup_channel_state(message: &str) -> Result<(AppState, Uuid), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     let ch_id = Uuid::from_u128(1);
@@ -223,7 +223,7 @@ fn mouse_horizontal_wheel_shift_wheel_and_scrollbar_click_pan_wide_post()
 #[test]
 fn media_preview_wide_markdown_scrolls_horizontally_and_renders_bottom_scrollbar()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state.open_overlay(Overlay::MediaPreview(Box::new(MediaPreviewState {
@@ -338,7 +338,7 @@ fn markdown_media_preview_caches_rows_across_scroll_frames_and_rebuilds_on_width
     }
     md.push_str("\n```rust\nlet very_long_identifier = \"0123456789_0123456789_0123456789_0123456789_0123456789_TAIL\";\n```\n");
 
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state.open_overlay(Overlay::MediaPreview(Box::new(MediaPreviewState {
@@ -423,7 +423,7 @@ pub fn greet(name: &str) -> String {
     format!(\"Hello, {name}! count={count} padding_0123456789_0123456789_0123456789_TAIL\")
 }
 ";
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state.open_overlay(Overlay::MediaPreview(Box::new(MediaPreviewState {
@@ -476,7 +476,7 @@ pub fn greet(name: &str) -> String {
 #[test]
 fn markdown_media_preview_still_renders_markdown_instead_of_raw_source()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state.open_overlay(Overlay::MediaPreview(Box::new(MediaPreviewState {

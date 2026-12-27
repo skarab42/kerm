@@ -34,7 +34,7 @@ pub(crate) fn test_post(id: Uuid, channel_id: Uuid, user_id: Uuid, message: &str
 }
 
 pub(crate) fn ready_general_state() -> (AppState, Uuid) {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_value(serde_json::json!({
         "id": Uuid::from_u128(10),
         "team_id": Uuid::from_u128(1),

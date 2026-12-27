@@ -9,7 +9,7 @@ use crate::state::{AppState, Overlay, RoomFocus, Screen, VideoStageSource};
 
 #[test]
 fn stale_generation_meet_events_are_ignored() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.room_input = "standup-dev".to_owned();
     let _ = reduce(
         &mut state,
@@ -33,7 +33,7 @@ fn stale_generation_meet_events_are_ignored() {
 
 #[test]
 fn theme_picker_previews_live_and_reverts_on_esc() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.open_theme_picker();
     assert!(matches!(state.overlay, Overlay::ThemePicker { .. }));
 
@@ -41,19 +41,19 @@ fn theme_picker_previews_live_and_reverts_on_esc() {
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
     );
-    assert_eq!(state.theme_name, "tokyo");
+    assert_eq!(state.theme_name, "kerm-light");
 
     let _ = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
-    assert_eq!(state.theme_name, "charm");
+    assert_eq!(state.theme_name, "kerm");
 }
 
 #[test]
 fn room_controls_toggle_mic_and_hand() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Controls;
 
@@ -72,7 +72,7 @@ fn room_controls_toggle_mic_and_hand() {
 
 #[test]
 fn composer_slash_autocomplete_ghost_text_and_esc_dismiss_work() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Chat;
 
@@ -95,7 +95,7 @@ fn composer_slash_autocomplete_ghost_text_and_esc_dismiss_work() {
         Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
     );
     assert_eq!(state.room_focus, RoomFocus::Chat);
-    assert_eq!(state.composer_text(), "/theme charm");
+    assert_eq!(state.composer_text(), "/theme kerm");
 
     // `Esc` dismisses the completion strip first, then clears the composer on second `Esc`
     let _ = reduce(
@@ -106,7 +106,7 @@ fn composer_slash_autocomplete_ghost_text_and_esc_dismiss_work() {
         state.completion_visibility,
         kerm_tui::CompletionVisibility::Dismissed
     );
-    assert_eq!(state.composer_text(), "/theme charm");
+    assert_eq!(state.composer_text(), "/theme kerm");
     let _ = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
@@ -116,7 +116,7 @@ fn composer_slash_autocomplete_ghost_text_and_esc_dismiss_work() {
 
 #[test]
 fn composer_history_recall_and_ctrl_t_in_room_work() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Chat;
 
@@ -152,7 +152,7 @@ fn composer_history_recall_and_ctrl_t_in_room_work() {
 
 #[test]
 fn page_up_clamps_chat_scroll_offset_to_zero_when_unscrollable() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Controls;
     let mut regions = state.layout.get();
@@ -169,7 +169,7 @@ fn page_up_clamps_chat_scroll_offset_to_zero_when_unscrollable() {
 
 #[test]
 fn mouse_wheel_routes_to_help_overlay_without_scrolling_room_chat() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.overlay = Overlay::Help { scroll: 0 };
     let mut regions = state.layout.get();
@@ -193,7 +193,7 @@ fn mouse_wheel_routes_to_help_overlay_without_scrolling_room_chat() {
 fn voice_events_respect_voice_generation_and_no_mic_guard() {
     use kerm_meet_media::{AudioDeviceStatus, AudioLevelSnapshot, VoiceEvent, VoiceState};
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Controls;
     state.voice_generation = 4;
@@ -252,7 +252,7 @@ fn voice_events_respect_voice_generation_and_no_mic_guard() {
 fn listen_only_device_status_while_unmuted_mutes_both_meet_and_voice() {
     use kerm_meet_media::{AudioDeviceStatus, VoiceCommand, VoiceEvent};
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.voice_generation = 4;
     state.local_media.audio_muted = false;
@@ -285,7 +285,7 @@ fn listen_only_device_status_while_unmuted_mutes_both_meet_and_voice() {
 fn audio_picker_opens_navigates_and_persists_selection() {
     use kerm_meet_media::VoiceCommand;
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Controls;
 
@@ -340,7 +340,7 @@ fn jingle_terminate_and_source_updates_require_matching_sid() {
     use kerm_meet_media::VoiceState;
     use kerm_meet_rt::{JingleOffer, JingleSourceUpdate};
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.session_generation = 2;
 
@@ -421,7 +421,7 @@ fn sample_audio_devices() -> kerm_meet_media::AudioDevices {
 
 #[test]
 fn audio_devices_loaded_ignored_on_stale_generation_or_lobby() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.room_input = "standup-dev".to_owned();
     let _ = reduce(
         &mut state,
@@ -456,7 +456,7 @@ fn audio_devices_loaded_ignored_on_stale_generation_or_lobby() {
 
 #[test]
 fn audio_devices_loaded_does_not_overwrite_theme_picker() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.session_generation = 3;
     state.open_theme_picker();
@@ -464,7 +464,7 @@ fn audio_devices_loaded_does_not_overwrite_theme_picker() {
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
     );
-    assert_eq!(state.theme_name, "tokyo");
+    assert_eq!(state.theme_name, "kerm-light");
 
     let _ = reduce(
         &mut state,
@@ -481,12 +481,12 @@ fn audio_devices_loaded_does_not_overwrite_theme_picker() {
         Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
-    assert_eq!(state.theme_name, "charm");
+    assert_eq!(state.theme_name, "kerm");
 }
 
 #[test]
 fn audio_devices_loaded_opens_picker_on_matching_room_session() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Chat;
     state.session_generation = 5;
@@ -517,7 +517,7 @@ fn sample_video_room_state() -> AppState {
     use kerm_meet_rt::{MediaFlags, Participant};
     use kerm_tui::GraphicsProtocol;
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.graphics_protocol = GraphicsProtocol::Halfblocks;
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Controls;
@@ -679,7 +679,7 @@ fn video_frame_evicted_on_camera_mute_and_rejected_after_participant_leaves() {
 fn local_camera_toggle_slash_cam_and_preview_lifecycle() {
     use kerm_meet_media::{DecodedVideoFrame, VoiceCommand, VoiceEvent};
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Controls;
     state.voice_generation = 4;
@@ -738,7 +738,7 @@ fn local_camera_toggle_slash_cam_and_preview_lifecycle() {
 fn unavailable_camera_reverts_mute_and_blocks_re_enabling() {
     use kerm_meet_media::{CameraDeviceStatus, VoiceEvent};
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Controls;
     state.session_generation = 4;
@@ -791,7 +791,7 @@ fn sample_camera_devices() -> Vec<kerm_meet_media::CameraDeviceInfo> {
 fn camera_picker_loads_fences_selects_and_cancels() {
     use kerm_meet_media::VoiceCommand;
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Controls;
     state.session_generation = 7;
@@ -843,7 +843,7 @@ fn camera_picker_loads_fences_selects_and_cancels() {
 fn camera_picker_select_resets_unavailable_status_and_allows_unmute() {
     use kerm_meet_media::{CameraDeviceInfo, CameraDeviceStatus, VoiceCommand};
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Controls;
     state.session_generation = 7;
@@ -900,7 +900,7 @@ fn camera_devices_loaded_ignored_on_lobby_or_active_overlay() {
     }];
 
     // Ignored on Screen::Lobby even with a matching generation.
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.session_generation = 4;
     assert_eq!(state.screen, Screen::Lobby);
     let _ = reduce(
@@ -919,7 +919,7 @@ fn camera_devices_loaded_ignored_on_lobby_or_active_overlay() {
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
     );
-    assert_eq!(state.theme_name, "tokyo");
+    assert_eq!(state.theme_name, "kerm-light");
 
     let _ = reduce(
         &mut state,
@@ -936,14 +936,14 @@ fn camera_devices_loaded_ignored_on_lobby_or_active_overlay() {
         Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
-    assert_eq!(state.theme_name, "charm");
+    assert_eq!(state.theme_name, "kerm");
 }
 
 #[test]
 fn empty_camera_picker_enter_preserves_preference_and_status() {
     use kerm_meet_media::CameraDeviceStatus;
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Controls;
     state.session_generation = 7;
@@ -977,7 +977,7 @@ fn jingle_terminated_clears_local_video_and_stops_preview_ticks() {
     use kerm_meet_media::{CameraDeviceStatus, DecodedVideoFrame, VoiceEvent, VoiceState};
     use kerm_meet_rt::JingleOffer;
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.session_generation = 2;
     let offer = JingleOffer {
@@ -1030,7 +1030,7 @@ fn jingle_terminated_clears_local_video_and_stops_preview_ticks() {
 fn signaling_disconnect_stops_media_and_fences_late_voice_events() {
     use kerm_meet_media::{CameraDeviceStatus, DecodedVideoFrame, VoiceEvent, VoiceState};
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     let generation = state.begin_room_join("demo".to_owned());
     state.connection = ConnectionState::Connected;
     state.active_jingle_sid = Some("sid-active".to_owned());
@@ -1073,7 +1073,7 @@ fn signaling_disconnect_stops_media_and_fences_late_voice_events() {
 fn voice_disconnected_clears_local_video_and_stops_preview_ticks() {
     use kerm_meet_media::{CameraDeviceStatus, DecodedVideoFrame, VoiceEvent, VoiceState};
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.session_generation = 3;
     state.voice_generation = 3;
@@ -1388,7 +1388,7 @@ fn sidebar_self_click_pins_only_when_local_camera_unmuted() {
 
 #[test]
 fn room_composer_alt_and_ctrl_backspace_delete_previous_word() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Chat;
     state.composer.insert_str("hello meet world");
@@ -1414,7 +1414,7 @@ fn room_composer_alt_and_ctrl_backspace_delete_previous_word() {
 
 #[test]
 fn lobby_input_alt_and_ctrl_backspace_delete_previous_word() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice Smith".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice Smith".to_owned(), Vec::new());
     state.screen = Screen::Lobby;
     state.lobby_field = crate::state::LobbyField::Nick;
 
@@ -1434,7 +1434,7 @@ fn lobby_input_alt_and_ctrl_backspace_delete_previous_word() {
 #[test]
 fn lobby_input_handles_alt_del_and_rejects_alt_or_control_chars() {
     let mut state = AppState::new(
-        ThemePreset::Charm,
+        ThemePreset::Kerm,
         "Alice Marie Smith".to_owned(),
         Vec::new(),
     );
@@ -1545,7 +1545,7 @@ fn join_requested_from_active_room_resets_all_room_and_voice_state() {
 
 #[test]
 fn joined_room_events_cap_recent_rooms_at_eight_evicting_oldest() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
 
     for idx in 1..=10 {
         let _ = send_meet(
@@ -1570,13 +1570,13 @@ fn joined_room_events_cap_recent_rooms_at_eight_evicting_oldest() {
 fn paste_is_ignored_behind_open_overlays_in_lobby_and_room() {
     use kerm_tui::CompletionVisibility;
 
-    let mut lobby = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut lobby = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     lobby.room_input = "standup".to_owned();
     lobby.open_theme_picker();
     let _ = reduce(&mut lobby, Action::Paste("hello".to_owned()));
     assert_eq!(lobby.room_input, "standup");
 
-    let mut room = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut room = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     room.screen = Screen::Room;
     room.room_focus = RoomFocus::Chat;
     room.overlay = Overlay::Help { scroll: 0 };
@@ -1611,13 +1611,13 @@ fn mouse_wheel_moves_theme_audio_and_camera_picker_selection() {
         })
     };
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.open_theme_picker();
     let _ = reduce(&mut state, wheel(MouseEventKind::ScrollDown));
-    assert_eq!(state.theme_name, "tokyo");
+    assert_eq!(state.theme_name, "kerm-light");
     let _ = reduce(&mut state, wheel(MouseEventKind::ScrollUp));
-    assert_eq!(state.theme_name, "charm");
+    assert_eq!(state.theme_name, "kerm");
 
     state.overlay =
         Overlay::AudioPicker(AudioPickerState::open(sample_audio_devices(), None, None));
@@ -1642,7 +1642,7 @@ fn device_pickers_support_ctrl_n_ctrl_p_and_q_cancel() {
     let press = |state: &mut AppState, code: KeyCode, mods: KeyModifiers| {
         let _ = reduce(state, Action::Key(KeyEvent::new(code, mods)));
     };
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
 
     state.overlay =
@@ -1678,7 +1678,7 @@ fn slash_commands_match_case_insensitively_and_report_bare_slash_and_toggle_usag
         )
     };
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Chat;
 
@@ -1689,9 +1689,9 @@ fn slash_commands_match_case_insensitively_and_report_bare_slash_and_toggle_usag
     state.overlay = Overlay::None;
     state.sync_composer_focus();
 
-    let effects = submit(&mut state, "/Theme tokyo");
-    assert_eq!(state.theme_name, "tokyo");
-    assert_eq!(effects, vec![Effect::SaveTheme("tokyo".to_owned())]);
+    let effects = submit(&mut state, "/Theme tokyo-night");
+    assert_eq!(state.theme_name, "tokyo-night");
+    assert_eq!(effects, vec![Effect::SaveTheme("tokyo-night".to_owned())]);
 
     let effects = submit(&mut state, "/");
     assert_eq!(effects, Vec::new());
@@ -1721,7 +1721,7 @@ fn slash_commands_match_case_insensitively_and_report_bare_slash_and_toggle_usag
 
 #[test]
 fn room_composer_paste_preserves_newlines_and_strips_ansi_csi() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Chat;
 
@@ -1733,7 +1733,7 @@ fn room_composer_paste_preserves_newlines_and_strips_ansi_csi() {
     assert_eq!(state.composer_text(), "line1\nline2\nline3");
 
     // Lobby single-line paste strips ANSI CSI sequences completely without leaving parameter bodies.
-    let mut lobby = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut lobby = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     let _ = reduce(
         &mut lobby,
         Action::Paste("\x1b[31mstandup-room\x1b[0m".to_owned()),
@@ -1743,7 +1743,7 @@ fn room_composer_paste_preserves_newlines_and_strips_ansi_csi() {
 
 #[test]
 fn failed_and_aborted_joins_do_not_record_recent_rooms() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.room_input = "standup-dev".to_owned();
 
     // Starting a join emits only Connect — never RecordRecentRoom.
@@ -1799,7 +1799,7 @@ fn failed_and_aborted_joins_do_not_record_recent_rooms() {
 
 #[test]
 fn joined_room_updates_recent_rooms_and_emits_record_recent_room() {
-    let mut state = AppState::new(ThemePreset::Charm, "  Alice  ".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "  Alice  ".to_owned(), Vec::new());
     state.room_input = "standup-dev".to_owned();
 
     let connect_fx = reduce(
@@ -1833,7 +1833,7 @@ fn joined_room_updates_recent_rooms_and_emits_record_recent_room() {
 fn audio_picker_confirm_on_empty_device_lists_preserves_preferences_and_stays_open() {
     use kerm_meet_media::AudioDevices;
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.session_generation = 5;
     state.preferred_input = Some("Saved Mic".to_owned());
@@ -1871,7 +1871,7 @@ fn audio_picker_confirm_on_empty_device_lists_preserves_preferences_and_stays_op
 fn audio_picker_confirm_with_empty_inputs_preserves_saved_input_preference() {
     use kerm_meet_media::{AudioDeviceInfo, AudioDevices, VoiceCommand};
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.session_generation = 5;
     state.preferred_input = Some("USB Mic".to_owned());
@@ -1916,7 +1916,7 @@ fn audio_picker_confirm_with_empty_inputs_preserves_saved_input_preference() {
 fn audio_picker_confirm_with_empty_outputs_preserves_saved_output_preference() {
     use kerm_meet_media::{AudioDeviceInfo, AudioDevices, VoiceCommand};
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.session_generation = 5;
     state.preferred_input = Some("USB Mic".to_owned());
@@ -1963,7 +1963,7 @@ fn mid_call_audio_degradation_mutes_and_surfaces_banner() {
     use rust_i18n::t;
 
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Controls;
     state.voice_generation = 4;
@@ -2014,7 +2014,7 @@ fn message_send_failed_restores_empty_composer_without_clobbering_new_input() {
     use rust_i18n::t;
 
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.begin_room_join("standup-dev".to_owned());
     state.room_focus = RoomFocus::Chat;
     let enter = || Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
@@ -2067,7 +2067,7 @@ fn message_send_failed_restores_empty_composer_without_clobbering_new_input() {
 #[test]
 fn message_send_failed_sanitizes_body_and_reescapes_leading_slash_for_retry() {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.begin_room_join("standup-dev".to_owned());
     state.room_focus = RoomFocus::Chat;
     let enter = || Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
@@ -2120,7 +2120,7 @@ fn message_send_failed_sanitizes_body_and_reescapes_leading_slash_for_retry() {
 
 #[test]
 fn custom_theme_new_and_builtin_edit_validation_work() {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Chat;
 
@@ -2134,7 +2134,7 @@ fn custom_theme_new_and_builtin_edit_validation_work() {
 
     for cmd in [
         "/theme edit",
-        "/theme edit charm",
+        "/theme edit kerm",
         "/theme new",
         "/theme new new",
     ] {
@@ -2145,7 +2145,7 @@ fn custom_theme_new_and_builtin_edit_validation_work() {
         submit(&mut state, "/theme new gruvbox"),
         vec![Effect::CreateTheme {
             name: "gruvbox".to_owned(),
-            source: kerm_tui::ThemePalette::from_preset(ThemePreset::Charm),
+            source: kerm_tui::ThemePalette::from_preset(ThemePreset::Kerm),
         }]
     );
 
@@ -2185,7 +2185,7 @@ fn custom_theme_commands_reload_and_edit_work() -> Result<(), Box<dyn std::error
     let dir = tmp.path();
     std::fs::write(dir.join("nord.toml"), "accent = \"#88c0d0\"\n")?;
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Chat;
 
@@ -2220,7 +2220,7 @@ fn theme_new_created_outcome_registers_activates_and_persists()
 -> Result<(), Box<dyn std::error::Error>> {
     let tmp = tempfile::tempdir()?;
     let dir = tmp.path();
-    let mut state = AppState::new(ThemePreset::Tokyo, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::TokyoNight, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
 
     let gruvbox_path = kerm_tui::create_theme_file(
@@ -2243,7 +2243,7 @@ fn theme_new_created_outcome_registers_activates_and_persists()
     assert!(state.theme_registry.find("gruvbox").is_some());
     assert_eq!(
         state.theme.accent,
-        kerm_tui::Theme::from_preset(ThemePreset::Tokyo).accent
+        kerm_tui::Theme::from_preset(ThemePreset::TokyoNight).accent
     );
     assert_eq!(fx, vec![Effect::SaveTheme("gruvbox".to_owned())]);
     assert_eq!(state.banner_kind, kerm_tui::BannerKind::Info);
@@ -2261,14 +2261,14 @@ fn custom_theme_scrolled_picker_click_applies_entry() -> Result<(), Box<dyn std:
     std::fs::write(dir.join("nord.toml"), "accent = \"#88c0d0\"\n")?;
     std::fs::write(dir.join("solar.toml"), "accent = \"#b58900\"\n")?;
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.reload_themes(kerm_tui::ThemeRegistry::load_from_dir(dir));
     state.open_theme_picker();
     state.layout.set(crate::state::LayoutRegions {
         overlay_modal: Rect::new(10, 4, 56, 10),
         theme_list: Rect::new(12, 6, 52, 4),
-        theme_list_offset: 4,
+        theme_list_offset: ThemePreset::ALL.len(),
         ..crate::state::LayoutRegions::default()
     });
     let effects = reduce(
@@ -2292,7 +2292,7 @@ fn lobby_ten_digit_code_fences_stale_and_handles_errors_without_exiting()
 -> Result<(), Box<dyn std::error::Error>> {
     use kerm_meet_rt::RoomName;
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     let effects = reduce(&mut state, Action::JoinRequested("123-4567-890".to_owned()));
     assert_eq!(state.screen, Screen::Lobby);
     assert!(state.launch.resolving_code && state.needs_tick());
@@ -2333,7 +2333,7 @@ fn in_flight_code_resolution_cannot_hijack_subsequent_room_join()
 -> Result<(), Box<dyn std::error::Error>> {
     use kerm_meet_rt::RoomName;
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     let first_fx = reduce(&mut state, Action::JoinRequested("123-4567-890".to_owned()));
     assert_eq!(
         first_fx,
@@ -2364,7 +2364,7 @@ fn in_flight_code_resolution_cannot_hijack_subsequent_room_join()
 fn lobby_ten_digit_code_resolves_and_connects() -> Result<(), Box<dyn std::error::Error>> {
     use kerm_meet_rt::{DisplayName, RoomName};
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     let effects = reduce(&mut state, Action::JoinRequested("1234567890".to_owned()));
     assert_eq!(
         effects,
@@ -2398,7 +2398,7 @@ fn profile_auto_nick_prefills_unmodified_lobby_and_never_overwrites_user_input()
 -> Result<(), Box<dyn std::error::Error>> {
     use kerm_meet_rt::DisplayName;
 
-    let mut state = AppState::new(ThemePreset::Charm, "os-user".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "os-user".to_owned(), Vec::new());
     let _ = reduce(
         &mut state,
         Action::ProfileNickLoaded(DisplayName::parse("Alice Martin")?),
@@ -2465,7 +2465,7 @@ fn audio_picker_mouse_click_selects_input_row() -> Result<(), Box<dyn std::error
 
     use crate::state::AudioPickerState;
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.begin_room_join("standup-dev".to_owned());
     state.overlay = Overlay::AudioPicker(AudioPickerState::open(
         sample_multi_audio_devices(),
@@ -2520,7 +2520,7 @@ fn audio_picker_mouse_click_selects_output_row() -> Result<(), Box<dyn std::erro
 
     use crate::state::AudioPickerState;
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.begin_room_join("standup-dev".to_owned());
     state.preferred_input = Some("USB Mic".to_owned());
     state.overlay = Overlay::AudioPicker(AudioPickerState::open(
@@ -2566,7 +2566,7 @@ fn camera_picker_mouse_click_selects_device_row() -> Result<(), Box<dyn std::err
 
     use crate::state::CameraPickerState;
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.begin_room_join("standup-dev".to_owned());
     state.camera_status = CameraDeviceStatus::Unavailable {
         reason: "disconnected".to_owned(),
@@ -2612,7 +2612,7 @@ fn empty_device_pickers_ignore_mouse_clicks() -> Result<(), Box<dyn std::error::
 
     use crate::state::{AudioPickerState, CameraPickerState};
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.begin_room_join("standup-dev".to_owned());
     let mut terminal = Terminal::new(TestBackend::new(100, 30))?;
 
@@ -2644,7 +2644,7 @@ fn reduced_motion_disables_ticks_and_freezes_spinner_frame() {
     use kerm_meet_media::VoiceState;
     use kerm_meet_rt::{ConnectionState, MediaFlags, Participant};
 
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.reduced_motion = true;
     state.spinner_frame = 4;
 

@@ -109,7 +109,7 @@ impl Harness {
             tx,
             kerm_tui::NotifyCapabilities::detect_from_env(|_| None),
         );
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         state.servers = serde_json::from_value(json!([
             {"id": TEAM, "name": "acme", "display_name": "Acme", "team_id": TEAM}
         ]))?;

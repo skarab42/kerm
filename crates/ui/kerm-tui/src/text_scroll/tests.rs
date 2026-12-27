@@ -95,7 +95,7 @@ fn slice_styled_spans_matches_window_width() {
 
 #[test]
 fn inline_hscrollbar_fits_exact_width_and_moves_thumb() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let at_start = render_inline_hscrollbar(20, 0, 40, true, &theme);
     assert_eq!(at_start.width(), 20);
     let start_str: String = at_start.spans.iter().map(|s| s.content.as_ref()).collect();

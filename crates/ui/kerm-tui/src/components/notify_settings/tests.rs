@@ -165,7 +165,7 @@ fn sample_labels() -> NotifySettingsLabels<'static> {
 
 #[test]
 fn renders_cleanly_at_80x24_and_120x36() {
-    let theme = Theme::resolve(ThemePreset::Charm, false);
+    let theme = Theme::resolve(ThemePreset::Kerm, false);
     let common = CommonKeymap::from_preset(KeymapPreset::Default);
     let view = (
         NotifySettingsState::open(1),
@@ -197,7 +197,7 @@ fn renders_cleanly_at_80x24_and_120x36() {
 #[test]
 fn notify_settings_footer_reflects_custom_keymap_and_unbinding()
 -> Result<(), std::convert::Infallible> {
-    let theme = Theme::resolve(ThemePreset::Charm, false);
+    let theme = Theme::resolve(ThemePreset::Kerm, false);
     let view = (
         NotifySettingsState::open(1),
         NotifySettingsValues {

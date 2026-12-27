@@ -367,7 +367,7 @@ mod tests {
         (custom, unbound): (&MeetKeymap, &MeetKeymap),
     ) -> TestResult {
         let _locale = TestLocaleGuard::set(locale);
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.screen = Screen::Room;
         state.keymap = custom.clone();
         state.overlay = overlay.clone();

@@ -177,7 +177,7 @@ impl WorkspaceFailureFixture {
         ctx.user_config.workspace = Some("acme".to_owned());
         ctx.store.save_service_config(&ctx.user_config)?;
         ctx.realtime = Some(super::context::RealtimeHandle::stub(rt_tx));
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         state.servers = serde_json::from_str(SWITCH_SERVERS)?;
         state.load_status = crate::state::LoadStatus::Ready;
         state.active_channel_id = Some(SWITCH_CHANNEL);
@@ -305,7 +305,7 @@ async fn workspace_switch_account_discovery_unauthorized_opens_onboarding()
     let (root, hits) = spawn_counting_http_server(response, Duration::ZERO)?;
     let (tx, mut rx) = mpsc::channel(4);
     let (_dir, ctx) = test_runtime_context(make_api(root)?, tx)?;
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.servers = serde_json::from_str(SWITCH_SERVERS)?;
     state.workspace_switch_request_id = 1;
 
@@ -387,7 +387,7 @@ async fn spawn_coalesced_cancels_pending_work_when_run_once_reports_auth_failure
 
 #[test]
 fn map_terminal_event_ignores_key_release_and_forwards_press_and_repeat() {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let mut release = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
     release.kind = KeyEventKind::Release;
     assert!(matches!(
@@ -590,7 +590,7 @@ async fn overlapping_status_refreshes_run_trailing_second_request()
 #[test]
 fn collect_chat_line_tails_preserves_rendered_header_and_messages_inside_draw()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: kerm_chat_api::models::channel::Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
     )?;
@@ -661,7 +661,7 @@ async fn dispatch_effects_routes_thread_media_and_watch_channel()
             },
         }),
     ];
-    super::effects::dispatch_effects(None, &mut ctx, &AppState::new(ThemePreset::Charm), effects);
+    super::effects::dispatch_effects(None, &mut ctx, &AppState::new(ThemePreset::Kerm), effects);
 
     let cmd = timeout(Duration::from_secs(2), rt_cmd_rx.recv()).await?;
     assert!(matches!(
@@ -694,7 +694,7 @@ async fn load_test_text_preview(
     super::effects::dispatch_effects(
         None,
         &mut ctx,
-        &AppState::new(ThemePreset::Charm),
+        &AppState::new(ThemePreset::Kerm),
         vec![crate::action::Effect::Media(MediaEffect::LoadPreview {
             generation: 1,
             request_id: 10,
@@ -757,7 +757,7 @@ fn coalesce_wheel_burst_merges_same_direction_skips_ignored_and_preserves_next_e
     use kerm_tui::TerminalEvent;
     use ratatui::layout::Rect;
 
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = crate::state::LoadStatus::Ready;
     state.stream.last_max_scroll.set(100);
     let mut regions = state.layout.get();
@@ -802,7 +802,7 @@ fn coalesce_wheel_burst_caps_steps_per_frame() {
     use kerm_tui::TerminalEvent;
     use ratatui::layout::Rect;
 
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = crate::state::LoadStatus::Ready;
     state.stream.last_max_scroll.set(100);
     let mut regions = state.layout.get();
@@ -863,7 +863,7 @@ async fn ui_tick_timer_resets_after_idle_and_waits_full_interval_without_burst()
 fn collect_frame_fixes_clears_search_modal_interior_without_touching_right_border() {
     use ratatui::{buffer::Buffer, layout::Rect};
 
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = crate::state::LoadStatus::Ready;
     state.overlay = crate::state::Overlay::Search(Box::new(
         crate::state::SearchModalState::open_search("release", &state.theme),
@@ -949,7 +949,7 @@ fn setup_operation_403_fixture() -> Result<Operation403Fixture, Box<dyn std::err
     let (rt_tx, rt_rx) = mpsc::channel(4);
     let (dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
     ctx.realtime = Some(super::context::RealtimeHandle::stub(rt_tx));
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.servers = serde_json::from_str(SWITCH_SERVERS)?;
     state.load_status = crate::state::LoadStatus::Ready;
     state.active_channel_id = Some(ch_id);
@@ -1089,7 +1089,7 @@ async fn active_session_401_routes_to_onboarding_and_stops_realtime()
     let (_dir, mut ctx, mut rx) = spawn_401_test_context()?;
     let (rt_tx, _rt_rx) = mpsc::channel(4);
     ctx.realtime = Some(super::context::RealtimeHandle::stub(rt_tx));
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let generation = state.workspace_generation;
 
     super::effects::dispatch_effects(
@@ -1147,7 +1147,7 @@ async fn initial_workspace_load_401_and_403_route_to_onboarding_with_token_diagn
         );
         let (url, _) = spawn_counting_http_server(&resp, Duration::ZERO)?;
         let (tx, mut rx) = mpsc::channel(4);
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         let generation = state.workspace_generation;
 
         super::session_effects::spawn_workspace_load(
@@ -1505,7 +1505,7 @@ async fn first_realtime_subscription_catches_up_posts_created_after_initial_hist
     let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
     ctx.realtime = Some(super::context::RealtimeHandle::stub(rt_tx));
 
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let generation = state.workspace_generation;
     let init_effects = crate::action::reduce(
         &mut state,
@@ -1556,7 +1556,7 @@ async fn first_realtime_subscription_before_initial_channel_loaded_still_catches
     let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
     ctx.realtime = Some(super::context::RealtimeHandle::stub(rt_tx));
 
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let generation = state.workspace_generation;
     let init_effects = crate::action::reduce(
         &mut state,
@@ -1655,7 +1655,7 @@ async fn focus_gained_while_connected_dispatches_wake_command()
     let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
     ctx.realtime = Some(super::context::RealtimeHandle::stub(cmd_tx));
 
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.terminal_focused = false;
     state.connection_state = kerm_chat_rt::ConnectionState::Connected;
 
@@ -1676,7 +1676,7 @@ async fn run_notify_props_effect(
         Effect, PostEffect,
         params::{ChannelNotifyOrigin, ChannelNotifyPropsParams},
     };
-    let state = AppState::new(ThemePreset::Charm);
+    let state = AppState::new(ThemePreset::Kerm);
     let fx = Effect::Post(PostEffect::UpdateChannelNotifyProps(
         ChannelNotifyPropsParams {
             generation,
@@ -1743,7 +1743,7 @@ async fn execute_command_effect_forwards_root_id_to_request_and_action()
     let url = Url::parse(&format!("http://{}", listener.local_addr()?))?;
     let (tx, mut rx) = mpsc::channel(8);
     let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
-    let state = AppState::new(ThemePreset::Charm);
+    let state = AppState::new(ThemePreset::Kerm);
     let (team_id, ch_id, root_id) = (
         Uuid::from_u128(601),
         Uuid::from_u128(602),
@@ -1949,7 +1949,7 @@ async fn refresh_servers_and_conferences_dispatch_happy_path_actions()
     let url = Url::parse(&format!("http://{addr}"))?;
     let (tx, mut rx) = mpsc::channel(8);
     let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
-    let state = AppState::new(ThemePreset::Charm);
+    let state = AppState::new(ThemePreset::Kerm);
     let subdomain = Subdomain::parse("acme")?;
     super::effects::dispatch_effects(
         None,
@@ -2017,7 +2017,7 @@ fn endpoint_overrides_skip_startup_whats_new_modal() -> Result<(), Box<dyn std::
 async fn refresh_drafts_servers_and_conferences_route_401_to_auth_failed()
 -> Result<(), Box<dyn std::error::Error>> {
     let (_dir, mut ctx, mut rx) = spawn_401_test_context()?;
-    let state = AppState::new(ThemePreset::Charm);
+    let state = AppState::new(ThemePreset::Kerm);
     let sub = Subdomain::parse("acme")?;
     let effects = [
         crate::action::Effect::Query(QueryEffect::RefreshDrafts {
@@ -2082,7 +2082,7 @@ async fn user_updated_burst_batches_into_single_users_ids_request()
     let (tx, mut rx) = mpsc::channel(16);
     let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
 
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.servers = serde_json::from_str(SWITCH_SERVERS)?;
     state.load_status = crate::state::LoadStatus::Ready;
     state.me = Some(serde_json::from_value(serde_json::json!({

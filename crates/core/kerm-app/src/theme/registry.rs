@@ -93,25 +93,25 @@ impl PaletteRegistry {
         find_named(&self.entries, name)
     }
 
-    /// Resolves `name` to `(canonical_name, ThemePalette)`, falling back to `charm` with a
+    /// Resolves `name` to `(canonical_name, ThemePalette)`, falling back to `kerm` with a
     /// warning when `name` is unknown.
     #[must_use]
     pub fn resolve(&self, name: &str) -> (String, ThemePalette) {
         if let Some(entry) = self.find(name) {
             return (entry.name.clone(), entry.palette);
         }
-        warn!(theme = name, "unknown theme; falling back to charm");
+        warn!(theme = name, "unknown theme; falling back to kerm");
         (
-            ThemePreset::Charm.as_str().to_owned(),
-            ThemePalette::from_preset(ThemePreset::Charm),
+            ThemePreset::Kerm.as_str().to_owned(),
+            ThemePalette::from_preset(ThemePreset::Kerm),
         )
     }
 
-    /// Returns the [`ThemePalette`] for `active_name`, falling back to `charm` when unknown.
+    /// Returns the [`ThemePalette`] for `active_name`, falling back to `kerm` when unknown.
     #[must_use]
     pub fn active_source_palette(&self, active_name: &str) -> ThemePalette {
         self.find(active_name).map_or_else(
-            || ThemePalette::from_preset(ThemePreset::Charm),
+            || ThemePalette::from_preset(ThemePreset::Kerm),
             |entry| entry.palette,
         )
     }

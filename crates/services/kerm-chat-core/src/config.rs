@@ -428,7 +428,7 @@ mod tests {
         assert!(store.save_service_config(&UserConfig::default()).is_err());
         assert!(
             store
-                .update_ui_preferences(|ui| ui.theme = "tokyo".to_owned())
+                .update_ui_preferences(|ui| ui.theme = "tokyo-night".to_owned())
                 .is_err()
         );
         assert_eq!(std::fs::read_to_string(paths.config_path())?, original);
@@ -441,12 +441,12 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let (_dir, paths, store) = test_store()?;
 
-        // 1. Chat loads initial config (default theme = Charm).
+        // 1. Chat loads initial config (default theme = Kerm).
         let mut chat_cfg = store.load_config();
-        assert_eq!(chat_cfg.ui.theme, "charm");
+        assert_eq!(chat_cfg.ui.theme, "kerm");
 
         // 2. Another app (e.g. kerm-meet) persists a theme change to [ui] in the same config.toml.
-        UiPreferences::update_in_config(&paths, |ui| ui.theme = "tokyo".to_owned())?;
+        UiPreferences::update_in_config(&paths, |ui| ui.theme = "tokyo-night".to_owned())?;
 
         // 3. Chat saves a service-only setting from its earlier loaded UserConfig.
         chat_cfg.hide_muted = true;
@@ -454,7 +454,7 @@ mod tests {
 
         // 4. Reloading config.toml must preserve both the external theme change and Chat's setting.
         let reloaded = store.load_config();
-        assert_eq!(reloaded.ui.theme, "tokyo");
+        assert_eq!(reloaded.ui.theme, "tokyo-night");
         assert!(reloaded.hide_muted);
         Ok(())
     }
@@ -464,21 +464,21 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let (_dir, paths, store) = test_store()?;
 
-        // Meet persists theme = "tokyo".
-        UiPreferences::update_in_config(&paths, |ui| ui.theme = "tokyo".to_owned())?;
+        // Meet persists theme = "tokyo-night".
+        UiPreferences::update_in_config(&paths, |ui| ui.theme = "tokyo-night".to_owned())?;
 
         // Chat updates update_check = Weekly via update_ui_preferences.
         let updated = store.update_ui_preferences(|ui| {
             ui.update_check = kerm_core::UpdateCheckFrequency::Weekly;
         })?;
-        assert_eq!(updated.theme, "tokyo");
+        assert_eq!(updated.theme, "tokyo-night");
         assert_eq!(
             updated.update_check,
             kerm_core::UpdateCheckFrequency::Weekly
         );
 
         let reloaded = store.load_config();
-        assert_eq!(reloaded.ui.theme, "tokyo");
+        assert_eq!(reloaded.ui.theme, "tokyo-night");
         assert_eq!(
             reloaded.ui.update_check,
             kerm_core::UpdateCheckFrequency::Weekly
@@ -531,7 +531,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let (_dir, paths, store) = test_store()?;
         let seed = concat!(
-            "[ui]\ntheme = \"tokyo\"\nlang = \"fr\"\n\n",
+            "[ui]\ntheme = \"tokyo-night\"\nlang = \"fr\"\n\n",
             "[other]\nscale = 1.15\n\n",
             "[custom]\nwidth = 280.0\n\n",
             "[meet]\nnick = \"Alice\"\n\n",
@@ -564,7 +564,7 @@ mod tests {
         store.update_notifications(|cfg| *cfg = NotificationConfig::default())?;
         let reloaded = store.load_config();
         assert_eq!(reloaded.notifications, NotificationConfig::default());
-        assert_eq!(reloaded.ui.theme, "tokyo");
+        assert_eq!(reloaded.ui.theme, "tokyo-night");
         assert_eq!(reloaded.ui.lang.as_deref(), Some("fr"));
         assert_eq!(reloaded.workspace.as_deref(), Some("acme"));
         assert!(reloaded.hide_muted);

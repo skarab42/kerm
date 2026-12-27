@@ -43,7 +43,7 @@ fn shift(ch: char) -> KeyEvent {
 }
 
 fn seeded_state() -> (AppState, Uuid, Uuid, Uuid) {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let (team_id, ch_id, me_id, bob_id) = (
         Uuid::from_u128(10),
         Uuid::from_u128(20),

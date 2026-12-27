@@ -492,7 +492,7 @@ pub(crate) mod tests {
     #[test]
     fn frameless_modal_respects_custom_border_style_accent() -> Result<(), std::convert::Infallible>
     {
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let (modal, buf, expected_bg) = draw_frameless_spec(
             ModalFrameSpec {
                 size: (40, 8),
@@ -513,7 +513,7 @@ pub(crate) mod tests {
     #[test]
     fn frameless_modal_title_truncates_to_inner_width_with_right_margin()
     -> Result<(), std::convert::Infallible> {
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let padding = Padding::new(2, 2, 1, 0);
         let (modal, buf, expected_bg) = draw_frameless_spec(
             ModalFrameSpec {
@@ -550,7 +550,7 @@ pub(crate) mod tests {
     #[test]
     fn transparent_and_no_color_modals_fallback_to_rounded_borders()
     -> Result<(), std::convert::Infallible> {
-        let mut transparent = Theme::from_preset(ThemePreset::Charm);
+        let mut transparent = Theme::from_preset(ThemePreset::Kerm);
         transparent.surface_elevated = None;
         let mut t_term = Terminal::new(TestBackend::new(80, 24))?;
         let mut t_modal = ModalFrame {

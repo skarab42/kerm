@@ -27,7 +27,7 @@ use crate::state::{AppState, BannerKind, FocusPane, MainView};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn seeded_state() -> Result<(AppState, Uuid, Uuid, Uuid), serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let team_id = Uuid::from_u128(100);
     let me_id = Uuid::from_u128(10);
     let ch_id = Uuid::from_u128(1);

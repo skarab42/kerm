@@ -256,7 +256,7 @@ mod tests {
 
     #[test]
     fn header_height_adapts_to_surface_and_terminal_height() {
-        let charm = Theme::from_preset(ThemePreset::Charm);
+        let charm = Theme::from_preset(ThemePreset::Kerm);
         assert_eq!(header_height(24, &charm), 1);
         assert_eq!(header_height(25, &charm), 1);
         assert_eq!(header_height(26, &charm), 3);
@@ -266,7 +266,7 @@ mod tests {
         assert_eq!(header_height(24, &mono), 2);
         assert_eq!(header_height(36, &mono), 2);
 
-        let mut transparent = Theme::from_preset(ThemePreset::Charm);
+        let mut transparent = Theme::from_preset(ThemePreset::Kerm);
         transparent.surface_panel = None;
         assert_eq!(header_height(24, &transparent), 2);
         assert_eq!(header_height(36, &transparent), 2);
@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn app_shell_paints_edge_to_edge_surfaces_and_one_row_footer()
     -> Result<(), std::convert::Infallible> {
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let base_bg = theme
             .surface_base
             .unwrap_or_else(|| unreachable!("Charm has surface_base"));
@@ -319,7 +319,7 @@ mod tests {
     #[test]
     fn brand_header_centers_vertically_and_paints_left_accent_when_focused()
     -> Result<(), std::convert::Infallible> {
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let mut terminal = Terminal::new(TestBackend::new(28, 3))?;
         terminal.draw(|f| {
             render_brand_header(f, f.area(), ("kerm-chat", "Acme"), true, &theme);
@@ -338,7 +338,7 @@ mod tests {
     #[test]
     fn app_shell_keeps_vertical_divider_in_transparent_and_no_color_modes()
     -> Result<(), std::convert::Infallible> {
-        let mut transparent = Theme::from_preset(ThemePreset::Charm);
+        let mut transparent = Theme::from_preset(ThemePreset::Kerm);
         transparent.surface_base = None;
         transparent.surface_panel = None;
         let mut t_term = Terminal::new(TestBackend::new(80, 24))?;
@@ -389,7 +389,7 @@ mod tests {
     #[test]
     fn prepare_pane_header_zero_height_returns_contained_empty_rect()
     -> Result<(), std::convert::Infallible> {
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let mut terminal = Terminal::new(TestBackend::new(40, 10))?;
         let area = Rect::new(2, 3, 20, 0);
         let mut row = Rect::default();
@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn too_small_paints_surface_base() -> Result<(), std::convert::Infallible> {
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let base_bg = theme
             .surface_base
             .unwrap_or_else(|| unreachable!("Charm has surface_base"));

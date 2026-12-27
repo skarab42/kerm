@@ -69,7 +69,7 @@ fn test_channel(id: Uuid, kind: &str, name: &str) -> Channel {
 use crate::test_helpers::test_post;
 
 fn setup_notify_state(mode: NotifyMode) -> (AppState, Uuid, Uuid, Uuid, Uuid) {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.servers = vec![test_server()];
     let me_id = Uuid::from_u128(100);
     let bob_id = Uuid::from_u128(200);

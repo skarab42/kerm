@@ -13,7 +13,7 @@ use crate::{CompletionVisibility, InputHistory, SlashCompletion, Theme, ThemePre
 
 #[test]
 fn configure_composer_textarea_sets_text_and_focus_cursor_styles() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let mut ta = TextArea::default();
     configure_composer_textarea(&mut ta, ComposerStyle::new(&theme, "Write a message", true));
     assert_eq!(ta.style(), Style::default().fg(theme.text));
@@ -478,7 +478,7 @@ fn render_open_composer_paints_surface_input_and_focus_bar() -> Result<(), std::
 {
     use ratatui::{Terminal, backend::TestBackend, layout::Rect, style::Modifier};
 
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let expected_bg = theme
         .surface_input
         .unwrap_or_else(|| unreachable!("Charm has surface_input"));
@@ -527,7 +527,7 @@ fn render_open_composer_supports_transparent_and_no_color() -> Result<(), std::c
         style::{Color, Modifier},
     };
 
-    let mut transparent = Theme::from_preset(ThemePreset::Charm);
+    let mut transparent = Theme::from_preset(ThemePreset::Kerm);
     transparent.surface_input = None;
     let ta = new_composer_textarea(ComposerStyle::new(&transparent, "Write", true));
     let mut trans_term = Terminal::new(TestBackend::new(30, 3))?;

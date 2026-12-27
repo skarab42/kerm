@@ -36,7 +36,7 @@ fn render_to_string(
 }
 
 fn setup_state() -> Result<(AppState, Uuid), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch_id = Uuid::from_u128(101);
     let team_id = Uuid::from_u128(100);
     let ch: Channel = serde_json::from_value(serde_json::json!({
@@ -378,7 +378,7 @@ fn drafts_and_scheduled_rows_render_priority_badges_and_ack_at_80x24_and_no_colo
     state.scheduled.upsert(sched.clone());
     state.rebuild_sidebar();
 
-    for theme in [Theme::from_preset(ThemePreset::Charm), Theme::monochrome()] {
+    for theme in [Theme::from_preset(ThemePreset::Kerm), Theme::monochrome()] {
         state.theme = theme;
         state.drafts_view.tab = DraftsTab::Drafts;
         let out_d = render_to_string(&state, 80, 24)?;

@@ -64,7 +64,7 @@ fn find_visibility_effect(effects: &[Effect]) -> Option<&SetConversationVisibili
 }
 
 fn setup_state() -> Result<AppState, serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.servers = vec![serde_json::from_value::<Server>(serde_json::json!({
         "id": Uuid::from_u128(1), "name": "acme", "display_name": "Acme"
     }))?];

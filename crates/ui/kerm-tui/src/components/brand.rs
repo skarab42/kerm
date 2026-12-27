@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn glyph_lines_have_expected_dimensions_for_every_icon() {
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let all = [
             BrandIcon::Kerm,
             BrandIcon::Chat,
@@ -175,7 +175,7 @@ mod tests {
     #[test]
     fn brand_panel_renders_glyph_and_code_in_normal_and_monochrome_themes()
     -> Result<(), std::convert::Infallible> {
-        for theme in [Theme::from_preset(ThemePreset::Charm), Theme::monochrome()] {
+        for theme in [Theme::from_preset(ThemePreset::Kerm), Theme::monochrome()] {
             let backend = TestBackend::new(15, 11);
             let mut terminal = Terminal::new(backend)?;
             terminal.draw(|frame| {
@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn brand_panel_skips_rendering_when_area_is_too_small() -> Result<(), std::convert::Infallible>
     {
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let backend = TestBackend::new(10, 5);
         let mut terminal = Terminal::new(backend)?;
         terminal.draw(|frame| {
@@ -238,7 +238,7 @@ mod tests {
             Ok((0..40).map(|x| buf[(x, 1)].symbol()).collect())
         };
 
-        let surface = Theme::from_preset(ThemePreset::Charm);
+        let surface = Theme::from_preset(ThemePreset::Kerm);
         assert_eq!(render_row1(&surface)?, " ".repeat(40));
 
         let mono = Theme::monochrome();

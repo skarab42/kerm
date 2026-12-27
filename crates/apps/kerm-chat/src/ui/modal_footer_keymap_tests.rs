@@ -84,7 +84,7 @@ fn media_preview_footer_updates_copy_keycap_and_cancel_hit_rect_in_en_and_fr() -
         ("fr", "Copier", "Ouvrir", "Sauver", "Fermer"),
     ] {
         let _locale = TestLocaleGuard::set(locale);
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         state.keymap = custom.clone();
         state.open_overlay(Overlay::MediaPreview(Box::new(sample_text_preview()?)));
 
@@ -132,7 +132,7 @@ fn pinned_modal_footer_resolves_custom_and_unbound_keymap_in_en_and_fr() -> Test
         ("fr", "Aller", "Naviguer", "Fermer"),
     ] {
         let _locale = TestLocaleGuard::set(locale);
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         state.keymap = custom.clone();
         state.open_overlay(Overlay::PinnedPosts(Box::new(PinnedModalState {
             channel_id: Uuid::from_u128(1),
@@ -179,7 +179,7 @@ fn status_picker_footer_resolves_clear_custom_status_override_and_unbinding() ->
         ("fr", "Appliquer", "Effacer perso", "Annuler"),
     ] {
         let _locale = TestLocaleGuard::set(locale);
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         state.my_custom_status = Some(CustomStatus {
             emoji: "coffee".to_owned(),
             text: "Coffee break".to_owned(),
@@ -219,7 +219,7 @@ fn search_saved_tab_footer_resolves_unsave_post_focus_and_dismiss_in_en_and_fr()
     for (locale, unsave_lbl, close_lbl) in [("en", "Unsave", "Close"), ("fr", "Retirer", "Fermer")]
     {
         let _locale = TestLocaleGuard::set(locale);
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         state.keymap = custom.clone();
         let modal = SearchModalState::open_saved(&state.theme);
         state.open_overlay(Overlay::Search(Box::new(modal)));
@@ -274,7 +274,7 @@ fn filterable_and_channel_info_confirm_footers_resolve_vim_keymap() -> TestResul
         let _locale = TestLocaleGuard::set(locale);
 
         // QuickSwitcher (filterable): Vim skips bare k/j -> ↑/↓, omits bare-char confirm y
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         state.keymap = vim_bare_confirm.clone();
         state.open_overlay(Overlay::QuickSwitcher(QuickSwitcherState::default()));
         let (sw_bare, sw_bare_cancel) = draw_and_capture(&state)?;
@@ -321,7 +321,7 @@ fn text_input_form_modals_omit_bare_confirm_while_confirm_dialogs_keep_it() -> T
 
     for (locale, cancel_lbl) in [("en", "Cancel"), ("fr", "Annuler")] {
         let _locale = TestLocaleGuard::set(locale);
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         state.keymap = bare_confirm.clone();
 
         // CategoryInput (text-input form modal): omits bare-printable y confirm keycap.
@@ -377,7 +377,7 @@ fn non_filterable_modal_footers_retain_vim_nav_and_bare_confirm_in_en_and_fr() -
     for (locale, cancel_lbl, close_lbl) in [("en", "Cancel", "Close"), ("fr", "Annuler", "Fermer")]
     {
         let _locale = TestLocaleGuard::set(locale);
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         state.keymap = vim_bare_confirm.clone();
 
         let info = ChannelInfoModalState::open(Uuid::from_u128(1), ChannelInfoTab::Info);

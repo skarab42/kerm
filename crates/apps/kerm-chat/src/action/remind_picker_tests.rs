@@ -57,7 +57,7 @@ fn make_ephemeral_post(id: u128, ch_id: Uuid) -> Result<Post, serde_json::Error>
 }
 
 fn seeded_state(reminder_custom_date: bool) -> Result<(AppState, Uuid, Uuid), serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch_id = Uuid::from_u128(10);
     let author_id = Uuid::from_u128(20);
     let post_id = Uuid::from_u128(30);
@@ -89,7 +89,7 @@ fn seeded_state(reminder_custom_date: bool) -> Result<(AppState, Uuid, Uuid), se
 
 #[test]
 fn workspace_snapshot_propagates_reminder_custom_date_flag() -> TestResult {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     assert!(state.reminder_custom_date);
     assert_eq!(state.max_post_size, kerm_chat_core::DEFAULT_MAX_POST_SIZE);
 

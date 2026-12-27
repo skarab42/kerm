@@ -52,7 +52,7 @@ fn fixture_user(id: Uuid, username: &str, nick: &str) -> User {
 }
 
 fn sample_state() -> AppState {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let (me_id, alice_id, bob_id) = (
         Uuid::from_u128(10),
         Uuid::from_u128(11),

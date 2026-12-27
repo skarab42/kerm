@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn renders_notify_settings_modal_cleanly_at_80x24_and_120x36() {
         let _locale = crate::i18n::TestLocaleGuard::set("en");
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         state.notifications.mode = NotifyMode::Mentions;
         state.notifications.bell = true;
         state.notify_caps = NotifyCapabilities::detect_from_env(|key| match key {

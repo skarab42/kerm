@@ -264,7 +264,7 @@ mod tests {
     ) -> Result<(String, ThemePickerLayout, Option<String>), std::convert::Infallible> {
         let registry = ThemeRegistry::builtin();
         let theme = Theme::from_preset(ThemePreset::default());
-        let picker = ThemePickerState::open("charm", &registry);
+        let picker = ThemePickerState::open("kerm", &registry);
         render_modal_test(|frame, area| {
             let layout = render_theme_picker_modal(
                 frame,
@@ -313,12 +313,14 @@ mod tests {
             fs::write(dir.join(format!("{name}.toml")), "accent = \"#ff9900\"\n")?;
         }
         let registry = ThemeRegistry::load_from_dir(dir);
-        assert_eq!(registry.entries().len(), 20);
+        let expected_len = ThemePreset::ALL.len() + 16;
+        let last_idx = expected_len - 1;
+        assert_eq!(registry.entries().len(), expected_len);
 
         let common = CommonKeymap::from_preset(KeymapPreset::Default);
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let mut picker = ThemePickerState::open("custom-16-super-long-name", &registry);
-        assert_eq!(picker.selected, 19);
+        assert_eq!(picker.selected, last_idx);
 
         for (labels, expected_custom, expected_current) in [
             (&LABELS_EN, "(custom)", "(current)"),
@@ -340,7 +342,7 @@ mod tests {
             assert!(rendered.contains(expected_custom));
             assert!(rendered.contains(expected_current));
 
-            // Hit-testing the last visible row resolves to index 19.
+            // Hit-testing the last visible row resolves to the last entry index.
             let last_row_y = layout.list.y + layout.list.height - 1;
             let hit = hit_list_row(
                 layout.list,
@@ -348,11 +350,11 @@ mod tests {
                 registry.entries().len(),
                 Position::new(layout.list.x + 1, last_row_y),
             );
-            assert_eq!(hit, Some(19));
+            assert_eq!(hit, Some(last_idx));
         }
 
-        // Wrapping forward from last entry returns to index 0 ("charm").
-        assert_eq!(picker.move_by(1, &registry).as_deref(), Some("charm"));
+        // Wrapping forward from last entry returns to index 0 ("kerm").
+        assert_eq!(picker.move_by(1, &registry).as_deref(), Some("kerm"));
         assert_eq!(picker.selected, 0);
 
         Ok(())
