@@ -5,7 +5,7 @@ use kerm_chat_core::channel_lifecycle::{
     BrowseChannelFilter, BrowseChannelRow, channel_display_name,
 };
 use kerm_tui::{
-    Theme, format_inline_text, render_horizontal_divider, render_modal_divider, render_modal_frame,
+    Theme, format_inline_text, render_input_divider, render_modal_divider, render_modal_frame,
     truncate_to_width,
 };
 use ratatui::{
@@ -60,9 +60,7 @@ pub(super) fn render(
 
     let placeholder = t!("browse.placeholder");
     render_filter_input(frame, chunks[0], &modal.query, &placeholder, &state.theme);
-    if !state.theme.has_input_surface() {
-        render_horizontal_divider(frame, chunks[1], &state.theme, false);
-    }
+    render_input_divider(frame, chunks[1], &state.theme);
     render_filter_bar(frame, chunks[2], state, modal);
     render_modal_divider(frame, chunks[3], &state.theme);
 

@@ -94,9 +94,7 @@ fn dispatch_channel_info(
             Some(handle_add_member(ch_id, req, store))
         }
         ("DELETE", ["api", "v4", "channels", ch_id, "members", user_id]) => {
-            Some(with_uuid_status_ok(ch_id, |cid| {
-                parse_uuid(user_id).is_ok_and(|uid| store.remove_channel_member(cid, uid))
-            }))
+            Some(handle_remove_member(ch_id, user_id, store))
         }
         (
             "PUT",
@@ -212,6 +210,14 @@ fn handle_add_member(ch_id: &str, req: &HttpRequest, store: &MockStore) -> HttpR
     store
         .add_channel_member(channel_id, body.user_id)
         .map_or_else(|| HttpResponse::not_found(ch_id), |v| HttpResponse::ok(&v))
+}
+
+fn handle_remove_member(ch_id: &str, user_id: &str, store: &MockStore) -> HttpResponse {
+    match parse_uuid(ch_id).and_then(|cid| parse_uuid(user_id).map(|uid| (cid, uid))) {
+        Ok((cid, uid)) if store.remove_channel_member(cid, uid) => HttpResponse::status_ok(),
+        Ok(_) => HttpResponse::not_found(user_id),
+        Err(resp) => resp,
+    }
 }
 
 fn handle_scheme_roles(

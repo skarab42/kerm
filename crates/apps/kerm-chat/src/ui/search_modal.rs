@@ -71,9 +71,7 @@ pub(super) fn render(
         render_file_filter_chips(frame, chunks[row], state, modal.file_search.filter);
         row += 1;
     }
-    if !state.theme.has_input_surface() {
-        kerm_tui::render_horizontal_divider(frame, chunks[row], &state.theme, false);
-    }
+    kerm_tui::render_input_divider(frame, chunks[row], &state.theme);
     row += 1;
     render_results_body(frame, chunks[row], state, modal);
     row += 1;

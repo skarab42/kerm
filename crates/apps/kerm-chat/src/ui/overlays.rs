@@ -54,9 +54,7 @@ pub(super) fn render_filterable_modal_shell(
         .split(modal.inner);
 
     render_filter_input(frame, chunks[0], spec.query, spec.placeholder, theme);
-    if !theme.has_input_surface() {
-        kerm_tui::render_horizontal_divider(frame, chunks[1], theme, false);
-    }
+    kerm_tui::render_input_divider(frame, chunks[1], theme);
 
     FilterableModalAreas {
         outer: modal.outer,

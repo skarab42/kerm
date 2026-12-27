@@ -725,3 +725,113 @@ async fn verify_join_and_leave_channel(
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn channel_search_respects_single_sided_public_and_private_filters() -> TestResult {
+    use kerm_chat_api::models::channel::{ChannelType, SearchChannelsRequest};
+
+    let (server, client, sub) = start_mock_client().await?;
+
+    let public_only = client
+        .search_channels(
+            &sub,
+            &SearchChannelsRequest {
+                public: Some(true),
+                ..SearchChannelsRequest::default()
+            },
+        )
+        .await?;
+    assert_ne!(public_only.len(), 0);
+    assert!(public_only.iter().all(|c| c.kind == ChannelType::Public));
+
+    let private_only = client
+        .search_channels(
+            &sub,
+            &SearchChannelsRequest {
+                private: Some(true),
+                ..SearchChannelsRequest::default()
+            },
+        )
+        .await?;
+    assert_ne!(private_only.len(), 0);
+    assert!(private_only.iter().all(|c| c.kind == ChannelType::Private));
+
+    let neither = client
+        .search_channels(
+            &sub,
+            &SearchChannelsRequest {
+                public: Some(false),
+                private: Some(false),
+                ..SearchChannelsRequest::default()
+            },
+        )
+        .await?;
+    assert_eq!(neither, Vec::new());
+
+    server.shutdown().await;
+    Ok(())
+}
+
+async fn send_raw_http(
+    api_url: &url::Url,
+    token: &str,
+    method: &str,
+    path: &str,
+) -> Result<String, DynErr> {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpStream,
+    };
+
+    let host = api_url.host_str().ok_or("missing host in api_url")?;
+    let port = api_url
+        .port_or_known_default()
+        .ok_or("missing port in api_url")?;
+    let addr = format!("{host}:{port}");
+    let mut stream = TcpStream::connect(&addr).await?;
+    let raw_req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+    );
+    stream.write_all(raw_req.as_bytes()).await?;
+    let mut buf = Vec::new();
+    stream.read_to_end(&mut buf).await?;
+    let resp = String::from_utf8(buf)?;
+    Ok(resp.lines().next().unwrap_or_default().to_owned())
+}
+
+#[tokio::test]
+async fn remove_channel_member_rejects_invalid_user_uuid_with_400_and_missing_member_with_404()
+-> TestResult {
+    let (server, client, _sub) = start_mock_client().await?;
+    let snap = load_acme(&client).await?;
+    let general_id = channel_id_by_name(&snap, "general")?;
+    let ep = server.endpoints();
+
+    let bad_uuid_status = send_raw_http(
+        &ep.api_url,
+        &ep.token,
+        "DELETE",
+        &format!("/api/v4/channels/{general_id}/members/not-a-uuid"),
+    )
+    .await?;
+    assert!(
+        bad_uuid_status.starts_with("HTTP/1.1 400 "),
+        "expected 400 Bad Request, got: {bad_uuid_status}"
+    );
+
+    let missing_uid = Uuid::new_v4();
+    let missing_status = send_raw_http(
+        &ep.api_url,
+        &ep.token,
+        "DELETE",
+        &format!("/api/v4/channels/{general_id}/members/{missing_uid}"),
+    )
+    .await?;
+    assert!(
+        missing_status.starts_with("HTTP/1.1 404 "),
+        "expected 404 Not Found, got: {missing_status}"
+    );
+
+    server.shutdown().await;
+    Ok(())
+}

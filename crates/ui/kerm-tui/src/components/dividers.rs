@@ -64,6 +64,14 @@ pub fn render_modal_divider(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
     }
 }
 
+/// Renders an input-row divider: thin `─` in transparent or `NO_COLOR` modes, and clean
+/// breathing space when the theme provides a `surface_input` fill.
+pub fn render_input_divider(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
+    if !theme.has_input_surface() {
+        render_horizontal_divider(frame, area, theme, false);
+    }
+}
+
 /// Renders a header focus rule: heavy `━` in `theme.accent` when focused, thin `─` when unfocused
 /// only in transparent or `NO_COLOR` modes (clean breathing space on panel surfaces).
 pub fn render_header_rule(frame: &mut Frame<'_>, area: Rect, theme: &Theme, focused: bool) {
@@ -191,8 +199,8 @@ mod tests {
 
     use super::{
         STATIC_SPINNER_GLYPH, SpinnerFrame, render_centered_spinner, render_composer_rule,
-        render_header_rule, render_horizontal_divider_with_right_label, render_modal_divider,
-        spinner_glyph,
+        render_header_rule, render_horizontal_divider_with_right_label, render_input_divider,
+        render_modal_divider, spinner_glyph,
     };
     use crate::{Theme, ThemePreset};
 
@@ -336,6 +344,26 @@ mod tests {
         for fallback in [&mono, &transparent] {
             assert_eq!(
                 render_divider_row(fallback, render_modal_divider)?,
+                "─".repeat(20)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn input_divider_suppresses_line_on_input_surface() -> Result<(), std::convert::Infallible> {
+        let surface = Theme::from_preset(ThemePreset::Charm);
+        let mono = Theme::monochrome();
+        let mut transparent = Theme::from_preset(ThemePreset::Charm);
+        transparent.surface_input = None;
+
+        assert_eq!(
+            render_divider_row(&surface, render_input_divider)?,
+            " ".repeat(20)
+        );
+        for fallback in [&mono, &transparent] {
+            assert_eq!(
+                render_divider_row(fallback, render_input_divider)?,
                 "─".repeat(20)
             );
         }

@@ -2,7 +2,7 @@
 
 use kerm_chat_api::models::user::CurrentUser;
 use kerm_chat_core::channel_info::MEMBER_SEARCH_HINT_THRESHOLD;
-use kerm_tui::{render_horizontal_divider, truncate_to_width};
+use kerm_tui::{render_input_divider, truncate_to_width};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -45,9 +45,7 @@ pub(super) fn render_members_tab(
         .split(area);
 
     render_filter_bar(frame, chunks[0], state, modal);
-    if !state.theme.has_input_surface() {
-        render_horizontal_divider(frame, chunks[1], &state.theme, false);
-    }
+    render_input_divider(frame, chunks[1], &state.theme);
     render_grouped_members(frame, chunks[2], state, modal);
 }
 
@@ -234,9 +232,7 @@ fn render_add_member_submode(
         &placeholder,
         &state.theme,
     );
-    if !state.theme.has_input_surface() {
-        render_horizontal_divider(frame, chunks[1], &state.theme, false);
-    }
+    render_input_divider(frame, chunks[1], &state.theme);
     render_add_member_candidates(frame, chunks[2], state, modal, add);
 }
 

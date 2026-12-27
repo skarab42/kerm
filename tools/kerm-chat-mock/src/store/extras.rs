@@ -176,8 +176,9 @@ fn matches_channel_search(ch: &ChannelRecord, needle: &str, params: &ChannelSear
         return false;
     }
     match (params.public, params.private) {
-        (Some(true), Some(false)) if ch.kind != "O" => return false,
-        (Some(false), Some(true)) if ch.kind != "P" => return false,
+        (Some(true), None | Some(false)) if ch.kind != "O" => return false,
+        (None | Some(false), Some(true)) if ch.kind != "P" => return false,
+        (Some(false), Some(false)) => return false,
         _ => {}
     }
     needle.is_empty()

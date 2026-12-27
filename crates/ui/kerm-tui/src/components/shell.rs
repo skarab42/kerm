@@ -148,7 +148,7 @@ pub fn prepare_pane_header(
             area.x,
             area.y.saturating_add(area.height / 2),
             area.width,
-            1,
+            area.height.min(1),
         );
     }
     if surface_bg.is_some() {
@@ -249,7 +249,8 @@ mod tests {
     use ratatui::{Terminal, backend::TestBackend, layout::Rect, style::Color};
 
     use super::{
-        ShellLayout, header_height, render_app_shell, render_brand_header, render_too_small,
+        ShellLayout, header_height, prepare_pane_header, render_app_shell, render_brand_header,
+        render_too_small,
     };
     use crate::{Theme, ThemePreset};
 
@@ -382,6 +383,23 @@ mod tests {
             assert_eq!(cell.fg, Color::Reset);
             assert_eq!(cell.bg, Color::Reset);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn prepare_pane_header_zero_height_returns_contained_empty_rect()
+    -> Result<(), std::convert::Infallible> {
+        let theme = Theme::from_preset(ThemePreset::Charm);
+        let mut terminal = Terminal::new(TestBackend::new(40, 10))?;
+        let area = Rect::new(2, 3, 20, 0);
+        let mut row = Rect::default();
+        terminal.draw(|f| {
+            row = prepare_pane_header(f, area, theme.surface_panel, true, &theme);
+        })?;
+        assert_eq!(row.height, 0);
+        assert_eq!(row, area);
+        assert!(row.y >= area.y && row.bottom() <= area.bottom());
+        assert!(row.x >= area.x && row.right() <= area.right());
         Ok(())
     }
 

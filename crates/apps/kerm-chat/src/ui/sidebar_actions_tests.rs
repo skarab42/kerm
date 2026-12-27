@@ -159,10 +159,22 @@ fn sidebar_actions_modal_reflects_preset_and_unbound_keybindings()
     let file = KeymapFile::parse_toml("base = \"default\"\n[chat.sidebar]\nmove_channel = []\n");
     custom_state.keymap = ChatKeymap::load(KeymapPreset::Default, &file);
     let custom_text = render_app_to_string(&custom_state, 80, 24)?;
-    assert!(custom_text.contains("Move to…"));
-    assert!(!custom_text.contains("Move to…                                     M"));
-    assert!(custom_text.contains(" c"));
+    assert!(
+        find_trimmed_row(&custom_text, "Move to…").is_some_and(|row| !row.ends_with(" M")),
+        "unbound Move to… row should not show ' M' hint:\n{custom_text}"
+    );
+    assert!(
+        find_trimmed_row(&custom_text, "Create new category…")
+            .is_some_and(|row| row.ends_with(" c")),
+        "bound Create new category… row should end with ' c' hint:\n{custom_text}"
+    );
     Ok(())
+}
+
+fn find_trimmed_row<'a>(text: &'a str, needle: &str) -> Option<&'a str> {
+    text.lines()
+        .find(|line| line.contains(needle))
+        .map(|line| line.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '│' | '┃')))
 }
 
 #[test]
