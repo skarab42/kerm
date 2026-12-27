@@ -148,8 +148,9 @@ pub fn render_keymap_picker_modal(
     let entries = registry.entries();
     let modal_width = area.width.min(KEYMAP_MODAL_MAX_WIDTH);
     let inner_width = usize::from(modal_width.saturating_sub(KEYMAP_MODAL_CHROME_WIDTH));
+    let chrome_rows = 5 + usize::from(theme.has_elevated_surface());
     let (start, end, modal_height) =
-        scrollable_picker_window(picker.selected, entries.len(), area.height, 5);
+        scrollable_picker_window(picker.selected, entries.len(), area.height, chrome_rows);
 
     let lines: Vec<Line<'static>> = map_visible_named_rows(
         entries,
@@ -334,9 +335,9 @@ mod tests {
             render_picker_with_keymap("vim", &registry, &default_labels(), &common)?;
         assert!(layout.list.height >= 3);
         assert!(layout.cancel_btn.is_some());
-        assert!(rendered.contains("[Tab/↑↓] select"));
-        assert!(rendered.contains("[↵] apply"));
-        assert_eq!(cancel_slice.as_deref(), Some("[Esc] cancel"));
+        assert!(rendered.contains("Tab/↑↓ select"));
+        assert!(rendered.contains("↵ apply"));
+        assert_eq!(cancel_slice.as_deref(), Some("Esc cancel"));
         Ok(())
     }
 

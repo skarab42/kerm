@@ -67,8 +67,8 @@ fn remind_picker_renders_cleanly_at_80x24_and_120x36_when_custom_enabled() -> Te
             "{w}x{h} missing inline error:\n{out}"
         );
         assert!(
-            out.contains("[Tab]"),
-            "{w}x{h} missing [Tab] Custom footer keycap:\n{out}"
+            out.contains("Tab Custom"),
+            "{w}x{h} missing Tab Custom footer keycap:\n{out}"
         );
     }
     Ok(())
@@ -102,8 +102,8 @@ fn remind_picker_renders_paid_plan_badge_and_omits_tab_when_custom_disabled() ->
             "{w}x{h} missing paid plan note:\n{out}"
         );
         assert!(
-            !out.contains("[Tab]"),
-            "{w}x{h} must omit [Tab] Custom when disabled:\n{out}"
+            !out.contains("Tab Custom"),
+            "{w}x{h} must omit Tab Custom when disabled:\n{out}"
         );
     }
     Ok(())

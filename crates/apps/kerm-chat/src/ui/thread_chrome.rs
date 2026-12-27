@@ -9,7 +9,7 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use super::{render_horizontal_divider, sidebar::truncate_to_width};
+use super::sidebar::truncate_to_width;
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, FocusPane, ThreadState},
@@ -71,7 +71,7 @@ pub(super) fn render_header(
     frame.render_widget(Paragraph::new(Line::from(header_spans)), rows[0]);
 
     let stream_focused = state.focus == FocusPane::ThreadMessages;
-    render_horizontal_divider(frame, rows[1], &state.theme, stream_focused);
+    kerm_tui::render_header_rule(frame, rows[1], &state.theme, stream_focused);
 }
 
 fn record_thread_close_btn(state: &AppState, header_row: Rect, hint: &str) {

@@ -2,7 +2,7 @@
 
 mod rows;
 
-use kerm_tui::render_horizontal_divider;
+use kerm_tui::render_header_rule;
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
@@ -38,7 +38,7 @@ pub(super) fn render_tabbed_view_shell(
         .split(area);
     let (draw_header, draw_body) = render_parts;
     draw_header(frame, sections[0], state);
-    render_horizontal_divider(frame, sections[1], &state.theme, focused);
+    render_header_rule(frame, sections[1], &state.theme, focused);
     draw_body(frame, sections[2], state);
     render_banner_if_present(frame, sections[2], sections[3], sections[3].y, state);
 }

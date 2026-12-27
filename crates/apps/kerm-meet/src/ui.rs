@@ -74,7 +74,7 @@ mod tests {
         let lobby = render_to_string(&state, 80, 24);
         assert!(lobby.contains("kerm-meet"));
         assert!(lobby.contains("standup-dev"));
-        assert!(lobby.contains("[↵]"));
+        assert!(lobby.contains("↵ "));
 
         state.screen = Screen::Room;
         state.active_room = Some("standup-dev".to_owned());
@@ -151,18 +151,24 @@ mod tests {
                 assert_eq!(buf[(28, y)].symbol(), " ");
                 assert_eq!(buf[(28, y)].bg, base_bg);
             }
-            // Sidebar header horizontal rule at (0, 1) highlights ONLY on Controls focus.
+            // Sidebar header rule at (0, 1) highlights with `━` ONLY on Controls focus,
+            // and leaves clean breathing space when unfocused on surface-enabled themes.
             let sidebar_rule_sym = if focus == crate::state::RoomFocus::Controls {
                 "━"
             } else {
-                "─"
+                " "
             };
             assert_eq!(buf[(0, 1)].symbol(), sidebar_rule_sym);
+            // Room header rule (unfocused) and composer rule are omitted on surface-enabled themes.
+            assert_eq!(buf[(29, 1)].symbol(), " ");
+            let comp_div_y = state.layout.get().composer.y.saturating_sub(1);
+            assert_eq!(buf[(29, comp_div_y)].symbol(), " ");
         }
 
-        // Transparent fallback keeps the ambient thin `│` vertical divider in `theme.divider`.
+        // Transparent fallback keeps the ambient thin `│` vertical divider and `─` header rules.
         state.theme.surface_base = None;
         state.theme.surface_panel = None;
+        state.theme.surface_input = None;
         for focus in [
             crate::state::RoomFocus::Controls,
             crate::state::RoomFocus::Chat,
@@ -174,6 +180,7 @@ mod tests {
                 assert_eq!(buf[(28, y)].symbol(), "│");
                 assert_eq!(buf[(28, y)].fg, state.theme.divider);
             }
+            assert_eq!(buf[(29, 1)].symbol(), "─");
         }
     }
 
@@ -1040,12 +1047,12 @@ random_room = "Ctrl+R"
 
         let rendered = render_to_string(&state, 80, 24);
         assert!(
-            rendered.contains("[Ctrl+R]"),
-            "expected custom [Ctrl+R] hint in lobby help bar:\n{rendered}"
+            rendered.contains("Ctrl+R Random"),
+            "expected custom Ctrl+R hint in lobby help bar:\n{rendered}"
         );
         assert!(
-            !rendered.contains("[Ctrl+N]"),
-            "hardcoded [Ctrl+N] must not appear when rebound:\n{rendered}"
+            !rendered.contains("Ctrl+N Random"),
+            "hardcoded Ctrl+N Random must not appear when rebound:\n{rendered}"
         );
     }
 

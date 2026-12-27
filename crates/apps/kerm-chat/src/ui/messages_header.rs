@@ -2,7 +2,7 @@
 
 use kerm_chat_api::models::channel::{Channel, ChannelType};
 use kerm_chat_core::channel_lifecycle::channel_display_name;
-use kerm_tui::{Theme, clear_surface_rect, format_inline_text, render_horizontal_divider};
+use kerm_tui::{Theme, clear_surface_rect, format_inline_text, render_header_rule};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -28,7 +28,7 @@ pub(super) fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState)
     let header_line = build_header_line(state, focused, usize::from(rows[0].width));
     clear_surface_rect(frame, area, state.theme.surface_base);
     frame.render_widget(Paragraph::new(header_line), rows[0]);
-    render_horizontal_divider(frame, rows[1], &state.theme, focused);
+    render_header_rule(frame, rows[1], &state.theme, focused);
 }
 
 fn build_header_line(state: &AppState, focused: bool, width: usize) -> Line<'static> {

@@ -53,7 +53,7 @@ pub(super) fn render(
 
     let mut row = 0;
     render_tab_strip(frame, chunks[row], state, modal);
-    row += 1;
+    row += 2; // 1-row breathing spacer between tabs and search input
     render_textarea_input_row(frame, chunks[row], &modal.input, true, &state.theme);
     row += 1;
     if let Some(ref completed) = completion {
@@ -70,7 +70,9 @@ pub(super) fn render(
         render_file_filter_chips(frame, chunks[row], state, modal.file_search.filter);
         row += 1;
     }
-    kerm_tui::render_horizontal_divider(frame, chunks[row], &state.theme, false);
+    if !state.theme.has_input_surface() {
+        kerm_tui::render_horizontal_divider(frame, chunks[row], &state.theme, false);
+    }
     row += 1;
     render_results_body(frame, chunks[row], state, modal);
     row += 1;
@@ -78,8 +80,9 @@ pub(super) fn render(
 }
 
 fn modal_row_constraints(has_completion: bool, is_files: bool) -> Vec<Constraint> {
-    let mut constraints = Vec::with_capacity(7);
+    let mut constraints = Vec::with_capacity(8);
     constraints.push(Constraint::Length(1)); // tab strip
+    constraints.push(Constraint::Length(1)); // breathing spacer
     constraints.push(Constraint::Length(1)); // search/filter input
     if has_completion {
         constraints.push(Constraint::Length(1)); // operator completion strip
@@ -87,7 +90,7 @@ fn modal_row_constraints(has_completion: bool, is_files: bool) -> Vec<Constraint
     if is_files {
         constraints.push(Constraint::Length(1)); // file type filter chips
     }
-    constraints.push(Constraint::Length(1)); // divider
+    constraints.push(Constraint::Length(1)); // divider / spacer
     constraints.push(Constraint::Min(3)); // results / empty / loading
     constraints.push(Constraint::Length(1)); // footer keycaps
     constraints

@@ -32,7 +32,9 @@ pub(super) fn render(
 ) {
     let title = modal_title(&modal.target_label, area.width);
     let confirm = t!("sidebar_actions.confirm");
-    let height = u16::try_from(modal.actions.len().clamp(1, 12).saturating_add(6)).unwrap_or(12);
+    let chrome = 6_usize + usize::from(state.theme.has_elevated_surface());
+    let height =
+        u16::try_from(modal.actions.len().clamp(1, 12).saturating_add(chrome)).unwrap_or(12);
     let spec = SimplePickerModalSpec {
         width: MODAL_WIDTH,
         height,

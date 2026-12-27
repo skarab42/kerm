@@ -9,7 +9,7 @@ use ratatui::{
 };
 
 use crate::{
-    Theme, fill_surface, render_horizontal_divider, render_vertical_divider,
+    Theme, fill_surface, render_header_rule, render_horizontal_divider, render_vertical_divider,
     sanitize_terminal_text, truncate_to_width,
 };
 
@@ -63,12 +63,14 @@ pub fn render_app_shell(frame: &mut Frame<'_>, area: Rect, theme: &Theme) -> She
         .split(root[0]);
 
     fill_surface(frame, columns[0], theme.surface_panel);
-    fill_surface(frame, root[2], theme.surface_panel);
+    fill_surface(frame, root[2].union(root[4]), theme.surface_panel);
 
     if !(theme.has_panel_surface() && theme.surface_panel != theme.surface_base) {
         render_vertical_divider(frame, columns[1], theme);
     }
-    render_horizontal_divider(frame, root[1], theme, false);
+    if !theme.has_panel_surface() {
+        render_horizontal_divider(frame, root[1], theme, false);
+    }
 
     ShellLayout {
         sidebar: columns[0],
@@ -106,7 +108,7 @@ pub fn render_brand_header(
         ),
     ]);
     frame.render_widget(Paragraph::new(line), rows[0]);
-    render_horizontal_divider(frame, rows[1], theme, focused);
+    render_header_rule(frame, rows[1], theme, focused);
 }
 
 /// Renders the centered 2-line resize notice when the terminal is below `60×16`.
@@ -174,8 +176,17 @@ mod tests {
             buf[(layout.status_strip.x, layout.status_strip.y)].bg,
             panel_bg
         );
+        // Unified footer tonal band: status strip, spacer, and help bar all use surface_panel.
+        assert_eq!(
+            buf[(layout.status_strip.x, layout.status_strip.y + 1)].bg,
+            panel_bg
+        );
+        assert_eq!(buf[(layout.help_bar.x, layout.help_bar.y)].bg, panel_bg);
+        // Breathing gap above footer (status_strip.y - 1) has no horizontal rule on surface_base.
+        let gap_y = layout.status_strip.y - 1;
+        assert_eq!(buf[(0, gap_y)].symbol(), " ");
+        assert_eq!(buf[(0, gap_y)].bg, base_bg);
         assert_eq!(buf[(layout.main.x, layout.main.y)].bg, base_bg);
-        assert_eq!(buf[(layout.help_bar.x, layout.help_bar.y)].bg, base_bg);
         // Clean tonal seam: no vertical box-drawing divider glyph
         let seam_x = layout.sidebar.right();
         assert_eq!(buf[(seam_x, layout.sidebar.y)].symbol(), " ");
@@ -204,6 +215,7 @@ mod tests {
             t_buf[(t_layout.sidebar.right(), t_layout.sidebar.y)].symbol(),
             "│"
         );
+        assert_eq!(t_buf[(0, t_layout.status_strip.y - 1)].symbol(), "─");
         assert_eq!(
             t_buf[(t_layout.sidebar.x, t_layout.sidebar.y)].bg,
             Color::Reset
@@ -225,6 +237,7 @@ mod tests {
             m_buf[(m_layout.sidebar.right(), m_layout.sidebar.y)].symbol(),
             "│"
         );
+        assert_eq!(m_buf[(0, m_layout.status_strip.y - 1)].symbol(), "─");
         for cell in m_buf.content() {
             assert_eq!(cell.fg, Color::Reset);
             assert_eq!(cell.bg, Color::Reset);

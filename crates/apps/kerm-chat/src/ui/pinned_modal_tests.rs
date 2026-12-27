@@ -132,10 +132,10 @@ fn pinned_modal_renders_populated_rows_thread_cue_and_monochrome_no_color() -> T
                 "↳",
                 "Confirmed in staging",
                 "Release checklist 🚀",
-                "[↵/g] Jump",
-                "[P/d] Unpin",
-                "[↑/↓] Navigate",
-                "[Esc] Close",
+                "↵/g Jump",
+                "P/d Unpin",
+                "↑/↓ Navigate",
+                "Esc Close",
             ] {
                 assert!(
                     out.contains(expected),
@@ -155,10 +155,10 @@ fn pinned_modal_french_locale_fits_cleanly_at_80x24_and_120x36() -> TestResult {
         let out = snapshot(&state, size)?;
         for expected in [
             "Messages épinglés — #General (2)",
-            "[↵/g] Aller",
-            "[P/d] Désépingler",
-            "[↑/↓] Naviguer",
-            "[Esc] Fermer",
+            "↵/g Aller",
+            "P/d Désépingler",
+            "↑/↓ Naviguer",
+            "Esc Fermer",
         ] {
             assert!(
                 out.contains(expected),

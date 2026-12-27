@@ -88,20 +88,42 @@ fn main_workspace_and_quick_switcher_paint_tonal_surfaces_at_80x24() -> TestResu
         base_bg
     );
 
-    // Sidebar and status strip (row 21 at 80x24) paint surface_panel.
+    // Sidebar and unified footer block (rows 21..=23 at 80x24) paint surface_panel.
     assert_eq!(buf[(regions.sidebar.x, regions.sidebar.y + 3)].bg, panel_bg);
-    assert_eq!(buf[(0, 21)].bg, panel_bg);
+    for footer_y in 21..=23 {
+        assert_eq!(buf[(0, footer_y)].bg, panel_bg);
+    }
+    // Breathing row above footer (row 20), unfocused header rules, and composer rule omit `─`/`━`.
+    assert_eq!(buf[(0, 20)].symbol(), " ");
+    assert_eq!(buf[(0, 20)].bg, base_bg);
+    assert_eq!(
+        buf[(regions.messages.x, regions.messages.y + 1)].symbol(),
+        " "
+    );
+    assert_eq!(
+        buf[(regions.composer.x, regions.composer.y.saturating_sub(1))].symbol(),
+        " "
+    );
 
     // Composer paints surface_input with focused left accent bar.
     assert_eq!(buf[(regions.composer.x, regions.composer.y)].bg, input_bg);
     assert_eq!(buf[(regions.composer.x, regions.composer.y)].symbol(), "┃");
 
-    // Quick Switcher paints surface_elevated + `┃` and its filter input paints surface_input + `┃`.
+    // Quick Switcher paints surface_elevated + `┃`, 1-row top padding, and surface_input filter.
+    assert_quick_switcher_surfaces(&mut state, input_bg, elevated_bg)?;
+    Ok(())
+}
+
+fn assert_quick_switcher_surfaces(
+    state: &mut AppState,
+    input_bg: Color,
+    elevated_bg: Color,
+) -> TestResult {
     state.overlay = Overlay::QuickSwitcher(QuickSwitcherState {
         query: "gen".to_owned(),
         ..QuickSwitcherState::default()
     });
-    let sw_buf = draw_buffer(&state, 80, 24)?;
+    let sw_buf = draw_buffer(state, 80, 24)?;
     let modal = state.layout.get().overlay_modal;
     assert!(modal.width > 0 && modal.height > 0);
     for y in modal.y..modal.bottom() {
@@ -109,11 +131,37 @@ fn main_workspace_and_quick_switcher_paint_tonal_surfaces_at_80x24() -> TestResu
         assert_eq!(sw_buf[(modal.x, y)].bg, elevated_bg);
     }
     let filter_x = modal.x + 3;
-    let filter_y = modal.y + 2;
-    assert_eq!(sw_buf[(filter_x, filter_y)].symbol(), "┃");
-    assert_eq!(sw_buf[(filter_x, filter_y)].bg, input_bg);
-    assert_eq!(sw_buf[(filter_x + 2, filter_y)].symbol(), "❯");
-    assert_eq!(sw_buf[(filter_x + 2, filter_y)].bg, input_bg);
+    // Row modal.y is blank top breathing room on surface_elevated; title is at modal.y + 1.
+    assert_eq!(
+        (
+            sw_buf[(filter_x, modal.y)].symbol(),
+            sw_buf[(filter_x, modal.y)].bg
+        ),
+        (" ", elevated_bg)
+    );
+    let filter_y = modal.y + 3;
+    assert_eq!(
+        (
+            sw_buf[(filter_x, filter_y)].symbol(),
+            sw_buf[(filter_x, filter_y)].bg
+        ),
+        ("┃", input_bg)
+    );
+    assert_eq!(
+        (
+            sw_buf[(filter_x + 2, filter_y)].symbol(),
+            sw_buf[(filter_x + 2, filter_y)].bg
+        ),
+        ("❯", input_bg)
+    );
+    // Row directly below filter input is clean surface_elevated breathing space (no `─` rule).
+    assert_eq!(
+        (
+            sw_buf[(filter_x, filter_y + 1)].symbol(),
+            sw_buf[(filter_x, filter_y + 1)].bg
+        ),
+        (" ", elevated_bg)
+    );
     Ok(())
 }
 
@@ -130,7 +178,7 @@ fn search_schedule_and_remind_modal_inputs_paint_surface_input_and_accent_bar() 
     let _locale = crate::i18n::TestLocaleGuard::set("en");
     let (mut state, input_bg) = charm_ready_state_with_input_bg()?;
 
-    // Search modal input row (inner.y + 1, below tab strip).
+    // Search modal input row: top_pad (0) + title (1) + pad (2) + tabs (3) + spacer (4) + input (5).
     state.overlay = Overlay::Search(Box::new(SearchModalState::open_search(
         "hello",
         &state.theme,
@@ -138,9 +186,15 @@ fn search_schedule_and_remind_modal_inputs_paint_surface_input_and_accent_bar() 
     let search_buf = draw_buffer(&state, 80, 24)?;
     let search_modal = state.layout.get().overlay_modal;
     let search_input_x = search_modal.x + 3;
-    let search_input_y = search_modal.y + 3;
+    let search_spacer_y = search_modal.y + 4;
+    let search_input_y = search_modal.y + 5;
+    assert_eq!(search_buf[(search_input_x, search_spacer_y)].symbol(), " ");
     assert_eq!(search_buf[(search_input_x, search_input_y)].symbol(), "┃");
     assert_eq!(search_buf[(search_input_x, search_input_y)].bg, input_bg);
+    assert_eq!(
+        search_buf[(search_input_x, search_input_y + 1)].symbol(),
+        " "
+    );
 
     // Schedule modal custom input row (unfocused -> `▎`, focused -> `┃`).
     let mut sched = ScheduleModalState::open_create(ScheduleModalMode::Create {

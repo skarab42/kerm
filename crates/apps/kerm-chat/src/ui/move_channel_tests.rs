@@ -144,14 +144,17 @@ fn simple_picker_footer_resolves_custom_keymap_and_unbinding_in_en_and_fr()
         let cancel_slice: String = (regions.modal_cancel_btn.x..regions.modal_cancel_btn.right())
             .map(|x| buf[(x, regions.modal_cancel_btn.y)].symbol())
             .collect();
-        assert_eq!(cancel_slice, format!("[Ctrl+G] {cancel_lbl}"));
+        assert_eq!(cancel_slice, format!("Ctrl+G {cancel_lbl}"));
         let text = render_app_to_string(&state, 80, 24)?;
         assert!(
-            text.contains(&format!("[Ctrl+Y] {confirm_lbl}"))
-                && text.contains(&format!("[Ctrl+G] {cancel_lbl}")),
+            text.contains(&format!("Ctrl+Y {confirm_lbl}"))
+                && text.contains(&format!("Ctrl+G {cancel_lbl}")),
             "expected custom footer in {locale}:\n{text}"
         );
-        assert!(!text.contains("[Esc]") && !text.contains("[↵]"));
+        assert!(
+            !text.contains(&format!("Esc {cancel_lbl}"))
+                && !text.contains(&format!("↵ {confirm_lbl}"))
+        );
 
         state.keymap =
             crate::keymap::ChatKeymap::load(kerm_tui::KeymapPreset::Default, &unbound_file);

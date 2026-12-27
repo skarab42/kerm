@@ -1,4 +1,4 @@
-//! Responsive bottom help bar and bracketed modal footer builders.
+//! Responsive bottom help bar and frameless modal/lobby footer builders.
 
 use ratatui::{
     Frame,
@@ -13,8 +13,8 @@ use crate::{CommonGlobalAction, CommonKeymap, CommonNavAction, Theme};
 const BARE_LEAD: &str = "  ";
 const BARE_GAP_WIDE: &str = "  ";
 const BARE_GAP_COMPACT: &str = " ";
-const BRACKET_LEAD: &str = " ";
-const BRACKET_GAP: &str = "  ";
+const FOOTER_LEAD: &str = " ";
+const FOOTER_GAP: &str = "  ";
 
 /// Builds a responsive bare-key bottom help bar (no brackets, 2-space left margin).
 ///
@@ -57,15 +57,15 @@ fn drop_unpinned_key(visible: &mut Vec<(&str, &str)>, drop_key: &str) {
     });
 }
 
-/// Builds a bracketed keycap help bar line (`[key] action`) used in modals and onboarding/lobby.
+/// Builds a bare-keycap help bar line (`key action`) used in modals and onboarding/lobby.
 #[must_use]
 pub fn build_help_bar_line(bindings: &[(&str, &str)], theme: &Theme) -> Line<'static> {
-    let mut spans = vec![Span::raw(BRACKET_LEAD)];
+    let mut spans = vec![Span::raw(FOOTER_LEAD)];
     for (idx, &(key, action)) in bindings.iter().enumerate() {
         if idx > 0 {
-            spans.push(Span::raw(BRACKET_GAP));
+            spans.push(Span::raw(FOOTER_GAP));
         }
-        let (key_text, action_text) = bracket_item_parts(key, action);
+        let (key_text, action_text) = footer_item_parts(key, action);
         spans.push(Span::styled(
             key_text,
             Style::default()
@@ -94,13 +94,13 @@ pub fn modal_footer_key_rect(
     bindings: &[(&str, &str)],
     target_key: &str,
 ) -> Option<Rect> {
-    let mut x_offset = Span::raw(BRACKET_LEAD).width();
-    let gap_w = Span::raw(BRACKET_GAP).width();
+    let mut x_offset = Span::raw(FOOTER_LEAD).width();
+    let gap_w = Span::raw(FOOTER_GAP).width();
     for (idx, &(key, action)) in bindings.iter().enumerate() {
         if idx > 0 {
             x_offset += gap_w;
         }
-        let item_w = bracket_item_width(key, action);
+        let item_w = footer_item_width(key, action);
         if key == target_key {
             let x = area
                 .x
@@ -147,7 +147,7 @@ pub fn modal_confirm_key(common: &CommonKeymap) -> Option<String> {
     common.nav.primary_key(CommonNavAction::Confirm)
 }
 
-/// Renders a bracketed modal footer bar and returns the hit-test rectangle of `cancel_key`.
+/// Renders a modal footer bar and returns the hit-test rectangle of `cancel_key`.
 pub(crate) fn render_modal_footer_bar(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -251,12 +251,12 @@ pub fn modal_picker_nav_key(common: &CommonKeymap) -> Option<String> {
     pair_key(modal_focus_next_key(common), move_cue)
 }
 
-fn bracket_item_parts(key: &str, action: &str) -> (String, String) {
-    (format!("[{key}]"), format!(" {action}"))
+fn footer_item_parts(key: &str, action: &str) -> (String, String) {
+    (key.to_owned(), format!(" {action}"))
 }
 
-fn bracket_item_width(key: &str, action: &str) -> usize {
-    let (key_text, action_text) = bracket_item_parts(key, action);
+fn footer_item_width(key: &str, action: &str) -> usize {
+    let (key_text, action_text) = footer_item_parts(key, action);
     Span::raw(key_text).width() + Span::raw(action_text).width()
 }
 
@@ -330,7 +330,7 @@ mod tests {
 
         assert_eq!(rect.y, area.y);
         assert_eq!(rect.height, 1);
-        assert_eq!(slice, "[Esc] Close");
+        assert_eq!(slice, "Esc Close");
         Ok(())
     }
 
@@ -345,7 +345,7 @@ mod tests {
         ];
         let (_rect, slice) = render_esc_slice(area, bindings)?;
 
-        assert_eq!(slice, "[Esc] Fermer");
+        assert_eq!(slice, "Esc Fermer");
         Ok(())
     }
 

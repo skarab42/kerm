@@ -300,7 +300,7 @@ mod tests {
         assert!(rendered.contains("token/list"));
         assert!(rendered.contains(".env"));
         assert!(rendered.contains("HTTP 401"));
-        assert!(rendered.contains("[Ctrl+C] Quitter"));
+        assert!(rendered.contains("Ctrl+C Quitter"));
         Ok(())
     }
 

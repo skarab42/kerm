@@ -2,8 +2,7 @@
 
 use kerm_meet_rt::{MediaFlags, Participant};
 use kerm_tui::{
-    Theme, render_brand_header, render_horizontal_divider, sanitize_terminal_text,
-    truncate_to_width,
+    Theme, render_brand_header, render_header_rule, sanitize_terminal_text, truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -56,7 +55,7 @@ fn render_sidebar_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         ),
     ]);
     frame.render_widget(Paragraph::new(line), rows[0]);
-    render_horizontal_divider(frame, rows[1], theme, focused);
+    render_header_rule(frame, rows[1], theme, focused);
 }
 
 fn render_participants(frame: &mut Frame<'_>, area: Rect, state: &AppState) {

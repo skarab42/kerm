@@ -63,7 +63,9 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, picker
         &t!("dm_picker.placeholder"),
         &state.theme,
     );
-    render_horizontal_divider(frame, chunks[idx + 1], &state.theme, false);
+    if !state.theme.has_input_surface() {
+        render_horizontal_divider(frame, chunks[idx + 1], &state.theme, false);
+    }
     let results_area = chunks[idx + 2];
     idx += 3;
     if let Some(notice) = &picker.limit_notice {

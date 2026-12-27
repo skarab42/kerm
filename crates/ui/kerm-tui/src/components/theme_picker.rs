@@ -131,8 +131,9 @@ pub fn render_theme_picker_modal(
     (theme, common): (&Theme, &CommonKeymap),
 ) -> ThemePickerLayout {
     let entries = registry.entries();
+    let chrome_rows = 5 + usize::from(theme.has_elevated_surface());
     let (start, end, modal_height) =
-        scrollable_picker_window(picker.selected, entries.len(), area.height, 5);
+        scrollable_picker_window(picker.selected, entries.len(), area.height, chrome_rows);
 
     let lines: Vec<Line<'static>> = map_visible_named_rows(
         entries,
@@ -281,14 +282,14 @@ mod tests {
     {
         let default = CommonKeymap::from_preset(KeymapPreset::Default);
         let (rendered, layout, cancel_slice) = render_theme_with_keymap(&default)?;
-        assert!(rendered.contains("[Tab/↑↓] Preview"));
-        assert!(rendered.contains("[↵] Apply"));
+        assert!(rendered.contains("Tab/↑↓ Preview"));
+        assert!(rendered.contains("↵ Apply"));
         assert!(layout.cancel_btn.is_some());
-        assert_eq!(cancel_slice.as_deref(), Some("[Esc] Cancel"));
+        assert_eq!(cancel_slice.as_deref(), Some("Esc Cancel"));
 
         let vim = CommonKeymap::from_preset(KeymapPreset::Vim);
         let (vim_rendered, _, _) = render_theme_with_keymap(&vim)?;
-        assert!(vim_rendered.contains("[Tab/k/j] Preview"));
+        assert!(vim_rendered.contains("Tab/k/j Preview"));
         Ok(())
     }
 

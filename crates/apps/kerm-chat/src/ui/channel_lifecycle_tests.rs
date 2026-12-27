@@ -89,6 +89,30 @@ fn create_channel_modal_renders_private_error_and_spinner_at_80x24_and_120x36()
 }
 
 #[test]
+fn create_channel_modal_preserves_two_line_error_without_clipping_at_80x24()
+-> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::Charm);
+    let mut modal = CreateChannelModalState::open();
+    modal.error = Some(
+        "Unable to create channel: workspace plan limit reached or insufficient permissions."
+            .to_owned(),
+    );
+    state.open_overlay(Overlay::CreateChannel(Box::new(modal)));
+
+    let text = render_app_to_string(&state, 80, 24)?;
+    assert!(
+        text.contains("Unable to create channel:") && text.contains("insufficient permissions."),
+        "expected wrapped 2-line error without clipping at 80x24:\n{text}"
+    );
+    assert!(
+        text.contains("Esc Cancel") && text.contains("↵ Create"),
+        "expected footer buttons preserved below 2-line error:\n{text}"
+    );
+    Ok(())
+}
+
+#[test]
 fn channel_edit_modal_renders_rename_header_purpose_at_80x24_and_120x36()
 -> Result<(), std::convert::Infallible> {
     let _locale = crate::i18n::TestLocaleGuard::set("en");

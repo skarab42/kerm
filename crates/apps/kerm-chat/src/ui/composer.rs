@@ -261,7 +261,7 @@ pub(super) fn render_composer_divider(
 ) {
     let badge = composer_length_badge(state, in_thread, area.width);
     let label = badge.as_ref().map(|(text, style)| (text.as_str(), *style));
-    kerm_tui::render_horizontal_divider_with_right_label(frame, area, &state.theme, focused, label);
+    kerm_tui::render_composer_rule(frame, area, &state.theme, focused, label);
 }
 
 fn composer_length_badge(

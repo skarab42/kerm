@@ -234,7 +234,7 @@ fn help_modal_fits_all_commands_on_80x24_in_en_and_fr() -> Result<(), Box<dyn st
             "missing /quit in locale {locale}"
         );
         assert!(
-            out.contains("[Esc]"),
+            out.contains("Esc Close") || out.contains("Esc Fermer"),
             "missing close footer in locale {locale}"
         );
     }
@@ -620,7 +620,7 @@ fn editing_banner_and_delete_confirm_modal_render_cleanly_on_80x24()
     });
     let del_out = render_to_string(&state, 80, 24)?;
     assert!(del_out.contains("Hello world message to delete"));
-    assert!(del_out.contains("[Esc]"));
+    assert!(del_out.contains("Esc "));
     Ok(())
 }
 
@@ -776,7 +776,7 @@ fn custom_status_renders_in_status_strip_and_status_picker()
     state.overlay = Overlay::StatusPicker(crate::state::StatusPickerState::open(None));
     let picker_out = render_to_string(&state, 80, 24)?;
     assert!(picker_out.contains("Deep work"));
-    assert!(picker_out.contains("[x]"));
+    assert!(picker_out.contains("x Clear custom"));
     Ok(())
 }
 
@@ -1414,7 +1414,7 @@ fn media_preview_footer_fits_wide_text_gallery_without_clipping_esc()
                 "footer clipped copy/close in {locale} {w}x{h}:\n{rendered}"
             );
             let regions = state.layout.get();
-            assert!(regions.modal_cancel_btn.width >= 10);
+            assert!(regions.modal_cancel_btn.width >= 9);
             assert!(regions.modal_cancel_btn.right() <= regions.overlay_modal.right());
         }
     }
@@ -2591,8 +2591,8 @@ fn search_modal_empty_search_tab_shows_search_footer_on_80x24()
     )));
     let out = render_to_string(&state, 80, 24)?;
     assert!(
-        out.contains("[↵] Search") && !out.contains("[↵] Jump"),
-        "empty Search tab should show [↵] Search:\n{out}"
+        out.contains("↵ Search") && !out.contains("↵ Jump"),
+        "empty Search tab should show ↵ Search:\n{out}"
     );
     Ok(())
 }
@@ -2670,12 +2670,12 @@ fn search_modal_french_saved_tab_fits_footer_and_empty_state_on_80x24()
 
     let out = render_to_string(&state, 80, 24)?;
     assert!(
-        out.contains("[Esc] Fermer"),
-        "French Saved footer clipped [Esc] Fermer on 80x24:\n{out}"
+        out.contains("Esc Fermer"),
+        "French Saved footer clipped Esc Fermer on 80x24:\n{out}"
     );
     assert!(
-        out.contains("[Ctrl+D] Retirer"),
-        "French Saved footer missing [Ctrl+D] Retirer on 80x24:\n{out}"
+        out.contains("Ctrl+D Retirer"),
+        "French Saved footer missing Ctrl+D Retirer on 80x24:\n{out}"
     );
     assert!(
         out.contains("Aucun message sauvé") && out.contains("enregistrer."),

@@ -56,6 +56,41 @@ pub fn render_horizontal_divider(frame: &mut Frame<'_>, area: Rect, theme: &Them
     render_horizontal_divider_with_right_label(frame, area, theme, focused, None);
 }
 
+/// Renders a header focus rule: heavy `━` in `theme.accent` when focused, thin `─` when unfocused
+/// only in transparent or `NO_COLOR` modes (clean breathing space on panel surfaces).
+pub fn render_header_rule(frame: &mut Frame<'_>, area: Rect, theme: &Theme, focused: bool) {
+    if focused || !theme.has_panel_surface() {
+        render_horizontal_divider(frame, area, theme, focused);
+    }
+}
+
+/// Renders a composer top divider rule: omitted on `surface_input` themes (still rendering any
+/// right-aligned badge cleanly without a rule), and rendered as `━`/`─` in transparent or
+/// `NO_COLOR` modes.
+pub fn render_composer_rule(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    theme: &Theme,
+    focused: bool,
+    right_label: Option<(&str, Style)>,
+) {
+    if area.is_empty() {
+        return;
+    }
+    if !theme.has_input_surface() {
+        render_horizontal_divider_with_right_label(frame, area, theme, focused, right_label);
+        return;
+    }
+    if let Some((label, label_style)) = right_label.filter(|(text, _)| !text.is_empty()) {
+        let trimmed = crate::truncate_to_width(label, usize::from(area.width));
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(trimmed, label_style)))
+                .alignment(Alignment::Right),
+            area,
+        );
+    }
+}
+
 /// Renders a single-row horizontal rule (`━` in `theme.accent` when focused, `─` otherwise),
 /// optionally embedding a right-aligned styled label with a 1-cell trailing rule cap.
 pub fn render_horizontal_divider_with_right_label(
@@ -147,8 +182,8 @@ mod tests {
     use ratatui::{Terminal, backend::TestBackend, layout::Rect, style::Style};
 
     use super::{
-        STATIC_SPINNER_GLYPH, SpinnerFrame, render_centered_spinner,
-        render_horizontal_divider_with_right_label, spinner_glyph,
+        STATIC_SPINNER_GLYPH, SpinnerFrame, render_centered_spinner, render_composer_rule,
+        render_header_rule, render_horizontal_divider_with_right_label, spinner_glyph,
     };
     use crate::{Theme, ThemePreset};
 
@@ -216,6 +251,63 @@ mod tests {
         assert!(animated.contains("⠹ Loading"));
         let static_row = render(SpinnerFrame::Static)?;
         assert!(static_row.contains(&format!("{STATIC_SPINNER_GLYPH} Loading")));
+        Ok(())
+    }
+
+    #[test]
+    fn header_and_composer_rules_suppress_redundant_lines_on_surface_themes()
+    -> Result<(), std::convert::Infallible> {
+        let render_with = |theme: &Theme,
+                           draw_fn: &dyn Fn(&mut ratatui::Frame<'_>, Rect, &Theme)|
+         -> Result<String, std::convert::Infallible> {
+            let mut terminal = Terminal::new(TestBackend::new(20, 1))?;
+            terminal.draw(|frame| draw_fn(frame, Rect::new(0, 0, 20, 1), theme))?;
+            let buf = terminal.backend().buffer();
+            Ok((0..20).map(|x| buf[(x, 0)].symbol()).collect::<String>())
+        };
+
+        let surface = Theme::from_preset(ThemePreset::Charm);
+        let mono = Theme::monochrome();
+        let mut transparent = Theme::from_preset(ThemePreset::Charm);
+        transparent.surface_panel = None;
+        transparent.surface_input = None;
+
+        // Header rule: focused always draws `━`; unfocused is blank on surface, `─` on mono/transparent.
+        assert_eq!(
+            render_with(&surface, &|f, a, t| render_header_rule(f, a, t, true))?,
+            "━".repeat(20)
+        );
+        assert_eq!(
+            render_with(&surface, &|f, a, t| render_header_rule(f, a, t, false))?,
+            " ".repeat(20)
+        );
+        for fallback in [&mono, &transparent] {
+            assert_eq!(
+                render_with(fallback, &|f, a, t| render_header_rule(f, a, t, false))?,
+                "─".repeat(20)
+            );
+        }
+
+        // Composer rule: blank on surface_input (with optional right badge), `━`/`─` on fallback.
+        assert_eq!(
+            render_with(&surface, &|f, a, t| render_composer_rule(
+                f, a, t, true, None
+            ))?,
+            " ".repeat(20)
+        );
+        let badge_row = render_with(&surface, &|f, a, t| {
+            render_composer_rule(f, a, t, true, Some((" 10/12 ", Style::default())));
+        })?;
+        assert!(badge_row.ends_with(" 10/12 "));
+        assert!(!badge_row.contains('━') && !badge_row.contains('─'));
+        for fallback in [&mono, &transparent] {
+            assert_eq!(
+                render_with(fallback, &|f, a, t| render_composer_rule(
+                    f, a, t, true, None
+                ))?,
+                "━".repeat(20)
+            );
+        }
         Ok(())
     }
 }

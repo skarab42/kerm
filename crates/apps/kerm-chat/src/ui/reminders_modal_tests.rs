@@ -121,10 +121,10 @@ fn reminders_modal_renders_populated_rows_unavailable_post_and_deleting_spinner(
             "Deploy **v0.2** before noon",
             "[Message unavailable]",
             "⠋",
-            "[↑/↓] Select",
-            "[↵/o] Open",
-            "[d] Cancel",
-            "[Esc] Close",
+            "↑/↓ Select",
+            "↵/o Open",
+            "d Cancel",
+            "Esc Close",
         ] {
             assert!(out.contains(expected), "{w}x{h} missing {expected}:\n{out}");
         }
@@ -154,10 +154,10 @@ fn reminders_modal_french_locale_fits_cleanly_at_80x24() -> TestResult {
     for expected in [
         "Rappels (1)",
         "[Message indisponible]",
-        "[↑/↓] Choisir",
-        "[↵/o] Ouvrir",
-        "[d] Annuler",
-        "[Esc] Fermer",
+        "↑/↓ Choisir",
+        "↵/o Ouvrir",
+        "d Annuler",
+        "Esc Fermer",
     ] {
         assert!(out.contains(expected), "80x24 missing {expected}:\n{out}");
     }

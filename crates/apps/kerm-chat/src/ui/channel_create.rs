@@ -29,7 +29,8 @@ pub(super) fn render(
 ) {
     let title = t!("channel_create.title").into_owned();
     let confirm_label = t!("channel_create.confirm").into_owned();
-    let inner = render_accent_modal_frame(frame, area, state, (60, 17), &title);
+    let height = 17 + u16::from(state.theme.has_elevated_surface());
+    let inner = render_accent_modal_frame(frame, area, state, (60, height), &title);
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)

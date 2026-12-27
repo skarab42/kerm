@@ -4,7 +4,8 @@ use kerm_meet_media::{AudioDeviceStatus, VoiceState};
 use kerm_tui::{
     CommonGlobalAction, CompletionVisibility, SlashCompletion, Theme, clear_surface_rect,
     composer_height, render_app_shell, render_banner_toast, render_completion_slot,
-    render_ghost_text, render_horizontal_divider, render_open_composer, truncate_to_width,
+    render_composer_rule, render_ghost_text, render_header_rule, render_horizontal_divider,
+    render_open_composer, truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -57,11 +58,12 @@ fn render_workspace(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let effective_scroll = render_chat_stream(frame, areas.chat, state);
     render_room_header(frame, areas.header, state, effective_scroll);
     render_transient_overlays(frame, areas.chat, areas.slot, state);
-    render_horizontal_divider(
+    render_composer_rule(
         frame,
         areas.comp_div,
         &state.theme,
         state.is_composer_focused(),
+        None,
     );
     render_composer(frame, areas.composer, state);
 }
@@ -157,7 +159,7 @@ fn render_room_header(frame: &mut Frame<'_>, area: Rect, state: &AppState, effec
 
     clear_surface_rect(frame, area, theme.surface_base);
     frame.render_widget(Paragraph::new(Line::from(spans)), rows[0]);
-    render_horizontal_divider(frame, rows[1], theme, false);
+    render_header_rule(frame, rows[1], theme, false);
 }
 
 fn select_return_hint(state: &AppState, avail: usize) -> Option<String> {

@@ -58,7 +58,9 @@ pub(super) fn render(
 
     let placeholder = t!("browse.placeholder");
     render_filter_input(frame, chunks[0], &modal.query, &placeholder, &state.theme);
-    render_horizontal_divider(frame, chunks[1], &state.theme, false);
+    if !state.theme.has_input_surface() {
+        render_horizontal_divider(frame, chunks[1], &state.theme, false);
+    }
     render_filter_bar(frame, chunks[2], state, modal);
     render_horizontal_divider(frame, chunks[3], &state.theme, false);
 

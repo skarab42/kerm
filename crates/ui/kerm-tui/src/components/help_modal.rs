@@ -104,7 +104,7 @@ pub struct HelpModalLayout {
     pub modal: Rect,
     /// Maximum vertical scroll offset for clamping `↑`/`↓`.
     pub max_scroll: u16,
-    /// Hit-rect of the `[Esc]` close cue in the footer.
+    /// Hit-rect of the cancel/close cue in the footer.
     pub cancel_btn: Option<Rect>,
 }
 
@@ -118,11 +118,12 @@ pub fn render_help_modal(
 ) -> HelpModalLayout {
     let (sections, scroll) = content;
     let (theme, common) = ctx;
+    let modal_height = 22 + u16::from(theme.has_elevated_surface());
     let ModalFrame { outer, inner } = render_modal_frame_with_padding(
         frame,
         area,
         ModalFrameSpec {
-            size: (76, 22),
+            size: (76, modal_height),
             padding: Padding::new(2, 2, 0, 0),
             title: labels.title,
             border_style: None,
@@ -384,19 +385,19 @@ mod tests {
         let custom = CommonKeymap::load(KeymapPreset::Default, &custom_file);
         let (rendered, layout, cancel_slice) = render(&custom)?;
         assert!(layout.max_scroll > 0);
-        assert!(rendered.contains("[w/s] scroll"));
-        assert!(rendered.contains("[Ctrl+G] close"));
-        assert!(rendered.contains("[Ctrl+Y] close"));
-        assert!(!rendered.contains("[Esc]"));
-        assert!(!rendered.contains("[↵]"));
-        assert_eq!(cancel_slice.as_deref(), Some("[Ctrl+G] close"));
+        assert!(rendered.contains("w/s scroll"));
+        assert!(rendered.contains("Ctrl+G close"));
+        assert!(rendered.contains("Ctrl+Y close"));
+        assert!(!rendered.contains("Esc close"));
+        assert!(!rendered.contains("↵ close"));
+        assert_eq!(cancel_slice.as_deref(), Some("Ctrl+G close"));
 
         let fallback_file = crate::KeymapFile::parse_toml(
             "[common.global]\ndismiss = []\n[common.nav]\ncancel = \"q\"\n",
         );
         let fallback = CommonKeymap::load(KeymapPreset::Default, &fallback_file);
         let (_, _, fallback_cancel) = render(&fallback)?;
-        assert_eq!(fallback_cancel.as_deref(), Some("[q] close"));
+        assert_eq!(fallback_cancel.as_deref(), Some("q close"));
 
         let unbound_file = crate::KeymapFile::parse_toml(
             "[common.global]\ndismiss = []\n\

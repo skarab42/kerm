@@ -394,10 +394,10 @@ mod tests {
         extra: Option<(&str, &str)>,
     ) {
         if let Some((key, label)) = extra {
-            assert!(text.contains(&format!("[{key}] {label}")), "{text}");
+            assert!(text.contains(&format!("{key} {label}")), "{text}");
         }
-        assert!(text.contains(&format!("[Ctrl+Y] {apply_lbl}")), "{text}");
-        assert_eq!(cancel_slice, format!("[Ctrl+Q] {cancel_lbl}"));
+        assert!(text.contains(&format!("Ctrl+Y {apply_lbl}")), "{text}");
+        assert_eq!(cancel_slice, format!("Ctrl+Q {cancel_lbl}"));
     }
 
     #[test]
