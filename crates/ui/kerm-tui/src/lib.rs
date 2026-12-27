@@ -152,7 +152,7 @@ pub use notify::{
 };
 pub use os::{open_file_in_os, open_target_in_os};
 pub use terminal::{
-    BorderCell, FrameFixes, MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, ProgressGuard,
+    BorderCell, FrameFixes, LineTail, MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, ProgressGuard,
     ProgressTracker, RectRowClear, SplitRowReanchor, TerminalCapabilities, TerminalEvent,
     TerminalOptions, TerminalProgress, TerminalSession, UI_TICK_INTERVAL,
     collect_rect_interior_clears, collect_rect_line_tails, collect_split_reanchors,

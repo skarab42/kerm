@@ -608,20 +608,23 @@ fn collect_chat_line_tails_preserves_rendered_header_and_messages_inside_draw()
     })?;
 
     let rect = state.layout.get().messages;
-    // Surface-painted Charm header row must not emit destructive EL clears that wipe surface_base.
+    // Surface-painted Charm header row emits BCE EL tail past `# General` with surface_input bg.
+    let charm_header_tail = tails.iter().find(|t| t.y == rect.y);
     assert!(
-        !tails.iter().any(|&(_, y)| y == rect.y),
-        "painted Charm header row must not emit EL clear, got {tails:?}"
+        charm_header_tail
+            .is_some_and(|t| t.x > rect.x + 8 && Some(t.bg) == state.theme.surface_input),
+        "Charm header tail must start past '# General' with surface_input bg, got {charm_header_tail:?} (rect.x={})",
+        rect.x
     );
 
-    // Transparent / NO_COLOR mode emits EL tail past `# General` without overwriting rendered text.
+    // Transparent / NO_COLOR mode emits EL tail past `# General` with Color::Reset bg.
     state.theme = kerm_tui::Theme::monochrome();
     tails.clear();
     terminal.draw(|frame| {
         crate::ui::draw(frame, &state);
         super::collect_chat_line_tails(frame.buffer_mut(), &state, &mut tails);
     })?;
-    let header_tail = tails.iter().find(|&&(_, y)| y == rect.y).map(|&(x, _)| x);
+    let header_tail = tails.iter().find(|t| t.y == rect.y).map(|t| t.x);
     assert!(
         header_tail.is_some_and(|x| x > rect.x + 8),
         "header tail must start past '# General', got {header_tail:?} (rect.x={})",

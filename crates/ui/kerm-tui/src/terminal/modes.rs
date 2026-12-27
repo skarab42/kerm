@@ -28,7 +28,12 @@ use super::{
 pub(super) const ENABLE_UNICODE_CORE_SEQ: &str = "\x1b[?2027h";
 /// DEC private mode 2027 disable sequence (Unicode Core grapheme cluster width).
 pub(super) const DISABLE_UNICODE_CORE_SEQ: &str = "\x1b[?2027l";
+/// DEC private mode 7 disable sequence (`DECAWM` off — prevents EOL autowrap drift in ConPTY/xterm.js).
+pub(super) const DISABLE_AUTOWRAP_SEQ: &str = "\x1b[?7l";
+/// DEC private mode 7 enable sequence (`DECAWM` on — restores normal terminal line wrapping).
+pub(super) const ENABLE_AUTOWRAP_SEQ: &str = "\x1b[?7h";
 
+static AUTOWRAP_DISABLED: AtomicBool = AtomicBool::new(false);
 static CURSOR_STYLE_MODIFIED: AtomicBool = AtomicBool::new(false);
 static KITTY_KEYBOARD_ENABLED: AtomicBool = AtomicBool::new(false);
 static UNICODE_CORE_ENABLED: AtomicBool = AtomicBool::new(false);
@@ -51,6 +56,12 @@ pub(super) fn enable_terminal_modes(options: TerminalOptions) {
         |flags| execute!(stdout(), PushKeyboardEnhancementFlags(flags)),
     );
     let _ = enable_unicode_core_mode(&UNICODE_CORE_ENABLED, write_stdout_mode);
+    let _ = enable_mode_with(
+        &AUTOWRAP_DISABLED,
+        "DECAWM autowrap disable",
+        DISABLE_AUTOWRAP_SEQ,
+        write_stdout_mode,
+    );
     let _ =
         apply_steady_cursor_if_requested(options.reduced_motion, &CURSOR_STYLE_MODIFIED, |style| {
             execute!(stdout(), style)
@@ -63,6 +74,12 @@ pub(super) fn disable_terminal_modes() {
     crate::notify::reset_window_title_if_modified();
     let _ =
         reset_cursor_style_if_modified(&CURSOR_STYLE_MODIFIED, |style| execute!(stdout(), style));
+    let _ = disable_mode_with(
+        &AUTOWRAP_DISABLED,
+        "DECAWM autowrap",
+        ENABLE_AUTOWRAP_SEQ,
+        write_stdout_mode,
+    );
     let _ = disable_unicode_core_mode_if_enabled(&UNICODE_CORE_ENABLED, write_stdout_mode);
     let _ = disable_kitty_keyboard_if_enabled(&KITTY_KEYBOARD_ENABLED, || {
         execute!(stdout(), PopKeyboardEnhancementFlags)
@@ -106,7 +123,7 @@ pub(super) fn enable_kitty_keyboard_if_supported(
     }
 }
 
-fn disable_mode_with<T>(
+pub(super) fn disable_mode_with<T>(
     active: &AtomicBool,
     mode: &'static str,
     payload: T,
@@ -126,6 +143,20 @@ pub(super) fn disable_kitty_keyboard_if_enabled(
     pop: impl FnOnce() -> io::Result<()>,
 ) -> bool {
     disable_mode_with(enabled, "Kitty keyboard enhancement", (), |()| pop())
+}
+
+pub(super) fn enable_mode_with<T>(
+    active: &AtomicBool,
+    mode: &'static str,
+    payload: T,
+    emit: impl FnOnce(T) -> io::Result<()>,
+) -> bool {
+    if let Err(err) = emit(payload) {
+        tracing::warn!(error = %err, mode, "failed to enable terminal mode");
+        return false;
+    }
+    active.store(true, Ordering::Release);
+    true
 }
 
 pub(super) fn enable_unicode_core_mode(

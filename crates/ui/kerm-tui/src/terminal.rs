@@ -44,9 +44,9 @@ pub use self::{
         reset_terminal_progress_if_active, set_terminal_progress,
     },
     vt_fix::{
-        BorderCell, FrameFixes, RectRowClear, SplitRowReanchor, collect_rect_interior_clears,
-        collect_rect_line_tails, collect_split_reanchors, flush_interior_clears, flush_line_tails,
-        flush_split_reanchors,
+        BorderCell, FrameFixes, LineTail, RectRowClear, SplitRowReanchor,
+        collect_rect_interior_clears, collect_rect_line_tails, collect_split_reanchors,
+        flush_interior_clears, flush_line_tails, flush_split_reanchors,
     },
 };
 

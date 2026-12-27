@@ -227,10 +227,10 @@ fn draw_frame_once(
         |frame| {
             ui::draw(frame, state);
             let buf = frame.buffer_mut();
-            (
-                collect_frame_fixes(buf, state),
-                encode_osc8_overlays(buf, state),
-            )
+            let fixes = collect_frame_fixes(buf, state);
+            let osc8_bytes = encode_osc8_overlays(buf, state);
+            fixes.strip_tails(buf);
+            (fixes, osc8_bytes)
         },
         |(fixes, osc8_bytes), terminal, out| {
             fixes.flush(terminal.backend_mut(), out);
