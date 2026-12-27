@@ -43,6 +43,10 @@ impl HttpResponse {
         Self::error(400, "api.context.400.app_error", message)
     }
 
+    pub(crate) fn unprocessable_entity(message: &str) -> Self {
+        Self::error(422, "api.context.422.app_error", message)
+    }
+
     pub(crate) fn not_found(path: &str) -> Self {
         Self::error(
             404,
@@ -204,6 +208,7 @@ async fn write_response(stream: &mut TcpStream, response: &HttpResponse) -> std:
         200 => "OK",
         400 => "Bad Request",
         404 => "Not Found",
+        422 => "Unprocessable Entity",
         _ => "Internal Server Error",
     };
     let head = format!(

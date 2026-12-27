@@ -1,6 +1,11 @@
 //! Asynchronous kChat API loaders for channel lifecycle operations (create, browse/search,
 //! join, patch, archive, restore, and privacy conversion).
 
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashSet;
+
 use kerm_chat_api::{
     ApiError, ChatClient, ConvertGroupMessageRequest, CreateChannelRequest, PatchChannelRequest,
     SearchChannelsRequest, Subdomain,
@@ -10,6 +15,7 @@ use tracing::{debug, info};
 use uuid::Uuid;
 
 use super::super::{LoadError, errors::call_api, log_and_format_error};
+use crate::channel_lifecycle::BrowseChannelFilter;
 
 async fn run_channel_op<T>(
     stage: &'static str,
@@ -60,6 +66,143 @@ pub async fn list_public_team_channels(
     call_api("list_public_team_channels", fut).await.inspect(
         |list| debug!(%team_id, page, per_page, count = list.len(), "team channels loaded"),
     )
+}
+
+/// Lists paginated archived (soft-deleted) channels in `team_id`
+/// (`GET /api/v4/teams/:teamId/channels/deleted`).
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn list_deleted_team_channels(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    team_id: Uuid,
+    page: u32,
+    per_page: u32,
+) -> Result<Vec<Channel>, LoadError> {
+    let channels = call_api(
+        "list_deleted_team_channels",
+        api.list_deleted_team_channels(subdomain, team_id, page, per_page),
+    )
+    .await?;
+    debug!(
+        %team_id,
+        page,
+        per_page,
+        count = channels.len(),
+        "archived team channels loaded"
+    );
+    Ok(channels)
+}
+
+/// Parameters for [`browse_team_channels`].
+#[derive(Debug, Clone, Copy)]
+pub struct BrowseChannelsQuery<'a> {
+    /// Workspace team UUID.
+    pub team_id: Uuid,
+    /// Channel filter mode (`All`, `Public`, `Private`, or `Archived`).
+    pub filter: BrowseChannelFilter,
+    /// Search query string (blank/whitespace lists channels without calling `/channels/search`).
+    pub query: &'a str,
+    /// Zero-based page index for paginated endpoints.
+    pub page: u32,
+    /// Maximum number of channels per page (`1..=200`).
+    pub per_page: u32,
+}
+
+/// Fetches channels for `/browse` and Quick Switcher discovery without hitting
+/// `POST /api/v4/channels/search` on blank queries (which live kChat rejects with HTTP `422`).
+///
+/// - Non-empty `params.query`: calls `POST /api/v4/channels/search` with
+///   [`BrowseChannelFilter::to_search_request`].
+/// - Empty/whitespace `params.query`:
+///   - [`BrowseChannelFilter::Public`]: `GET /api/v4/teams/:teamId/channels`.
+///   - [`BrowseChannelFilter::Private`]: `GET /api/v4/users/me/teams/:teamId/channels`, filtered
+///     to active private channels.
+///   - [`BrowseChannelFilter::All`]: merges and deduplicates public team channels with the
+///     caller's active public/private team channels.
+///   - [`BrowseChannelFilter::Archived`]: `GET /api/v4/teams/:teamId/channels/deleted`.
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if any underlying kChat API request fails.
+pub async fn browse_team_channels(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    params: BrowseChannelsQuery<'_>,
+) -> Result<Vec<Channel>, LoadError> {
+    if !params.query.trim().is_empty() {
+        let req = params.filter.to_search_request(
+            params.team_id,
+            params.query,
+            params.page,
+            params.per_page,
+        );
+        return search_channels(api, subdomain, &req).await;
+    }
+
+    browse_empty_query(api, subdomain, params).await
+}
+
+async fn browse_empty_query(
+    api: &ChatClient,
+    subdomain: &Subdomain,
+    params: BrowseChannelsQuery<'_>,
+) -> Result<Vec<Channel>, LoadError> {
+    match params.filter {
+        BrowseChannelFilter::Public => {
+            list_public_team_channels(api, subdomain, params.team_id, params.page, params.per_page)
+                .await
+        }
+        BrowseChannelFilter::Private => Ok(call_api(
+            "list_team_channels",
+            api.list_team_channels(subdomain, params.team_id),
+        )
+        .await?
+        .into_iter()
+        .filter(|ch| !ch.is_archived() && ch.kind == ChannelType::Private)
+        .collect()),
+        BrowseChannelFilter::All => {
+            let (public_channels, member_channels) = tokio::try_join!(
+                list_public_team_channels(
+                    api,
+                    subdomain,
+                    params.team_id,
+                    params.page,
+                    params.per_page,
+                ),
+                call_api(
+                    "list_team_channels",
+                    api.list_team_channels(subdomain, params.team_id),
+                ),
+            )?;
+            Ok(merge_active_public_and_private(
+                public_channels,
+                member_channels,
+            ))
+        }
+        BrowseChannelFilter::Archived => {
+            list_deleted_team_channels(api, subdomain, params.team_id, params.page, params.per_page)
+                .await
+        }
+    }
+}
+
+fn merge_active_public_and_private(
+    public_channels: Vec<Channel>,
+    member_channels: Vec<Channel>,
+) -> Vec<Channel> {
+    let mut seen = HashSet::with_capacity(public_channels.len() + member_channels.len());
+    public_channels
+        .into_iter()
+        .chain(member_channels)
+        .filter(|ch| {
+            !ch.is_archived()
+                && matches!(ch.kind, ChannelType::Public | ChannelType::Private)
+                && seen.insert(ch.id)
+        })
+        .collect()
 }
 
 /// Searches channels across teams (`POST /api/v4/channels/search`).

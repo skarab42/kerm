@@ -116,6 +116,44 @@ async fn list_public_team_channels_sends_pagination_and_decodes_delete_at()
 }
 
 #[tokio::test]
+async fn list_deleted_team_channels_sends_pagination_and_validates_per_page()
+-> Result<(), Box<dyn std::error::Error>> {
+    let team_id = Uuid::from_u128(15);
+    let archived_id = Uuid::from_u128(16);
+    let body = format!(
+        "[{}]",
+        sample_channel_json(archived_id, team_id, "O", "retired-ops", 1_700_000_000_000)
+    );
+    let (url, rx) = spawn_single_response_server(http_json_response("200 OK", &body))?;
+    let client = make_client(url)?;
+    let sub = Subdomain::parse("acme")?;
+
+    let channels = client
+        .list_deleted_team_channels(&sub, team_id, 2, 25)
+        .await?;
+    assert_eq!(channels.len(), 1);
+    assert_eq!(channels[0].id, archived_id);
+    assert!(channels[0].is_archived());
+
+    let captured = rx.recv()?;
+    assert!(captured.request_line.starts_with(&format!(
+        "GET /api/v4/teams/{team_id}/channels/deleted?page=2&per_page=25 "
+    )));
+    assert!(
+        captured
+            .headers
+            .contains("authorization: bearer ik_test_token_42")
+    );
+
+    let invalid = client
+        .list_deleted_team_channels(&sub, team_id, 0, 0)
+        .await
+        .err();
+    assert!(matches!(invalid, Some(ApiError::InvalidInput { .. })));
+    Ok(())
+}
+
+#[tokio::test]
 async fn search_channels_tolerates_bare_array_and_wrapped_object()
 -> Result<(), Box<dyn std::error::Error>> {
     let team_id = Uuid::from_u128(20);
@@ -148,6 +186,31 @@ async fn search_channels_tolerates_bare_array_and_wrapped_object()
         let sent: serde_json::Value = serde_json::from_str(&captured.body)?;
         assert_eq!(sent["term"], "inf");
         assert_eq!(sent["public"], true);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn search_channels_short_circuits_empty_or_whitespace_term()
+-> Result<(), Box<dyn std::error::Error>> {
+    let team_id = Uuid::from_u128(22);
+    let sub = Subdomain::parse("acme")?;
+
+    for term in ["", "   \t\n "] {
+        let (url, rx) = spawn_single_response_server(http_json_response(
+            "422 Unprocessable Entity",
+            r#"{"message":"Le champ term est obligatoire."}"#,
+        ))?;
+        let client = make_client(url)?;
+        let req = SearchChannelsRequest {
+            term: term.to_owned(),
+            team_ids: vec![team_id],
+            ..SearchChannelsRequest::default()
+        };
+
+        let found = client.search_channels(&sub, &req).await?;
+        assert_eq!(found, Vec::new());
+        assert!(rx.try_recv().is_err());
     }
     Ok(())
 }

@@ -20,9 +20,10 @@ pub use self::{
         load_channel_members_page, remove_channel_member, set_channel_member_admin,
     },
     lifecycle::{
-        archive_channel, convert_group_message_to_private_channel, create_channel, join_channel,
-        list_public_team_channels, patch_channel, restore_channel, search_channels,
-        update_channel_privacy,
+        BrowseChannelsQuery, archive_channel, browse_team_channels,
+        convert_group_message_to_private_channel, create_channel, join_channel,
+        list_deleted_team_channels, list_public_team_channels, patch_channel, restore_channel,
+        search_channels, update_channel_privacy,
     },
 };
 use super::{LoadError, LoadErrorKind, LoadErrorReason, errors::call_api, log_and_format_error};

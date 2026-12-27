@@ -55,6 +55,7 @@ skip = [
     { name = "toml_datetime" },
     { name = "toml_edit" },
     { name = "webpki-roots" },
+    { name = "windows-link", version = "=0.101.0", reason = "zbus 6.9.0 -> windows-sys 0.101.0 (RUSTSEC-2026-0724 fix)" },
     { name = "windows-sys" },
     { name = "winnow" },
 ]
