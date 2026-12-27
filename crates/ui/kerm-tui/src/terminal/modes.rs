@@ -19,7 +19,10 @@ use crossterm::{
     terminal::supports_keyboard_enhancement,
 };
 
-use super::{TerminalOptions, progress::reset_terminal_progress_if_active};
+use super::{
+    TerminalOptions, background::reset_terminal_background_if_modified,
+    progress::reset_terminal_progress_if_active,
+};
 
 /// DEC private mode 2027 enable sequence (Unicode Core grapheme cluster width).
 pub(super) const ENABLE_UNICODE_CORE_SEQ: &str = "\x1b[?2027h";
@@ -56,6 +59,7 @@ pub(super) fn enable_terminal_modes(options: TerminalOptions) {
 
 pub(super) fn disable_terminal_modes() {
     reset_terminal_progress_if_active();
+    reset_terminal_background_if_modified();
     crate::notify::reset_window_title_if_modified();
     let _ =
         reset_cursor_style_if_modified(&CURSOR_STYLE_MODIFIED, |style| execute!(stdout(), style));

@@ -19,7 +19,7 @@ pub(crate) use self::modal_footer::{
     render_owned_modal_footer,
 };
 use self::{
-    message_hints::{selected_message_help_entries, selected_post_for_help},
+    message_hints::{message_drop_priority, selected_message_help_entries, selected_post_for_help},
     sidebar_hints::{sidebar_drop_priority, sidebar_help_entries, sidebar_move_help_entries},
 };
 use crate::{
@@ -55,6 +55,8 @@ fn help_bar_drop_priority(state: &AppState) -> Vec<String> {
     .collect();
     if state.focus == FocusPane::Sidebar {
         keys.extend(sidebar_drop_priority(km));
+    } else if matches!(state.focus, FocusPane::Messages | FocusPane::ThreadMessages) {
+        keys.extend(message_drop_priority(km));
     }
     keys
 }

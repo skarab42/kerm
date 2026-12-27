@@ -42,6 +42,7 @@ pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState)
         return;
     }
 
+    let focused = state.focus == FocusPane::Messages && state.overlay == Overlay::None;
     let hyperlink_out = (state.osc8_hyperlinks && state.overlay == Overlay::None)
         .then_some(&state.hyperlink_regions);
     let top_line = render_cached_stream(
@@ -49,14 +50,14 @@ pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState)
         &state.stream,
         StreamViewport {
             area,
-            focused: state.focus == FocusPane::Messages,
+            focused,
             force_refresh: false,
             osc8_hyperlinks: state.osc8_hyperlinks,
             theme: state.theme,
             surface_bg: state.theme.surface_base,
         },
         hyperlink_out,
-        |width, post_cache| build_stream_lines(state, width, post_cache),
+        |width, post_cache| build_stream_lines(state, width, focused, post_cache),
     );
     let mut regions = state.layout.get();
     regions.messages_stream = area;
@@ -110,6 +111,7 @@ fn render_notice(
 fn build_stream_lines(
     state: &AppState,
     width: u16,
+    show_selection: bool,
     post_cache: &mut PostMarkdownCache,
 ) -> BuiltStream {
     let mut builder = StreamBuilder::new(width, post_cache);
@@ -118,7 +120,6 @@ fn build_stream_lines(
     let mut current_day = String::new();
     let mut last_author: Option<AuthorGroupKey> = None;
     let mut unread_divider_shown = false;
-    let show_selection = state.focus == FocusPane::Messages;
 
     for post in &state.stream.buffer.posts {
         let day = format_date(post.create_at);

@@ -7,7 +7,7 @@
 ## 1. Design Direction & Themes
 
 **Design direction** *(loosely inspired by Charm's open terminal layouts)*:
-- Breathable open layout with tonal surface elevation (clean tonal seam between sidebar and workspace, falling back to a subtle vertical divider `│` in transparent/`NO_COLOR` mode), horizontal focus rules (`─` / `━`), pill brand header (` kerm-chat `), frameless elevated modals (`┃` left accent bar), and zero heavy nested boxes.
+- Breathable, edge-to-edge 4-band open layout with tonal surface elevation (`surface_panel` sidebar, `surface_base` workspace, `surface_input` main headers & composers, `surface_elevated` split thread header & frameless modals with `┃` left accent bar), zero heavy nested boxes, and clean `│`/`─`/`━` fallback dividers in transparent and `NO_COLOR` modes.
 - Author-grouped message stream (`▎ alice  14:23` with 5-minute grouping, Markdown via `tui-markdown`, Unicode emojis via `emojis`), anchored error/info toasts (`Esc Dismiss`, technical details logged to `kerm-chat.log`), and a responsive bracketless keycap help bar.
 - **Layout stability & minimum size:**
   - Terminals smaller than `60×16` display a centered, localized resize notice instead of breaking layout or clipping modals.
@@ -38,7 +38,7 @@
 ## 2. Screen Layout & Views
 
 ```text
-  kerm-chat  workspace-name    # general   Topic or channel header      ↑ 12l · End
+  kerm-chat  workspace-name   # general   Topic or channel header      ↑ 12l · End
 
   FAVORITES                                ──── 2026-12-06 ────
 ▎ # general
@@ -53,20 +53,22 @@
   ○ charlie            1
                               · alice joined #general  (14:12)
                               bob is typing...
-
-                              ┃ Message #general...
-
-  ● workspace-name / #general  •  24 msgs  •  ● alice
-  ↵ Send   Shift+↵ New line   Ctrl+K Jump   Tab Focus   /? Help   Ctrl+C Quit
+                              ┃ ❯ Message #general...
+  ● alice · 🚀 Deep work      ↵ Send  Shift+↵ New line  Ctrl+K Jump  /? Help
 ```
 
 ### 2.1 Chrome & Focus Indicators
 
-- **Frameless tonal layout & focus indicators:** Surface-enabled themes separate regions through tonal elevation (`surface_panel` sidebar, `surface_base` workspace, `surface_input` composer, `surface_elevated` modals/toasts/completions) with zero vertical `│` seam or `━` rule above the composer. Focus is signaled by a thick accent bar (`┃` on the composer and active selections, `━` under the channel header when Messages is focused). Transparent and `NO_COLOR` themes fall back cleanly to thin dividers (`│` / `─` / `━`).
+- **Aligned 4-band edge-to-edge tonal layout & focus indicators:** Surface-enabled themes separate regions through tonal elevation with zero wasted seam columns or horizontal `─`/`━` rules:
+  1. **Aligned pane headers:** Adaptive height (`3` rows centered at `y + 1` when terminal height `>= 26`, `1` compact row on shorter terminals such as `80×24`), painted on distinct tonal levels from both adjacent headers and scrolling streams below (`surface_panel` sidebar brand header, `surface_input` main/tabbed/narrow-thread header, `surface_elevated` split thread header).
+  2. **Content columns:** Sidebar (`surface_panel`) flush against Main (`surface_base`) flush against optional split Thread (`surface_panel`).
+  3. **Composers:** Full-width `surface_input` band (omitting the divider row unless a post-length counter badge is active) with a single-focus rule: heavy accent `┃` on the focused composer, muted `▎` on unfocused composers.
+  4. **Minimal 1-row bottom bar (`surface_base`):** Split at the sidebar/main boundary — compact bottom-left status (`● <user> · <status>`, prioritizing pending key chords, `mouse: off`, connection alerts, and update badges) aligned under the sidebar, and responsive bracketless context keycaps (`Tab`, `Esc`, `↵`) aligned under the main workspace.
+- **Focus cues & transparent/`NO_COLOR` fallback:** Sidebar focus paints a left `┃` accent bar on the sidebar header; Messages and ThreadMessages focus highlights the header title in `accent` alongside `┃` on the selected message. Transparent (`surface_* = None`) and `NO_COLOR` modes fall back cleanly to the classic 5-row shell with `│`/`─`/`━` dividers, 2-row headers, and a full-width status strip above the help bar.
 - **Channel header:** Truncates long topics with `…` and displays a right-aligned `↑ Nl · End` badge when scrolled up in history.
 - **Loading & empty states:** Subtle Braille spinner (`⠋⠙⠹…`, or static `⋯` in reduced-motion mode) during workspace/channel loads (zero idle CPU wakeups), `OSC 9;4` native terminal progress bar (Windows Terminal, Ghostty, WezTerm, ConEmu, with `tmux` passthrough) during attachment uploads, downloads, and `/update` installs, action hint on empty channels, and a quiet top divider (`──── History limited by kSuite plan ────`) when `has_limitation == true`.
 - **Modern terminal protocols:** Progressively enables the Kitty Keyboard Protocol (`Shift+Enter` newline disambiguation on supporting terminals, preserving `Alt+Enter` and `Ctrl+J` fallbacks) and DEC Mode 2027 (Unicode Core) for accurate grapheme-cluster width rendering across emoji and combining marks, restoring all modes cleanly on suspend, exit, or panic.
-- **Unified footer & bracketless keycaps:** The status strip and responsive help bar share a unified footer band (with priority-aware truncation that preserves connection state, `mouse: off`, and own presence on narrow widths). Help bar, modal footers, completion strips, inline banners, and toasts render bold bracketless keycaps (`Tab`, `Esc`, `↵`).
+- **Bracketless keycaps:** Help bar, modal footers, completion strips, inline banners, and toasts render bold bracketless keycaps (`Tab`, `Esc`, `↵`).
 - **Deactivated DM read-only guard:** 1-on-1 DMs with deactivated users (`delete_at > 0`) remain readable (including threads and `/commands`), while the channel and thread composers display a read-only indicator/placeholder and block outgoing messages, attachments, thread replies, and scheduled posts with a localized notice.
 - **Public Channel Preview Mode:** Selecting an unjoined public channel from `/browse` opens it read-only (header `Preview` badge, read-only join banner replacing the composer, no read receipts or typing presence). Press `Enter` (or click the banner) to join and unlock messaging; press `Esc` to close preview and return to your previous joined channel.
 - **Composer validation & broadcast confirmation:** Both main and thread composers enforce workspace `MaxPostSize` (loaded from `GET /api/v4/config/client?format=old`, default `16383`), showing a live character counter on the composer divider once within `500` chars of the limit (warning/exceeded states, hidden for `/` commands). Sending a message containing `@all`, `@channel`, or `@here` in a channel above the member threshold (`GET /api/v4/channels/:id/stats`) opens a confirmation modal showing the affected member count before posting.

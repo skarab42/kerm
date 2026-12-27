@@ -80,26 +80,21 @@ fn main_workspace_and_quick_switcher_paint_tonal_surfaces_at_80x24() -> TestResu
     let buf = draw_buffer(&state, 80, 24)?;
     let regions = state.layout.get();
 
-    // Channel header + message stream have zero Color::Reset holes and paint surface_base.
+    // Channel header (1 compact row at 80x24) paints surface_input; stream paints surface_base.
     assert_no_reset_bg_holes(&buf, regions.messages, "header+stream");
-    assert_eq!(buf[(regions.messages.x, regions.messages.y)].bg, base_bg);
+    assert_eq!(regions.messages.x, regions.sidebar.right());
+    assert_eq!(buf[(regions.messages.x, regions.messages.y)].bg, input_bg);
     assert_eq!(
-        buf[(regions.messages.x, regions.messages.y + 2)].bg,
+        buf[(regions.messages.x, regions.messages.y + 1)].bg,
         base_bg
     );
 
-    // Sidebar and unified footer block (rows 21..=23 at 80x24) paint surface_panel.
+    // Sidebar paints surface_panel; minimal 1-row bottom bar (y = 23) paints surface_base.
+    assert_eq!(buf[(regions.sidebar.x, regions.sidebar.y)].bg, panel_bg);
     assert_eq!(buf[(regions.sidebar.x, regions.sidebar.y + 3)].bg, panel_bg);
-    for footer_y in 21..=23 {
-        assert_eq!(buf[(0, footer_y)].bg, panel_bg);
-    }
-    // Breathing row above footer (row 20), unfocused header rules, and composer rule omit `─`/`━`.
-    assert_eq!(buf[(0, 20)].symbol(), " ");
-    assert_eq!(buf[(0, 20)].bg, base_bg);
-    assert_eq!(
-        buf[(regions.messages.x, regions.messages.y + 1)].symbol(),
-        " "
-    );
+    assert_eq!(buf[(0, 23)].bg, base_bg);
+    assert_eq!(buf[(regions.messages.x, 23)].bg, base_bg);
+    // Transient slot directly above composer has no `─`/`━` rule on surface_base.
     assert_eq!(
         buf[(regions.composer.x, regions.composer.y.saturating_sub(1))].symbol(),
         " "
@@ -335,18 +330,38 @@ fn thread_split_pane_and_files_search_spacer_align_with_tonal_surfaces() -> Test
         .surface_elevated
         .unwrap_or_else(|| unreachable!("Charm defines surface_elevated"));
 
-    // Wide split thread pane paints surface_panel and omits vertical `│` divider glyph.
+    // Wide split thread pane at 120x36: 3-row aligned headers on distinct surfaces:
+    // Sidebar (surface_panel) | Main header (surface_input) | Thread header (surface_elevated)
+    // and streams below on surface_panel / surface_base / surface_panel with zero seam columns.
+    let base_bg = theme
+        .surface_base
+        .unwrap_or_else(|| unreachable!("Charm defines surface_base"));
     let mut state = ready_chat_state(theme)?;
     let ch_id = state.channels[0].id;
     let root = state.stream.buffer.posts[0].clone();
     let _ = state.open_thread(ch_id, root);
     let buf = draw_buffer(&state, 120, 36)?;
-    let thread_area = state.layout.get().thread_area;
+    let regions = state.layout.get();
+    let thread_area = regions.thread_area;
     assert!(thread_area.width > 0);
-    assert_eq!(buf[(thread_area.x, thread_area.y)].bg, panel_bg);
-    assert_eq!(buf[(thread_area.x, thread_area.y + 2)].bg, panel_bg);
-    let seam_x = thread_area.x.saturating_sub(1);
-    assert_ne!(buf[(seam_x, thread_area.y + 2)].symbol(), "│");
+    assert_eq!(regions.messages.x, regions.sidebar.right());
+    assert_eq!(thread_area.x, regions.messages.right());
+    for y in 0..3 {
+        assert_eq!(buf[(regions.sidebar.x, y)].bg, panel_bg);
+        assert_eq!(buf[(regions.messages.x, y)].bg, input_bg);
+        assert_eq!(buf[(thread_area.x, y)].bg, elevated_bg);
+    }
+    assert_eq!(buf[(regions.messages.x, 3)].bg, base_bg);
+    assert_eq!(buf[(thread_area.x, 3)].bg, panel_bg);
+    assert_ne!(buf[(thread_area.x.saturating_sub(1), 3)].symbol(), "│");
+    // Bottom bar at y = 35 spans sidebar + main on surface_base.
+    assert_eq!(buf[(0, 35)].bg, base_bg);
+    assert_eq!(buf[(regions.messages.x, 35)].bg, base_bg);
+    // Thread header title uses theme.text when ThreadComposer is focused, and theme.accent on ThreadMessages focus.
+    assert_eq!(buf[(thread_area.x + 2, 1)].fg, theme.text);
+    state.focus = crate::state::FocusPane::ThreadMessages;
+    let focused_buf = draw_buffer(&state, 120, 36)?;
+    assert_eq!(focused_buf[(thread_area.x + 2, 1)].fg, theme.accent);
 
     // Search modal Files tab has a 1-row blank spacer between surface_input and filter chips.
     state.thread = None;
@@ -360,5 +375,103 @@ fn thread_split_pane_and_files_search_spacer_align_with_tonal_surfaces() -> Test
     assert_eq!(sbuf[(input_x, input_y)].bg, input_bg);
     assert_eq!(sbuf[(input_x, input_y + 1)].symbol(), " ");
     assert_eq!(sbuf[(input_x, input_y + 1)].bg, elevated_bg);
+    Ok(())
+}
+
+#[test]
+fn tabbed_view_headers_highlight_title_only_when_focused() -> TestResult {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let mut state = ready_chat_state(theme)?;
+    for (view, focused_pane) in [
+        (
+            crate::state::MainView::Threads,
+            crate::state::FocusPane::ThreadsList,
+        ),
+        (
+            crate::state::MainView::Drafts,
+            crate::state::FocusPane::DraftsList,
+        ),
+    ] {
+        state.main_view = view;
+        state.focus = focused_pane;
+        let f_buf = draw_buffer(&state, 120, 36)?;
+        let header_x = state.layout.get().sidebar.right() + 1;
+        assert_eq!(f_buf[(header_x, 1)].fg, theme.accent);
+
+        state.focus = crate::state::FocusPane::Sidebar;
+        let u_buf = draw_buffer(&state, 120, 36)?;
+        assert_eq!(u_buf[(header_x, 1)].fg, theme.text);
+        assert_eq!(u_buf[(0, 1)].symbol(), "┃");
+
+        // Opening a modal overlay drops the sidebar header `┃` focus bar.
+        state.overlay = Overlay::Help;
+        let m_buf = draw_buffer(&state, 120, 36)?;
+        assert_ne!(m_buf[(0, 1)].symbol(), "┃");
+        state.overlay = Overlay::None;
+    }
+    Ok(())
+}
+
+#[test]
+fn channel_header_topic_reserves_right_margin_and_overlay_drops_drafts_row_bar() -> TestResult {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let mut state = ready_chat_state(theme)?;
+    state.channels[0].header = Some("Long channel topic ".repeat(8));
+    state.stream.buffer.posts[0].message = "Long wrapped message body ".repeat(8);
+    state.stream.bump_revision();
+
+    let buf = draw_buffer(&state, 80, 24)?;
+    let msg_rect = state.layout.get().messages;
+    assert_eq!(buf[(msg_rect.right() - 1, msg_rect.y)].symbol(), " ");
+    assert_eq!(buf[(msg_rect.right() - 2, msg_rect.y)].symbol(), " ");
+    let stream_rect = state.layout.get().messages_stream;
+    for y in stream_rect.y..stream_rect.bottom() {
+        assert_eq!(buf[(stream_rect.right() - 1, y)].symbol(), " ");
+        assert_eq!(buf[(stream_rect.right() - 2, y)].symbol(), " ");
+    }
+
+    // Seed a draft and verify Drafts row shows `┃` at col + 2 when focused, dropping to `▎` under a modal.
+    let ch_id = state.channels[0].id;
+    let _ = state
+        .drafts
+        .upsert_local(ch_id, None, "Draft body".to_owned(), None);
+    state.main_view = crate::state::MainView::Drafts;
+    state.focus = crate::state::FocusPane::DraftsList;
+    let f_buf = draw_buffer(&state, 120, 36)?;
+    let list_x = state.layout.get().drafts_list.x;
+    let list_y = state.layout.get().drafts_list.y;
+    assert_eq!(f_buf[(list_x + 2, list_y)].symbol(), "┃");
+
+    state.overlay = Overlay::Help;
+    let o_buf = draw_buffer(&state, 120, 36)?;
+    assert_ne!(o_buf[(list_x + 2, list_y)].symbol(), "┃");
+    Ok(())
+}
+
+#[test]
+fn three_row_headers_leave_uniform_blank_spacer_at_row_3_and_align_content_at_row_4() -> TestResult
+{
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let theme = Theme::from_preset(ThemePreset::Charm);
+    let mut state = ready_chat_state(theme)?;
+    let ch_id = state.channels[0].id;
+    let root = state.stream.buffer.posts[0].clone();
+    let _ = state.open_thread(ch_id, root);
+    state.main_view = crate::state::MainView::Threads;
+
+    let buf = draw_buffer(&state, 120, 36)?;
+    let r = state.layout.get();
+    assert_eq!(r.sidebar_list.y, 4);
+    assert_eq!(r.threads_list.y, 4);
+    assert_eq!(r.thread_stream.y, 4);
+    for x in 0..120_u16 {
+        assert_eq!(
+            buf[(x, 3)].symbol(),
+            " ",
+            "expected blank spacer at ({x}, 3)"
+        );
+    }
     Ok(())
 }

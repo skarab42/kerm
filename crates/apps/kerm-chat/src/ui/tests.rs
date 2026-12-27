@@ -91,7 +91,6 @@ fn error_toast_wraps_and_help_bar_is_pane_aware_on_80x24() -> Result<(), Box<dyn
     assert!(out.contains("kchat.infomaniak.com"));
     assert!(out.contains("Esc Dismiss"));
     assert!(out.contains("Ctrl+K"));
-    assert!(out.contains("Ctrl+C"));
     assert!(out.contains("↑/↓"));
     assert!(out.contains("/?"));
     assert!(!out.contains("Shift+↵"));
@@ -155,8 +154,14 @@ fn messages_focus_highlights_header_rule() -> Result<(), Box<dyn std::error::Err
     state.stream.posts_revision = 2;
 
     state.focus = FocusPane::Messages;
-    let out = render_to_string(&state, 80, 24)?;
-    assert!(out.contains('━'));
+    // Surface-enabled themes omit horizontal header rules (relying on surface_input + accent title).
+    let surface_out = render_to_string(&state, 80, 24)?;
+    assert!(!surface_out.contains('━'));
+
+    // Transparent / NO_COLOR fallback keeps the focused `━` header rule.
+    state.theme = kerm_tui::Theme::monochrome();
+    let mono_out = render_to_string(&state, 80, 24)?;
+    assert!(mono_out.contains('━'));
     Ok(())
 }
 
@@ -457,9 +462,15 @@ fn status_strip_prioritizes_connection_and_presence_on_long_names()
     };
     state.rebuild_sidebar();
 
+    // Compact surface status strip prioritizes the connection alert (`#3`).
     let out = render_to_string(&state, 80, 24)?;
     assert!(out.contains("#3"));
-    assert!(out.contains("alice"));
+
+    // Full-width transparent / NO_COLOR status strip keeps both connection alert and own presence.
+    state.theme = kerm_tui::Theme::monochrome();
+    let mono_out = render_to_string(&state, 80, 24)?;
+    assert!(mono_out.contains("#3"));
+    assert!(mono_out.contains("alice"));
     Ok(())
 }
 
@@ -777,6 +788,7 @@ fn custom_status_renders_in_status_strip_and_status_picker()
         .transpose()?
         .flatten();
 
+    state.connection_state = kerm_chat_rt::ConnectionState::Connected;
     let strip_out = render_to_string(&state, 120, 24)?;
     assert!(strip_out.contains('🚀'));
     assert!(strip_out.contains("Deep work"));
@@ -1676,7 +1688,9 @@ fn thread_composer_unhighlights_prompt_when_modal_overlay_is_open()
     state.overlay = Overlay::None;
     assert!(state.is_thread_composer_focused());
     terminal.draw(|frame| draw(frame, &state))?;
-    let mono_focused = terminal.backend().buffer()[prompt_pos].clone();
+    let mono_rect = state.layout.get().thread_composer;
+    let mono_prompt_pos = (mono_rect.x + 2, mono_rect.y + 1);
+    let mono_focused = terminal.backend().buffer()[mono_prompt_pos].clone();
     assert_eq!(mono_focused.symbol(), "❯");
     assert_eq!(mono_focused.fg, Color::Reset);
     assert!(mono_focused.modifier.contains(Modifier::BOLD));
@@ -1685,7 +1699,7 @@ fn thread_composer_unhighlights_prompt_when_modal_overlay_is_open()
     state.overlay = Overlay::Help;
     assert!(!state.is_thread_composer_focused());
     terminal.draw(|frame| draw(frame, &state))?;
-    let mono_dimmed = &terminal.backend().buffer()[prompt_pos];
+    let mono_dimmed = &terminal.backend().buffer()[mono_prompt_pos];
     assert_eq!(mono_dimmed.symbol(), "❯");
     assert_eq!(mono_dimmed.fg, Color::Reset);
     assert!(mono_dimmed.modifier.contains(Modifier::DIM));
@@ -3376,7 +3390,7 @@ fn osc8_banner_toast_prunes_occluded_hyperlinks_without_affecting_thread_pane()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut state = setup_osc8_state("Older filler", true)?;
     let ch_id = state.active_channel_id.ok_or("missing active channel")?;
-    let mut posts: Vec<Post> = (1_u128..=12)
+    let mut posts: Vec<Post> = (1_u128..=16)
         .map(|i| {
             let ts = 1_765_026_000_000 + u64::try_from(i).unwrap_or(0) * 60_000;
             make_post(i, ch_id, &format!("Filler message {i}"), ts)
@@ -4070,59 +4084,23 @@ fn sidebar_contextual_help_bar_renders_virtual_and_utility_hints_at_120x36()
 }
 
 const SIDEBAR_HELP_80X24_EN: [&[&str]; 5] = [
-    &[
-        "↑/↓ Navigate",
-        "↵ Open",
-        "M Move",
-        "m Mute",
-        "a Actions",
-        "/? Help",
-    ],
+    &["↑/↓ Navigate", "↵ Open", "m Mute", "a Actions", "/? Help"],
     &[
         "↑/↓ Navigate",
         "↵ Toggle",
-        "r Rename",
         "m Unmute",
         "a Actions",
         "/? Help",
     ],
-    &[
-        "↑/↓ Navigate",
-        "↵ Toggle",
-        "s Sort",
-        "R Read",
-        "a Actions",
-        "/? Help",
-    ],
+    &["↑/↓ Navigate", "↵ Toggle", "R Read", "a Actions", "/? Help"],
     &["↑/↓ Navigate", "↵ Toggle", "R Read", "a Actions", "/? Help"],
     &["↑/↓ Navigate", "↵ Expand", "/? Help"],
 ];
 
 const SIDEBAR_HELP_80X24_FR: [&[&str]; 5] = [
-    &[
-        "↑/↓ Naviguer",
-        "↵ Ouvrir",
-        "M Déplacer",
-        "m Muet",
-        "a Actions",
-        "/? Aide",
-    ],
-    &[
-        "↑/↓ Naviguer",
-        "↵ Basculer",
-        "r Renommer",
-        "m Réactiver",
-        "a Actions",
-        "/? Aide",
-    ],
-    &[
-        "↑/↓ Naviguer",
-        "↵ Basculer",
-        "s Trier",
-        "R Lu",
-        "a Actions",
-        "/? Aide",
-    ],
+    &["↑/↓ Naviguer", "↵ Ouvrir", "m Muet", "a Actions", "/? Aide"],
+    &["↑/↓ Naviguer", "↵ Basculer", "m Réactiver", "/? Aide"],
+    &["↑/↓ Naviguer", "↵ Basculer", "R Lu", "a Actions", "/? Aide"],
     &["↑/↓ Naviguer", "↵ Basculer", "R Lu", "a Actions", "/? Aide"],
     &["↑/↓ Naviguer", "↵ Déplier", "/? Aide"],
 ];

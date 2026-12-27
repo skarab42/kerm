@@ -63,6 +63,7 @@ pub(super) fn sidebar_drop_priority(km: &ChatKeymap) -> Vec<String> {
         ChatSidebarAction::CloseConversation,
         ChatSidebarAction::ChannelNotifications,
         ChatSidebarAction::Favorite,
+        ChatSidebarAction::MoveChannel,
         ChatSidebarAction::DeleteCategory,
         ChatSidebarAction::CreateCategory,
         ChatSidebarAction::ToggleUnreadsSection,

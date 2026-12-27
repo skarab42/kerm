@@ -10,38 +10,46 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::sidebar_rows::build_row_item;
-use crate::state::{AppState, ChannelEntry, FocusPane, LoadStatus, SidebarRow};
+use crate::state::{AppState, ChannelEntry, FocusPane, LoadStatus, Overlay, SidebarRow};
 
 /// Renders the sidebar into `area`.
 pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
+    let header_h = kerm_tui::header_height(frame.area().height, &state.theme);
+    let top_gap = u16::from(header_h >= 3);
     let chip_text = sidebar_chip_text(state);
     let (header_area, chip_area, list_area) = if chip_text.is_some() {
         let sections = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(2),
+                Constraint::Length(header_h),
+                Constraint::Length(top_gap),
                 Constraint::Length(1),
                 Constraint::Min(3),
             ])
             .split(area);
-        (sections[0], Some(sections[1]), sections[2])
+        (sections[0], Some(sections[2]), sections[3])
     } else {
         let sections = Layout::default()
             .direction(Direction::Vertical)
-            .constraints([Constraint::Length(2), Constraint::Min(4)])
+            .constraints([
+                Constraint::Length(header_h),
+                Constraint::Length(top_gap),
+                Constraint::Min(4),
+            ])
             .split(area);
-        (sections[0], None, sections[1])
+        (sections[0], None, sections[2])
     };
 
     let brand = t!("app.name");
     let workspace = state
         .active_server()
         .map_or("…", |server| server.display_name.as_str());
+    let sidebar_focused = state.focus == FocusPane::Sidebar && state.overlay == Overlay::None;
     kerm_tui::render_brand_header(
         frame,
         header_area,
         (&brand, workspace),
-        state.focus == FocusPane::Sidebar,
+        sidebar_focused,
         &state.theme,
     );
     if let (Some(chip), Some(raw)) = (chip_area, chip_text.as_deref()) {
@@ -97,7 +105,7 @@ fn render_channel_list(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         return;
     }
 
-    let focused = state.focus == FocusPane::Sidebar;
+    let focused = state.focus == FocusPane::Sidebar && state.overlay == Overlay::None;
     let items = build_sidebar_items(state, focused, usize::from(area.width));
 
     let list = if focused && state.sidebar_move.is_none() {

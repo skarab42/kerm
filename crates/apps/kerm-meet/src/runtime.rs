@@ -207,6 +207,7 @@ fn draw_frame(
     hd_video: &mut HdVideoRenderer,
     full_repaint: bool,
 ) -> Result<()> {
+    session.sync_background(state.theme.surface_base);
     session.draw_synchronized(
         full_repaint,
         |frame| {

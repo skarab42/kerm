@@ -1587,14 +1587,14 @@ fn sidebar_mouse_click_hits_correct_row_with_unread_filter_chip()
 
     let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
     let unfiltered_y = state.layout.get().sidebar_list.y;
-    assert_eq!(unfiltered_y, 2);
+    assert_eq!(unfiltered_y, 1);
 
     let _ = reduce(&mut state, Action::Key(ctrl_shift_u()));
     let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
     let regions = state.layout.get();
-    assert_eq!(regions.sidebar_list.y, 3);
+    assert_eq!(regions.sidebar_list.y, 2);
 
-    // Clicking the filter chip row (y = 2) focuses sidebar without opening ThreadsView.
+    // Clicking the filter chip row (y = 1) focuses sidebar without opening ThreadsView.
     let click = |column, row| {
         Action::Mouse(MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
@@ -1603,7 +1603,7 @@ fn sidebar_mouse_click_hits_correct_row_with_unread_filter_chip()
             modifiers: KeyModifiers::NONE,
         })
     };
-    let _ = reduce(&mut state, click(regions.sidebar.x + 2, 2));
+    let _ = reduce(&mut state, click(regions.sidebar.x + 2, 1));
     assert_eq!(state.focus, FocusPane::Sidebar);
     assert_eq!(state.main_view, crate::state::MainView::Channel);
 

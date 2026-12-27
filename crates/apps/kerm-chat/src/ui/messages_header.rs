@@ -2,10 +2,10 @@
 
 use kerm_chat_api::models::channel::{Channel, ChannelType};
 use kerm_chat_core::channel_lifecycle::channel_display_name;
-use kerm_tui::{Theme, clear_surface_rect, format_inline_text, render_header_rule};
+use kerm_tui::{Theme, format_inline_text, prepare_pane_header};
 use ratatui::{
     Frame,
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::Paragraph,
@@ -18,17 +18,19 @@ use crate::{
     state::{AppState, ChannelEntry, FocusPane, Overlay, channel_kind_glyph},
 };
 
-/// Renders the clean channel header + thin bottom rule into `area`.
+/// Renders the aligned channel header into `area` (`surface_input` centered on surface-enabled
+/// themes; 2-row header + focus rule in transparent and `NO_COLOR` modes).
 pub(super) fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let rows = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Length(1)])
-        .split(area);
     let focused = state.focus == FocusPane::Messages && state.overlay == Overlay::None;
-    let header_line = build_header_line(state, focused, usize::from(rows[0].width));
-    clear_surface_rect(frame, area, state.theme.surface_base);
-    frame.render_widget(Paragraph::new(header_line), rows[0]);
-    render_header_rule(frame, rows[1], &state.theme, focused);
+    let text_row = prepare_pane_header(
+        frame,
+        area,
+        state.theme.surface_input,
+        focused,
+        &state.theme,
+    );
+    let header_line = build_header_line(state, focused, usize::from(text_row.width));
+    frame.render_widget(Paragraph::new(header_line), text_row);
 }
 
 fn build_header_line(state: &AppState, focused: bool, width: usize) -> Line<'static> {
@@ -63,7 +65,7 @@ fn build_header_line(state: &AppState, focused: bool, width: usize) -> Line<'sta
     let left_w: usize = spans.iter().map(Span::width).sum();
 
     if let Some(topic) = extract_channel_topic(channel) {
-        let topic_budget = width.saturating_sub(left_w + badge_w + 3);
+        let topic_budget = width.saturating_sub(left_w + badge_w + 5);
         if topic_budget >= 4 {
             let trimmed = truncate_to_width(&topic, topic_budget);
             spans.push(Span::styled(
@@ -76,7 +78,8 @@ fn build_header_line(state: &AppState, focused: bool, width: usize) -> Line<'sta
     if let Some(badge) = scroll_badge {
         let used: usize = spans.iter().map(Span::width).sum();
         if used + 2 + badge.width() < width {
-            let gap = width.saturating_sub(used + badge.width() + 1);
+            let right_margin = 1 + usize::from(used + 2 + badge.width() + 2 <= width);
+            let gap = width.saturating_sub(used + badge.width() + right_margin);
             spans.push(Span::raw(" ".repeat(gap)));
             spans.push(badge);
         }

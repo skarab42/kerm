@@ -6,6 +6,7 @@ mod lobby;
 mod overlays;
 mod room;
 mod room_footer;
+mod room_header;
 mod room_sidebar;
 mod room_video;
 
@@ -129,14 +130,9 @@ mod tests {
         state.active_room = Some("standup-dev".to_owned());
         state.connection = ConnectionState::Connected;
 
-        let base_bg = state
-            .theme
-            .surface_base
-            .unwrap_or_else(|| unreachable!("Charm has surface_base"));
-        let panel_bg = state
-            .theme
-            .surface_panel
-            .unwrap_or_else(|| unreachable!("Charm has surface_panel"));
+        let base_bg = state.theme.surface_base.unwrap_or_else(|| unreachable!());
+        let panel_bg = state.theme.surface_panel.unwrap_or_else(|| unreachable!());
+        let input_bg = state.theme.surface_input.unwrap_or_else(|| unreachable!());
 
         for focus in [
             crate::state::RoomFocus::Controls,
@@ -144,25 +140,23 @@ mod tests {
         ] {
             state.room_focus = focus;
             let buf = draw_buffer(&state, 80, 24);
-
-            // Surface-enabled Charm uses a clean tonal seam at x = 28 (no `│` glyph).
-            for y in 0..19 {
+            assert_eq!(buf[(27, 0)].bg, panel_bg);
+            assert_eq!(buf[(28, 0)].bg, input_bg);
+            for y in 1..19 {
                 assert_eq!(buf[(27, y)].bg, panel_bg);
-                assert_eq!(buf[(28, y)].symbol(), " ");
-                assert_eq!(buf[(28, y)].bg, base_bg);
+                assert_eq!((buf[(28, y)].symbol(), buf[(28, y)].bg), (" ", base_bg));
             }
-            // Sidebar header rule at (0, 1) highlights with `━` ONLY on Controls focus,
-            // and leaves clean breathing space when unfocused on surface-enabled themes.
-            let sidebar_rule_sym = if focus == crate::state::RoomFocus::Controls {
-                "━"
+            let expected = if focus == crate::state::RoomFocus::Controls {
+                "┃"
             } else {
                 " "
             };
-            assert_eq!(buf[(0, 1)].symbol(), sidebar_rule_sym);
-            // Room header rule (unfocused) and composer rule are omitted on surface-enabled themes.
-            assert_eq!(buf[(29, 1)].symbol(), " ");
-            let comp_div_y = state.layout.get().composer.y.saturating_sub(1);
-            assert_eq!(buf[(29, comp_div_y)].symbol(), " ");
+            assert_eq!(buf[(0, 0)].symbol(), expected);
+            assert_ne!(buf[(1, 1)].symbol(), "━");
+            assert_eq!(
+                buf[(28, state.layout.get().composer.y.saturating_sub(1))].symbol(),
+                " "
+            );
         }
 
         // Transparent fallback keeps the ambient thin `│` vertical divider and `─` header rules.
@@ -175,10 +169,11 @@ mod tests {
         ] {
             state.room_focus = focus;
             let buf = draw_buffer(&state, 80, 24);
-
             for y in 0..19 {
-                assert_eq!(buf[(28, y)].symbol(), "│");
-                assert_eq!(buf[(28, y)].fg, state.theme.divider);
+                assert_eq!(
+                    (buf[(28, y)].symbol(), buf[(28, y)].fg),
+                    ("│", state.theme.divider)
+                );
             }
             assert_eq!(buf[(29, 1)].symbol(), "─");
         }
@@ -353,12 +348,7 @@ mod tests {
 
         state.connection = ConnectionState::Disconnected;
         let disconnected = render_to_string(&state, 80, 24);
-        assert!(
-            disconnected.contains("Mic off")
-                && disconnected.contains("Cam off")
-                && disconnected.contains("Disconnected"),
-            "{disconnected}"
-        );
+        assert!(disconnected.contains("Disconnected"), "{disconnected}");
         assert!(
             disconnected.contains("○ Alice") && !disconnected.contains(" V "),
             "{disconnected}"
@@ -394,7 +384,7 @@ mod tests {
         assert!(state.effective_local_media().video_muted);
         let disconnected = render_to_string(&state, 80, 24);
         assert!(
-            disconnected.contains("Cam off") && !disconnected.contains(" V "),
+            disconnected.contains("Disconnected") && !disconnected.contains(" V "),
             "{disconnected}"
         );
     }
@@ -505,10 +495,15 @@ mod tests {
         assert!(live.contains("· Pinned"));
         assert!(!live.contains("[Pinned]"));
 
-        // Minimum terminal size (60x16) preserves chat stream rows instead of crushing chat to 0
+        // Minimum terminal size (60x16) preserves chat stream rows instead of crushing chat to 0;
+        // in NO_COLOR / transparent 5-row footer mode, video collapses cleanly to 0 height.
         let _narrow = render_to_string(&state, 60, 16);
         assert!(state.layout.get().chat_area.height >= 4);
+        state.theme = kerm_tui::Theme::monochrome();
+        let _narrow_mono = render_to_string(&state, 60, 16);
+        assert!(state.layout.get().chat_area.height >= 4);
         assert_eq!(state.layout.get().video_stage_area.height, 0);
+        state.theme = kerm_tui::Theme::from_preset(ThemePreset::Charm);
 
         // Disabled video collapses stage cleanly
         state.video_enabled = false;
@@ -603,8 +598,7 @@ mod tests {
         state.connection = ConnectionState::Disconnected;
         let disconnected = render_to_string(&state, 80, 24);
         assert!(
-            disconnected.contains("Mic off")
-                && disconnected.contains("Disconnected")
+            disconnected.contains("Disconnected")
                 && !disconnected.contains("No audio")
                 && !disconnected.contains("Listen-only"),
             "{disconnected}"
@@ -1151,7 +1145,7 @@ random_room = "Ctrl+R"
         let buf = draw_buffer(&state, 80, 24);
         let r = state.layout.get();
         assert!(r.video_stage_area.height > 0);
-        let header = ratatui::layout::Rect::new(r.chat_area.x, 0, r.chat_area.width, 2);
+        let header = ratatui::layout::Rect::new(r.chat_area.x, 0, r.chat_area.width, 1);
         for rect in [header, r.video_stage_area, r.chat_area] {
             for y in rect.y..rect.bottom() {
                 for x in rect.x..rect.right() {
@@ -1159,10 +1153,34 @@ random_room = "Ctrl+R"
                 }
             }
         }
-        assert_eq!(buf[(r.chat_area.x, 0)].bg, base_bg);
+        assert_eq!(r.chat_area.x, r.sidebar.right());
+        assert_eq!(buf[(r.chat_area.x, 0)].bg, input_bg);
+        assert_eq!(buf[(r.chat_area.x, r.chat_area.y)].bg, base_bg);
         assert_eq!(buf[(r.sidebar.x, r.sidebar.y)].bg, panel_bg);
-        assert_eq!(buf[(0, 21)].bg, panel_bg);
+        assert_eq!(buf[(0, 23)].bg, base_bg);
         assert_eq!(buf[(r.composer.x, r.composer.y)].bg, input_bg);
+
+        // At 120x36, aligned 3-row headers: sidebar=panel, room header=input, stream=base.
+        let wide = draw_buffer(&state, 120, 36);
+        let wr = state.layout.get();
+        for y in 0..3 {
+            assert_eq!(wide[(wr.sidebar.x, y)].bg, panel_bg);
+            assert_eq!(wide[(wr.chat_area.x, y)].bg, input_bg);
+        }
+        assert_eq!(wide[(0, 35)].bg, base_bg);
+        assert_eq!(wide[(wr.chat_area.x, 35)].bg, base_bg);
+
+        // --from-chat sidebar header also renders left `┃` focus accent on Controls focus,
+        // and drops it when a modal overlay is open.
+        state.launch.from_chat = true;
+        state.room_focus = crate::state::RoomFocus::Controls;
+        let fc_buf = draw_buffer(&state, 120, 36);
+        for y in 0..3 {
+            assert_eq!(fc_buf[(0, y)].symbol(), "┃");
+        }
+        state.overlay = Overlay::Help { scroll: 0 };
+        let modal_buf = draw_buffer(&state, 120, 36);
+        assert_ne!(modal_buf[(0, 1)].symbol(), "┃");
     }
 
     #[test]

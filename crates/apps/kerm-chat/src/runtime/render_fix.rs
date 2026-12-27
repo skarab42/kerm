@@ -121,17 +121,20 @@ mod tests {
             crate::ui::draw(frame, &state);
             mono_fixes = collect_frame_fixes(frame.buffer_mut(), &state);
         })?;
+        let mono_regions = state.layout.get();
+        let mono_slot_y = mono_regions.messages.bottom();
+        let mono_composer_text_y = mono_regions.composer.y.saturating_add(1);
         assert!(
-            mono_fixes.line_tails.iter().any(|&(_, y)| y == slot_y),
-            "expected EL tail clear on blank completion slot row y={slot_y}, got {:?}",
+            mono_fixes.line_tails.iter().any(|&(_, y)| y == mono_slot_y),
+            "expected EL tail clear on blank completion slot row y={mono_slot_y}, got {:?}",
             mono_fixes.line_tails
         );
         assert!(
             mono_fixes
                 .line_tails
                 .iter()
-                .any(|&(_, y)| y == composer_text_y),
-            "expected EL tail clear on composer row y={composer_text_y}, got {:?}",
+                .any(|&(_, y)| y == mono_composer_text_y),
+            "expected EL tail clear on composer row y={mono_composer_text_y}, got {:?}",
             mono_fixes.line_tails
         );
         Ok(())

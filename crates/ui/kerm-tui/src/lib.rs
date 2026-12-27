@@ -85,8 +85,9 @@ pub use components::{
         render_notify_settings_modal_with,
     },
     shell::{
-        MIN_TERMINAL_HEIGHT, MIN_TERMINAL_WIDTH, ShellLayout, render_app_shell,
-        render_brand_header, render_too_small,
+        MIN_TERMINAL_HEIGHT, MIN_TERMINAL_WIDTH, ShellLayout, header_height, prepare_pane_header,
+        render_app_shell, render_brand_header, render_brand_header_with_subtitle_style,
+        render_too_small,
     },
     theme_picker::{
         ThemePickerLabels, ThemePickerLayout, ThemePickerOutcome, ThemePickerState,
@@ -155,9 +156,11 @@ pub use terminal::{
     ProgressTracker, RectRowClear, SplitRowReanchor, TerminalCapabilities, TerminalEvent,
     TerminalOptions, TerminalProgress, TerminalSession, UI_TICK_INTERVAL,
     collect_rect_interior_clears, collect_rect_line_tails, collect_split_reanchors,
-    drain_wheel_burst, encode_osc9_progress, flush_interior_clears, flush_line_tails,
-    flush_split_reanchors, map_terminal_event, normalize_altgr_key, poll_ready_terminal_event,
-    reset_terminal_progress_if_active, set_terminal_progress, wheel_scroll_direction,
+    drain_wheel_burst, encode_osc9_progress, encode_osc11_background, flush_interior_clears,
+    flush_line_tails, flush_split_reanchors, map_terminal_event, normalize_altgr_key,
+    poll_ready_terminal_event, reset_terminal_background_if_modified,
+    reset_terminal_progress_if_active, set_terminal_progress, sync_terminal_background,
+    wheel_scroll_direction,
 };
 pub use text::{
     current_unix_ms, format_date, format_hhmm, init_local_offset, local_today,

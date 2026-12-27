@@ -311,7 +311,7 @@ fn odd_height_drafts_list_trailing_blank_row_click_is_noop()
     state.main_view = MainView::Drafts;
     state.focus = FocusPane::DraftsList;
     state.drafts_view.tab = DraftsTab::Scheduled;
-    for i in 0..10_u128 {
+    for i in 0..11_u128 {
         state.scheduled.upsert(sample_scheduled(
             300 + i,
             ch_id,
@@ -325,8 +325,8 @@ fn odd_height_drafts_list_trailing_blank_row_click_is_noop()
     let _ = render_to_string(&state, 80, 24)?;
     let list = state.layout.get().drafts_list;
     assert_eq!(
-        list.height, 16,
-        "8 rendered 2-row items in the 17-row odd body at 80x24 should occupy 16 rows"
+        list.height, 20,
+        "10 rendered 2-row items in the 21-row odd body at 80x24 should occupy 20 rows"
     );
 
     let fx = crate::action::reduce(

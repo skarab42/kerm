@@ -14,10 +14,15 @@ use rust_i18n::t;
 use super::{presence_dot, sidebar::truncate_to_width};
 use crate::{format::sanitize_terminal_text, state::AppState};
 
-/// Renders the bottom status strip with priority-based truncation so connection state
-/// and own presence remain visible on 80-column terminals.
+/// Renders the bottom status strip: compact (`  ● <user> · <status>`) when aligned under the
+/// sidebar (`area.width <= 32`), or priority-truncated full-width strip in transparent/`NO_COLOR`.
 pub(super) fn render_status_strip(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let max_width = usize::from(area.width);
+    if max_width <= 32 {
+        render_compact_status_strip(frame, area, state, max_width);
+        return;
+    }
+
     let (dot, dot_color) = connection_dot(&state.connection_state, &state.theme);
     let prefix = Span::styled(format!("  {dot} "), Style::default().fg(dot_color));
 
@@ -42,6 +47,82 @@ pub(super) fn render_status_strip(frame: &mut Frame<'_>, area: Rect, state: &App
     ];
     spans.extend(suffix_spans);
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+fn render_compact_status_strip(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    max_width: usize,
+) {
+    let theme = &state.theme;
+    let (glyph, color, label, label_style, is_alert) = compact_status_entry(state);
+    let prefix = Span::styled(format!("  {glyph} "), Style::default().fg(color));
+    let budget = max_width.saturating_sub(prefix.width());
+
+    let mut spans = vec![prefix];
+    if let Some(ver) = state.available_update_version.as_deref() {
+        let badge = kerm_tui::format_update_badge(ver);
+        let sep = " · ";
+        let badge_w = Span::raw(sep).width() + Span::raw(&badge).width();
+        if (!is_alert && budget > badge_w + 2) || Span::raw(&label).width() + badge_w <= budget {
+            let trimmed = truncate_to_width(&label, budget.saturating_sub(badge_w));
+            spans.push(Span::styled(trimmed, label_style));
+            spans.push(Span::styled(sep, Style::default().fg(theme.text_muted)));
+            spans.push(Span::styled(badge, Style::default().fg(theme.accent)));
+            frame.render_widget(Paragraph::new(Line::from(spans)), area);
+            return;
+        }
+    }
+    spans.push(Span::styled(truncate_to_width(&label, budget), label_style));
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+fn compact_status_entry(state: &AppState) -> (&'static str, Color, String, Style, bool) {
+    let theme = &state.theme;
+    let (dot, dot_color) = connection_dot(&state.connection_state, theme);
+    let muted = Style::default().fg(theme.text_muted);
+
+    if let Some(seq) = state.keymap.pending_prefix() {
+        let style = Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD);
+        return (
+            dot,
+            dot_color,
+            t!("status.pending_keys", seq = seq.as_str()).into_owned(),
+            style,
+            true,
+        );
+    }
+    if !state.mouse_capture.is_enabled() {
+        return (
+            dot,
+            dot_color,
+            t!("status.mouse_off").into_owned(),
+            Style::default().fg(theme.accent_secondary),
+            true,
+        );
+    }
+    if let Some(conn) = connection_label(&state.connection_state) {
+        return (dot, dot_color, conn, Style::default().fg(dot_color), true);
+    }
+    if let Some(me) = state.me.as_ref() {
+        let (me_dot, me_color) = presence_dot(state.statuses.get(&me.id), theme);
+        let name = sanitize_terminal_text(me.display_label());
+        let text = state
+            .my_custom_status
+            .as_ref()
+            .map(|c| format_custom_status_preview(c, 12))
+            .filter(|s| !s.is_empty())
+            .map_or_else(|| name.clone(), |status| format!("{name} · {status}"));
+        return (me_dot, me_color, text, muted, false);
+    }
+    let workspace = state.active_server().map_or_else(
+        || t!("app.name").into_owned(),
+        |s| sanitize_terminal_text(&s.display_name),
+    );
+    (dot, dot_color, workspace, muted, false)
 }
 
 fn collect_status_suffix_spans(

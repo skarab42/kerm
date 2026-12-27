@@ -221,6 +221,7 @@ fn draw_frame_once(
     full_repaint: bool,
     hd_cache: &mut HdPreviewCache,
 ) -> Result<()> {
+    session.sync_background(state.theme.surface_base);
     session.draw_synchronized(
         full_repaint,
         |frame| {

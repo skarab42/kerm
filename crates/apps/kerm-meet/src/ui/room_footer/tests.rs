@@ -78,8 +78,8 @@ fn french_80x24_prunes_low_priority_suffix_and_preserves_pending_chord() {
         line.width()
     );
 
-    // Status strip sits at `height - 3` in the 5-row app shell (above spacer + help bar).
-    let row = render_full_frame_row(&state, 80, 24, 21);
+    // Full-width status strip (`render_strip_only` / transparent fallback) prunes lowest-priority badge.
+    let row = render_strip_only(&state, 80);
     assert_in_order(
         &row,
         &[
@@ -95,6 +95,12 @@ fn french_80x24_prunes_low_priority_suffix_and_preserves_pending_chord() {
         !row.contains("Vidéo masquée"),
         "expected lowest-priority video_paused badge to be pruned at 80 cols: {row:?}"
     );
+    // Surface-enabled 80x24 bottom bar (row 23) prioritizes pending chord in compact 28-col slot.
+    let compact_row = render_full_frame_row(&state, 80, 24, 23);
+    assert!(
+        compact_row.contains("Touches : g…"),
+        "missing pending chord in compact 80x24 bottom bar: {compact_row:?}"
+    );
 }
 
 #[test]
@@ -105,22 +111,30 @@ fn french_narrow_60_and_36_cols_preserve_connection_and_pending_chord() {
         ConnectionState::Disconnected,
     );
 
-    // Minimum supported terminal size (60x16): status strip is at row 13 (`height - 3`).
+    // Minimum supported terminal size (60x16): full-width strip (transparent/NO_COLOR) & compact surface bar.
     let line_60 = build_status_strip_line(&state, 60);
     assert!(
         line_60.width() <= 60,
         "width {} exceeded 60 cells",
         line_60.width()
     );
-    let row_60 = render_full_frame_row(&state, 60, 16, 13);
-    assert!(row_60.contains('○'), "missing disconnected dot: {row_60:?}");
+    let strip_60 = render_strip_only(&state, 60);
     assert!(
-        row_60.contains("Déconnecté"),
-        "missing connection label at 60 cols: {row_60:?}"
+        strip_60.contains('○'),
+        "missing disconnected dot: {strip_60:?}"
     );
     assert!(
-        row_60.contains("Touches : g…"),
-        "pending chord clipped at 60 cols: {row_60:?}"
+        strip_60.contains("Déconnecté"),
+        "missing connection label at 60 cols: {strip_60:?}"
+    );
+    assert!(
+        strip_60.contains("Touches : g…"),
+        "pending chord clipped at 60 cols: {strip_60:?}"
+    );
+    let compact_60 = render_full_frame_row(&state, 60, 16, 15);
+    assert!(
+        compact_60.contains('○') && compact_60.contains("Touches : g…"),
+        "compact 60x16 bottom bar missing dot or pending chord: {compact_60:?}"
     );
 
     // Extreme narrow strip (36 cols): critical badges encroach on room reservation without overflow.
@@ -156,7 +170,7 @@ fn wide_120_cols_keeps_all_french_badges_visible() {
         line.width()
     );
 
-    let row = render_full_frame_row(&state, 120, 36, 33);
+    let row = render_strip_only(&state, 120);
     assert_in_order(
         &row,
         &[
@@ -243,33 +257,33 @@ fn assert_from_chat_frame(
 ) {
     let (width, height) = size;
     let (expected_hint, expected_help, unexpected_quit) = expected;
-    let top_row = render_full_frame_row(state, width, height, 0);
-    let status_row = render_full_frame_row(state, width, height, height - 3);
-    let help_row = render_full_frame_row(state, width, height, height - 1);
+    let header_y = kerm_tui::header_height(height, &state.theme) / 2;
+    let top_row = render_full_frame_row(state, width, height, header_y);
+    let bottom_row = render_full_frame_row(state, width, height, height - 1);
 
     assert!(
         top_row.contains("← kerm-chat"),
         "[{locale} {width}x{height}] expected ← kerm-chat in top-left header: {top_row:?}"
     );
     assert!(
-        !top_row.contains("01a24c51") && !status_row.contains("01a24c51"),
-        "[{locale} {width}x{height}] raw UUID leaked: {top_row:?} | {status_row:?}"
+        !top_row.contains("01a24c51") && !bottom_row.contains("01a24c51"),
+        "[{locale} {width}x{height}] raw UUID leaked: {top_row:?} | {bottom_row:?}"
     );
     assert!(
         top_row.contains("Sébastien Mischler"),
         "[{locale} {width}x{height}] expected subject in room header: {top_row:?}"
     );
     assert!(
-        !top_row.contains("# Sébastien") && !status_row.contains("# Sébastien"),
-        "[{locale} {width}x{height}] must not prepend `# ` to --subject: {top_row:?} | {status_row:?}"
+        !top_row.contains("# Sébastien") && !bottom_row.contains("# Sébastien"),
+        "[{locale} {width}x{height}] must not prepend `# ` to --subject: {top_row:?} | {bottom_row:?}"
     );
     assert!(
         top_row.contains(expected_hint),
         "[{locale} {width}x{height}] expected return hint {expected_hint:?}: {top_row:?}"
     );
     assert!(
-        help_row.contains(expected_help) && !help_row.contains(unexpected_quit),
-        "[{locale} {width}x{height}] expected {expected_help:?} (not {unexpected_quit:?}): {help_row:?}"
+        bottom_row.contains(expected_help) && !bottom_row.contains(unexpected_quit),
+        "[{locale} {width}x{height}] expected {expected_help:?} (not {unexpected_quit:?}): {bottom_row:?}"
     );
 }
 

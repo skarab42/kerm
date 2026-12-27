@@ -21,6 +21,9 @@ const AUTHOR_GROUP_WINDOW_MS: i64 = 5 * 60 * 1000;
 const CHAT_GUTTER: &str = "  ▎ ";
 const CHAT_GUTTER_WIDTH: usize = 4;
 
+/// Uniform right breathing margin mirroring the 2-column left gutter padding.
+const CHAT_RIGHT_MARGIN: usize = 2;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct TranscriptCacheKey {
     messages_revision: u64,
@@ -155,7 +158,9 @@ impl ChatTranscriptCache {
         self.message_start_lines.clear();
         self.message_start_lines.reserve(messages.len());
 
-        let body_width = usize::from(width).saturating_sub(CHAT_GUTTER_WIDTH).max(1);
+        let body_width = usize::from(width)
+            .saturating_sub(CHAT_GUTTER_WIDTH + CHAT_RIGHT_MARGIN)
+            .max(1);
         let mut prev_sender: Option<(&str, i64)> = None;
 
         for msg in messages {
@@ -296,5 +301,50 @@ fn append_wrapped_gutter_rows(
         out.push(Span::styled(CHAT_GUTTER, gutter_style));
         out.extend(row);
         lines.push(Line::from(out));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+
+    use kerm_meet_rt::RoomMessage;
+    use kerm_tui::{Theme, ThemePreset};
+
+    use super::{CHAT_RIGHT_MARGIN, ChatTranscriptCache, TranscriptViewRequest};
+
+    #[test]
+    fn wrapped_room_messages_reserve_two_column_right_margin() {
+        let mut messages = VecDeque::new();
+        messages.push_back(RoomMessage {
+            sender_id: "alice".to_owned(),
+            sender_nick: "Alice".to_owned(),
+            body: "Long wrapped room chat message that should never touch the right edge of the viewport.".to_owned(),
+            timestamp_ms: 1_765_026_000_000,
+            is_self: false,
+        });
+        let theme = Theme::from_preset(ThemePreset::Charm);
+        let width: u16 = 40;
+        let mut cache = ChatTranscriptCache::default();
+        let vp = cache.prepare_viewport(TranscriptViewRequest {
+            messages: &messages,
+            messages_revision: 1,
+            first_message_seq: 0,
+            theme: &theme,
+            width,
+            height: 10,
+            scroll_offset: 0,
+        });
+        let lines = cache.visible_lines(vp.scroll_y, 10);
+        assert!(lines.len() >= 3);
+        let max_allowed = usize::from(width) - CHAT_RIGHT_MARGIN;
+        for line in &lines {
+            assert!(
+                line.width() <= max_allowed,
+                "line width {} exceeded max {} ({line:?})",
+                line.width(),
+                max_allowed
+            );
+        }
     }
 }
