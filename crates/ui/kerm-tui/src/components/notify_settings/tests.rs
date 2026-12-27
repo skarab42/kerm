@@ -113,7 +113,7 @@ fn render_modal_to_string(
     size: (u16, u16),
     view: (NotifySettingsState, NotifySettingsValues),
     labels: &NotifySettingsLabels<'_>,
-    theme: &Theme,
+    ctx: (&Theme, &CommonKeymap),
 ) -> (String, super::NotifySettingsLayout) {
     let (w, h) = size;
     let mut terminal = Terminal::new(TestBackend::new(w, h))
@@ -126,7 +126,7 @@ fn render_modal_to_string(
                 frame.area(),
                 view,
                 labels,
-                theme,
+                ctx,
             ));
         })
         .unwrap_or_else(|err| unreachable!("draw frame: {err}"));
@@ -144,17 +144,8 @@ fn render_modal_to_string(
     (rendered, layout)
 }
 
-#[test]
-fn renders_cleanly_at_80x24_and_120x36() {
-    let theme = Theme::resolve(ThemePreset::Charm, false);
-    let view = (
-        NotifySettingsState::open(1),
-        NotifySettingsValues {
-            selected_mode: 1,
-            options: [true, true, true, false],
-        },
-    );
-    let labels = NotifySettingsLabels {
+fn sample_labels() -> NotifySettingsLabels<'static> {
+    NotifySettingsLabels {
         title: "Notifications",
         section_mode: "MODE",
         modes: ["Off", "Room chat", "All events"],
@@ -169,10 +160,24 @@ fn renders_cleanly_at_80x24_and_120x36() {
         hint_toggle: "Toggle",
         hint_test: "Test",
         hint_close: "Close",
-    };
+    }
+}
+
+#[test]
+fn renders_cleanly_at_80x24_and_120x36() {
+    let theme = Theme::resolve(ThemePreset::Charm, false);
+    let common = CommonKeymap::from_preset(KeymapPreset::Default);
+    let view = (
+        NotifySettingsState::open(1),
+        NotifySettingsValues {
+            selected_mode: 1,
+            options: [true, true, true, false],
+        },
+    );
+    let labels = sample_labels();
 
     for (w, h) in [(80, 24), (120, 36)] {
-        let (rendered, layout) = render_modal_to_string((w, h), view, &labels, &theme);
+        let (rendered, layout) = render_modal_to_string((w, h), view, &labels, (&theme, &common));
         for needle in [
             "Notifications",
             "MODE",
@@ -187,4 +192,57 @@ fn renders_cleanly_at_80x24_and_120x36() {
         assert_eq!(layout.list.height, 10);
         assert!(layout.modal.width > 0 && layout.footer.width > 0 && layout.cancel_btn.is_some());
     }
+}
+
+#[test]
+fn notify_settings_footer_reflects_custom_keymap_and_unbinding()
+-> Result<(), std::convert::Infallible> {
+    let theme = Theme::resolve(ThemePreset::Charm, false);
+    let view = (
+        NotifySettingsState::open(1),
+        NotifySettingsValues {
+            selected_mode: 1,
+            options: [true, true, true, false],
+        },
+    );
+    let labels = sample_labels();
+    let render = |common: &CommonKeymap| {
+        crate::components::modal::tests::render_modal_test(|frame, area| {
+            let layout = render_notify_settings_modal(frame, area, view, &labels, (&theme, common));
+            (layout, layout.cancel_btn)
+        })
+    };
+
+    let custom_file = crate::KeymapFile::parse_toml(
+        "[common.global]\ndismiss = \"Ctrl+G\"\n\
+         [common.nav]\ncancel = []\n\
+         [common.modal]\ntoggle = \"x\"\ntest_notification = \"F9\"\n",
+    );
+    let custom = CommonKeymap::load(KeymapPreset::Default, &custom_file);
+    let (rendered, _, cancel_slice) = render(&custom)?;
+    assert!(rendered.contains("[x] Toggle"));
+    assert!(rendered.contains("[F9] Test"));
+    assert!(rendered.contains("[Ctrl+G] Close"));
+    assert!(!rendered.contains("[Space]"));
+    assert!(!rendered.contains("[Esc]"));
+    assert_eq!(cancel_slice.as_deref(), Some("[Ctrl+G] Close"));
+
+    let fallback_file = crate::KeymapFile::parse_toml(
+        "[common.global]\ndismiss = []\n[common.nav]\ncancel = \"q\"\n",
+    );
+    let fallback = CommonKeymap::load(KeymapPreset::Default, &fallback_file);
+    let (_, _, fallback_cancel) = render(&fallback)?;
+    assert_eq!(fallback_cancel.as_deref(), Some("[q] Close"));
+
+    let unbound_file = crate::KeymapFile::parse_toml(
+        "[common.global]\ndismiss = []\n[common.nav]\ncancel = []\n\
+         [common.modal]\ntoggle = []\ntest_notification = []\n",
+    );
+    let unbound = CommonKeymap::load(KeymapPreset::Default, &unbound_file);
+    let (unbound_rendered, _, unbound_cancel) = render(&unbound)?;
+    assert_eq!(unbound_cancel, None);
+    assert!(!unbound_rendered.contains("Toggle"));
+    assert!(!unbound_rendered.contains("Test"));
+    assert!(!unbound_rendered.contains("Close"));
+    Ok(())
 }

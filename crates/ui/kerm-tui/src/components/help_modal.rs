@@ -10,9 +10,10 @@ use ratatui::{
 };
 
 use crate::{
-    ModalFrame, ModalFrameSpec, Theme, build_help_bar_line,
+    CommonKeymap, ModalFrame, ModalFrameSpec, Theme,
+    components::help_bar::render_modal_footer_bar,
     keymap::{CommonNavAction, DispatchOutcome, Keymap},
-    modal_footer_esc_rect, render_modal_frame_with_padding,
+    modal_cancel_key, modal_confirm_key, modal_nav_ud_key, render_modal_frame_with_padding,
 };
 
 /// A single titled section inside [`render_help_modal`] (e.g. `KEYBINDINGS` or `SLASH COMMANDS`).
@@ -113,9 +114,10 @@ pub fn render_help_modal(
     area: Rect,
     content: (&[HelpSection<'_>], u16),
     labels: &HelpModalLabels<'_>,
-    theme: &Theme,
+    ctx: (&Theme, &CommonKeymap),
 ) -> HelpModalLayout {
     let (sections, scroll) = content;
+    let (theme, common) = ctx;
     let ModalFrame { outer, inner } = render_modal_frame_with_padding(
         frame,
         area,
@@ -139,19 +141,13 @@ pub fn render_help_modal(
     let max_scroll = total_rows.saturating_sub(chunks[0].height);
     frame.render_widget(body.scroll((scroll.min(max_scroll), 0)), chunks[0]);
 
-    let bindings: Vec<(&str, &str)> = if max_scroll > 0 {
-        vec![
-            ("↑/↓", labels.scroll),
-            ("Esc", labels.close),
-            ("↵", labels.close),
-        ]
-    } else {
-        vec![("Esc", labels.close), ("↵", labels.close)]
-    };
-    let cancel_btn = modal_footer_esc_rect(chunks[1], &bindings);
-    frame.render_widget(
-        Paragraph::new(build_help_bar_line(&bindings, theme)),
+    let (owned_bindings, cancel_key) = help_footer_bindings(common, labels, max_scroll > 0);
+    let cancel_btn = render_modal_footer_bar(
+        frame,
         chunks[1],
+        &owned_bindings,
+        cancel_key.as_deref(),
+        theme,
     );
 
     HelpModalLayout {
@@ -159,6 +155,27 @@ pub fn render_help_modal(
         max_scroll,
         cancel_btn,
     }
+}
+
+fn help_footer_bindings<'a>(
+    common: &CommonKeymap,
+    labels: &HelpModalLabels<'a>,
+    scrollable: bool,
+) -> (Vec<(String, &'a str)>, Option<String>) {
+    let mut bindings = Vec::with_capacity(3);
+    if scrollable && let Some(scroll) = modal_nav_ud_key(common) {
+        bindings.push((scroll, labels.scroll));
+    }
+    let cancel_key = modal_cancel_key(common);
+    if let Some(cancel) = &cancel_key {
+        bindings.push((cancel.clone(), labels.close));
+    }
+    if let Some(confirm) = modal_confirm_key(common)
+        && cancel_key.as_deref() != Some(confirm.as_str())
+    {
+        bindings.push((confirm, labels.close));
+    }
+    (bindings, cancel_key)
 }
 
 fn build_help_lines(sections: &[HelpSection<'_>], theme: &Theme) -> Vec<Line<'static>> {
@@ -197,7 +214,6 @@ fn build_help_lines(sections: &[HelpSection<'_>], theme: &Theme) -> Vec<Line<'st
 #[cfg(test)]
 mod tests {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-    use ratatui::{Terminal, backend::TestBackend};
 
     use super::{
         HelpModalLabels, HelpModalOutcome, HelpSection, handle_help_modal_key, render_help_modal,
@@ -304,18 +320,16 @@ mod tests {
     fn render_help_modal_separates_wide_lhs_and_rhs_by_at_least_two_spaces()
     -> Result<(), std::convert::Infallible> {
         let wide_keys_lhs = "↵/t · F2/Delete/r/Ctrl+Shift+C/b/g";
-        let wide_keys_rhs = "Message actions";
         let wide_cmd_lhs = "/keymap [preset|edit|reload]";
-        let wide_cmd_rhs = "Switch keymap preset";
         let sections = [
             HelpSection {
                 heading: "KEYBINDINGS",
-                rows: vec![(wide_keys_lhs.to_owned(), wide_keys_rhs.to_owned())],
+                rows: vec![(wide_keys_lhs.to_owned(), "Message actions".to_owned())],
             },
             HelpSection {
                 heading: "SLASH COMMANDS",
                 rows: vec![
-                    (wide_cmd_lhs.to_owned(), wide_cmd_rhs.to_owned()),
+                    (wide_cmd_lhs.to_owned(), "Switch keymap preset".to_owned()),
                     ("/help".to_owned(), "Show help".to_owned()),
                 ],
             },
@@ -326,32 +340,73 @@ mod tests {
             close: "close",
         };
         let theme = Theme::from_preset(ThemePreset::default());
-        let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
-        let _frame = terminal.draw(|frame| {
-            let _ = render_help_modal(frame, frame.area(), (&sections, 0), &labels, &theme);
-        })?;
-        let buf = terminal.backend().buffer();
-        let rows: Vec<String> = (0..buf.area.height)
-            .map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect())
+        let common = CommonKeymap::from_preset(KeymapPreset::Default);
+        let (rendered, _, _) =
+            crate::components::modal::tests::render_modal_test(|frame, area| {
+                let layout =
+                    render_help_modal(frame, area, (&sections, 0), &labels, (&theme, &common));
+                (layout, layout.cancel_btn)
+            })?;
+        assert!(rendered.contains(&format!("{wide_keys_lhs}  Message actions")));
+        assert!(rendered.contains(&format!("{wide_cmd_lhs}  Switch keymap preset")));
+        assert!(rendered.contains("/help              Show help"));
+        Ok(())
+    }
+
+    #[test]
+    fn render_help_modal_footer_reflects_custom_keymap_and_unbinding()
+    -> Result<(), std::convert::Infallible> {
+        let rows: Vec<(String, String)> = (0..25)
+            .map(|i| (format!("/cmd{i}"), format!("Action {i}")))
             .collect();
-        assert!(
-            rows.iter()
-                .any(|row| row.contains(&format!("{wide_keys_lhs}  {wide_keys_rhs}"))),
-            "expected >= 2 spaces between wide keybinding lhs and rhs, got:\n{}",
-            rows.join("\n")
+        let sections = [HelpSection {
+            heading: "COMMANDS",
+            rows,
+        }];
+        let labels = HelpModalLabels {
+            title: "Help",
+            scroll: "scroll",
+            close: "close",
+        };
+        let theme = Theme::from_preset(ThemePreset::default());
+        let render = |common: &CommonKeymap| {
+            crate::components::modal::tests::render_modal_test(|frame, area| {
+                let layout =
+                    render_help_modal(frame, area, (&sections, 0), &labels, (&theme, common));
+                (layout, layout.cancel_btn)
+            })
+        };
+
+        let custom_file = crate::KeymapFile::parse_toml(
+            "[common.global]\ndismiss = \"Ctrl+G\"\n\
+             [common.nav]\nmove_up = \"w\"\nmove_down = \"s\"\nconfirm = \"Ctrl+Y\"\ncancel = []\n",
         );
-        assert!(
-            rows.iter()
-                .any(|row| row.contains(&format!("{wide_cmd_lhs}  {wide_cmd_rhs}"))),
-            "expected >= 2 spaces between wide slash command lhs and rhs, got:\n{}",
-            rows.join("\n")
+        let custom = CommonKeymap::load(KeymapPreset::Default, &custom_file);
+        let (rendered, layout, cancel_slice) = render(&custom)?;
+        assert!(layout.max_scroll > 0);
+        assert!(rendered.contains("[w/s] scroll"));
+        assert!(rendered.contains("[Ctrl+G] close"));
+        assert!(rendered.contains("[Ctrl+Y] close"));
+        assert!(!rendered.contains("[Esc]"));
+        assert!(!rendered.contains("[↵]"));
+        assert_eq!(cancel_slice.as_deref(), Some("[Ctrl+G] close"));
+
+        let fallback_file = crate::KeymapFile::parse_toml(
+            "[common.global]\ndismiss = []\n[common.nav]\ncancel = \"q\"\n",
         );
-        assert!(
-            rows.iter()
-                .any(|row| row.contains("/help              Show help")),
-            "expected short lhs padded to 19 cells, got:\n{}",
-            rows.join("\n")
+        let fallback = CommonKeymap::load(KeymapPreset::Default, &fallback_file);
+        let (_, _, fallback_cancel) = render(&fallback)?;
+        assert_eq!(fallback_cancel.as_deref(), Some("[q] close"));
+
+        let unbound_file = crate::KeymapFile::parse_toml(
+            "[common.global]\ndismiss = []\n\
+             [common.nav]\nmove_up = []\nmove_down = []\nconfirm = []\ncancel = []\n",
         );
+        let unbound = CommonKeymap::load(KeymapPreset::Default, &unbound_file);
+        let (unbound_rendered, _, unbound_cancel) = render(&unbound)?;
+        assert_eq!(unbound_cancel, None);
+        assert!(!unbound_rendered.contains("scroll"));
+        assert!(!unbound_rendered.contains("close"));
         Ok(())
     }
 }

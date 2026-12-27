@@ -1,6 +1,9 @@
 //! `/mute` and `/unmute` target resolution and sidebar mute helpers.
 
-use std::{collections::HashMap, hash::BuildHasher};
+use std::{
+    collections::{HashMap, HashSet},
+    hash::BuildHasher,
+};
 
 use kerm_chat_api::models::{
     channel::{ChannelCategory, ChannelMember},
@@ -101,6 +104,42 @@ pub fn selected_sidebar_mute_target(
         }
         SidebarRow::DraftsView | SidebarRow::ThreadsView | SidebarRow::ShowMore { .. } => None,
     }
+}
+
+/// Returns the set of channel IDs belonging to any muted sidebar category.
+#[must_use]
+pub fn muted_category_channel_ids(categories: &[ChannelCategory]) -> HashSet<Uuid> {
+    categories
+        .iter()
+        .filter(|cat| cat.muted)
+        .flat_map(|cat| cat.channel_ids.iter().copied())
+        .collect()
+}
+
+/// Returns the set of channel IDs belonging to a muted custom sidebar category.
+///
+/// Channels in a muted custom category remain inside their custom category section (with
+/// `muted = true` and a muted category header) instead of being moved into `SECTION_MUTED`.
+#[must_use]
+pub fn muted_custom_category_channel_ids(categories: &[ChannelCategory]) -> HashSet<Uuid> {
+    categories
+        .iter()
+        .filter(|cat| cat.kind == "custom" && cat.muted)
+        .flat_map(|cat| cat.channel_ids.iter().copied())
+        .collect()
+}
+
+/// Returns `true` when `channel_id` is muted directly or via a muted sidebar category.
+#[must_use]
+pub fn is_channel_muted<S1: BuildHasher, S2: BuildHasher>(
+    channel_id: Uuid,
+    members: &HashMap<Uuid, ChannelMember, S1>,
+    muted_cat_ids: &HashSet<Uuid, S2>,
+) -> bool {
+    muted_cat_ids.contains(&channel_id)
+        || members
+            .get(&channel_id)
+            .is_some_and(ChannelMember::is_muted)
 }
 
 /// When unmuting `channel_id` is blocked because the channel itself is not muted but belongs

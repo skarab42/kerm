@@ -10,7 +10,9 @@ use rust_i18n::t;
 use super::{
     channel_create::render_slug_preview,
     channel_edit::render_target_line,
-    delete_confirm::{render_accent_modal_frame, render_confirm_footer, render_modal_feedback},
+    delete_confirm::{
+        render_accent_modal_frame, render_form_confirm_footer, render_modal_feedback,
+    },
 };
 use crate::state::{AppState, ConvertGmModalState};
 
@@ -71,5 +73,5 @@ pub(super) fn render(
         (modal.submitting, &submitting_label),
         (modal.error.as_deref(), Some(info_hint.as_str())),
     );
-    render_confirm_footer(frame, chunks[4], state, &confirm_label, state.theme.accent);
+    render_form_confirm_footer(frame, chunks[4], state, &confirm_label, state.theme.accent);
 }

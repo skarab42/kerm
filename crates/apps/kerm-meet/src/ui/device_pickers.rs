@@ -1,8 +1,9 @@
 //! Centered `/audio` and `/camera` device picker modal overlays.
 
 use kerm_tui::{
-    Theme, build_help_bar_line, list_window, modal_footer_esc_rect, render_horizontal_divider,
-    render_modal_frame, sanitize_terminal_text, truncate_to_width,
+    Theme, build_help_bar_line, list_window, modal_cancel_key, modal_confirm_key,
+    modal_focus_next_key, modal_footer_key_rect, render_horizontal_divider, render_modal_frame,
+    sanitize_terminal_text, truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -82,17 +83,30 @@ fn render_audio_picker_footer(
     area: Rect,
     state: &AppState,
 ) -> LayoutRegions {
+    let common = &state.keymap.common;
     let (sw, app, can) = (
         t!("audio_picker.switch"),
         t!("device_picker.apply"),
         t!("device_picker.cancel"),
     );
-    let pairs = [
-        ("Tab", sw.as_ref()),
-        ("↵", app.as_ref()),
-        ("Esc", can.as_ref()),
-    ];
-    render_modal_footer(frame, modal_outer, area, &pairs, state)
+    let cancel_key = modal_cancel_key(common);
+    let mut pairs = Vec::with_capacity(3);
+    if let Some(key) = modal_focus_next_key(common) {
+        pairs.push((key, sw.as_ref()));
+    }
+    if let Some(key) = modal_confirm_key(common) {
+        pairs.push((key, app.as_ref()));
+    }
+    if let Some(key) = cancel_key.clone() {
+        pairs.push((key, can.as_ref()));
+    }
+    render_modal_footer(
+        frame,
+        (modal_outer, area),
+        &pairs,
+        cancel_key.as_deref(),
+        state,
+    )
 }
 
 fn audio_device_items(devices: &[kerm_meet_media::AudioDeviceInfo]) -> Vec<(&str, bool)> {
@@ -134,9 +148,23 @@ pub(super) fn render_camera_picker(
     );
     render_horizontal_divider(frame, sections[1], &state.theme, false);
 
+    let common = &state.keymap.common;
     let (app_lbl, can_lbl) = (t!("device_picker.apply"), t!("device_picker.cancel"));
-    let pairs = [("↵", app_lbl.as_ref()), ("Esc", can_lbl.as_ref())];
-    let regions = render_modal_footer(frame, modal.outer, sections[2], &pairs, state);
+    let cancel_key = modal_cancel_key(common);
+    let mut pairs = Vec::with_capacity(2);
+    if let Some(key) = modal_confirm_key(common) {
+        pairs.push((key, app_lbl.as_ref()));
+    }
+    if let Some(key) = cancel_key.clone() {
+        pairs.push((key, can_lbl.as_ref()));
+    }
+    let regions = render_modal_footer(
+        frame,
+        (modal.outer, sections[2]),
+        &pairs,
+        cancel_key.as_deref(),
+        state,
+    );
     state.layout.set(LayoutRegions {
         camera_list,
         camera_list_offset,
@@ -146,18 +174,21 @@ pub(super) fn render_camera_picker(
 
 fn render_modal_footer(
     frame: &mut Frame<'_>,
-    modal_outer: Rect,
-    area: Rect,
-    pairs: &[(&str, &str)],
+    (modal_outer, area): (Rect, Rect),
+    pairs: &[(String, &str)],
+    cancel_key: Option<&str>,
     state: &AppState,
 ) -> LayoutRegions {
+    let refs: Vec<(&str, &str)> = pairs.iter().map(|(k, v)| (k.as_str(), *v)).collect();
     frame.render_widget(
-        Paragraph::new(build_help_bar_line(pairs, &state.theme)),
+        Paragraph::new(build_help_bar_line(&refs, &state.theme)),
         area,
     );
     LayoutRegions {
         overlay_modal: modal_outer,
-        modal_cancel_btn: modal_footer_esc_rect(area, pairs).unwrap_or_default(),
+        modal_cancel_btn: cancel_key
+            .and_then(|key| modal_footer_key_rect(area, &refs, key))
+            .unwrap_or_default(),
         ..state.layout.get()
     }
 }
@@ -277,4 +308,144 @@ fn format_device_row(
         Span::raw("  "),
         Span::styled(format!("{marker}{trimmed}"), style),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use kerm_meet_media::{AudioDeviceInfo, AudioDevices, CameraDeviceInfo};
+    use kerm_tui::{KeymapFile, KeymapPreset, ThemePreset};
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+
+    use crate::{
+        i18n::TestLocaleGuard,
+        keymap::MeetKeymap,
+        state::{AppState, AudioPickerState, CameraPickerState, Overlay, Screen},
+        ui::draw,
+    };
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn render_picker_frame(state: &AppState) -> Result<(String, String), std::convert::Infallible> {
+        let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
+        terminal.draw(|frame| draw(frame, state))?;
+        let buffer = terminal.backend().buffer();
+        let rect = state.layout.get().modal_cancel_btn;
+        let slice: String = (rect.y..rect.bottom())
+            .flat_map(|y| (rect.x..rect.right()).map(move |x| buffer[(x, y)].symbol()))
+            .collect();
+        let frame_text = (0..24)
+            .map(|y| (0..80).map(|x| buffer[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        Ok((frame_text, slice))
+    }
+
+    fn assert_picker_keymap_behavior(
+        overlay: &Overlay,
+        extra_expected: &[(&str, &str)],
+        custom: &MeetKeymap,
+        unbound: &MeetKeymap,
+    ) -> TestResult {
+        for (idx, labels) in [("en", "Apply", "Cancel"), ("fr", "Appliquer", "Annuler")]
+            .into_iter()
+            .enumerate()
+        {
+            assert_picker_locale(
+                overlay,
+                labels,
+                extra_expected.get(idx).copied(),
+                (custom, unbound),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn assert_picker_locale(
+        overlay: &Overlay,
+        (locale, apply_lbl, cancel_lbl): (&str, &str, &str),
+        extra: Option<(&str, &str)>,
+        (custom, unbound): (&MeetKeymap, &MeetKeymap),
+    ) -> TestResult {
+        let _locale = TestLocaleGuard::set(locale);
+        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        state.screen = Screen::Room;
+        state.keymap = custom.clone();
+        state.overlay = overlay.clone();
+
+        let (text, cancel_slice) = render_picker_frame(&state)?;
+        assert_picker_custom(&text, &cancel_slice, (apply_lbl, cancel_lbl), extra);
+        assert_ne!(state.layout.get().modal_cancel_btn, Rect::default());
+
+        state.keymap = unbound.clone();
+        let (unbound_text, unbound_cancel) = render_picker_frame(&state)?;
+        if let Some((_, label)) = extra {
+            assert!(!unbound_text.contains(label));
+        }
+        assert!(!unbound_text.contains(apply_lbl) && !unbound_text.contains(cancel_lbl));
+        assert_eq!(state.layout.get().modal_cancel_btn, Rect::default());
+        assert_eq!(unbound_cancel, "");
+        Ok(())
+    }
+
+    fn assert_picker_custom(
+        text: &str,
+        cancel_slice: &str,
+        (apply_lbl, cancel_lbl): (&str, &str),
+        extra: Option<(&str, &str)>,
+    ) {
+        if let Some((key, label)) = extra {
+            assert!(text.contains(&format!("[{key}] {label}")), "{text}");
+        }
+        assert!(text.contains(&format!("[Ctrl+Y] {apply_lbl}")), "{text}");
+        assert_eq!(cancel_slice, format!("[Ctrl+Q] {cancel_lbl}"));
+    }
+
+    #[test]
+    fn device_picker_footers_resolve_custom_keymap_unbinding_and_cancel_hit_rect() -> TestResult {
+        let custom = MeetKeymap::load(
+            KeymapPreset::Default,
+            &KeymapFile::parse_toml(
+                "[common.global]\nfocus_next = [\"F6\"]\ndismiss = [\"Ctrl+Q\"]\n\
+                 [common.nav]\nconfirm = [\"Ctrl+Y\"]\ncancel = []\n",
+            ),
+        );
+        let unbound = MeetKeymap::load(
+            KeymapPreset::Default,
+            &KeymapFile::parse_toml(
+                "[common.global]\nfocus_next = []\ndismiss = []\n\
+                 [common.nav]\nconfirm = []\ncancel = []\n",
+            ),
+        );
+
+        let audio = Overlay::AudioPicker(AudioPickerState::open(
+            AudioDevices {
+                inputs: vec![AudioDeviceInfo {
+                    name: "USB Mic".to_owned(),
+                    is_default: true,
+                }],
+                outputs: vec![AudioDeviceInfo {
+                    name: "Headphones".to_owned(),
+                    is_default: true,
+                }],
+            },
+            None,
+            None,
+        ));
+        assert_picker_keymap_behavior(
+            &audio,
+            &[("F6", "Switch"), ("F6", "Changer")],
+            &custom,
+            &unbound,
+        )?;
+
+        let camera = Overlay::CameraPicker(CameraPickerState::open(
+            vec![CameraDeviceInfo {
+                name: "USB HD Cam".to_owned(),
+                is_default: true,
+            }],
+            None,
+        ));
+        assert_picker_keymap_behavior(&camera, &[], &custom, &unbound)?;
+        Ok(())
+    }
 }

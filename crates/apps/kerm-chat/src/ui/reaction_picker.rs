@@ -11,13 +11,12 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{
-    overlays::{FilterableModalSpec, render_filterable_modal_shell},
+    overlays::{FilterableModalSpec, render_filterable_picker_chrome},
     sidebar::truncate_to_width,
 };
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, ReactionCandidate, ReactionPickerState, filtered_reactions_for_post},
-    ui::render_modal_footer,
 };
 
 /// Renders the `/react` (`r`) emoji picker modal centered over `area`.
@@ -29,33 +28,24 @@ pub(super) fn render(
 ) {
     let title = t!("reaction_picker.title");
     let placeholder = t!("reaction_picker.placeholder");
-    let modal = render_filterable_modal_shell(
+    let (nav, toggle, cancel) = (
+        t!("help.nav"),
+        t!("reaction_picker.toggle"),
+        t!("switcher.cancel"),
+    );
+    let results = render_filterable_picker_chrome(
         frame,
         area,
+        state,
         &FilterableModalSpec {
             size: (54, 15),
             title: &title,
             query: &picker.query,
             placeholder: &placeholder,
         },
-        &state.theme,
+        (&nav, &toggle, &cancel),
     );
-    let mut regions = state.layout.get();
-    regions.overlay_modal = modal.outer;
-    state.layout.set(regions);
-
-    render_results(frame, modal.results, state, picker);
-
-    render_modal_footer(
-        frame,
-        modal.footer,
-        &[
-            ("↑/↓", &t!("help.nav")),
-            ("↵", &t!("reaction_picker.toggle")),
-            ("Esc", &t!("switcher.cancel")),
-        ],
-        state,
-    );
+    render_results(frame, results, state, picker);
 }
 
 fn render_results(

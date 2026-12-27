@@ -32,13 +32,8 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, sw: &Q
         query: &sw.query,
         placeholder: &placeholder,
     };
-    let results = render_filterable_picker_chrome(
-        frame,
-        area,
-        state,
-        &spec,
-        &[("↑/↓", &nav), ("↵", &open), ("Esc", &cancel)],
-    );
+    let results =
+        render_filterable_picker_chrome(frame, area, state, &spec, (&nav, &open, &cancel));
     render_switcher_results(frame, results, state, sw);
 }
 

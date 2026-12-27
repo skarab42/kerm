@@ -33,9 +33,9 @@ pub(crate) enum ChatSidebarAction {
     Favorite,
     /// Open the "Move to…" category picker for the selected channel.
     MoveChannel,
-    /// Move the selected sidebar category header up in display order.
+    /// Move or reorder the selected sidebar category or channel up.
     ReorderCategoryUp,
-    /// Move the selected sidebar category header down in display order.
+    /// Move or reorder the selected sidebar category or channel down.
     ReorderCategoryDown,
     /// Create a new custom sidebar category.
     CreateCategory,
@@ -98,12 +98,12 @@ impl_chat_action_names!(
         (
             ReorderCategoryUp,
             "reorder_category_up",
-            "Move selected category up"
+            "Move/reorder selected category or channel up"
         ),
         (
             ReorderCategoryDown,
             "reorder_category_down",
-            "Move selected category down"
+            "Move/reorder selected category or channel down"
         ),
         (
             CreateCategory,

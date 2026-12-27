@@ -11,7 +11,10 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use super::{render_modal_footer, sidebar::truncate_to_width};
+use super::{
+    help_bar::{ModalNavMode, render_nav_tab_confirm_cancel_footer},
+    sidebar::truncate_to_width,
+};
 use crate::{
     format::{format_scheduled_timestamp, sanitize_terminal_text},
     state::{AppState, ScheduleModalFocus, ScheduleModalState},
@@ -63,17 +66,18 @@ pub(super) fn render(
         &state.theme,
     );
 
-    let nav_label = t!("scheduled.footer_select").into_owned();
-    let tab_label = t!("scheduled.footer_custom").into_owned();
-    let confirm_label = t!("scheduled.footer_confirm").into_owned();
-    let cancel_label = t!("help_modal.close").into_owned();
-    let footer = [
-        ("↑↓", nav_label.as_str()),
-        ("Tab", tab_label.as_str()),
-        ("Enter", confirm_label.as_str()),
-        ("Esc", cancel_label.as_str()),
-    ];
-    render_modal_footer(frame, chunks[5], &footer, state);
+    render_nav_tab_confirm_cancel_footer(
+        frame,
+        chunks[5],
+        state,
+        ModalNavMode::Vertical,
+        (
+            &t!("scheduled.footer_select"),
+            &t!("scheduled.footer_custom"),
+            &t!("scheduled.footer_confirm"),
+            &t!("help_modal.close"),
+        ),
+    );
 }
 
 fn render_presets(frame: &mut Frame<'_>, area: Rect, modal: &ScheduleModalState, theme: &Theme) {

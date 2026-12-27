@@ -45,6 +45,33 @@ pub(crate) fn dispatch_list_modal_nav(
     }
 }
 
+/// Outcome of dispatching non-printable `[common.nav]` confirm/cancel keys inside a text-input
+/// form modal (`CategoryInput`, `CreateChannel`, `ChannelEdit`, `ConvertGm`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::action) enum TextInputModalNav {
+    Confirm,
+    Cancel,
+    Pending,
+    NotMatched,
+}
+
+/// Dispatches `[common.nav]` `Confirm` and `Cancel` for text-input form modals while letting bare
+/// printable characters type into the active input field (unless a multi-key chord is pending).
+pub(in crate::action) fn dispatch_text_input_modal_nav(
+    nav: &mut kerm_tui::Keymap<CommonNavAction>,
+    key: KeyEvent,
+) -> TextInputModalNav {
+    if !nav.is_pending() && kerm_tui::is_bare_printable_char(key) {
+        return TextInputModalNav::NotMatched;
+    }
+    match nav.dispatch(key) {
+        DispatchOutcome::Matched(CommonNavAction::Confirm) => TextInputModalNav::Confirm,
+        DispatchOutcome::Matched(CommonNavAction::Cancel) => TextInputModalNav::Cancel,
+        DispatchOutcome::Pending(_) => TextInputModalNav::Pending,
+        DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => TextInputModalNav::NotMatched,
+    }
+}
+
 /// Dispatches standard `Enter`/`y`/`Y` (confirm) and `Esc`/`q`/`n`/`N` (cancel) confirmation keys.
 pub(in crate::action) fn dispatch_yes_no_confirm(
     state: &mut AppState,

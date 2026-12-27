@@ -8,8 +8,8 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::delete_confirm::{
-    TextConfirmModalSpec, render_accent_modal_frame, render_confirm_footer, render_modal_feedback,
-    render_text_confirm_modal,
+    TextConfirmModalSpec, render_accent_modal_frame, render_form_confirm_footer,
+    render_modal_feedback, render_text_confirm_modal,
 };
 use crate::{
     format::sanitize_terminal_text,
@@ -68,7 +68,7 @@ pub(super) fn render_input(
         (modal.submitting, &submitting_label),
         (modal.error.as_deref(), hint),
     );
-    render_confirm_footer(frame, chunks[2], state, &confirm_label, state.theme.accent);
+    render_form_confirm_footer(frame, chunks[2], state, &confirm_label, state.theme.accent);
 }
 
 /// Renders the Delete custom category confirmation modal centered over `area`.

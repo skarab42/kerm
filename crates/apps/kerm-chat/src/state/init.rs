@@ -128,6 +128,8 @@ impl AppState {
             hidden_conversations: HiddenConversations::default(),
             sidebar_rows: Vec::new(),
             selected_row: 0,
+            sidebar_move: None,
+            deferred_channels_refresh: false,
             active_channel_id: None,
             preview_channel: None,
             preview_return_channel_id: None,

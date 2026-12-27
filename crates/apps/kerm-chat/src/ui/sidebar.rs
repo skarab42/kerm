@@ -14,7 +14,8 @@ use crate::state::{AppState, ChannelEntry, FocusPane, LoadStatus, SidebarRow};
 
 /// Renders the sidebar into `area`.
 pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let (header_area, chip_area, list_area) = if state.sidebar_unread_only {
+    let chip_text = sidebar_chip_text(state);
+    let (header_area, chip_area, list_area) = if chip_text.is_some() {
         let sections = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
@@ -43,15 +44,24 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         state.focus == FocusPane::Sidebar,
         &state.theme,
     );
-    if let Some(chip) = chip_area {
-        render_unread_filter_chip(frame, chip, state);
+    if let (Some(chip), Some(raw)) = (chip_area, chip_text.as_deref()) {
+        render_sidebar_chip(frame, chip, raw, state);
     }
     render_channel_list(frame, list_area, state);
 }
 
-fn render_unread_filter_chip(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
-    let raw = format!("  ● {}", t!("sidebar.unread_filter_active"));
-    let text = truncate_to_width(&raw, usize::from(area.width));
+fn sidebar_chip_text(state: &AppState) -> Option<String> {
+    if state.sidebar_move.is_some() {
+        Some(format!("  ↕ {}", t!("sidebar.move_mode_active")))
+    } else if state.sidebar_unread_only {
+        Some(format!("  ● {}", t!("sidebar.unread_filter_active")))
+    } else {
+        None
+    }
+}
+
+fn render_sidebar_chip(frame: &mut Frame<'_>, area: Rect, raw: &str, state: &AppState) {
+    let text = truncate_to_width(raw, usize::from(area.width));
     let chip = Paragraph::new(Line::from(Span::styled(
         text,
         Style::default()
@@ -90,7 +100,7 @@ fn render_channel_list(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let focused = state.focus == FocusPane::Sidebar;
     let items = build_sidebar_items(state, focused, usize::from(area.width));
 
-    let list = if focused {
+    let list = if focused && state.sidebar_move.is_none() {
         List::new(items).highlight_style(state.theme.selection_style())
     } else {
         List::new(items)

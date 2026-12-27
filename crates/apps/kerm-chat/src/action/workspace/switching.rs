@@ -14,6 +14,11 @@ pub(in crate::action) fn switch_to_workspace(
     subdomain: Subdomain,
     display_name: &str,
 ) -> Vec<Effect> {
+    if let Some(session) = state.sidebar_move.take() {
+        session.cancel(&mut state.categories, &mut state.category_order);
+        state.deferred_channels_refresh = false;
+        state.rebuild_sidebar();
+    }
     let request_id = state.workspace_switch_request_id.wrapping_add(1);
     state.workspace_switch_request_id = request_id;
     if state

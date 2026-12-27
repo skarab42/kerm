@@ -9,8 +9,8 @@ use ratatui::{
 };
 
 use crate::{
-    CommonGlobalAction, CommonKeymap, CommonNavAction, Theme, build_help_bar_line,
-    modal_footer_key_rect,
+    CommonKeymap, Theme, build_help_bar_line, modal_cancel_key, modal_confirm_key,
+    modal_footer_key_rect, modal_picker_nav_key,
 };
 
 /// Outer and inner rectangles returned by [`render_modal_frame`] and
@@ -187,40 +187,18 @@ pub(crate) fn render_picker_modal_shell(
     }
 }
 
-fn picker_nav_cue(common: &CommonKeymap) -> Option<String> {
-    let up = common.nav.primary_key(CommonNavAction::MoveUp);
-    let down = common.nav.primary_key(CommonNavAction::MoveDown);
-    let move_cue = match (up, down) {
-        (Some(u), Some(d)) if u == "↑" && d == "↓" => Some("↑↓".to_owned()),
-        (Some(u), Some(d)) => Some(format!("{u}/{d}")),
-        (Some(u), None) => Some(u),
-        (None, Some(d)) => Some(d),
-        (None, None) => None,
-    };
-    let focus = common.global.primary_key(CommonGlobalAction::FocusNext);
-    match (focus, move_cue) {
-        (Some(f), Some(m)) => Some(format!("{f}/{m}")),
-        (Some(f), None) => Some(f),
-        (None, Some(m)) => Some(m),
-        (None, None) => None,
-    }
-}
-
 fn picker_footer_bindings<'a>(
     common: &CommonKeymap,
     labels: PickerFooterLabels<'a>,
 ) -> (Vec<(String, &'a str)>, Option<String>) {
     let mut bindings = Vec::with_capacity(3);
-    if let Some(nav) = picker_nav_cue(common) {
+    if let Some(nav) = modal_picker_nav_key(common) {
         bindings.push((nav, labels.navigate));
     }
-    if let Some(confirm) = common.nav.primary_key(CommonNavAction::Confirm) {
+    if let Some(confirm) = modal_confirm_key(common) {
         bindings.push((confirm, labels.confirm));
     }
-    let cancel_key = common
-        .global
-        .primary_key(CommonGlobalAction::Dismiss)
-        .or_else(|| common.nav.primary_key(CommonNavAction::Cancel));
+    let cancel_key = modal_cancel_key(common);
     if let Some(cancel) = &cancel_key {
         bindings.push((cancel.clone(), labels.cancel));
     }

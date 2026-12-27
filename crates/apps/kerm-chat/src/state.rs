@@ -56,8 +56,12 @@ use kerm_chat_api::models::{
     user::{CurrentUser, CustomStatus, PresenceState, User},
 };
 use kerm_chat_core::{
-    attachments::PendingAttachment, command::ServerCommand, config::NotificationConfig,
-    messages::ComposerPriority, sidebar::HiddenConversations, sync::InFlightTracker,
+    attachments::PendingAttachment,
+    command::ServerCommand,
+    config::NotificationConfig,
+    messages::ComposerPriority,
+    sidebar::{HiddenConversations, SidebarMoveSession},
+    sync::InFlightTracker,
     typing::TypingTracker,
 };
 use kerm_chat_rt::ConnectionState;
@@ -199,6 +203,8 @@ pub(crate) struct AppState {
     pub(crate) hidden_conversations: HiddenConversations,
     pub(crate) sidebar_rows: Vec<SidebarRow>,
     pub(crate) selected_row: usize,
+    pub(crate) sidebar_move: Option<SidebarMoveSession>,
+    pub(crate) deferred_channels_refresh: bool,
     pub(crate) active_channel_id: Option<Uuid>,
     pub(crate) preview_channel: Option<Channel>,
     pub(crate) preview_return_channel_id: Option<Uuid>,

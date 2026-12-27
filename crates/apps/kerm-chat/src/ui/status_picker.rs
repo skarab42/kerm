@@ -1,7 +1,7 @@
 //! Centered `/status` presence modal picker.
 
 use kerm_chat_api::models::user::PresenceState;
-use kerm_tui::{Theme, render_modal_frame};
+use kerm_tui::{Theme, modal_cancel_key, modal_confirm_key, render_modal_frame};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -13,8 +13,15 @@ use rust_i18n::t;
 
 use crate::{
     format::presence_label,
+    keymap::ChatModalAction,
     state::{AppState, StatusPickerState},
-    ui::{presence_dot, render_modal_footer},
+    ui::{
+        help_bar::{
+            ModalNavMode, push_footer_key, render_nav_confirm_cancel_footer,
+            render_owned_modal_footer,
+        },
+        presence_dot,
+    },
 };
 
 /// Renders the `/status` presence picker modal centered over `area`.
@@ -27,10 +34,6 @@ pub(super) fn render(
     let modal_height = u16::try_from(PresenceState::STANDARD.len().saturating_add(8)).unwrap_or(12);
     let title = t!("status_picker.title");
     let modal = render_modal_frame(frame, area, (52, modal_height), &title, &state.theme);
-    let mut regions = state.layout.get();
-    regions.overlay_modal = modal.outer;
-    state.layout.set(regions);
-
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -41,10 +44,7 @@ pub(super) fn render(
             Constraint::Length(1), // footer hint
         ])
         .split(modal.inner);
-
-    let mut regions = state.layout.get();
-    regions.overlay_list = chunks[0];
-    state.layout.set(regions);
+    super::overlays::record_modal_list_regions(state, modal.outer, chunks[0]);
 
     let current = state.me.as_ref().and_then(|me| state.statuses.get(&me.id));
     let lines: Vec<Line<'static>> = PresenceState::STANDARD
@@ -90,20 +90,27 @@ fn render_status_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let apply = t!("theme_picker.apply");
     let cancel = t!("switcher.cancel");
     if state.my_custom_status.is_some() {
-        let clear = t!("status_picker.clear_custom");
-        render_modal_footer(
-            frame,
-            area,
-            &[("↵", &apply), ("x", &clear), ("Esc", &cancel)],
-            state,
+        let common = &state.keymap.common;
+        let mut items = Vec::with_capacity(3);
+        push_footer_key(&mut items, modal_confirm_key(common), apply);
+        push_footer_key(
+            &mut items,
+            state
+                .keymap
+                .modals
+                .primary_key(ChatModalAction::ClearCustomStatus),
+            t!("status_picker.clear_custom"),
         );
+        push_footer_key(&mut items, modal_cancel_key(common), cancel);
+        render_owned_modal_footer(frame, area, &items, state);
     } else {
         let nav = t!("help.nav");
-        render_modal_footer(
+        render_nav_confirm_cancel_footer(
             frame,
             area,
-            &[("↑/↓", &nav), ("↵", &apply), ("Esc", &cancel)],
             state,
+            ModalNavMode::Vertical,
+            (&nav, &apply, &cancel),
         );
     }
 }

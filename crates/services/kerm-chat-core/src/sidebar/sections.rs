@@ -53,6 +53,9 @@ pub struct SectionPushOptions {
     pub visible_limit: Option<usize>,
     /// Active channel ID, which is always kept visible even past `visible_limit`.
     pub active_channel_id: Option<Uuid>,
+    /// Grabbed channel ID during interactive Move/Reorder mode, kept visible even past
+    /// `visible_limit` and when its destination category is collapsed.
+    pub pinned_channel_id: Option<Uuid>,
 }
 
 /// Ordered channel group ready to be emitted into sidebar rows.
@@ -299,6 +302,7 @@ pub fn push_channel_section(
             idx < lim
                 || is_channel_entry_unread(&entry)
                 || Some(entry.channel.id) == options.active_channel_id
+                || Some(entry.channel.id) == options.pinned_channel_id
         });
         if keep {
             rows.push(SidebarRow::Channel(Box::new(entry)));

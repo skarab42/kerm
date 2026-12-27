@@ -19,7 +19,10 @@ use rust_i18n::t;
 use self::{
     files_tab::render_files_tab, info_tab::render_info_tab, members_tab::render_members_tab,
 };
-use super::{move_channel::truncated_modal_title, render_modal_footer};
+use super::{
+    help_bar::{FooterKey, ModalNavMode, render_footer_spec, render_nav_confirm_cancel_footer},
+    move_channel::truncated_modal_title,
+};
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, ChannelInfoConfirm, ChannelInfoModalState, channel_kind_glyph},
@@ -217,69 +220,72 @@ fn render_footer(
     state: &AppState,
     modal: &ChannelInfoModalState,
 ) {
-    let entries: &[(&str, &str)] = if modal.pending_confirm.is_some() {
+    if modal.add_member.is_some() && modal.pending_confirm.is_none() {
+        render_nav_confirm_cancel_footer(
+            frame,
+            area,
+            state,
+            ModalNavMode::Filterable,
+            (
+                &t!("help.nav"),
+                &t!("channel_info.footer_add"),
+                &t!("channel_info.footer_back"),
+            ),
+        );
+        return;
+    }
+    let spec: &[(FooterKey, &str)] = if modal.pending_confirm.is_some() {
         &[
-            ("y/↵", "channel_info.footer_confirm"),
-            ("n/Esc", "switcher.cancel"),
-        ]
-    } else if modal.add_member.is_some() {
-        &[
-            ("↑/↓", "help.nav"),
-            ("↵", "channel_info.footer_add"),
-            ("Esc", "channel_info.footer_back"),
+            (FooterKey::Lit("y/↵"), "channel_info.footer_confirm"),
+            (FooterKey::CancelOr("n"), "switcher.cancel"),
         ]
     } else {
         match modal.active_tab {
             ChannelInfoTab::Info => &[
-                ("Tab", "channel_info.footer_tab"),
-                ("↑/↓", "help.nav"),
-                ("↵", "sidebar_actions.confirm"),
-                ("Esc", "help_modal.close"),
+                (FooterKey::Lit("Tab"), "channel_info.footer_tab"),
+                (FooterKey::NavUd, "help.nav"),
+                (FooterKey::Confirm, "sidebar_actions.confirm"),
+                (FooterKey::Cancel, "help_modal.close"),
             ],
-            ChannelInfoTab::Members => members_footer_entries(state, modal),
+            ChannelInfoTab::Members => members_footer_spec(state, modal),
             ChannelInfoTab::Files => &[
-                ("Alt+←/→", "channel_info.footer_filter"),
-                ("↵", "search.action_preview"),
-                ("Ctrl+O", "search.action_open"),
-                ("s", "channel_info.footer_save"),
-                ("Ctrl+G", "search.action_post"),
-                ("Esc", "help_modal.close"),
+                (FooterKey::Lit("Alt+←/→"), "channel_info.footer_filter"),
+                (FooterKey::Confirm, "search.action_preview"),
+                (FooterKey::Lit("Ctrl+O"), "search.action_open"),
+                (FooterKey::Lit("s"), "channel_info.footer_save"),
+                (FooterKey::Lit("Ctrl+G"), "search.action_post"),
+                (FooterKey::Cancel, "help_modal.close"),
             ],
         }
     };
-    let owned: Vec<(&str, String)> = entries
-        .iter()
-        .map(|&(key, i18n)| (key, t!(i18n).into_owned()))
-        .collect();
-    let refs: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    render_modal_footer(frame, area, &refs, state);
+    render_footer_spec(frame, area, state, spec);
 }
 
-fn members_footer_entries(
+fn members_footer_spec(
     state: &AppState,
     modal: &ChannelInfoModalState,
-) -> &'static [(&'static str, &'static str)] {
+) -> &'static [(FooterKey, &'static str)] {
     if modal.filter_focused {
         return &[
-            ("↑/↓", "help.nav"),
-            ("↵", "channel_info.footer_done"),
-            ("Esc", "channel_info.footer_clear"),
+            (FooterKey::FilterableNavUd, "help.nav"),
+            (FooterKey::Lit("↵"), "channel_info.footer_done"),
+            (FooterKey::FilterableCancel, "channel_info.footer_clear"),
         ];
     }
     if state.can_manage_channel_members(modal.channel_id) {
         &[
-            ("Tab", "channel_info.footer_tab"),
-            ("/", "channel_info.footer_filter"),
-            ("a", "channel_info.footer_add"),
-            ("r", "channel_info.footer_role"),
-            ("d", "channel_info.footer_remove"),
-            ("Esc", "help_modal.close"),
+            (FooterKey::Lit("Tab"), "channel_info.footer_tab"),
+            (FooterKey::Lit("/"), "channel_info.footer_filter"),
+            (FooterKey::Lit("a"), "channel_info.footer_add"),
+            (FooterKey::Lit("r"), "channel_info.footer_role"),
+            (FooterKey::Lit("d"), "channel_info.footer_remove"),
+            (FooterKey::Cancel, "help_modal.close"),
         ]
     } else {
         &[
-            ("Tab", "channel_info.footer_tab"),
-            ("/", "channel_info.footer_filter"),
-            ("Esc", "help_modal.close"),
+            (FooterKey::Lit("Tab"), "channel_info.footer_tab"),
+            (FooterKey::Lit("/"), "channel_info.footer_filter"),
+            (FooterKey::Cancel, "help_modal.close"),
         ]
     }
 }

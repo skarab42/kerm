@@ -879,3 +879,20 @@ fn scheduled_edit_blocks_and_strips_thread_priority() -> Result<(), Box<dyn std:
     )));
     Ok(())
 }
+
+#[test]
+fn schedule_modal_presets_respect_common_nav_cancel_when_global_dismiss_unbound()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, _, _) = seeded_state()?;
+    let file = kerm_tui::KeymapFile::parse_toml(
+        "[common.global]\ndismiss = []\n[common.nav]\ncancel = [\"q\"]\n",
+    );
+    state.keymap = crate::keymap::ChatKeymap::load(kerm_tui::KeymapPreset::Default, &file);
+    state.replace_composer_text("Deploy at 5pm");
+    let _ = press(&mut state, KeyCode::Char('s'), KeyModifiers::ALT);
+    assert!(matches!(state.overlay, Overlay::ScheduleModal(_)));
+
+    let _ = press(&mut state, KeyCode::Char('q'), KeyModifiers::NONE);
+    assert_eq!(state.overlay, Overlay::None);
+    Ok(())
+}

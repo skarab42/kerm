@@ -343,27 +343,30 @@ fn move_channel_modal_mouse_wheel_click_row_and_outside_close()
 #[test]
 fn category_reorder_up_down_confirm_rollback_and_boundary_noop() {
     let (mut state, gen_id, _) = state_with_categories();
+    // Put a channel in favorites so all 4 categories are visible.
+    state.categories[0].channel_ids.push(gen_id);
+    state.rebuild_sidebar();
 
-    assert!(state.select_channel_by_id(gen_id).selected);
+    select_header(&mut state, "cat:cat_ops");
+    // Shift+Up enters Move mode and steps locally with zero network calls.
     assert_eq!(
         reduce(&mut state, Action::Key(shift_key(KeyCode::Up))),
         Vec::new()
     );
-
-    select_header(&mut state, "cat:cat_ops");
-    let effects = reduce(&mut state, Action::Key(shift_key(KeyCode::Up)));
-    let params = extract_order_update(effects);
+    assert!(state.sidebar_move.is_some());
     assert_eq!(
         state.category_order,
         vec!["cat_ops", "fav_1", "ch_1", "dm_1"]
     );
     assert_eq!(state.selected_section_id(), Some("cat:cat_ops"));
 
-    // Boundary no-op at top.
+    // Boundary no-op at top still stays in Move mode with zero network calls.
     assert_eq!(
         reduce(&mut state, Action::Key(shift_key(KeyCode::Up))),
         Vec::new()
     );
+    let params = extract_order_update(reduce(&mut state, Action::Key(key(KeyCode::Enter))));
+    assert!(state.sidebar_move.is_none());
 
     let gen_now = state.workspace_generation;
     let _ = reduce(
@@ -375,14 +378,15 @@ fn category_reorder_up_down_confirm_rollback_and_boundary_noop() {
     );
     assert_eq!(state.category_order[0], "cat_ops");
 
-    // In Vim preset, `J` moves down; failure rolls back.
+    // In Vim preset, `J` enters Move mode and steps down; Enter commits; failure rolls back.
     state.apply_keymap(KeymapPreset::Vim);
     select_header(&mut state, "cat:cat_ops");
-    let params = extract_order_update(reduce(
-        &mut state,
-        Action::Key(shift_key(KeyCode::Char('J'))),
-    ));
+    assert_eq!(
+        reduce(&mut state, Action::Key(shift_key(KeyCode::Char('J')))),
+        Vec::new()
+    );
     assert_eq!(state.category_order[..2], ["fav_1", "cat_ops"]);
+    let params = extract_order_update(reduce(&mut state, Action::Key(key(KeyCode::Enter))));
     let _ = reduce(
         &mut state,
         Action::Workspace(WorkspaceAction::CategoryOrderUpdateFailed {
@@ -430,17 +434,24 @@ fn category_reorder_ignores_synthetic_sections_and_allows_favorites() {
         reduce(&mut state, Action::Key(shift_key(KeyCode::Down))),
         Vec::new()
     );
+    assert!(state.sidebar_move.is_none());
     select_header(&mut state, SECTION_MUTED);
     assert_eq!(
         reduce(&mut state, Action::Key(shift_key(KeyCode::Up))),
         Vec::new()
     );
+    assert!(state.sidebar_move.is_none());
 
     state.categories[0].channel_ids.push(gen_id);
     state.show_unread_section = false;
     state.rebuild_sidebar();
     select_header(&mut state, SECTION_FAVORITES);
-    let effects = reduce(&mut state, Action::Key(shift_key(KeyCode::Down)));
+    assert_eq!(
+        reduce(&mut state, Action::Key(shift_key(KeyCode::Down))),
+        Vec::new()
+    );
+    assert!(state.sidebar_move.is_some());
+    let effects = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
     let _params = extract_order_update(effects);
 }
 

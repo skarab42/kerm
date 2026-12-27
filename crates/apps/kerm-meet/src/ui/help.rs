@@ -72,7 +72,13 @@ pub(super) fn render_help(frame: &mut Frame<'_>, area: Rect, state: &AppState, s
         scroll: &scroll_lbl,
         close: &close,
     };
-    let layout = render_help_modal(frame, area, (&sections, scroll), &labels, &state.theme);
+    let layout = render_help_modal(
+        frame,
+        area,
+        (&sections, scroll),
+        &labels,
+        (&state.theme, &state.keymap.common),
+    );
 
     let mut regions = state.layout.get();
     regions.overlay_modal = layout.modal;

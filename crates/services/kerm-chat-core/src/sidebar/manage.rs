@@ -97,6 +97,28 @@ pub fn is_channel_favorited(channel_id: Uuid, categories: &[ChannelCategory]) ->
         .any(|c| c.kind == "favorites" && c.channel_ids.contains(&channel_id))
 }
 
+/// Returns the fallback standard category `kind` (`"direct_messages"` or `"channels"`) for
+/// `channel_type`.
+#[must_use]
+pub const fn default_category_kind(channel_type: ChannelType) -> &'static str {
+    if matches!(channel_type, ChannelType::Direct | ChannelType::Group) {
+        "direct_messages"
+    } else {
+        "channels"
+    }
+}
+
+/// Returns `true` when `cat` is a compatible server-backed destination for `channel_type`.
+///
+/// Public/private channels can belong to `favorites`, any `custom` category, or `channels`;
+/// direct/group channels can belong to `favorites`, any `custom` category, or `direct_messages`.
+#[must_use]
+pub fn is_compatible_move_target(cat: &ChannelCategory, channel_type: ChannelType) -> bool {
+    cat.kind == "favorites"
+        || cat.kind == "custom"
+        || cat.kind == default_category_kind(channel_type)
+}
+
 /// Plans the category updates needed to toggle `channel`'s favorite status.
 ///
 /// Moves `channel` into `"favorites"` if not currently favorited; otherwise moves it back to
@@ -110,11 +132,7 @@ pub fn plan_favorite_toggle(
 ) -> Option<FavoriteTogglePlan> {
     let in_favorites = is_channel_favorited(channel.id, categories);
     let target_kind = if in_favorites {
-        if matches!(channel.kind, ChannelType::Direct | ChannelType::Group) {
-            "direct_messages"
-        } else {
-            "channels"
-        }
+        default_category_kind(channel.kind)
     } else {
         "favorites"
     };
@@ -136,14 +154,9 @@ pub fn eligible_move_targets(
     categories: &[ChannelCategory],
     order: &[String],
 ) -> Vec<MoveTarget> {
-    let default_kind = if matches!(channel.kind, ChannelType::Direct | ChannelType::Group) {
-        "direct_messages"
-    } else {
-        "channels"
-    };
     ordered_categories(categories, order)
         .into_iter()
-        .filter(|cat| cat.kind == "favorites" || cat.kind == "custom" || cat.kind == default_kind)
+        .filter(|cat| is_compatible_move_target(cat, channel.kind))
         .map(|cat| MoveTarget {
             category_id: cat.id.clone(),
             kind: cat.kind.clone(),

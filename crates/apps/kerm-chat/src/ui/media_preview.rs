@@ -3,8 +3,8 @@
 mod text_body;
 
 use kerm_tui::{
-    ModalFrameSpec, render_halfblocks_centered, render_modal_frame_with_padding,
-    shorten_url_display,
+    ModalFrameSpec, modal_cancel_key, modal_nav_lr_key, modal_nav_ud_key, pair_key,
+    render_halfblocks_centered, render_modal_frame_with_padding, shorten_url_display,
 };
 use ratatui::{
     Frame,
@@ -16,9 +16,10 @@ use ratatui::{
 use rust_i18n::t;
 
 use self::text_body::render_text_body;
-use super::{render_modal_footer, sidebar::truncate_to_width};
+use super::{help_bar::push_footer_key, render_modal_footer, sidebar::truncate_to_width};
 use crate::{
     format::sanitize_terminal_text,
+    keymap::ChatMessagesAction,
     state::{AppState, MediaPreviewContent, MediaPreviewState},
 };
 
@@ -184,36 +185,84 @@ fn is_http_url(text: &str) -> bool {
             .is_some_and(|head| head.eq_ignore_ascii_case("http://"))
 }
 
-fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &MediaPreviewState) {
+struct PreviewFooterKeys {
+    gallery: Option<String>,
+    scroll: Option<String>,
+    pan: Option<String>,
+    copy: Option<String>,
+    open: Option<String>,
+    save: Option<String>,
+}
+
+fn resolve_footer_keys(state: &AppState, preview: &MediaPreviewState) -> PreviewFooterKeys {
+    let km = &state.keymap;
     let is_text = matches!(preview.content, MediaPreviewContent::Text { .. });
+    let has_gallery = preview.gallery.len() > 1;
     let has_hscroll = is_text && state.layout.get().overlay_max_scroll_x > 0;
-    let pan_key = if preview.gallery.len() > 1 {
-        "Shift+←/→"
-    } else {
-        "←/→"
-    };
-    let entries = [
-        (preview.gallery.len() > 1, "←/→", t!("help.gallery_nav")),
-        (is_text, "↑/↓", t!("help.scroll")),
-        (has_hscroll, pan_key, t!("help.pan")),
-        (is_text, "y", t!("help.copy")),
-        (
-            preview.open_file.is_some() || preview.open_url.is_some(),
-            "o",
-            t!("help.open"),
-        ),
-        (preview.open_file.is_some(), "s", t!("help.save")),
-        (true, "Esc", t!("help_modal.close")),
-    ];
-    let mut pairs: Vec<(&str, &str)> = entries
+    let pan = has_hscroll
+        .then(|| {
+            let hscroll = pair_key(
+                km.messages.primary_key(ChatMessagesAction::ScrollLeft),
+                km.messages.primary_key(ChatMessagesAction::ScrollRight),
+            );
+            if has_gallery {
+                hscroll
+            } else {
+                modal_nav_lr_key(&km.common).or(hscroll)
+            }
+        })
+        .flatten();
+    PreviewFooterKeys {
+        gallery: has_gallery.then(|| modal_nav_lr_key(&km.common)).flatten(),
+        scroll: is_text.then(|| modal_nav_ud_key(&km.common)).flatten(),
+        pan,
+        copy: is_text
+            .then(|| km.messages.primary_key(ChatMessagesAction::Copy))
+            .flatten(),
+        open: (preview.open_file.is_some() || preview.open_url.is_some())
+            .then(|| km.messages.primary_key(ChatMessagesAction::OpenMedia))
+            .flatten(),
+        save: preview
+            .open_file
+            .is_some()
+            .then(|| km.messages.primary_key(ChatMessagesAction::SaveMedia))
+            .flatten(),
+    }
+}
+
+fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &MediaPreviewState) {
+    let keys = resolve_footer_keys(state, preview);
+    let mut owned = Vec::with_capacity(7);
+    push_footer_key(&mut owned, keys.gallery.clone(), t!("help.gallery_nav"));
+    push_footer_key(&mut owned, keys.scroll.clone(), t!("help.scroll"));
+    push_footer_key(&mut owned, keys.pan.clone(), t!("help.pan"));
+    push_footer_key(&mut owned, keys.copy, t!("help.copy"));
+    push_footer_key(&mut owned, keys.open.clone(), t!("help.open"));
+    push_footer_key(&mut owned, keys.save.clone(), t!("help.save"));
+    push_footer_key(
+        &mut owned,
+        modal_cancel_key(&state.keymap.common),
+        t!("help_modal.close"),
+    );
+
+    let mut pairs: Vec<(&str, &str)> = owned
         .iter()
-        .filter(|(show, _, _)| *show)
-        .map(|(_, key, label)| (*key, label.as_ref()))
+        .map(|(key, label)| (key.as_str(), label.as_str()))
         .collect();
+    let drop_order: Vec<&str> = [
+        keys.pan.as_deref(),
+        keys.scroll.as_deref(),
+        keys.save.as_deref(),
+        keys.open.as_deref(),
+        keys.gallery.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     fit_footer_pairs(
         &mut pairs,
         usize::from(area.width),
-        &[pan_key, "↑/↓", "s", "o", "←/→"],
+        &drop_order,
         &state.theme,
     );
     render_modal_footer(frame, area, &pairs, state);

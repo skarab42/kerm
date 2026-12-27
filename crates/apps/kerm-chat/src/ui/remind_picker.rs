@@ -11,7 +11,12 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use super::{render_modal_footer, sidebar::truncate_to_width};
+use super::{
+    help_bar::{
+        ModalNavMode, render_nav_confirm_cancel_footer, render_nav_tab_confirm_cancel_footer,
+    },
+    sidebar::truncate_to_width,
+};
 use crate::{
     action::reminder_preset_label,
     format::sanitize_terminal_text,
@@ -229,24 +234,25 @@ fn render_custom_input(
 }
 
 fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, modal: &RemindPickerState) {
-    let select_label = t!("reminders.footer_select").into_owned();
-    let custom_label = t!("reminders.footer_custom").into_owned();
-    let set_label = t!("reminders.footer_set").into_owned();
-    let cancel_label = t!("switcher.cancel").into_owned();
+    let select_label = t!("reminders.footer_select");
+    let set_label = t!("reminders.footer_set");
+    let cancel_label = t!("switcher.cancel");
     if modal.custom_enabled {
-        let footer = [
-            ("↑↓", select_label.as_str()),
-            ("Tab", custom_label.as_str()),
-            ("↵", set_label.as_str()),
-            ("Esc", cancel_label.as_str()),
-        ];
-        render_modal_footer(frame, area, &footer, state);
+        let custom_label = t!("reminders.footer_custom");
+        render_nav_tab_confirm_cancel_footer(
+            frame,
+            area,
+            state,
+            ModalNavMode::Vertical,
+            (&select_label, &custom_label, &set_label, &cancel_label),
+        );
     } else {
-        let footer = [
-            ("↑↓", select_label.as_str()),
-            ("↵", set_label.as_str()),
-            ("Esc", cancel_label.as_str()),
-        ];
-        render_modal_footer(frame, area, &footer, state);
+        render_nav_confirm_cancel_footer(
+            frame,
+            area,
+            state,
+            ModalNavMode::Vertical,
+            (&select_label, &set_label, &cancel_label),
+        );
     }
 }

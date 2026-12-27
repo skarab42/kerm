@@ -1,7 +1,7 @@
 //! Centered `Move to…` sidebar category picker modal (`M`).
 
 use kerm_chat_core::sidebar::MoveTarget;
-use kerm_tui::{Theme, list_window, render_modal_frame};
+use kerm_tui::{Theme, list_window, modal_cancel_key, modal_confirm_key, render_modal_frame};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -63,12 +63,19 @@ pub(super) fn render_simple_picker_modal(
     });
     let lines = build_lines(start..end, usize::from(chunks[0].width));
     frame.render_widget(Paragraph::new(lines), chunks[0]);
-    render_modal_footer(
-        frame,
-        chunks[2],
-        &[("↵", spec.confirm_label), ("Esc", &t!("switcher.cancel"))],
-        state,
-    );
+    let cancel_label = t!("switcher.cancel");
+    let mut owned_bindings: Vec<(String, &str)> = Vec::with_capacity(2);
+    if let Some(confirm) = modal_confirm_key(&state.keymap.common) {
+        owned_bindings.push((confirm, spec.confirm_label));
+    }
+    if let Some(cancel) = modal_cancel_key(&state.keymap.common) {
+        owned_bindings.push((cancel, cancel_label.as_ref()));
+    }
+    let bindings: Vec<(&str, &str)> = owned_bindings
+        .iter()
+        .map(|(k, v)| (k.as_str(), *v))
+        .collect();
+    render_modal_footer(frame, chunks[2], &bindings, state);
 }
 
 /// Renders a centered rounded simple list picker modal over `items` with a per-item row builder.

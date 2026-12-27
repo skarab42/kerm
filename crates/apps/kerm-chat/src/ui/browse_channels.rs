@@ -17,8 +17,8 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{
+    help_bar::{ModalNavMode, render_nav_tab_confirm_cancel_footer},
     overlays::{render_filter_input, render_two_line_modal_rows},
-    render_modal_footer,
 };
 use crate::{
     format::sanitize_terminal_text,
@@ -325,15 +325,11 @@ fn render_footer(
     let filter_hint = t!("browse.hint_filter");
     let primary = browse_primary_action_label(modal, rows);
     let close = t!("switcher.cancel");
-    render_modal_footer(
+    render_nav_tab_confirm_cancel_footer(
         frame,
         area,
-        &[
-            ("↑/↓", &nav),
-            ("Tab", &filter_hint),
-            ("↵", &primary),
-            ("Esc", &close),
-        ],
         state,
+        ModalNavMode::Filterable,
+        (&nav, &filter_hint, &primary, &close),
     );
 }

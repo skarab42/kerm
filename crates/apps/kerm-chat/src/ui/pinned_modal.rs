@@ -6,6 +6,7 @@ use ratatui::{Frame, layout::Rect, text::Line};
 use rust_i18n::t;
 
 use super::{
+    help_bar::FooterKey,
     message_item::resolve_author,
     two_line_modal::{TwoLineListModalSpec, append_two_line_modal_row, render_two_line_list_modal},
 };
@@ -14,6 +15,13 @@ use crate::{
     format::{format_scheduled_timestamp, sanitize_terminal_text},
     state::{AppState, PinnedModalState},
 };
+
+const PINNED_FOOTER: &[(FooterKey, &str)] = &[
+    (FooterKey::ConfirmOr("g"), "pinned.footer_jump"),
+    (FooterKey::Lit("P/d"), "pinned.footer_unpin"),
+    (FooterKey::NavUd, "pinned.footer_navigate"),
+    (FooterKey::Cancel, "help_modal.close"),
+];
 
 /// Renders the centered channel Pinned Posts modal overlay over `area`.
 pub(super) fn render(
@@ -25,16 +33,6 @@ pub(super) fn render(
     let title = build_modal_title(modal);
     let loading_label = t!("pinned.loading");
     let empty_label = t!("pinned.empty");
-    let jump = t!("pinned.footer_jump");
-    let unpin = t!("pinned.footer_unpin");
-    let navigate = t!("pinned.footer_navigate");
-    let close = t!("help_modal.close");
-    let footer = [
-        ("↵/g", jump.as_ref()),
-        ("P/d", unpin.as_ref()),
-        ("↑↓", navigate.as_ref()),
-        ("Esc", close.as_ref()),
-    ];
     let spec = TwoLineListModalSpec {
         title: &title,
         loading: modal.loading,
@@ -44,7 +42,7 @@ pub(super) fn render(
         error: modal.error.as_deref(),
         items: &modal.posts,
         selected: modal.selected,
-        footer: &footer,
+        footer: PINNED_FOOTER,
     };
     render_two_line_list_modal(frame, area, state, &spec, |lines, post, selected, width| {
         append_pinned_item(lines, post, selected, width, state);

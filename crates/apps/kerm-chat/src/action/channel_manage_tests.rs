@@ -357,3 +357,91 @@ fn patch_failed_sets_inline_modal_error_when_open_or_banner_otherwise() {
             .is_some_and(|b| b.kind == BannerKind::Error && b.text == "Server error")
     );
 }
+
+fn ctrl(c: char) -> Action {
+    Action::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL))
+}
+
+fn read_form_input(overlay: &Overlay) -> &str {
+    match overlay {
+        Overlay::CategoryInput(m) => m.text(),
+        Overlay::CreateChannel(m) => &m.display_name,
+        Overlay::ChannelEdit(m) => &m.input,
+        Overlay::ConvertGm(m) => &m.display_name,
+        _ => "",
+    }
+}
+
+fn assert_text_form_modal_keymap(
+    state: &mut crate::state::AppState,
+    open: impl Fn(&mut crate::state::AppState),
+    is_submit_effect: impl Fn(&Effect) -> bool,
+) {
+    open(state);
+    assert_eq!(reduce(state, key(KeyCode::Enter)).len(), 0);
+    let _ = reduce(state, key(KeyCode::Char('y')));
+    let _ = reduce(state, key(KeyCode::Char('q')));
+    assert!(read_form_input(&state.overlay).ends_with("yq"));
+
+    let submitted = reduce(state, ctrl('y'));
+    assert!(submitted.iter().any(is_submit_effect));
+
+    open(state);
+    assert_eq!(reduce(state, ctrl('x')).len(), 0);
+    assert!(matches!(state.overlay, Overlay::None));
+}
+
+#[test]
+fn text_input_form_modals_dispatch_custom_nav_confirm_and_cancel() {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, general, _) = seeded_browse_state();
+    state.keymap = crate::keymap::ChatKeymap::load(
+        kerm_tui::KeymapPreset::Default,
+        &kerm_tui::KeymapFile::parse_toml(
+            "[common.global]\ndismiss = []\n\
+             [common.nav]\nconfirm = [\"Ctrl+Y\"]\ncancel = [\"Ctrl+X\"]\n",
+        ),
+    );
+
+    assert_text_form_modal_keymap(
+        &mut state,
+        |s| {
+            s.open_overlay(Overlay::CategoryInput(Box::new(
+                crate::state::CategoryInputModalState::open_create(),
+            )));
+        },
+        |e| matches!(e, Effect::Post(super::PostEffect::CreateCategory(_))),
+    );
+    assert_text_form_modal_keymap(
+        &mut state,
+        |s| s.open_overlay(Overlay::CreateChannel(Box::default())),
+        |e| matches!(e, Effect::Session(SessionEffect::CreateChannel { .. })),
+    );
+    let general_id = general.id;
+    assert_text_form_modal_keymap(
+        &mut state,
+        |s| {
+            s.open_overlay(Overlay::ChannelEdit(Box::new(
+                crate::state::ChannelEditModalState::open(
+                    general_id,
+                    "general".to_owned(),
+                    ChannelEditField::DisplayName,
+                    "General".to_owned(),
+                ),
+            )));
+        },
+        |e| matches!(e, Effect::Session(SessionEffect::PatchChannel { .. })),
+    );
+    assert_text_form_modal_keymap(
+        &mut state,
+        |s| {
+            s.open_overlay(Overlay::ConvertGm(Box::new(
+                crate::state::ConvertGmModalState::open(
+                    Uuid::from_u128(77),
+                    "alice, bob".to_owned(),
+                ),
+            )));
+        },
+        |e| matches!(e, Effect::Query(QueryEffect::ConvertGroupMessage(_))),
+    );
+}

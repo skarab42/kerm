@@ -1,16 +1,26 @@
 //! Responsive key-hint help bar and modal footer builder driven by the active [`ChatKeymap`].
 
 mod message_hints;
+mod modal_footer;
 mod sidebar_hints;
 
 pub(crate) use kerm_tui::build_help_bar_line;
-use kerm_tui::{CommonGlobalAction, build_responsive_help_bar, modal_footer_esc_rect};
+pub(super) use kerm_tui::pair_key;
+use kerm_tui::{
+    CommonGlobalAction, build_responsive_help_bar, modal_cancel_key, modal_filterable_cancel_key,
+    modal_footer_key_rect,
+};
 use ratatui::{Frame, layout::Rect, widgets::Paragraph};
 use rust_i18n::t;
 
+pub(crate) use self::modal_footer::{
+    FooterKey, ModalNavMode, push_footer_key, push_footer_literal, render_footer_spec,
+    render_nav_confirm_cancel_footer, render_nav_tab_confirm_cancel_footer,
+    render_owned_modal_footer,
+};
 use self::{
     message_hints::{selected_message_help_entries, selected_post_for_help},
-    sidebar_hints::{sidebar_drop_priority, sidebar_help_entries},
+    sidebar_hints::{sidebar_drop_priority, sidebar_help_entries, sidebar_move_help_entries},
 };
 use crate::{
     keymap::{ChatComposerAction, ChatGlobalAction, ChatKeymap, ChatMessagesAction},
@@ -50,6 +60,9 @@ fn help_bar_drop_priority(state: &AppState) -> Vec<String> {
 }
 
 fn help_bar_entries(state: &AppState) -> Vec<(String, String)> {
+    if state.focus == FocusPane::Sidebar && state.sidebar_move.is_some() {
+        return sidebar_move_help_entries(state);
+    }
     let km = &state.keymap;
     let mut items = pane_help_entries(state);
     for (key, label) in [
@@ -235,24 +248,8 @@ fn push_key(items: &mut Vec<(String, String)>, key: Option<String>, i18n_key: &s
     }
 }
 
-/// Formats a complementary key pair compactly (e.g. `Alt+↑` + `Alt+↓` -> `Alt+↑/↓`, `k` + `j` -> `k/j`).
-pub(super) fn pair_key(first: Option<String>, second: Option<String>) -> Option<String> {
-    match (first, second) {
-        (Some(a), Some(b)) => {
-            if let (Some((pa, ka)), Some((pb, kb))) = (a.rsplit_once('+'), b.rsplit_once('+'))
-                && pa == pb
-            {
-                return Some(format!("{pa}+{ka}/{kb}"));
-            }
-            Some(format!("{a}/{b}"))
-        }
-        (Some(a), None) | (None, Some(a)) => Some(a),
-        (None, None) => None,
-    }
-}
-
-/// Renders a modal footer help bar, dropping intermediate hints before the trailing `"Esc"`
-/// cue on narrow widths, and records the `"Esc"` cue's hit-rect in `modal_cancel_btn`.
+/// Renders a modal footer help bar, dropping intermediate hints before the trailing cancel
+/// cue on narrow widths, and records the active cancel cue's hit-rect in `modal_cancel_btn`.
 pub(crate) fn render_modal_footer(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -266,10 +263,31 @@ pub(crate) fn render_modal_footer(
         fitted.remove(fitted.len() - 2);
         line = build_help_bar_line(&fitted, &state.theme);
     }
-    if let Some(rect) = modal_footer_esc_rect(area, &fitted) {
-        let mut regions = state.layout.get();
-        regions.modal_cancel_btn = rect;
-        state.layout.set(regions);
-    }
+    let common = &state.keymap.common;
+    let rect = modal_cancel_key(common)
+        .as_deref()
+        .and_then(|key| modal_footer_cancel_rect(area, &fitted, key))
+        .or_else(|| {
+            modal_filterable_cancel_key(common)
+                .as_deref()
+                .and_then(|key| modal_footer_cancel_rect(area, &fitted, key))
+        });
+    let mut regions = state.layout.get();
+    regions.modal_cancel_btn = rect.unwrap_or_default();
+    state.layout.set(regions);
     frame.render_widget(Paragraph::new(line), area);
+}
+
+fn modal_footer_cancel_rect(
+    area: Rect,
+    bindings: &[(&str, &str)],
+    cancel_key: &str,
+) -> Option<Rect> {
+    modal_footer_key_rect(area, bindings, cancel_key).or_else(|| {
+        let matched = bindings.iter().map(|&(k, _)| k).find(|&k| {
+            k.strip_suffix(cancel_key)
+                .is_some_and(|prefix| prefix.ends_with('/'))
+        })?;
+        modal_footer_key_rect(area, bindings, matched)
+    })
 }

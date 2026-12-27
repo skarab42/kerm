@@ -46,7 +46,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         area,
         (&sections, state.help_scroll),
         &labels,
-        &state.theme,
+        (&state.theme, &state.keymap.common),
     );
     let mut regions = state.layout.get();
     regions.overlay_modal = layout.modal;

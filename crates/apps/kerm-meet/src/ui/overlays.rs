@@ -98,7 +98,7 @@ fn render_notify_settings(
             ("notify.backend_native", "notify.backend_ssh"),
             |k| t!(k).into_owned(),
         ),
-        &state.theme,
+        (&state.theme, &state.keymap.common),
     );
     state.layout.set(LayoutRegions {
         overlay_modal: layout.modal,

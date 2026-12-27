@@ -217,7 +217,9 @@ pub(super) fn apply_category_updated(
     updated: ChannelCategory,
     origin: CategoryUpdateOrigin,
 ) -> Vec<Effect> {
-    if generation != state.workspace_generation {
+    if generation != state.workspace_generation
+        || super::sidebar_move::defer_if_sidebar_moving(state)
+    {
         return Vec::new();
     }
     let muted = updated.muted;
@@ -273,12 +275,13 @@ pub(super) fn apply_category_update_failed(
     if generation != state.workspace_generation {
         return Vec::new();
     }
+    let aborted = super::sidebar_move::abort_sidebar_move_for_rollback(state);
     let patch = CategoryRollbackPatch {
         collapsed: rollback_collapsed,
         display_name: rollback_display_name,
         sorting: rollback_sorting,
     };
-    if apply_category_rollback(&mut state.categories, category_id, patch) {
+    if apply_category_rollback(&mut state.categories, category_id, patch) || aborted {
         state.rebuild_sidebar();
     }
     state.set_error(message);

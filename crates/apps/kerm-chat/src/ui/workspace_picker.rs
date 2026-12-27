@@ -15,7 +15,7 @@ use super::sidebar::truncate_to_width;
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, WorkspacePickerState},
-    ui::render_modal_footer,
+    ui::help_bar::{ModalNavMode, render_nav_confirm_cancel_footer},
 };
 
 /// Renders the `/ws` workspace picker modal centered over `area`.
@@ -56,15 +56,12 @@ pub(super) fn render(
     let lines = build_workspace_lines(state, picker, start..end, usize::from(chunks[0].width));
     frame.render_widget(Paragraph::new(lines), chunks[0]);
 
-    render_modal_footer(
+    render_nav_confirm_cancel_footer(
         frame,
         chunks[2],
-        &[
-            ("Tab/↑↓", &t!("help.nav")),
-            ("↵", &t!("help.open")),
-            ("Esc", &t!("switcher.cancel")),
-        ],
         state,
+        ModalNavMode::Picker,
+        (&t!("help.nav"), &t!("help.open"), &t!("switcher.cancel")),
     );
 }
 

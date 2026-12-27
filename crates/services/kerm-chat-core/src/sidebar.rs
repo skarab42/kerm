@@ -2,16 +2,14 @@
 
 pub mod context;
 pub mod manage;
+pub mod move_mode;
 pub mod mute;
 pub mod pagination;
 pub mod resolve;
 pub mod sections;
 pub mod visibility;
 
-use std::{
-    collections::{HashMap, HashSet},
-    hash::BuildHasher,
-};
+use std::{collections::HashMap, hash::BuildHasher};
 
 use kerm_chat_api::models::{
     channel::{
@@ -24,8 +22,8 @@ use uuid::Uuid;
 
 pub use self::{
     context::{
-        SidebarMenuAction, SidebarRowContext, available_sidebar_actions,
-        resolve_sidebar_row_context,
+        SidebarMenuAction, SidebarRowContext, available_sidebar_actions, parent_section_id_for_row,
+        resolve_sidebar_row_context, visible_sidebar_category_ids, visible_sidebar_channel_ids,
     },
     manage::{
         CategoryRollbackPatch, FavoriteTogglePlan, MoveTarget, SHOW_UNREAD_SECTION_PREF,
@@ -35,12 +33,15 @@ pub use self::{
         apply_confirmed_category_delete, apply_confirmed_category_order,
         apply_optimistic_categories_update, apply_optimistic_category_rename,
         apply_optimistic_category_sort, build_show_unread_section_pref, category_quota_reached,
-        eligible_move_targets, is_channel_favorited, parse_show_unread_section_pref,
-        plan_favorite_toggle, plan_move_channel, plan_reorder_category, resolve_move_target,
+        default_category_kind, eligible_move_targets, is_channel_favorited,
+        is_compatible_move_target, parse_show_unread_section_pref, plan_favorite_toggle,
+        plan_move_channel, plan_reorder_category, resolve_move_target,
         unread_channel_ids_in_section, validate_category_name,
     },
+    move_mode::{SidebarMoveCommit, SidebarMoveSession, SidebarMoveTarget, SidebarMoveVisibility},
     mute::{
-        MuteLookup, ResolvedMuteTarget, blocking_muted_category, resolve_mute_target,
+        MuteLookup, ResolvedMuteTarget, blocking_muted_category, is_channel_muted,
+        muted_category_channel_ids, muted_custom_category_channel_ids, resolve_mute_target,
         selected_sidebar_mute_target,
     },
     pagination::{
@@ -141,42 +142,6 @@ pub fn find_adjacent_unread_channel(
             .find(|e| is_channel_entry_unread(e) && Some(e.channel.id) != current_id)
             .map(|e| e.channel.id)
     }
-}
-
-/// Returns the set of channel IDs belonging to any muted sidebar category.
-#[must_use]
-pub fn muted_category_channel_ids(categories: &[ChannelCategory]) -> HashSet<Uuid> {
-    categories
-        .iter()
-        .filter(|cat| cat.muted)
-        .flat_map(|cat| cat.channel_ids.iter().copied())
-        .collect()
-}
-
-/// Returns the set of channel IDs belonging to a muted custom sidebar category.
-///
-/// Channels in a muted custom category remain inside their custom category section (with
-/// `muted = true` and a muted category header) instead of being moved into `SECTION_MUTED`.
-#[must_use]
-pub fn muted_custom_category_channel_ids(categories: &[ChannelCategory]) -> HashSet<Uuid> {
-    categories
-        .iter()
-        .filter(|cat| cat.kind == "custom" && cat.muted)
-        .flat_map(|cat| cat.channel_ids.iter().copied())
-        .collect()
-}
-
-/// Returns `true` when `channel_id` is muted directly or via a muted sidebar category.
-#[must_use]
-pub fn is_channel_muted<S1: BuildHasher, S2: BuildHasher>(
-    channel_id: Uuid,
-    members: &HashMap<Uuid, ChannelMember, S1>,
-    muted_cat_ids: &HashSet<Uuid, S2>,
-) -> bool {
-    muted_cat_ids.contains(&channel_id)
-        || members
-            .get(&channel_id)
-            .is_some_and(ChannelMember::is_muted)
 }
 
 /// Returns the sidebar section ID that owns `channel_id`, matching [`partition_sidebar_channels`].
@@ -356,6 +321,8 @@ fn collect_categorized_sections(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use kerm_chat_api::models::channel::{Channel, ChannelUnreadSummary};
 
     use super::*;
@@ -792,7 +759,7 @@ mod tests {
             SectionPushOptions {
                 collapsed: false,
                 visible_limit,
-                active_channel_id: None,
+                ..SectionPushOptions::default()
             },
         );
         Ok(rows)
@@ -866,6 +833,7 @@ mod tests {
                 collapsed: false,
                 visible_limit: Some(SIDEBAR_SECTION_INITIAL_LIMIT),
                 active_channel_id: Some(active_id),
+                pinned_channel_id: None,
             },
         );
         // Header: full totals (20 items, 1 unmuted unread, 1 mention).
@@ -909,7 +877,7 @@ mod tests {
             SectionPushOptions {
                 collapsed: false,
                 visible_limit: None,
-                active_channel_id: None,
+                ..SectionPushOptions::default()
             },
         );
         assert_eq!(rows_unbounded.len(), 1 + 22);
@@ -932,7 +900,7 @@ mod tests {
             SectionPushOptions {
                 collapsed: true,
                 visible_limit: Some(SIDEBAR_SECTION_INITIAL_LIMIT),
-                active_channel_id: None,
+                ..SectionPushOptions::default()
             },
         );
         assert_eq!(rows_collapsed.len(), 1);

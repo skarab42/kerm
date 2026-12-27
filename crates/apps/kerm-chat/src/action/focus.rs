@@ -2,19 +2,24 @@
 
 use super::{
     Effect, composer_input::try_tab_completion, drafts_view::leave_drafts_view,
-    mention_search::cancel_mention_search_effect, threads_view::leave_threads_view,
+    mention_search::cancel_mention_search_effect, sidebar_move::cancel_sidebar_move,
+    threads_view::leave_threads_view,
 };
 use crate::state::{AppState, FocusPane, MainView};
 
 /// Moves focus to `pane` and synchronizes composer cursor styling and pending key chords.
 pub(super) fn focus_pane(state: &mut AppState, pane: FocusPane) -> Vec<Effect> {
-    state.focus = pane;
-    state.sync_composer_focus();
-    if matches!(pane, FocusPane::Composer | FocusPane::ThreadComposer) {
+    let mut effects = if pane == FocusPane::Sidebar {
         Vec::new()
     } else {
-        cancel_mention_search_effect(state).into_iter().collect()
+        cancel_sidebar_move(state)
+    };
+    state.focus = pane;
+    state.sync_composer_focus();
+    if !matches!(pane, FocusPane::Composer | FocusPane::ThreadComposer) {
+        effects.extend(cancel_mention_search_effect(state));
     }
+    effects
 }
 
 /// Cycles focus with `Tab` / `Shift+Tab`, yielding first to inline completion inside composers.
@@ -27,17 +32,17 @@ pub(super) fn handle_focus_cycle(state: &mut AppState, reverse: bool) -> Vec<Eff
     if completed {
         return Vec::new();
     }
+    let mut effects = cancel_sidebar_move(state);
     if reverse {
         state.cycle_focus_reverse();
     } else {
         state.cycle_focus();
     }
     state.sync_composer_focus();
-    if matches!(state.focus, FocusPane::Composer | FocusPane::ThreadComposer) {
-        Vec::new()
-    } else {
-        cancel_mention_search_effect(state).into_iter().collect()
+    if !matches!(state.focus, FocusPane::Composer | FocusPane::ThreadComposer) {
+        effects.extend(cancel_mention_search_effect(state));
     }
+    effects
 }
 
 /// Focuses the primary content stream (`ThreadMessages` in narrow thread mode, `ThreadsList` in

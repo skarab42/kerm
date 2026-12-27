@@ -14,6 +14,7 @@ use super::{
     drafts_view::{confirm_selected_drafts_view_item, open_drafts_view, select_drafts_tab},
     input::maybe_prefetch_older_posts,
     messages_input::{HORIZONTAL_SCROLL_STEP, after_scroll_down},
+    sidebar_move::cancel_sidebar_move,
     thread::maybe_prefetch_older_thread_posts,
     threads_view::{
         maybe_prefetch_more_threads, open_selected_thread_in_view, open_threads_view,
@@ -65,6 +66,9 @@ pub(super) fn handle_mouse(state: &mut AppState, event: MouseEvent) -> Vec<Effec
 }
 
 fn handle_chat_click(state: &mut AppState, pos: Position) -> Vec<Effect> {
+    if state.sidebar_move.is_some() {
+        return cancel_sidebar_move(state);
+    }
     let regions = state.layout.get();
     if regions.thread_close_btn.contains(pos) {
         return close_thread_with_draft_sync(state);
@@ -262,7 +266,7 @@ fn handle_chat_scroll(state: &mut AppState, pos: Position, scroll_up: bool) -> V
             .move_selection(if scroll_up { -1 } else { 1 }, count);
         return Vec::new();
     }
-    if regions.sidebar.contains(pos) {
+    if regions.sidebar.contains(pos) && state.sidebar_move.is_none() {
         state.move_sidebar(if scroll_up { -1 } else { 1 });
     }
     Vec::new()

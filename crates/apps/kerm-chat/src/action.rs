@@ -120,6 +120,9 @@ mod sidebar_actions;
 #[cfg(test)]
 mod sidebar_actions_tests;
 mod sidebar_input;
+mod sidebar_move;
+#[cfg(test)]
+mod sidebar_move_tests;
 mod status_cmd;
 mod switcher;
 #[cfg(test)]
@@ -172,7 +175,7 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             if focused {
                 focus_regained_effects(state)
             } else {
-                Vec::new()
+                sidebar_move::cancel_sidebar_move(state)
             }
         }
         Action::Realtime { generation, event } => {

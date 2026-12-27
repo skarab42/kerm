@@ -9,7 +9,10 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
-use super::{overlays::render_two_line_modal_rows, render_modal_footer};
+use super::{
+    help_bar::{FooterKey, render_footer_spec},
+    overlays::render_two_line_modal_rows,
+};
 use crate::{format::sanitize_terminal_text, state::AppState};
 
 /// Display parameters for [`render_two_line_list_modal`].
@@ -22,7 +25,7 @@ pub(super) struct TwoLineListModalSpec<'a, T> {
     pub error: Option<&'a str>,
     pub items: &'a [T],
     pub selected: usize,
-    pub footer: &'a [(&'a str, &'a str)],
+    pub footer: &'a [(FooterKey, &'a str)],
 }
 
 /// Renders a centered rounded 2-line list modal with loading spinner, empty/error states,
@@ -37,10 +40,7 @@ pub(super) fn render_two_line_list_modal<T>(
     let width = area.width.saturating_sub(4).min(76);
     let height = area.height.saturating_sub(4).min(20);
     let frame_areas = render_modal_frame(frame, area, (width, height), spec.title, &state.theme);
-
-    let mut regions = state.layout.get();
-    regions.overlay_modal = frame_areas.outer;
-    state.layout.set(regions);
+    super::overlays::record_overlay_modal(state, frame_areas.outer);
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -48,7 +48,7 @@ pub(super) fn render_two_line_list_modal<T>(
         .split(frame_areas.inner);
 
     render_two_line_list_body(frame, chunks[0], state, spec, append_item);
-    render_modal_footer(frame, chunks[1], spec.footer, state);
+    render_footer_spec(frame, chunks[1], state, spec.footer);
 }
 
 fn render_two_line_list_body<T>(
