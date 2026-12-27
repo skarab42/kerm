@@ -45,19 +45,29 @@ pub(crate) struct ChannelSearchParams {
 }
 
 impl MockStore {
-    pub(crate) fn list_public_team_channels(&self, page: usize, per_page: usize) -> Value {
+    fn list_team_channels_filtered(
+        &self,
+        page: usize,
+        per_page: usize,
+        pred: impl Fn(&ChannelRecord) -> bool,
+    ) -> Value {
         self.read(|state| {
-            let mut list: Vec<&ChannelRecord> = state
-                .channels
-                .values()
-                .filter(|ch| ch.kind == "O" && ch.delete_at == 0)
-                .collect();
+            let mut list: Vec<&ChannelRecord> =
+                state.channels.values().filter(|ch| pred(ch)).collect();
             list.sort_by(|a, b| a.name.cmp(&b.name));
             let limit = per_page.clamp(1, 200);
             let start = page.saturating_mul(limit).min(list.len());
             let end = start.saturating_add(limit).min(list.len());
             json!(&list[start..end])
         })
+    }
+
+    pub(crate) fn list_public_team_channels(&self, page: usize, per_page: usize) -> Value {
+        self.list_team_channels_filtered(page, per_page, |ch| ch.kind == "O" && ch.delete_at == 0)
+    }
+
+    pub(crate) fn list_deleted_team_channels(&self, page: usize, per_page: usize) -> Value {
+        self.list_team_channels_filtered(page, per_page, |ch| ch.delete_at > 0)
     }
 
     pub(crate) fn search_channels(&self, params: &ChannelSearchParams) -> Value {

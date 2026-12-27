@@ -140,19 +140,32 @@ fn dispatch_browse_channels(
                 &store.list_public_team_channels(page, per_page),
             ))
         }
-        ("POST", ["api", "v4", "channels", "search"]) => {
-            Some(with_json_ok(req, |b: SearchChannelsBody| {
-                let params = ChannelSearchParams {
-                    term: b.term,
-                    public: b.public,
-                    private: b.private,
-                    deleted: b.deleted,
-                    page: b.page.unwrap_or(0),
-                    per_page: b.per_page.unwrap_or(60),
-                };
-                store.search_channels(&params)
-            }))
+        ("GET", ["api", "v4", "teams", _team_id, "channels", "deleted"]) => {
+            let page = query_usize(req, "page", 0);
+            let per_page = query_usize(req, "per_page", 60);
+            Some(HttpResponse::ok(
+                &store.list_deleted_team_channels(page, per_page),
+            ))
         }
+        ("POST", ["api", "v4", "channels", "search"]) => Some(
+            match serde_json::from_slice::<SearchChannelsBody>(&req.body) {
+                Ok(b) if b.term.trim().is_empty() => {
+                    HttpResponse::unprocessable_entity("Le champ term est obligatoire.")
+                }
+                Ok(b) => {
+                    let params = ChannelSearchParams {
+                        term: b.term,
+                        public: b.public,
+                        private: b.private,
+                        deleted: b.deleted,
+                        page: b.page.unwrap_or(0),
+                        per_page: b.per_page.unwrap_or(60),
+                    };
+                    HttpResponse::ok(&store.search_channels(&params))
+                }
+                Err(_) => HttpResponse::bad_request("invalid JSON body"),
+            },
+        ),
         _ => None,
     }
 }

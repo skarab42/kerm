@@ -8,7 +8,7 @@ use std::time::Duration;
 use kerm_chat_api::{ChatClient, Subdomain, models::channel::Channel};
 use kerm_chat_core::{
     channel_lifecycle::BrowseChannelFilter,
-    loader::{LoadError, join_channel, list_public_team_channels, search_channels},
+    loader::{BrowseChannelsQuery, LoadError, browse_team_channels, join_channel},
 };
 use uuid::Uuid;
 
@@ -44,12 +44,16 @@ impl ChannelSearchJob {
     async fn run(&self, api: &ChatClient, env_display: &str) -> Action {
         match self {
             Self::Browse(p) => {
-                let outcome = fetch_channels(
+                let outcome = browse_team_channels(
                     api,
-                    (&p.subdomain, p.team_id),
-                    p.filter,
-                    &p.query,
-                    BROWSE_CHANNELS_PER_PAGE,
+                    &p.subdomain,
+                    BrowseChannelsQuery {
+                        team_id: p.team_id,
+                        filter: p.filter,
+                        query: &p.query,
+                        page: 0,
+                        per_page: BROWSE_CHANNELS_PER_PAGE,
+                    },
                 )
                 .await;
                 map_browse_outcome(p, env_display, outcome)
@@ -60,12 +64,16 @@ impl ChannelSearchJob {
                 } else {
                     BROWSE_CHANNELS_PER_PAGE
                 };
-                let outcome = fetch_channels(
+                let outcome = browse_team_channels(
                     api,
-                    (&p.subdomain, p.team_id),
-                    BrowseChannelFilter::Public,
-                    &p.query,
-                    per_page,
+                    &p.subdomain,
+                    BrowseChannelsQuery {
+                        team_id: p.team_id,
+                        filter: BrowseChannelFilter::Public,
+                        query: &p.query,
+                        page: 0,
+                        per_page,
+                    },
                 )
                 .await;
                 map_switcher_outcome(p, env_display, outcome)
@@ -118,21 +126,6 @@ fn spawn_channel_search(ctx: &mut RuntimeContext, job: ChannelSearchJob) {
         ctx.browse_channels_task = Some(handle);
     } else {
         ctx.switcher_channels_task = Some(handle);
-    }
-}
-
-async fn fetch_channels(
-    api: &ChatClient,
-    (subdomain, team_id): (&Subdomain, Uuid),
-    filter: BrowseChannelFilter,
-    query: &str,
-    per_page: u32,
-) -> Result<Vec<Channel>, LoadError> {
-    if query.trim().is_empty() && filter == BrowseChannelFilter::Public {
-        list_public_team_channels(api, subdomain, team_id, 0, per_page).await
-    } else {
-        let req = filter.to_search_request(team_id, query, 0, per_page);
-        search_channels(api, subdomain, &req).await
     }
 }
 

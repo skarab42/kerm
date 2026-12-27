@@ -643,7 +643,7 @@ async fn channel_info_and_files_search_round_trip() -> TestResult {
 
 #[tokio::test]
 async fn browse_channels_pins_and_reminders_round_trip() -> TestResult {
-    use kerm_chat_api::{ReminderPreset, ReminderTarget, models::channel::SearchChannelsRequest};
+    use kerm_chat_api::{ReminderPreset, ReminderTarget};
 
     let (server, client, sub) = start_mock_client().await?;
     let snap = load_acme(&client).await?;
@@ -659,14 +659,7 @@ async fn browse_channels_pins_and_reminders_round_trip() -> TestResult {
         .ok_or("missing #announcements")?;
     verify_join_and_leave_channel(&client, &sub, announcements.id, snap.me.id).await?;
     let archived = client
-        .search_channels(
-            &sub,
-            &SearchChannelsRequest {
-                term: String::new(),
-                deleted: Some(true),
-                ..SearchChannelsRequest::default()
-            },
-        )
+        .list_deleted_team_channels(&sub, team_id, 0, 50)
         .await?;
     assert!(
         archived
@@ -736,6 +729,7 @@ async fn channel_search_respects_single_sided_public_and_private_filters() -> Te
         .search_channels(
             &sub,
             &SearchChannelsRequest {
+                term: "o".to_owned(),
                 public: Some(true),
                 ..SearchChannelsRequest::default()
             },
@@ -748,6 +742,7 @@ async fn channel_search_respects_single_sided_public_and_private_filters() -> Te
         .search_channels(
             &sub,
             &SearchChannelsRequest {
+                term: "o".to_owned(),
                 private: Some(true),
                 ..SearchChannelsRequest::default()
             },
@@ -760,6 +755,7 @@ async fn channel_search_respects_single_sided_public_and_private_filters() -> Te
         .search_channels(
             &sub,
             &SearchChannelsRequest {
+                term: "o".to_owned(),
                 public: Some(false),
                 private: Some(false),
                 ..SearchChannelsRequest::default()
@@ -777,6 +773,7 @@ async fn send_raw_http(
     token: &str,
     method: &str,
     path: &str,
+    body: Option<&str>,
 ) -> Result<String, DynErr> {
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
@@ -789,14 +786,23 @@ async fn send_raw_http(
         .ok_or("missing port in api_url")?;
     let addr = format!("{host}:{port}");
     let mut stream = TcpStream::connect(&addr).await?;
-    let raw_req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+    let raw_req = body.map_or_else(
+        || {
+            format!(
+                "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+            )
+        },
+        |payload| {
+            format!(
+                "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                payload.len()
+            )
+        },
     );
     stream.write_all(raw_req.as_bytes()).await?;
     let mut buf = Vec::new();
     stream.read_to_end(&mut buf).await?;
-    let resp = String::from_utf8(buf)?;
-    Ok(resp.lines().next().unwrap_or_default().to_owned())
+    Ok(String::from_utf8(buf)?)
 }
 
 #[tokio::test]
@@ -807,29 +813,57 @@ async fn remove_channel_member_rejects_invalid_user_uuid_with_400_and_missing_me
     let general_id = channel_id_by_name(&snap, "general")?;
     let ep = server.endpoints();
 
-    let bad_uuid_status = send_raw_http(
+    let bad_uuid_resp = send_raw_http(
         &ep.api_url,
         &ep.token,
         "DELETE",
         &format!("/api/v4/channels/{general_id}/members/not-a-uuid"),
+        None,
     )
     .await?;
     assert!(
-        bad_uuid_status.starts_with("HTTP/1.1 400 "),
-        "expected 400 Bad Request, got: {bad_uuid_status}"
+        bad_uuid_resp.starts_with("HTTP/1.1 400 "),
+        "expected 400 Bad Request, got: {bad_uuid_resp}"
     );
 
     let missing_uid = Uuid::new_v4();
-    let missing_status = send_raw_http(
+    let missing_resp = send_raw_http(
         &ep.api_url,
         &ep.token,
         "DELETE",
         &format!("/api/v4/channels/{general_id}/members/{missing_uid}"),
+        None,
     )
     .await?;
     assert!(
-        missing_status.starts_with("HTTP/1.1 404 "),
-        "expected 404 Not Found, got: {missing_status}"
+        missing_resp.starts_with("HTTP/1.1 404 "),
+        "expected 404 Not Found, got: {missing_resp}"
+    );
+
+    server.shutdown().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn channel_search_rejects_blank_term_with_422() -> TestResult {
+    let (server, _client, _sub) = start_mock_client().await?;
+    let ep = server.endpoints();
+
+    let resp = send_raw_http(
+        &ep.api_url,
+        &ep.token,
+        "POST",
+        "/api/v4/channels/search",
+        Some(r#"{"term":"   "}"#),
+    )
+    .await?;
+    assert!(
+        resp.starts_with("HTTP/1.1 422 Unprocessable Entity"),
+        "expected 422 Unprocessable Entity, got: {resp}"
+    );
+    assert!(
+        resp.contains("Le champ term est obligatoire."),
+        "expected French validation message, got: {resp}"
     );
 
     server.shutdown().await;

@@ -38,6 +38,24 @@ impl ChatClient {
         self.post_json(subdomain, "/api/v4/channels", request).await
     }
 
+    async fn list_paginated_team_channels(
+        &self,
+        subdomain: &Subdomain,
+        path: &str,
+        page: u32,
+        per_page: u32,
+    ) -> Result<Vec<Channel>, ApiError> {
+        let per_page_u16 = u16::try_from(per_page).map_err(|_| {
+            ApiError::invalid_input("per_page", format!("must be between 1 and {MAX_PER_PAGE}"))
+        })?;
+        let valid_per_page = validate_per_page(per_page_u16)?;
+        let mut url = self.resolver.workspace_url(subdomain, path)?;
+        url.query_pairs_mut()
+            .append_pair("page", &page.to_string())
+            .append_pair("per_page", &valid_per_page.to_string());
+        self.send_idempotent_json(self.http.get(url)).await
+    }
+
     /// Lists paginated public channels in `team_id`
     /// (`GET /api/v4/teams/:teamId/channels?page=:page&per_page=:perPage`).
     ///
@@ -52,20 +70,35 @@ impl ChatClient {
         page: u32,
         per_page: u32,
     ) -> Result<Vec<Channel>, ApiError> {
-        let per_page_u16 = u16::try_from(per_page).map_err(|_| {
-            ApiError::invalid_input("per_page", format!("must be between 1 and {MAX_PER_PAGE}"))
-        })?;
-        let valid_per_page = validate_per_page(per_page_u16)?;
         let path = format!("/api/v4/teams/{team_id}/channels");
-        let mut url = self.resolver.workspace_url(subdomain, &path)?;
-        url.query_pairs_mut()
-            .append_pair("page", &page.to_string())
-            .append_pair("per_page", &valid_per_page.to_string());
-        self.send_idempotent_json(self.http.get(url)).await
+        self.list_paginated_team_channels(subdomain, &path, page, per_page)
+            .await
+    }
+
+    /// Lists paginated archived (soft-deleted) channels in `team_id`
+    /// (`GET /api/v4/teams/:teamId/channels/deleted?page=:page&per_page=:perPage`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError::InvalidInput`] if `per_page` is outside `1..=200`, or [`ApiError`]
+    /// on transport, HTTP status, or JSON decoding failure.
+    pub async fn list_deleted_team_channels(
+        &self,
+        subdomain: &Subdomain,
+        team_id: Uuid,
+        page: u32,
+        per_page: u32,
+    ) -> Result<Vec<Channel>, ApiError> {
+        let mut path = format!("/api/v4/teams/{team_id}/channels");
+        path.push_str("/deleted");
+        self.list_paginated_team_channels(subdomain, &path, page, per_page)
+            .await
     }
 
     /// Searches channels across teams (`POST /api/v4/channels/search`).
     ///
+    /// Short-circuits with an empty vector without hitting the network when `request.term` is
+    /// blank (live Infomaniak kChat returns HTTP `422` when `term` is empty).
     /// Tolerates both bare JSON arrays `[Channel, ...]` and wrapped objects
     /// `{"channels": [Channel, ...]}`.
     ///
@@ -77,6 +110,9 @@ impl ChatClient {
         subdomain: &Subdomain,
         request: &SearchChannelsRequest,
     ) -> Result<Vec<Channel>, ApiError> {
+        if request.term.trim().is_empty() {
+            return Ok(Vec::new());
+        }
         let url = self
             .resolver
             .workspace_url(subdomain, "/api/v4/channels/search")?;
