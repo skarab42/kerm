@@ -2,7 +2,9 @@
 
 use kerm_tui::{CommonGlobalAction, DispatchOutcome, event::KeyEvent};
 
-use super::{Effect, keymap_cmd::apply_keymap_name_cmd, status_cmd::apply_theme_name_cmd};
+use super::{
+    Effect, SessionEffect, keymap_cmd::apply_keymap_name_cmd, status_cmd::apply_theme_name_cmd,
+};
 use crate::state::{AppState, Overlay};
 
 pub(super) fn handle_theme_picker_key(
@@ -20,7 +22,7 @@ pub(super) fn handle_theme_picker_key(
         &state.theme_registry,
     ) {
         kerm_tui::ThemePickerOutcome::Preview(name) => {
-            state.apply_theme_name(&name);
+            state.apply_theme_preview(&name);
             Vec::new()
         }
         kerm_tui::ThemePickerOutcome::Apply(_) => confirm_preset_picker(state),
@@ -28,9 +30,13 @@ pub(super) fn handle_theme_picker_key(
             state.dismiss_overlay();
             Vec::new()
         }
-        kerm_tui::ThemePickerOutcome::ToggleAuto | kerm_tui::ThemePickerOutcome::Unhandled => {
-            Vec::new()
+        kerm_tui::ThemePickerOutcome::ToggleAuto => {
+            state.theme_auto = !state.theme_auto;
+            vec![Effect::Session(SessionEffect::SaveThemeAuto(
+                state.theme_auto,
+            ))]
         }
+        kerm_tui::ThemePickerOutcome::Unhandled => Vec::new(),
     }
 }
 
@@ -70,7 +76,7 @@ pub(super) fn move_theme_picker(state: &mut AppState, delta: isize) {
         return;
     };
     if let Some(name) = picker.move_by(delta, &state.theme_registry) {
-        state.apply_theme_name(&name);
+        state.apply_theme_preview(&name);
     }
 }
 

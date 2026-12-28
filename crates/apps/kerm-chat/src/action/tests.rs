@@ -415,9 +415,10 @@ fn slash_commands_join_msg_me_theme_ws_clear_help_quit_and_escape()
 
     let effects = type_and_enter(&mut state, "/theme tokyo-night");
     assert_eq!(state.theme_name, "tokyo-night");
-    assert!(effects.contains(&Effect::Session(SessionEffect::SaveTheme(
-        "tokyo-night".to_owned()
-    ))));
+    assert!(effects.contains(&Effect::Session(SessionEffect::SaveTheme {
+        name: "tokyo-night".to_owned(),
+        auto: true,
+    })));
     assert!(
         effects
             .iter()
@@ -1148,9 +1149,10 @@ fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
     assert_eq!(state.theme_name, "laurent");
     assert_eq!(
         effects,
-        vec![Effect::Session(SessionEffect::SaveTheme(
-            "laurent".to_owned()
-        ))]
+        vec![Effect::Session(SessionEffect::SaveTheme {
+            name: "laurent".to_owned(),
+            auto: true,
+        })]
     );
     Ok(())
 }
@@ -1217,9 +1219,10 @@ fn custom_theme_commands_reload_and_edit_work() -> Result<(), Box<dyn std::error
         state.theme.accent,
         ratatui::style::Color::Rgb(0x88, 0xc0, 0xd0)
     );
-    assert!(sw_fx.contains(&Effect::Session(SessionEffect::SaveTheme(
-        "nord".to_owned()
-    ))));
+    assert!(sw_fx.contains(&Effect::Session(SessionEffect::SaveTheme {
+        name: "nord".to_owned(),
+        auto: true,
+    })));
 
     let edit = |n: &str| Effect::Session(SessionEffect::EditTheme { name: n.to_owned() });
     assert!(type_and_enter(&mut state, "/theme edit").contains(&edit("nord")));
@@ -1281,9 +1284,10 @@ fn theme_new_created_outcome_registers_activates_and_persists()
     );
     assert_eq!(
         fx,
-        vec![Effect::Session(SessionEffect::SaveTheme(
-            "gruvbox".to_owned()
-        ))]
+        vec![Effect::Session(SessionEffect::SaveTheme {
+            name: "gruvbox".to_owned(),
+            auto: true,
+        })]
     );
     assert_eq!(
         state.banner.as_ref().map(|b| b.kind),
@@ -1325,10 +1329,186 @@ fn custom_theme_scrolled_picker_click_applies_entry() -> Result<(), Box<dyn std:
     assert_eq!(state.theme_name, "solar");
     assert_eq!(
         effects,
-        vec![Effect::Session(SessionEffect::SaveTheme(
-            "solar".to_owned()
-        ))]
+        vec![Effect::Session(SessionEffect::SaveTheme {
+            name: "solar".to_owned(),
+            auto: true,
+        })]
     );
+
+    Ok(())
+}
+
+#[test]
+fn color_scheme_changed_live_switches_builtin_and_custom_pairs()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_tui::ColorScheme;
+
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    std::fs::write(
+        dir.join("brand.toml"),
+        "is_light = false\naccent = \"#112233\"\n",
+    )?;
+    std::fs::write(
+        dir.join("brand-light.toml"),
+        "is_light = true\naccent = \"#445566\"\n",
+    )?;
+    std::fs::write(
+        dir.join("solo.toml"),
+        "is_light = false\naccent = \"#778899\"\n",
+    )?;
+
+    let (mut state, _, _, _) = seeded_chat_state()?;
+    state.reload_themes(kerm_tui::ThemeRegistry::load_from_dir(dir));
+
+    // Fallback when no ColorSchemeChanged arrives: configured theme remains intact.
+    assert_eq!(state.theme_name, "kerm");
+    assert!(state.theme_auto);
+    assert_eq!(state.detected_color_scheme, None);
+
+    // Built-in kerm <-> kerm-light and tokyo-night <-> tokyo-day.
+    assert_eq!(
+        reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Light)),
+        Vec::new()
+    );
+    assert_eq!(state.detected_color_scheme, Some(ColorScheme::Light));
+    assert_eq!(state.theme_name, "kerm-light");
+
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Dark));
+    assert_eq!(state.theme_name, "kerm");
+
+    let _ = type_and_enter(&mut state, "/theme tokyo-night");
+    assert_eq!(state.theme_name, "tokyo-night");
+    assert!(state.theme_auto);
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Light));
+    assert_eq!(state.theme_name, "tokyo-day");
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Dark));
+    assert_eq!(state.theme_name, "tokyo-night");
+
+    // Custom paired theme switches symmetrically; unpaired custom stays untouched.
+    let _ = type_and_enter(&mut state, "/theme brand");
+    assert_eq!(state.theme_name, "brand");
+    assert!(state.theme_auto);
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Light));
+    assert_eq!(state.theme_name, "brand-light");
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Dark));
+    assert_eq!(state.theme_name, "brand");
+
+    let _ = type_and_enter(&mut state, "/theme solo");
+    assert_eq!(state.theme_name, "solo");
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Light));
+    assert_eq!(state.theme_name, "solo");
+
+    Ok(())
+}
+
+#[test]
+fn explicit_opposite_polarity_selection_disables_auto_and_theme_auto_command_works()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_tui::ColorScheme;
+
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, _, _, _) = seeded_chat_state()?;
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Dark));
+    assert_eq!(state.theme_name, "kerm");
+    assert!(state.theme_auto);
+
+    // Explicitly selecting light theme on dark terminal disables theme_auto.
+    let fx = type_and_enter(&mut state, "/theme kerm-light");
+    assert_eq!(state.theme_name, "kerm-light");
+    assert!(!state.theme_auto);
+    assert!(fx.contains(&Effect::Session(SessionEffect::SaveTheme {
+        name: "kerm-light".to_owned(),
+        auto: false,
+    })));
+
+    // Subsequent ColorSchemeChanged does not override while auto is off.
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Dark));
+    assert_eq!(state.theme_name, "kerm-light");
+
+    // `/theme auto on` re-enables auto and resolves immediately to dark counterpart.
+    let on_fx = type_and_enter(&mut state, "/theme auto on");
+    assert!(state.theme_auto);
+    assert_eq!(state.theme_name, "kerm");
+    assert!(on_fx.contains(&Effect::Session(SessionEffect::SaveTheme {
+        name: "kerm".to_owned(),
+        auto: true,
+    })));
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Info)
+    );
+
+    // Bare `/theme auto` toggles off; `/theme auto off` stays off; invalid shows error.
+    let toggle_fx = type_and_enter(&mut state, "/theme auto");
+    assert!(!state.theme_auto);
+    assert!(
+        toggle_fx.contains(&Effect::Session(SessionEffect::SaveTheme {
+            name: "kerm".to_owned(),
+            auto: false,
+        }))
+    );
+
+    let invalid_fx = type_and_enter(&mut state, "/theme auto bogus");
+    assert!(!invalid_fx.iter().any(|e| matches!(
+        e,
+        Effect::Session(SessionEffect::SaveTheme { .. } | SessionEffect::SaveThemeAuto(_))
+    )));
+    assert_eq!(
+        state.banner.as_ref().map(|b| b.kind),
+        Some(BannerKind::Error)
+    );
+
+    Ok(())
+}
+
+#[test]
+fn theme_picker_guards_live_preview_toggles_auto_and_preserves_no_color()
+-> Result<(), Box<dyn std::error::Error>> {
+    use kerm_tui::ColorScheme;
+
+    let key = |code: KeyCode| KeyEvent::new(code, Modifiers::NONE);
+    let (mut state, _, _, _) = seeded_chat_state()?;
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Dark));
+    assert_eq!(state.theme_name, "kerm");
+
+    // Open picker and move to kerm-light: preview must NOT auto-flip back to kerm!
+    type_and_enter(&mut state, "/theme");
+    assert!(matches!(state.overlay, Overlay::ThemePicker(_)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Down)));
+    assert_eq!(state.theme_name, "kerm-light");
+
+    // ColorSchemeChanged arriving while picker is open records scheme without clobbering preview.
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Light));
+    assert_eq!(state.detected_color_scheme, Some(ColorScheme::Light));
+    assert_eq!(state.theme_name, "kerm-light");
+
+    // Pressing 'a' toggles theme_auto and persists only SaveThemeAuto without leaking preview name.
+    let toggle_fx = reduce(&mut state, Action::Key(key(KeyCode::Char('a'))));
+    assert!(!state.theme_auto);
+    assert_eq!(
+        toggle_fx,
+        vec![Effect::Session(SessionEffect::SaveThemeAuto(false))]
+    );
+    let toggle_back = reduce(&mut state, Action::Key(key(KeyCode::Char('a'))));
+    assert!(state.theme_auto);
+    assert_eq!(
+        toggle_back,
+        vec![Effect::Session(SessionEffect::SaveThemeAuto(true))]
+    );
+
+    // Esc cancels picker and re-resolves picker.original ("kerm") against Light -> "kerm-light".
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.theme_name, "kerm-light");
+
+    // NO_COLOR (monochrome) is preserved across ColorSchemeChanged and `/theme auto`.
+    state.theme.monochrome = true;
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Dark));
+    assert_eq!(state.theme_name, "kerm");
+    assert!(state.theme.monochrome);
+    let _ = type_and_enter(&mut state, "/theme auto off");
+    assert!(state.theme.monochrome);
 
     Ok(())
 }

@@ -178,6 +178,14 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
                 sidebar_move::cancel_sidebar_move(state)
             }
         }
+        Action::ColorSchemeChanged(scheme) => {
+            state.detected_color_scheme = Some(scheme);
+            if state.theme_auto && !matches!(state.overlay, crate::state::Overlay::ThemePicker(_)) {
+                let current = state.theme_name.clone();
+                state.apply_theme_name(&current);
+            }
+            Vec::new()
+        }
         Action::Realtime { generation, event } => {
             realtime::handle_realtime(state, generation, event)
         }

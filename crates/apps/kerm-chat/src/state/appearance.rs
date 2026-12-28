@@ -1,13 +1,30 @@
 //! Theme resolution and hot-reload state helpers for [`AppState`].
 
-use kerm_tui::ThemeRegistry;
+use kerm_tui::{Theme, ThemeRegistry};
 
 use super::{AppState, Banner, BannerKind, Overlay};
 
 impl AppState {
-    /// Hot-swaps the active UI theme by name and invalidates cached message & thread lines.
+    /// Hot-swaps the active UI theme by name, applying automatic light/dark resolution when
+    /// enabled, and invalidates cached message & thread lines.
     pub(crate) fn apply_theme_name(&mut self, name: &str) {
-        let (canonical, resolved) = self.theme_registry.resolve(name, self.theme.monochrome);
+        let resolved = self.theme_registry.resolve_for_scheme(
+            name,
+            self.theme_auto,
+            self.detected_color_scheme,
+            self.theme.monochrome,
+        );
+        self.set_resolved_theme(resolved);
+    }
+
+    /// Previews an exact theme entry by name without automatic light/dark polarity flipping.
+    pub(crate) fn apply_theme_preview(&mut self, name: &str) {
+        let resolved = self.theme_registry.resolve(name, self.theme.monochrome);
+        self.set_resolved_theme(resolved);
+    }
+
+    /// Commits a pre-resolved `(canonical_name, Theme)` pair and invalidates cached stream lines.
+    pub(crate) fn set_resolved_theme(&mut self, (canonical, resolved): (String, Theme)) {
         self.theme_name = canonical;
         self.theme = resolved;
         self.stream.bump_revision();

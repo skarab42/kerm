@@ -22,7 +22,8 @@ pub(super) fn dispatch_preference_or_notify_effect(
         SessionEffect::SaveWorkspacePreference(subdomain) => {
             save_workspace_preference(ctx, &subdomain);
         }
-        SessionEffect::SaveTheme(name) => handle_save_theme(ctx, name),
+        SessionEffect::SaveTheme { name, auto } => handle_save_theme(ctx, name, auto),
+        SessionEffect::SaveThemeAuto(auto) => handle_save_theme_auto(ctx, auto),
         SessionEffect::CreateTheme { name, source } => handle_theme_file(ctx, name, Some(source)),
         SessionEffect::EditTheme { name } => handle_theme_file(ctx, name, None),
         SessionEffect::ReloadThemes => handle_reload_config(ctx, true),
@@ -96,10 +97,20 @@ pub(super) fn save_workspace_preference(ctx: &mut RuntimeContext, subdomain: &Su
     persist_service_preferences(ctx, "workspace");
 }
 
-pub(super) fn handle_save_theme(ctx: &mut RuntimeContext, name: String) {
+pub(super) fn handle_save_theme(ctx: &mut RuntimeContext, name: String, auto: bool) {
     ctx.user_config.ui.theme.clone_from(&name);
-    let res = ctx.store.update_ui_preferences(|ui| ui.theme = name);
+    ctx.user_config.ui.theme_auto = auto;
+    let res = ctx.store.update_ui_preferences(|ui| {
+        ui.theme = name;
+        ui.theme_auto = auto;
+    });
     apply_persisted_preference(&mut ctx.user_config.ui, "theme", res);
+}
+
+pub(super) fn handle_save_theme_auto(ctx: &mut RuntimeContext, auto: bool) {
+    ctx.user_config.ui.theme_auto = auto;
+    let res = ctx.store.update_ui_preferences(|ui| ui.theme_auto = auto);
+    apply_persisted_preference(&mut ctx.user_config.ui, "theme_auto", res);
 }
 
 pub(super) fn handle_theme_file(ctx: &RuntimeContext, name: String, source: Option<ThemePalette>) {

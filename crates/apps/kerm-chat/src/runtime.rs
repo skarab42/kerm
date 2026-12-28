@@ -343,7 +343,7 @@ fn terminal_event_to_loop(event: TerminalEvent, state: &mut AppState) -> LoopEve
         TerminalEvent::FocusLost => LoopEvent::Action(Action::FocusChanged(false)),
         TerminalEvent::ColorSchemeChanged(mode) => {
             tracing::debug!(?mode, "terminal reported color scheme change");
-            LoopEvent::Ignore
+            LoopEvent::Action(Action::ColorSchemeChanged(mode))
         }
         TerminalEvent::Redraw => LoopEvent::Redraw,
         TerminalEvent::Quit => {

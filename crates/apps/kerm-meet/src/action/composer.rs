@@ -124,7 +124,7 @@ fn handle_slash_command(state: &mut AppState, canonical: &str, args: &str) -> Ve
         "cam" => handle_cam_command(state, args),
         "video" => handle_video_command(state, args),
         "notify" => notify::cmd_notify(state, args),
-        "theme" => handle_theme_command(state, args),
+        "theme" => super::theme_keymap::handle_theme_command(state, args),
         "keymap" => handle_keymap_command(state, args),
         "update" => super::update::cmd_update(state, args),
         _ => {
@@ -161,69 +161,6 @@ fn handle_video_command(state: &mut AppState, arg: &str) -> Vec<Effect> {
         return Vec::new();
     };
     video::set_video_enabled(state, enabled)
-}
-
-fn handle_theme_command(state: &mut AppState, arg: &str) -> Vec<Effect> {
-    match kerm_tui::parse_theme_command_arg(arg) {
-        kerm_tui::ThemeCommandArg::Picker => {
-            state.open_theme_picker();
-            Vec::new()
-        }
-        kerm_tui::ThemeCommandArg::Reload => vec![Effect::ReloadThemes],
-        kerm_tui::ThemeCommandArg::New(raw_name) => handle_theme_new(state, raw_name),
-        kerm_tui::ThemeCommandArg::Edit(explicit) => handle_theme_edit(state, explicit),
-        kerm_tui::ThemeCommandArg::Auto(_) => Vec::new(),
-        kerm_tui::ThemeCommandArg::Select(name) => {
-            if let Some(entry) = state.theme_registry.find(name) {
-                let canonical = entry.name.clone();
-                state.apply_theme_name(&canonical);
-                state
-                    .set_info_banner(t!("theme.switched", theme = canonical.as_str()).into_owned());
-                vec![Effect::SaveTheme(canonical)]
-            } else {
-                state.set_error_banner(
-                    t!(
-                        "error.unknown_theme",
-                        themes = state.theme_registry.available_names()
-                    )
-                    .into_owned(),
-                );
-                Vec::new()
-            }
-        }
-    }
-}
-
-fn handle_theme_new(state: &mut AppState, raw_name: Option<&str>) -> Vec<Effect> {
-    let Some(raw_name) = raw_name else {
-        state.set_error_banner(t!("theme.new_usage").into_owned());
-        return Vec::new();
-    };
-    let Some(name) = kerm_tui::normalize_custom_theme_name(raw_name) else {
-        state.set_error_banner(t!("theme.edit_invalid", name = raw_name).into_owned());
-        return Vec::new();
-    };
-    vec![Effect::CreateTheme {
-        name,
-        source: state
-            .theme_registry
-            .active_source_palette(&state.theme_name),
-    }]
-}
-
-fn handle_theme_edit(state: &mut AppState, explicit: Option<&str>) -> Vec<Effect> {
-    match kerm_tui::resolve_theme_edit_target(&state.theme_registry, &state.theme_name, explicit) {
-        Ok(name) => vec![Effect::EditTheme { name }],
-        Err(kerm_tui::ThemeEditTargetError::BuiltInActive) => {
-            let active = state.theme_name.as_str();
-            state.set_error_banner(t!("theme.edit_builtin", name = active).into_owned());
-            Vec::new()
-        }
-        Err(kerm_tui::ThemeEditTargetError::InvalidName(raw_name)) => {
-            state.set_error_banner(t!("theme.edit_invalid", name = raw_name).into_owned());
-            Vec::new()
-        }
-    }
 }
 
 fn handle_keymap_command(state: &mut AppState, arg: &str) -> Vec<Effect> {

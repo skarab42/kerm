@@ -34,6 +34,23 @@ pub enum AutoThemeArg<'a> {
     Invalid(&'a str),
 }
 
+impl<'a> AutoThemeArg<'a> {
+    /// Resolves this argument against the current `theme_auto` flag, returning the target value or
+    /// the unrecognized raw argument.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err(raw)` when `self` is [`Self::Invalid`].
+    pub const fn resolve(self, current: bool) -> Result<bool, &'a str> {
+        match self {
+            Self::Toggle => Ok(!current),
+            Self::On => Ok(true),
+            Self::Off => Ok(false),
+            Self::Invalid(raw) => Err(raw),
+        }
+    }
+}
+
 /// Parsed intent of a `/theme [arg]` slash-command argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeCommandArg<'a> {

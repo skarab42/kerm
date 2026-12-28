@@ -66,7 +66,7 @@ pub(crate) fn complete_inline_token(
 const TUI_THEME_SPEC: CommandDef = CommandDef {
     name: "theme",
     aliases: &[],
-    usage: "/theme [name|new|edit|reload]",
+    usage: "/theme [name|auto|new|edit|reload]",
     takes_arg: true,
     description_key: "help_modal.cmd_theme",
 };

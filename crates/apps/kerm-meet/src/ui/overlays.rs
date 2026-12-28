@@ -48,7 +48,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
             let layout = render_theme_picker_modal_with(
                 frame,
                 area,
-                (picker, &state.theme_registry, true),
+                (picker, &state.theme_registry, state.theme_auto),
                 (&MEET_THEME_KEYS, |k| t!(k).into_owned()),
                 (&state.theme, &state.keymap.common),
             );

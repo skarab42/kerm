@@ -7,7 +7,8 @@ use tracing::warn;
 /// Shared command-line options common to all `kerm` TUI applications.
 #[derive(Debug, Clone, PartialEq, Eq, clap::Args)]
 pub struct CommonCliArgs {
-    /// UI color theme name — built-in or custom `.toml` stem (overrides saved `config.toml`).
+    /// UI color theme name — built-in, custom `.toml` stem, or `auto` for Mode 2031 light/dark
+    /// switching (overrides saved `config.toml`).
     #[arg(long)]
     pub theme: Option<String>,
 
