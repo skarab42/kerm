@@ -55,6 +55,8 @@ pub(crate) enum ChatMessagesAction {
     ViewAcknowledgements,
     /// Open the reminder picker for the selected message.
     Remind,
+    /// Forward the selected message to another channel or DM.
+    ForwardPost,
     /// Mark the active channel or open thread unread starting from the selected message.
     MarkUnread,
     /// Copy the canonical kChat permalink URL of the selected message to clipboard.
@@ -116,6 +118,7 @@ impl_chat_action_names!(
             "View acknowledgements for selected message"
         ),
         (Remind, "remind", "Set a reminder for the selected message"),
+        (ForwardPost, "forward_post", "Forward selected message"),
         (
             MarkUnread,
             "mark_unread",

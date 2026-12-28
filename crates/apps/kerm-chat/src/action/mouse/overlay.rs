@@ -27,6 +27,9 @@ use crate::{
         },
         channel_notify::{click_channel_notify_row, move_channel_notify},
         dm::{click_dm_picker_row, move_dm_picker_selection},
+        forward_modal::{
+            click_forward_modal_target, forward_modal_target_len, move_forward_modal_target,
+        },
         mark_all_read::confirm_mark_all_read,
         media::{scroll_media_preview, scroll_media_preview_x},
         messages_input::HORIZONTAL_SCROLL_STEP,
@@ -143,6 +146,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) -> Vec<Effect> {
             modal.move_preset(dir);
         }
         Overlay::RemindPicker(_) => scroll_remind_picker(state, dir),
+        Overlay::ForwardPost(_) => move_forward_modal_target(state, dir),
         Overlay::RemindersModal(ref mut modal) if !modal.loading => modal.move_selection(dir),
         Overlay::PinnedPosts(ref mut modal) if !modal.loading => modal.move_selection(dir),
         Overlay::AckDetails(_) => move_ack_details_selection(state, dir),
@@ -195,6 +199,7 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         Overlay::DmPicker(picker) => Some(state.dm_picker_items(picker).len()),
         Overlay::ScheduleModal(modal) => Some(modal.presets.len()),
         Overlay::RemindPicker(_) => Some(ReminderPreset::ALL.len()),
+        Overlay::ForwardPost(_) => Some(forward_modal_target_len(state)),
         Overlay::RemindersModal(modal) => (!modal.loading).then_some(modal.entries.len()),
         Overlay::PinnedPosts(modal) => (!modal.loading).then_some(modal.posts.len()),
         Overlay::PriorityPicker(_) => Some(crate::state::PriorityPickerState::ROW_COUNT),
@@ -306,6 +311,10 @@ fn activate_secondary_overlay_row(state: &mut AppState, idx: usize) -> Vec<Effec
             confirm_schedule_modal(state)
         }
         Overlay::RemindPicker(_) => click_remind_picker_preset(state, idx),
+        Overlay::ForwardPost(_) => {
+            click_forward_modal_target(state, idx);
+            Vec::new()
+        }
         _ => Vec::new(),
     }
 }

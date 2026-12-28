@@ -67,6 +67,7 @@ impl AppState {
             Overlay::ConvertGm(modal) => modal.submitting,
             Overlay::CategoryInput(modal) => modal.submitting,
             Overlay::RemindPicker(modal) => modal.submitting,
+            Overlay::ForwardPost(modal) => modal.submitting,
             Overlay::RemindersModal(modal) => modal.is_busy(),
             Overlay::PinnedPosts(modal) => modal.loading,
             Overlay::ChannelInfo(modal) => modal.is_busy(),

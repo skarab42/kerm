@@ -12,7 +12,9 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-pub(super) use self::length_badge::{composer_divider_height, render_composer_divider};
+pub(super) use self::length_badge::{
+    composer_divider_height, format_length_badge, render_composer_divider,
+};
 use super::sidebar::truncate_to_width;
 use crate::{
     command::SlashCompletion,

@@ -26,7 +26,7 @@ use super::{
     meet_tasks::spawn_meet_effect,
     mutation_tasks::{
         dispatch_status_effect, spawn_add_reaction, spawn_delete_post, spawn_edit_post,
-        spawn_execute_command, spawn_mark_post_unread, spawn_remove_reaction,
+        spawn_execute_command, spawn_forward_post, spawn_mark_post_unread, spawn_remove_reaction,
         spawn_update_channel_notify_props,
     },
     pin_tasks::{spawn_load_pinned_posts, spawn_set_post_pinned},
@@ -272,12 +272,6 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         | PostEffect::MarkAllThreadsRead { .. }
         | PostEffect::MarkThreadUnread(_)
         | PostEffect::SetThreadFollowing(_)) => spawn_thread_post_effect(ctx, other),
-        PostEffect::EditPost { .. }
-        | PostEffect::DeletePost { .. }
-        | PostEffect::MarkChannelViewed { .. }
-        | PostEffect::MarkAllRead(_)
-        | PostEffect::MarkChannelsRead(_)
-        | PostEffect::MarkPostUnread(_) => dispatch_post_misc(ctx, effect),
         PostEffect::AddReaction(p) => spawn_add_reaction(ctx, p),
         PostEffect::RemoveReaction(p) => spawn_remove_reaction(ctx, p),
         PostEffect::UpdateChannelNotifyProps(p) => spawn_update_channel_notify_props(ctx, p),
@@ -300,7 +294,7 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         PostEffect::UpdateScheduledPost(p) => spawn_sched(ctx, ScheduledPostEffect::Update(p)),
         PostEffect::DeleteScheduledPost(p) => spawn_sched(ctx, ScheduledPostEffect::Delete(p)),
         PostEffect::SendScheduledNow(p) => spawn_sched(ctx, ScheduledPostEffect::SendNow(p)),
-        PostEffect::ExecuteCommand(p) => spawn_execute_command(ctx, p),
+        other => dispatch_post_misc(ctx, other),
     }
 }
 
@@ -318,6 +312,8 @@ fn dispatch_post_misc(ctx: &RuntimeContext, effect: PostEffect) {
             channel_id,
             post_id,
         } => spawn_delete_post(ctx, generation, subdomain, channel_id, post_id),
+        PostEffect::ForwardPost(params) => spawn_forward_post(ctx, params),
+        PostEffect::ExecuteCommand(params) => spawn_execute_command(ctx, params),
         PostEffect::MarkChannelViewed {
             generation,
             subdomain,

@@ -137,6 +137,9 @@ fn reduce_reminder_or_unread_action(state: &mut AppState, action: PostAction) ->
         | PostAction::PinnedLoaded { .. }
         | PostAction::PinnedFailed(..) => reduce_pin_action(state, action),
         PostAction::AcknowledgementCompleted { .. } => reduce_ack_action(state, action),
+        PostAction::Forwarded { .. } | PostAction::ForwardFailed { .. } => {
+            super::forward_modal::reduce_forward_action(state, action)
+        }
         _ => Vec::new(),
     }
 }

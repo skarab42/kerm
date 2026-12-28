@@ -10,6 +10,7 @@ use crate::{
         channel_preview::{guard_preview_mutation, is_preview_blocked_message_action},
         drafts::close_thread_with_draft_sync,
         focus::focus_pane,
+        forward_modal::open_forward_modal_for_selected_post,
         jump::jump_to_selected_permalink,
         media::{open_selected_media, preview_selected_media, save_selected_media},
         messages_input::{
@@ -141,16 +142,22 @@ fn handle_thread_post_action(state: &mut AppState, action: ChatMessagesAction) -
         ChatMessagesAction::ToggleTranscript
         | ChatMessagesAction::Delete
         | ChatMessagesAction::React
-        | ChatMessagesAction::Remind => {
-            match action {
-                ChatMessagesAction::ToggleTranscript => toggle_selected_transcript(state, true),
-                ChatMessagesAction::Delete => open_delete_confirm_for_selected_post(state, true),
-                ChatMessagesAction::React => open_reaction_picker_for_selected_post(state, true),
-                ChatMessagesAction::Remind => open_remind_picker_for_selected_post(state, true),
-                _ => {}
-            }
+        | ChatMessagesAction::Remind
+        | ChatMessagesAction::ForwardPost => {
+            open_thread_overlay_action(state, action);
             Vec::new()
         }
         _ => Vec::new(),
+    }
+}
+
+fn open_thread_overlay_action(state: &mut AppState, action: ChatMessagesAction) {
+    match action {
+        ChatMessagesAction::ToggleTranscript => toggle_selected_transcript(state, true),
+        ChatMessagesAction::Delete => open_delete_confirm_for_selected_post(state, true),
+        ChatMessagesAction::React => open_reaction_picker_for_selected_post(state, true),
+        ChatMessagesAction::Remind => open_remind_picker_for_selected_post(state, true),
+        ChatMessagesAction::ForwardPost => open_forward_modal_for_selected_post(state, true),
+        _ => {}
     }
 }

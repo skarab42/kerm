@@ -167,6 +167,7 @@ impl AppState {
             pinned_modal_request_id: 0,
             channel_info_request_id: 0,
             dm_search_request_id: 0,
+            forward_post_request_id: 0,
             browse_channels_gen: 0,
             switcher_channels_gen: 0,
             auth_backend: AuthBackend::Auto,

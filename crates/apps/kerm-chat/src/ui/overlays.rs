@@ -70,35 +70,44 @@ pub(super) fn render_filter_input(
     placeholder: &str,
     theme: &Theme,
 ) {
+    render_filter_input_with_focus(frame, area, (query, placeholder), true, theme);
+}
+
+pub(super) fn render_filter_input_with_focus(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    (query, placeholder): (&str, &str),
+    focused: bool,
+    theme: &Theme,
+) {
     kerm_tui::fill_surface(frame, area, theme.surface_input);
-    let (bar_glyph, bar_style) = kerm_tui::input_accent_bar(true, theme);
-    let bar = Span::styled(format!("{bar_glyph} "), bar_style);
-    let prompt = Span::styled(
-        "❯ ",
-        Style::default()
-            .fg(theme.accent)
-            .add_modifier(Modifier::BOLD),
-    );
-    let line = if query.is_empty() {
-        Line::from(vec![
-            bar,
-            prompt,
-            Span::styled(
-                placeholder.to_owned(),
-                Style::default().fg(theme.text_muted),
-            ),
-        ])
+    let (bar_glyph, bar_style) = kerm_tui::input_accent_bar(focused, theme);
+    let prompt_fg = if focused {
+        theme.accent
+    } else {
+        theme.text_muted
+    };
+    let mut spans = vec![
+        Span::styled(format!("{bar_glyph} "), bar_style),
+        Span::styled(
+            "❯ ",
+            Style::default().fg(prompt_fg).add_modifier(Modifier::BOLD),
+        ),
+    ];
+    if query.is_empty() {
+        spans.push(Span::styled(
+            placeholder.to_owned(),
+            Style::default().fg(theme.text_muted),
+        ));
     } else {
         let text_budget = usize::from(area.width).saturating_sub(5);
         let visible = kerm_tui::tail_to_width(&sanitize_terminal_text(query), text_budget);
-        Line::from(vec![
-            bar,
-            prompt,
-            Span::styled(visible, Style::default().fg(theme.text)),
-            Span::styled("█", Style::default().fg(theme.accent)),
-        ])
-    };
-    frame.render_widget(Paragraph::new(line), area);
+        spans.push(Span::styled(visible, Style::default().fg(theme.text)));
+        if focused {
+            spans.push(Span::styled("█", Style::default().fg(theme.accent)));
+        }
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 /// Renders a frameless single-line `TextArea` input row with `surface_input` fill and focus bar.
@@ -182,6 +191,7 @@ fn render_secondary_overlay(frame: &mut Frame<'_>, area: Rect, state: &AppState)
         Overlay::DmPicker(p) => super::dm_picker::render(frame, area, state, p),
         Overlay::ScheduleModal(m) => super::schedule_modal::render(frame, area, state, m),
         Overlay::RemindPicker(m) => super::remind_picker::render(frame, area, state, m),
+        Overlay::ForwardPost(m) => super::forward_modal::render(frame, area, state, m),
         Overlay::RemindersModal(m) => super::reminders_modal::render(frame, area, state, m),
         Overlay::PinnedPosts(m) => super::pinned_modal::render(frame, area, state, m),
         Overlay::AckDetails(m) => super::ack_details_modal::render(frame, area, state, *m),

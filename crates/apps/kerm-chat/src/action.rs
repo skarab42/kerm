@@ -50,6 +50,9 @@ mod ephemeral_tests;
 mod focus;
 #[cfg(test)]
 mod focus_tests;
+mod forward_modal;
+#[cfg(test)]
+mod forward_modal_tests;
 #[cfg(test)]
 mod gm_picker_tests;
 #[cfg(test)]

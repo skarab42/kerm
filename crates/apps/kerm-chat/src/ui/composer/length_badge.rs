@@ -75,7 +75,7 @@ fn pick_fitting_badge(full: &str, compact: &str, available_width: u16) -> String
     }
 }
 
-fn format_length_badge(
+pub(in crate::ui) fn format_length_badge(
     status: kerm_chat_core::PostLengthStatus,
     available_width: u16,
     theme: &Theme,

@@ -36,6 +36,8 @@ impl AppState {
         let theme = self.theme;
         if let Overlay::RemindPicker(modal) = &mut self.overlay {
             modal.configure_input(&theme);
+        } else if let Overlay::ForwardPost(modal) = &mut self.overlay {
+            modal.configure_input(&theme);
         }
     }
 

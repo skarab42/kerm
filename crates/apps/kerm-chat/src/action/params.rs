@@ -28,8 +28,9 @@ pub(crate) use self::{
         SearchMentionUsersParams, SearchUsersParams, SetConversationVisibilityParams,
     },
     post_actions::{
-        CopyKind, LoadPinnedPostsParams, MarkAllReadParams, MarkPostUnreadParams,
-        SendAttachmentsParams, SetPostAcknowledgementParams, SetPostPinnedParams,
+        CopyKind, ForwardPostParams, LoadPinnedPostsParams, MarkAllReadParams,
+        MarkPostUnreadParams, SendAttachmentsParams, SetPostAcknowledgementParams,
+        SetPostPinnedParams,
     },
     reminder::{DeleteReminderParams, LoadRemindersParams, SetPostReminderParams},
     scheduled::{

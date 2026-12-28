@@ -13,6 +13,7 @@ mod composer;
 mod dm_picker;
 mod drafts;
 mod drafts_view;
+mod forward_modal;
 mod init;
 mod lookup;
 mod media_preview;
@@ -91,6 +92,7 @@ pub(crate) use self::{
     dm_picker::{DmCandidate, DmPickerItem, DmPickerState, SwitcherItem},
     drafts::{DraftEntry, DraftKey, DraftStore},
     drafts_view::{DraftsTab, DraftsViewState, ScheduledPostEntry, ScheduledStore},
+    forward_modal::{ForwardModalFocus, ForwardPostModalState, ForwardPostPreview},
     move_channel::MoveChannelModalState,
     onboarding::{
         OnboardingFeedback, OnboardingFocus, OnboardingSaveMode, OnboardingState, Screen,
@@ -244,6 +246,7 @@ pub(crate) struct AppState {
     pub(crate) pinned_modal_request_id: u64,
     pub(crate) channel_info_request_id: u64,
     pub(crate) dm_search_request_id: u64,
+    pub(crate) forward_post_request_id: u64,
     pub(crate) browse_channels_gen: u64,
     pub(crate) switcher_channels_gen: u64,
     pub(crate) auth_backend: AuthBackend,
@@ -274,6 +277,12 @@ impl AppState {
     pub(crate) const fn next_channel_info_request_id(&mut self) -> u64 {
         self.channel_info_request_id = self.channel_info_request_id.wrapping_add(1);
         self.channel_info_request_id
+    }
+
+    /// Allocates a new monotonic request ID for Forward Post modal submissions.
+    pub(crate) const fn next_forward_post_request_id(&mut self) -> u64 {
+        self.forward_post_request_id = self.forward_post_request_id.wrapping_add(1);
+        self.forward_post_request_id
     }
 
     /// Inserts or updates cached user profiles and invalidates rendered message lines if non-empty.

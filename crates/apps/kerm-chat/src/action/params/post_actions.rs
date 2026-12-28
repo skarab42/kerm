@@ -1,7 +1,7 @@
 //! Parameter and payload types for post actions (copy kinds and mark-post-unread).
 
 use kerm_chat_api::{Subdomain, models::post::PostPriority};
-use kerm_chat_core::drafts::DraftClearPolicy;
+use kerm_chat_core::{drafts::DraftClearPolicy, loader::ForwardPostDestination};
 use uuid::Uuid;
 
 /// Distinguishes clipboard copy targets so the runtime emits a specific localized confirmation.
@@ -119,4 +119,21 @@ pub(crate) struct SendAttachmentsParams {
     pub(crate) priority: Option<PostPriority>,
     /// Draft-clear policy captured at submission time.
     pub(crate) draft_policy: DraftClearPolicy,
+}
+
+/// Parameters for forwarding a post to an existing channel or newly created 1-on-1 DM.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ForwardPostParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Modal request fencing ID.
+    pub(crate) request_id: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Target channel or new 1-on-1 DM destination.
+    pub(crate) destination: ForwardPostDestination,
+    /// Formatted destination display label (`#channel`, `🔒 channel`, `@user`).
+    pub(crate) target_label: String,
+    /// Final assembled message body (optional comment + permalink URL).
+    pub(crate) message: String,
 }
