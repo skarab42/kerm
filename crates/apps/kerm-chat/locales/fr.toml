@@ -478,6 +478,8 @@ preview = "Aperçu"
 apply = "Appliquer"
 current = "actuel"
 custom = "perso"
+auto_on = "Auto : oui"
+auto_off = "Auto : non"
 
 [keymap_picker]
 title = "Raccourcis"

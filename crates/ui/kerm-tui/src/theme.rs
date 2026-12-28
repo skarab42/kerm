@@ -8,10 +8,10 @@ mod surface;
 mod tests;
 
 pub use kerm_app::theme::{
-    NamedColor, PaletteEntry, PaletteRegistry, Rgb, ThemeColor, ThemeCommandArg,
-    ThemeEditTargetError, ThemeFileOutcome, ThemePalette, ThemePreset, create_and_open_theme_file,
-    create_theme_file, nick_color_index, normalize_custom_theme_name, open_existing_theme_file,
-    parse_theme_command_arg, resolve_existing_theme_file,
+    AUTO_THEME_NAME, AutoThemeArg, ColorScheme, NamedColor, PaletteEntry, PaletteRegistry, Rgb,
+    ThemeColor, ThemeCommandArg, ThemeEditTargetError, ThemeFileOutcome, ThemePalette, ThemePreset,
+    create_and_open_theme_file, create_theme_file, nick_color_index, normalize_custom_theme_name,
+    open_existing_theme_file, parse_theme_command_arg, resolve_existing_theme_file,
 };
 use ratatui::style::{Color, Modifier, Style};
 

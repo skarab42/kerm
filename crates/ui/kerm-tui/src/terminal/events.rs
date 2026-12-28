@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use kerm_app::theme::ColorScheme;
 use termina::{
     Event, EventReader,
     escape::csi::{Csi, Mode, ThemeMode},
@@ -33,7 +34,7 @@ pub enum TerminalEvent {
     /// Terminal window or pane lost focus (`CSI O`).
     FocusLost,
     /// Terminal reported a light/dark color-scheme notification (DEC Mode 2031 / `CSI ? 997 ; n`).
-    ColorSchemeChanged(ThemeMode),
+    ColorSchemeChanged(ColorScheme),
     /// Full terminal repaint requested (`WindowResized`).
     Redraw,
     /// Input stream closed or errored; caller should exit cleanly.
@@ -68,7 +69,11 @@ pub fn map_terminal_event(maybe_event: Option<std::io::Result<Event>>) -> Termin
         Some(Ok(Event::FocusOut)) => TerminalEvent::FocusLost,
         Some(Ok(Event::WindowResized(_))) => TerminalEvent::Redraw,
         Some(Ok(Event::Csi(Csi::Mode(Mode::ReportTheme(mode))))) => {
-            TerminalEvent::ColorSchemeChanged(mode)
+            let scheme = match mode {
+                ThemeMode::Dark => ColorScheme::Dark,
+                ThemeMode::Light => ColorScheme::Light,
+            };
+            TerminalEvent::ColorSchemeChanged(scheme)
         }
         Some(Err(err)) => {
             tracing::error!(error = %err, "terminal event stream failed");

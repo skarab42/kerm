@@ -28,7 +28,9 @@ pub(super) fn handle_theme_picker_key(
             state.dismiss_overlay();
             Vec::new()
         }
-        kerm_tui::ThemePickerOutcome::Unhandled => Vec::new(),
+        kerm_tui::ThemePickerOutcome::ToggleAuto | kerm_tui::ThemePickerOutcome::Unhandled => {
+            Vec::new()
+        }
     }
 }
 

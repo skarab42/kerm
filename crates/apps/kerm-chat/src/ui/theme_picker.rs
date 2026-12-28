@@ -11,4 +11,6 @@ pub(super) const CHAT_THEME_KEYS: ThemePickerLabels<'static> = ThemePickerLabels
     preview: "theme_picker.preview",
     apply: "theme_picker.apply",
     cancel: "switcher.cancel",
+    auto_on: "theme_picker.auto_on",
+    auto_off: "theme_picker.auto_off",
 };

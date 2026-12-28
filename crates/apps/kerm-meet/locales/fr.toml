@@ -76,6 +76,8 @@ custom = "perso"
 preview = "Aperçu"
 apply = "Appliquer"
 cancel = "Annuler"
+auto_on = "Auto : oui"
+auto_off = "Auto : non"
 
 [theme]
 switched = "Thème activé : « %{theme} »."

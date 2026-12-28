@@ -76,6 +76,8 @@ custom = "custom"
 preview = "Preview"
 apply = "Apply"
 cancel = "Cancel"
+auto_on = "Auto: on"
+auto_off = "Auto: off"
 
 [theme]
 switched = "Theme switched to '%{theme}'."

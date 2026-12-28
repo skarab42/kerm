@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use kerm_app::theme::{PaletteRegistry, ThemePalette};
+use kerm_app::theme::{AUTO_THEME_NAME, ColorScheme, PaletteRegistry, ThemePalette};
 
 use super::Theme;
 use crate::custom_file::{
@@ -104,7 +104,20 @@ impl ThemeRegistry {
     /// `kerm` with a warning when `name` is unknown.
     #[must_use]
     pub fn resolve(&self, name: &str, no_color: bool) -> (String, Theme) {
-        let (canonical, palette) = self.palettes.resolve(name);
+        self.resolve_for_scheme(name, false, None, no_color)
+    }
+
+    /// Resolves `name` for `(auto, scheme)` to `(canonical_name, Theme)`, honoring `no_color` and
+    /// falling back to `kerm` with a warning when `name` is unknown.
+    #[must_use]
+    pub fn resolve_for_scheme(
+        &self,
+        name: &str,
+        auto: bool,
+        scheme: Option<ColorScheme>,
+        no_color: bool,
+    ) -> (String, Theme) {
+        let (canonical, palette) = self.palettes.resolve_for_scheme(name, auto, scheme);
         let theme = if no_color {
             Theme::monochrome()
         } else {
@@ -139,8 +152,16 @@ impl ThemeRegistry {
         entry_names(&self.entries)
     }
 
-    /// Canonicalizes a CLI `--theme` override against this registry, or warns and clears it if unknown.
+    /// Canonicalizes a CLI `--theme` override against this registry (accepting `"auto"`), or warns
+    /// and clears it if unknown.
     pub fn validate_cli_theme(&self, cli_theme: &mut Option<String>) {
+        if cli_theme
+            .as_deref()
+            .is_some_and(|raw| raw.trim().eq_ignore_ascii_case(AUTO_THEME_NAME))
+        {
+            *cli_theme = Some(AUTO_THEME_NAME.to_owned());
+            return;
+        }
         validate_cli_named(&self.entries, cli_theme, "--theme");
     }
 }

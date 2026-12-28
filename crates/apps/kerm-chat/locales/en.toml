@@ -478,6 +478,8 @@ preview = "Preview"
 apply = "Apply"
 current = "current"
 custom = "custom"
+auto_on = "Auto: on"
+auto_off = "Auto: off"
 
 [keymap_picker]
 title = "Keymap"

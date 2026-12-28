@@ -172,6 +172,7 @@ fn handle_theme_command(state: &mut AppState, arg: &str) -> Vec<Effect> {
         kerm_tui::ThemeCommandArg::Reload => vec![Effect::ReloadThemes],
         kerm_tui::ThemeCommandArg::New(raw_name) => handle_theme_new(state, raw_name),
         kerm_tui::ThemeCommandArg::Edit(explicit) => handle_theme_edit(state, explicit),
+        kerm_tui::ThemeCommandArg::Auto(_) => Vec::new(),
         kerm_tui::ThemeCommandArg::Select(name) => {
             if let Some(entry) = state.theme_registry.find(name) {
                 let canonical = entry.name.clone();

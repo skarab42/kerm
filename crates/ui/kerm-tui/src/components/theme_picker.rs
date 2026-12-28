@@ -6,6 +6,7 @@ use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
 };
+use termina::event::{KeyCode, KeyEvent, Modifiers};
 
 use super::{
     list::{
@@ -51,6 +52,17 @@ impl NamedPickerRegistry for ThemeRegistry {
     fn outcome_unhandled() -> Self::Outcome {
         ThemePickerOutcome::Unhandled
     }
+
+    fn outcome_unmatched_key(key: KeyEvent) -> Self::Outcome {
+        if matches!(key.code, KeyCode::Char('a'))
+            && !key.modifiers.contains(Modifiers::CONTROL)
+            && !key.modifiers.contains(Modifiers::ALT)
+        {
+            ThemePickerOutcome::ToggleAuto
+        } else {
+            ThemePickerOutcome::Unhandled
+        }
+    }
 }
 
 /// Action outcome produced by [`ThemePickerState::handle_key`].
@@ -62,6 +74,8 @@ pub enum ThemePickerOutcome {
     Apply(String),
     /// User canceled; caller should restore this original theme and close modal.
     Cancel(String),
+    /// User pressed `a` to toggle automatic light/dark color-scheme switching.
+    ToggleAuto,
     /// Key was not handled by the picker.
     Unhandled,
 }
@@ -85,6 +99,10 @@ pub struct ThemePickerLabels<'a> {
     pub apply: &'a str,
     /// Footer label for canceling & reverting.
     pub cancel: &'a str,
+    /// Footer cue label when automatic light/dark switching is enabled (e.g. `"Auto: on"`).
+    pub auto_on: &'a str,
+    /// Footer cue label when automatic light/dark switching is disabled (e.g. `"Auto: off"`).
+    pub auto_off: &'a str,
 }
 
 /// Recorded hit-test rectangles returned by [`render_theme_picker_modal`].
@@ -106,12 +124,12 @@ pub struct ThemePickerLayout {
 pub fn render_theme_picker_modal_with(
     frame: &mut Frame<'_>,
     area: Rect,
-    picker: (&ThemePickerState, &ThemeRegistry),
+    picker: (&ThemePickerState, &ThemeRegistry, bool),
     keys: (&ThemePickerLabels<'_>, impl Fn(&str) -> String),
     style: (&Theme, &CommonKeymap),
 ) -> ThemePickerLayout {
     let (key_labels, tr) = keys;
-    let (title, dark, light, current, custom, preview, apply, cancel) = (
+    let (title, dark, light, current, custom, preview, apply, cancel, auto_on, auto_off) = (
         tr(key_labels.title),
         tr(key_labels.dark),
         tr(key_labels.light),
@@ -120,6 +138,8 @@ pub fn render_theme_picker_modal_with(
         tr(key_labels.preview),
         tr(key_labels.apply),
         tr(key_labels.cancel),
+        tr(key_labels.auto_on),
+        tr(key_labels.auto_off),
     );
     let labels = ThemePickerLabels {
         title: &title,
@@ -130,6 +150,8 @@ pub fn render_theme_picker_modal_with(
         preview: &preview,
         apply: &apply,
         cancel: &cancel,
+        auto_on: &auto_on,
+        auto_off: &auto_off,
     };
     render_theme_picker_modal(frame, area, picker, &labels, style)
 }
@@ -138,7 +160,7 @@ pub fn render_theme_picker_modal_with(
 pub fn render_theme_picker_modal(
     frame: &mut Frame<'_>,
     area: Rect,
-    (picker, registry): (&ThemePickerState, &ThemeRegistry),
+    (picker, registry, theme_auto): (&ThemePickerState, &ThemeRegistry, bool),
     labels: &ThemePickerLabels<'_>,
     (theme, common): (&Theme, &CommonKeymap),
 ) -> ThemePickerLayout {
@@ -156,6 +178,11 @@ pub fn render_theme_picker_modal(
         },
     );
 
+    let auto_label = if theme_auto {
+        labels.auto_on
+    } else {
+        labels.auto_off
+    };
     let PickerShellLayout {
         modal,
         list,
@@ -172,6 +199,7 @@ pub fn render_theme_picker_modal(
                 navigate: labels.preview,
                 confirm: labels.apply,
                 cancel: labels.cancel,
+                extra: Some(("a", auto_label)),
             },
         },
         (theme, common),
@@ -241,9 +269,11 @@ mod tests {
     use std::fs;
 
     use ratatui::layout::Position;
+    use termina::event::{KeyCode, KeyEvent, Modifiers};
 
     use super::{
-        ThemePickerLabels, ThemePickerLayout, ThemePickerState, render_theme_picker_modal,
+        ThemePickerLabels, ThemePickerLayout, ThemePickerOutcome, ThemePickerState,
+        render_theme_picker_modal,
     };
     use crate::{
         Theme, ThemePreset, ThemeRegistry,
@@ -263,6 +293,8 @@ mod tests {
         preview: "Preview",
         apply: "Apply",
         cancel: "Cancel",
+        auto_on: "Auto: on",
+        auto_off: "Auto: off",
     };
 
     const LABELS_FR: ThemePickerLabels<'static> = ThemePickerLabels {
@@ -274,6 +306,8 @@ mod tests {
         preview: "Aperçu",
         apply: "Appliquer",
         cancel: "Annuler",
+        auto_on: "Auto : oui",
+        auto_off: "Auto : non",
     };
 
     fn render_theme_with_keymap(
@@ -286,7 +320,7 @@ mod tests {
             let layout = render_theme_picker_modal(
                 frame,
                 area,
-                (&picker, &registry),
+                (&picker, &registry, true),
                 &LABELS_EN,
                 (&theme, common),
             );
@@ -347,7 +381,7 @@ mod tests {
                 let layout = render_theme_picker_modal(
                     frame,
                     area,
-                    (&picker, &registry),
+                    (&picker, &registry, true),
                     labels,
                     (&theme, &common),
                 );
@@ -395,7 +429,7 @@ mod tests {
                     let layout = render_theme_picker_modal(
                         frame,
                         area,
-                        (&picker, &registry),
+                        (&picker, &registry, true),
                         labels,
                         (&theme, &common),
                     );
@@ -439,7 +473,7 @@ mod tests {
                 let layout = render_theme_picker_modal(
                     frame,
                     area,
-                    (&custom_picker, &registry),
+                    (&custom_picker, &registry, true),
                     labels,
                     (&theme, &common),
                 );
@@ -469,7 +503,7 @@ mod tests {
                 let layout = render_theme_picker_modal(
                     frame,
                     area,
-                    (&picker, &registry),
+                    (&picker, &registry, true),
                     &LABELS_EN,
                     (&theme, &common),
                 );
@@ -512,7 +546,7 @@ mod tests {
             layout = Some(render_theme_picker_modal(
                 frame,
                 frame.area(),
-                (&picker, &registry),
+                (&picker, &registry, true),
                 &LABELS_EN,
                 (&mono, &common),
             ));
@@ -533,6 +567,75 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(rendered.contains("▸ catppuccin-latte    ● ● ● ●  (light)  (current)"));
+        assert!(rendered.contains("a Auto: on"));
         Ok(())
+    }
+
+    #[test]
+    fn theme_picker_renders_auto_on_and_off_in_en_and_fr_within_66_cols_at_80x24()
+    -> Result<(), std::convert::Infallible> {
+        let registry = ThemeRegistry::builtin();
+        let theme = Theme::from_preset(ThemePreset::Kerm);
+        let picker = ThemePickerState::open("kerm", &registry);
+
+        for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
+            let common = CommonKeymap::from_preset(preset);
+            for (labels, auto, expected_cue) in [
+                (&LABELS_EN, true, "a Auto: on"),
+                (&LABELS_EN, false, "a Auto: off"),
+                (&LABELS_FR, true, "a Auto : oui"),
+                (&LABELS_FR, false, "a Auto : non"),
+            ] {
+                let (rendered, layout, cancel_slice) = render_modal_test(|frame, area| {
+                    let layout = render_theme_picker_modal(
+                        frame,
+                        area,
+                        (&picker, &registry, auto),
+                        labels,
+                        (&theme, &common),
+                    );
+                    (layout, layout.cancel_btn)
+                })?;
+                assert_eq!(layout.modal.width, 66);
+                assert!(layout.modal.height <= 24);
+                assert!(
+                    rendered.contains(expected_cue),
+                    "expected {expected_cue:?} in:\n{rendered}"
+                );
+                assert_eq!(
+                    cancel_slice.as_deref(),
+                    Some(format!("Esc {}", labels.cancel).as_str())
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn theme_picker_a_key_toggles_auto_without_conflicting_with_modifiers() {
+        let registry = ThemeRegistry::builtin();
+        let mut common = CommonKeymap::from_preset(KeymapPreset::Default);
+        let mut picker = ThemePickerState::open("kerm", &registry);
+
+        let bare_a = KeyEvent::new(KeyCode::Char('a'), Modifiers::NONE);
+        let global = common.global.dispatch(bare_a);
+        assert_eq!(
+            picker.handle_key(&mut common.nav, &global, bare_a, &registry),
+            ThemePickerOutcome::ToggleAuto
+        );
+
+        let ctrl_a = KeyEvent::new(KeyCode::Char('a'), Modifiers::CONTROL);
+        let global_ctrl = common.global.dispatch(ctrl_a);
+        assert_eq!(
+            picker.handle_key(&mut common.nav, &global_ctrl, ctrl_a, &registry),
+            ThemePickerOutcome::Unhandled
+        );
+
+        let alt_a = KeyEvent::new(KeyCode::Char('a'), Modifiers::ALT);
+        let global_alt = common.global.dispatch(alt_a);
+        assert_eq!(
+            picker.handle_key(&mut common.nav, &global_alt, alt_a, &registry),
+            ThemePickerOutcome::Unhandled
+        );
     }
 }

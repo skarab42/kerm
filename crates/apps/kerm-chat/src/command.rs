@@ -345,7 +345,7 @@ mod tests {
         assert_eq!(fuzzy.first().map(|c| c.label.as_str()), Some("/theme"));
 
         let themes = complete_slash("/theme ", &ctx);
-        assert_eq!(themes.len(), kerm_tui::ThemePreset::ALL.len() + 3);
+        assert_eq!(themes.len(), kerm_tui::ThemePreset::ALL.len() + 4);
     }
 
     fn sample_server_commands() -> Vec<kerm_chat_core::command::ServerCommand> {

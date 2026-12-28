@@ -81,21 +81,24 @@ pub(super) fn cmd_theme(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> 
         ThemeCommandArg::Reload => vec![Effect::Session(SessionEffect::ReloadThemes)],
         ThemeCommandArg::New(raw_name) => handle_theme_new_cmd(state, raw_name),
         ThemeCommandArg::Edit(explicit) => handle_theme_edit_cmd(state, explicit),
-        ThemeCommandArg::Select(name) => {
-            let Some(entry) = state.theme_registry.find(name) else {
-                let avail = state.theme_registry.available_names();
-                let msg = t!(
-                    "cmd.theme_unknown",
-                    theme = name,
-                    available = avail.as_str()
-                );
-                state.set_error(msg.into_owned());
-                return Vec::new();
-            };
-            let canonical = entry.name.clone();
-            apply_theme_name_cmd(state, &canonical)
-        }
+        ThemeCommandArg::Auto(_) => Vec::new(),
+        ThemeCommandArg::Select(name) => handle_theme_select_cmd(state, name),
     }
+}
+
+fn handle_theme_select_cmd(state: &mut AppState, name: &str) -> Vec<Effect> {
+    let Some(entry) = state.theme_registry.find(name) else {
+        let avail = state.theme_registry.available_names();
+        let msg = t!(
+            "cmd.theme_unknown",
+            theme = name,
+            available = avail.as_str()
+        );
+        state.set_error(msg.into_owned());
+        return Vec::new();
+    };
+    let canonical = entry.name.clone();
+    apply_theme_name_cmd(state, &canonical)
 }
 
 fn handle_theme_new_cmd(state: &mut AppState, raw_name: Option<&str>) -> Vec<Effect> {

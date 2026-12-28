@@ -5,17 +5,34 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{PaletteRegistry, ThemeColor, ThemePalette, ThemePreset, color::format_color_toml};
+use super::{
+    AUTO_THEME_NAME, PaletteRegistry, ThemeColor, ThemePalette, ThemePreset,
+    color::format_color_toml,
+};
 use crate::{
     custom_file::{
-        RawCustomCommandArg, normalize_custom_name, parse_custom_command_arg,
-        resolve_existing_toml_file, validated_custom_name, write_new_toml_file,
+        RawCustomCommandArg, SubcommandMatch, match_subcommand, normalize_custom_name,
+        parse_custom_command_arg, resolve_existing_toml_file, validated_custom_name,
+        write_new_toml_file,
     },
     os::open_file_in_os,
 };
 
 /// Reserved subcommand names that custom `.toml` themes cannot shadow.
-const RESERVED_THEME_SUBCOMMANDS: &[&str] = &["new", "edit", "reload"];
+const RESERVED_THEME_SUBCOMMANDS: &[&str] = &["new", "edit", "reload", AUTO_THEME_NAME];
+
+/// Parsed sub-argument of `/theme auto [on|off]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoThemeArg<'a> {
+    /// Bare `/theme auto`: toggle automatic light/dark theme switching.
+    Toggle,
+    /// `/theme auto on`: enable automatic light/dark theme switching.
+    On,
+    /// `/theme auto off`: disable automatic light/dark theme switching.
+    Off,
+    /// `/theme auto <invalid>`: unrecognized argument tail.
+    Invalid(&'a str),
+}
 
 /// Parsed intent of a `/theme [arg]` slash-command argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +45,8 @@ pub enum ThemeCommandArg<'a> {
     New(Option<&'a str>),
     /// `edit [name]`: open an existing custom theme `.toml` file (`None` targets the active custom theme).
     Edit(Option<&'a str>),
+    /// `auto [on|off]`: toggle or explicitly set automatic light/dark theme switching.
+    Auto(AutoThemeArg<'a>),
     /// `<name>`: switch to a built-in or custom theme by name.
     Select(&'a str),
 }
@@ -90,13 +109,25 @@ pub fn resolve_theme_edit_target<'a>(
 /// Parses the trimmed argument tail of a `/theme` slash command.
 #[must_use]
 pub fn parse_theme_command_arg(raw: &str) -> ThemeCommandArg<'_> {
-    match parse_custom_command_arg(raw, false) {
+    let trimmed = raw.trim();
+    match match_subcommand(trimmed, AUTO_THEME_NAME) {
+        SubcommandMatch::Bare => return ThemeCommandArg::Auto(AutoThemeArg::Toggle),
+        SubcommandMatch::Arg(arg) if arg.eq_ignore_ascii_case("on") => {
+            return ThemeCommandArg::Auto(AutoThemeArg::On);
+        }
+        SubcommandMatch::Arg(arg) if arg.eq_ignore_ascii_case("off") => {
+            return ThemeCommandArg::Auto(AutoThemeArg::Off);
+        }
+        SubcommandMatch::Arg(arg) => return ThemeCommandArg::Auto(AutoThemeArg::Invalid(arg)),
+        SubcommandMatch::NoMatch => {}
+    }
+    match parse_custom_command_arg(trimmed, false) {
         RawCustomCommandArg::Picker => ThemeCommandArg::Picker,
         RawCustomCommandArg::Reload => ThemeCommandArg::Reload,
         RawCustomCommandArg::New(arg) => ThemeCommandArg::New(arg),
         RawCustomCommandArg::Edit(arg) => ThemeCommandArg::Edit(arg),
         RawCustomCommandArg::Update(_) | RawCustomCommandArg::Select(_) => {
-            ThemeCommandArg::Select(raw.trim())
+            ThemeCommandArg::Select(trimmed)
         }
     }
 }

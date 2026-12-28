@@ -8,8 +8,9 @@ use std::{
     time::Duration,
 };
 
+use kerm_app::theme::ColorScheme;
 use termina::{
-    Event,
+    Event, Parser,
     escape::csi::{Csi, Cursor, DecPrivateModeCode, Keyboard, KittyKeyboardFlags, Mode, ThemeMode},
     event::{
         KeyCode, KeyEvent, KeyEventKind, KeyEventState, Modifiers, MouseButton, MouseEvent,
@@ -203,14 +204,32 @@ fn maps_focus_and_theme_report_events() {
         map_terminal_event(Some(Ok(Event::Csi(Csi::Mode(Mode::ReportTheme(
             ThemeMode::Dark
         )))))),
-        TerminalEvent::ColorSchemeChanged(ThemeMode::Dark)
+        TerminalEvent::ColorSchemeChanged(ColorScheme::Dark)
     );
     assert_eq!(
         map_terminal_event(Some(Ok(Event::Csi(Csi::Mode(Mode::ReportTheme(
             ThemeMode::Light
         )))))),
-        TerminalEvent::ColorSchemeChanged(ThemeMode::Light)
+        TerminalEvent::ColorSchemeChanged(ColorScheme::Light)
     );
+}
+
+#[test]
+fn raw_csi_997_bytes_parse_into_color_scheme_changed_events() {
+    for (bytes, expected) in [
+        (b"\x1b[?997;1n".as_slice(), ColorScheme::Dark),
+        (b"\x1b[?997;2n".as_slice(), ColorScheme::Light),
+    ] {
+        let mut parser = Parser::default();
+        parser.parse(bytes, false);
+        let parsed = parser.pop();
+        assert!(parsed.is_some(), "expected parsed CSI 997 event");
+        assert_eq!(
+            map_terminal_event(parsed.map(Ok)),
+            TerminalEvent::ColorSchemeChanged(expected)
+        );
+        assert_eq!(parser.pop(), None);
+    }
 }
 
 #[test]

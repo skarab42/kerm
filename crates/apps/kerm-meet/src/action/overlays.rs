@@ -97,7 +97,7 @@ fn handle_theme_picker_key(
         }
         ThemePickerOutcome::Apply(name) => return apply_theme_picker(state, &name),
         ThemePickerOutcome::Preview(name) => state.apply_theme_name(&name),
-        ThemePickerOutcome::Unhandled => {}
+        ThemePickerOutcome::ToggleAuto | ThemePickerOutcome::Unhandled => {}
     }
     state.overlay = Overlay::ThemePicker(picker);
     Vec::new()

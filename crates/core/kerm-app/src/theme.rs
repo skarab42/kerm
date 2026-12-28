@@ -17,13 +17,35 @@ pub use self::{
     color::{ParseThemeColorError, format_color_toml, parse_color},
     contrast::{apca_lc, is_pure_black_or_white, wcag_contrast_ratio},
     file::{
-        ThemeCommandArg, ThemeEditTargetError, ThemeFileOutcome, create_and_open_theme_file,
-        create_theme_file, normalize_custom_theme_name, open_existing_theme_file,
-        parse_theme_command_arg, resolve_existing_theme_file, resolve_theme_edit_target,
+        AutoThemeArg, ThemeCommandArg, ThemeEditTargetError, ThemeFileOutcome,
+        create_and_open_theme_file, create_theme_file, normalize_custom_theme_name,
+        open_existing_theme_file, parse_theme_command_arg, resolve_existing_theme_file,
+        resolve_theme_edit_target,
     },
     registry::{PaletteEntry, PaletteRegistry},
 };
 pub use crate::presets::ThemePreset;
+
+/// Reserved theme selector keyword enabling automatic light/dark switching (`--theme auto` /
+/// `/theme auto`).
+pub const AUTO_THEME_NAME: &str = "auto";
+
+/// Host terminal or OS light/dark color-scheme polarity (DEC Mode 2031 / `CSI ? 997 ; n`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ColorScheme {
+    /// Dark host background (`CSI ? 997 ; 1 n`).
+    Dark,
+    /// Light host background (`CSI ? 997 ; 2 n`).
+    Light,
+}
+
+impl ColorScheme {
+    /// Returns `true` when the reported color scheme is light.
+    #[must_use]
+    pub const fn is_light(self) -> bool {
+        matches!(self, Self::Light)
+    }
+}
 
 /// 24-bit sRGB color triplet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

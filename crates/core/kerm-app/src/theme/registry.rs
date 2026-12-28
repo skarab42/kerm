@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, path::Path};
 
 use tracing::warn;
 
-use super::{ThemePalette, ThemePreset, parser::load_custom_palette_file};
+use super::{ColorScheme, ThemePalette, ThemePreset, parser::load_custom_palette_file};
 use crate::custom_file::{
     NamedEntry, collect_sorted_toml_paths, entry_names, find_named, join_entry_names,
 };
@@ -97,6 +97,29 @@ impl PaletteRegistry {
     /// warning when `name` is unknown.
     #[must_use]
     pub fn resolve(&self, name: &str) -> (String, ThemePalette) {
+        self.resolve_for_scheme(name, false, None)
+    }
+
+    /// Resolves `name` to `(canonical_name, ThemePalette)` for the given automatic light/dark
+    /// switching state and detected host [`ColorScheme`], falling back to `kerm` with a warning
+    /// when `name` is unknown.
+    ///
+    /// When `auto` is `true` and `scheme` is `Some(_)`, built-in presets switch to their family
+    /// counterpart matching `scheme.is_light()`, and custom `.toml` themes pair automatically
+    /// using the `<name>` / `<name>-dark` ↔ `<name>-light` naming convention when a matching
+    /// custom counterpart with the target `is_light` polarity exists.
+    #[must_use]
+    pub fn resolve_for_scheme(
+        &self,
+        name: &str,
+        auto: bool,
+        scheme: Option<ColorScheme>,
+    ) -> (String, ThemePalette) {
+        let (base_name, base_palette) = self.resolve_base(name);
+        self.apply_scheme_to_resolved(base_name, base_palette, auto, scheme)
+    }
+
+    fn resolve_base(&self, name: &str) -> (String, ThemePalette) {
         if let Some(entry) = self.find(name) {
             return (entry.name.clone(), entry.palette);
         }
@@ -107,13 +130,102 @@ impl PaletteRegistry {
         )
     }
 
+    fn apply_scheme_to_resolved(
+        &self,
+        base_name: String,
+        base_palette: ThemePalette,
+        auto: bool,
+        scheme: Option<ColorScheme>,
+    ) -> (String, ThemePalette) {
+        if !auto {
+            return (base_name, base_palette);
+        }
+        let Some(scheme) = scheme else {
+            return (base_name, base_palette);
+        };
+        if let Some(preset) = ThemePreset::parse_name(&base_name) {
+            let target = preset.with_light(scheme.is_light());
+            return (
+                target.as_str().to_owned(),
+                ThemePalette::from_preset(target),
+            );
+        }
+        if base_palette.is_light == scheme.is_light() {
+            return (base_name, base_palette);
+        }
+        if let Some(counterpart) = self.find_custom_counterpart(&base_name, scheme.is_light()) {
+            return (counterpart.name.clone(), counterpart.palette);
+        }
+        (base_name, base_palette)
+    }
+
+    fn find_custom_counterpart(&self, base_name: &str, want_light: bool) -> Option<&PaletteEntry> {
+        if want_light {
+            let stem = base_name.strip_suffix("-dark").unwrap_or(base_name);
+            let candidate = format!("{stem}-light");
+            return self
+                .find(&candidate)
+                .filter(|entry| entry.is_custom && entry.palette.is_light);
+        }
+        let stem = base_name.strip_suffix("-light")?;
+        self.find(stem)
+            .filter(|entry| entry.is_custom && !entry.palette.is_light)
+            .or_else(|| {
+                let candidate = format!("{stem}-dark");
+                self.find(&candidate)
+                    .filter(|entry| entry.is_custom && !entry.palette.is_light)
+            })
+    }
+
     /// Returns the [`ThemePalette`] for `active_name`, falling back to `kerm` when unknown.
     #[must_use]
     pub fn active_source_palette(&self, active_name: &str) -> ThemePalette {
-        self.find(active_name).map_or_else(
-            || ThemePalette::from_preset(ThemePreset::Kerm),
-            |entry| entry.palette,
-        )
+        self.active_source_palette_for_scheme(active_name, false, None)
+    }
+
+    /// Returns the [`ThemePalette`] for `active_name` resolved for `(auto, scheme)`, falling back
+    /// to `kerm` when unknown.
+    #[must_use]
+    pub fn active_source_palette_for_scheme(
+        &self,
+        active_name: &str,
+        auto: bool,
+        scheme: Option<ColorScheme>,
+    ) -> ThemePalette {
+        let (base_name, base_palette) = self.find(active_name).map_or_else(
+            || {
+                (
+                    ThemePreset::Kerm.as_str().to_owned(),
+                    ThemePalette::from_preset(ThemePreset::Kerm),
+                )
+            },
+            |entry| (entry.name.clone(), entry.palette),
+        );
+        self.apply_scheme_to_resolved(base_name, base_palette, auto, scheme)
+            .1
+    }
+
+    /// Returns whether automatic light/dark switching should remain enabled after explicitly
+    /// selecting `selected_name`.
+    ///
+    /// Keeps auto enabled when `current_auto` is `true` and either `detected` is `None` or the
+    /// selected entry matches `detected`'s light/dark polarity; selecting an opposite-polarity
+    /// theme disables auto so the explicit choice is preserved.
+    #[must_use]
+    pub fn should_keep_auto_on_select(
+        &self,
+        selected_name: &str,
+        current_auto: bool,
+        detected: Option<ColorScheme>,
+    ) -> bool {
+        if !current_auto {
+            return false;
+        }
+        let Some(scheme) = detected else {
+            return true;
+        };
+        self.find(selected_name)
+            .is_some_and(|entry| entry.palette.is_light == scheme.is_light())
     }
 
     /// Returns a comma-separated list of all registered theme names.
