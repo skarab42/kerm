@@ -1,6 +1,5 @@
 //! Unit tests for the Search modal's Files tab: search, pagination, filters, actions, and mouse.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::{
     FileSearchResults,
     models::{
@@ -11,7 +10,10 @@ use kerm_chat_api::{
     },
 };
 use kerm_chat_core::search::FileTypeFilter;
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use ratatui::layout::Rect;
 use uuid::Uuid;
 
@@ -19,15 +21,15 @@ use super::{Action, Effect, MediaEffect, QueryEffect, SearchAction, reduce};
 use crate::state::{AppState, LoadStatus, Overlay, SearchTab};
 
 fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 fn ctrl(ch: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL)
+    KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL)
 }
 
 fn alt(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::ALT)
+    KeyEvent::new(code, Modifiers::ALT)
 }
 
 fn make_file(
@@ -473,7 +475,7 @@ fn mouse_click_on_search_tabs_filter_chips_and_file_row() -> Result<(), Box<dyn 
         kind: MouseEventKind::Down(MouseButton::Left),
         column: col,
         row,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     };
     let _ = reduce(&mut state, Action::Mouse(click(16, 3)));
     assert!(matches!(&state.overlay, Overlay::Search(m) if m.tab == SearchTab::Files));

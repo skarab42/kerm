@@ -1,7 +1,7 @@
 //! Shared list navigation, scroll-window calculation, and picker key dispatch primitives.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Position, Rect};
+use termina::event::{KeyCode, KeyEvent, Modifiers};
 
 use crate::{
     apply_line_key,
@@ -200,8 +200,8 @@ pub fn hit_list_row(rect: Rect, offset: usize, len: usize, pos: Position) -> Opt
 #[must_use]
 pub const fn is_bare_printable_char(key: KeyEvent) -> bool {
     matches!(key.code, KeyCode::Char(ch) if !ch.is_control())
-        && !key.modifiers.contains(KeyModifiers::CONTROL)
-        && !key.modifiers.contains(KeyModifiers::ALT)
+        && !key.modifiers.contains(Modifiers::CONTROL)
+        && !key.modifiers.contains(Modifiers::ALT)
 }
 
 /// Maps a key event for a non-filterable list picker using `[common.nav]` and a pre-dispatched
@@ -311,8 +311,8 @@ fn apply_filter_line_key(query: &mut String, key: KeyEvent) -> ListPickerAction 
 
 #[cfg(test)]
 mod tests {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use ratatui::layout::{Position, Rect};
+    use termina::event::{KeyCode, KeyEvent, Modifiers};
 
     use super::{
         ListPickerAction, clamp_index, handle_filterable_picker_key, handle_list_picker_key,
@@ -393,12 +393,12 @@ mod tests {
 
     #[test]
     fn handle_list_picker_key_maps_navigation_confirm_and_cancel() {
-        let none = KeyModifiers::NONE;
-        let ctrl = KeyModifiers::CONTROL;
+        let none = Modifiers::NONE;
+        let ctrl = Modifiers::CONTROL;
         let mut common = CommonKeymap::from_preset(KeymapPreset::Default);
 
         assert_eq!(
-            dispatch_list_picker(&mut common, KeyEvent::new(KeyCode::Esc, none)),
+            dispatch_list_picker(&mut common, KeyEvent::new(KeyCode::Escape, none)),
             ListPickerAction::Cancel
         );
         assert_eq!(
@@ -421,7 +421,7 @@ mod tests {
             );
         }
         for key in [
-            KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT),
+            KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT),
             KeyEvent::new(KeyCode::Up, none),
             KeyEvent::new(KeyCode::Char('k'), none),
             KeyEvent::new(KeyCode::Char('p'), ctrl),
@@ -439,8 +439,8 @@ mod tests {
 
     #[test]
     fn handle_filterable_picker_key_edits_query_and_handles_navigation() {
-        let none = KeyModifiers::NONE;
-        let ctrl = KeyModifiers::CONTROL;
+        let none = Modifiers::NONE;
+        let ctrl = Modifiers::CONTROL;
         let mut common = CommonKeymap::from_preset(KeymapPreset::Default);
         let mut query = String::new();
         let cases = [
@@ -452,8 +452,8 @@ mod tests {
             (KeyCode::Up, none, ListPickerAction::Move(-1)),
             (KeyCode::Char('p'), ctrl, ListPickerAction::Move(-1)),
             (KeyCode::Enter, none, ListPickerAction::Confirm),
-            (KeyCode::Esc, none, ListPickerAction::Cancel),
-            (KeyCode::F(1), none, ListPickerAction::Unhandled),
+            (KeyCode::Escape, none, ListPickerAction::Cancel),
+            (KeyCode::Function(1), none, ListPickerAction::Unhandled),
         ];
         for (code, mods, expected) in cases {
             assert_eq!(
@@ -475,7 +475,7 @@ mod tests {
 
     #[test]
     fn handle_list_picker_key_respects_preset_nav_keymap() {
-        let none = KeyModifiers::NONE;
+        let none = Modifiers::NONE;
         let mut vscode = CommonKeymap::from_preset(KeymapPreset::Vscode);
         assert_eq!(
             dispatch_list_picker(&mut vscode, KeyEvent::new(KeyCode::Char('j'), none)),
@@ -490,7 +490,7 @@ mod tests {
             ListPickerAction::Move(1)
         );
         assert_eq!(
-            dispatch_list_picker(&mut vscode, KeyEvent::new(KeyCode::Esc, none)),
+            dispatch_list_picker(&mut vscode, KeyEvent::new(KeyCode::Escape, none)),
             ListPickerAction::Cancel
         );
         assert_eq!(
@@ -501,8 +501,8 @@ mod tests {
 
     #[test]
     fn handle_filterable_picker_key_completes_nav_and_composer_chords_without_typing() {
-        let none = KeyModifiers::NONE;
-        let ctrl = KeyModifiers::CONTROL;
+        let none = Modifiers::NONE;
+        let ctrl = Modifiers::CONTROL;
         let file = KeymapFile::parse_toml(
             "[common.nav]\nmove_down = \"Ctrl+X n\"\n\
              [common.composer]\nclear_input = \"Ctrl+U c\"\n",

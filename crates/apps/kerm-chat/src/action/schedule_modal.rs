@@ -1,6 +1,5 @@
 //! Schedule modal keyboard/paste handling and `/schedule` slash command.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_core::{
     messages::normalize_scoped_priority,
     scheduled::{
@@ -8,7 +7,10 @@ use kerm_chat_core::{
         parse_schedule_command_arg_now,
     },
 };
-use kerm_tui::CommonNavAction;
+use kerm_tui::{
+    CommonNavAction,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use rust_i18n::t;
 
 use super::{
@@ -148,7 +150,7 @@ pub(super) fn handle_schedule_modal_key(state: &mut AppState, key: KeyEvent) -> 
         }
         return Vec::new();
     }
-    if key.code == KeyCode::Enter && key.modifiers == KeyModifiers::NONE {
+    if key.code == KeyCode::Enter && key.modifiers == Modifiers::NONE {
         return confirm_schedule_modal(state);
     }
     let focus = match &state.overlay {
@@ -190,7 +192,7 @@ fn handle_presets_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         return Vec::new();
     }
     if let KeyCode::Char(c) = key.code
-        && (key.modifiers == KeyModifiers::NONE || key.modifiers == KeyModifiers::SHIFT)
+        && (key.modifiers == Modifiers::NONE || key.modifiers == Modifiers::SHIFT)
         && (c.is_ascii_digit() || c == '+')
         && let Overlay::ScheduleModal(modal) = &mut state.overlay
     {
@@ -203,7 +205,7 @@ fn handle_presets_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 
 fn handle_custom_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     if let Overlay::ScheduleModal(modal) = &mut state.overlay {
-        if key.code == KeyCode::Up && key.modifiers == KeyModifiers::NONE {
+        if key.code == KeyCode::Up && key.modifiers == Modifiers::NONE {
             modal.focus = ScheduleModalFocus::Presets;
             modal.error = None;
             return Vec::new();

@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::{
     PostPageCursor, PostSearchResults,
     models::{
@@ -13,7 +12,10 @@ use kerm_chat_api::{
         user::{CurrentUser, User},
     },
 };
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use ratatui::layout::Rect;
 use uuid::Uuid;
 
@@ -84,7 +86,7 @@ fn open_mentions_and_get_req_id(state: &mut AppState) -> Result<u64, String> {
         state,
         Action::Key(KeyEvent::new(
             KeyCode::Char('M'),
-            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            Modifiers::CONTROL | Modifiers::SHIFT,
         )),
     );
     match fx.as_slice() {
@@ -113,7 +115,7 @@ fn ctrl_shift_m_and_slash_mentions_open_mentions_tab_with_or_search()
     state.composer.insert_str("/mentions");
     let fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(fx.iter().any(|e| matches!(
         e,
@@ -131,7 +133,7 @@ fn mentions_without_current_user_shows_empty_state_without_api_call()
         &mut state,
         Action::Key(KeyEvent::new(
             KeyCode::Char('M'),
-            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            Modifiers::CONTROL | Modifiers::SHIFT,
         )),
     );
     assert_eq!(fx, Vec::new());
@@ -177,7 +179,7 @@ fn mentions_pagination_dedups_and_guards_non_es_duplicates()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, ch_ops, alice_id) = mentions_state()?;
     let page0 = seed_twenty_mentions(&mut state, ch_ops, alice_id)?;
-    let down = KeyEvent::new(KeyCode::Down, KeyModifiers::NONE);
+    let down = KeyEvent::new(KeyCode::Down, Modifiers::NONE);
 
     for _ in 0..15 {
         assert_eq!(reduce(&mut state, Action::Key(down)), Vec::new());
@@ -223,7 +225,7 @@ fn mentions_loading_more_failure_preserves_loaded_posts() -> Result<(), Box<dyn 
 {
     let (mut state, ch_ops, alice_id) = mentions_state()?;
     let _page0 = seed_twenty_mentions(&mut state, ch_ops, alice_id)?;
-    let down = KeyEvent::new(KeyCode::Down, KeyModifiers::NONE);
+    let down = KeyEvent::new(KeyCode::Down, Modifiers::NONE);
     for _ in 0..15 {
         let _ = reduce(&mut state, Action::Key(down));
     }
@@ -280,7 +282,7 @@ fn mentions_local_filter_no_operator_completion_and_jump_to_post()
     );
 
     for ch in "billing".chars() {
-        let ev = Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE));
+        let ev = Action::Key(KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE));
         assert_eq!(reduce(&mut state, ev), Vec::new());
     }
     let Overlay::Search(m) = &state.overlay else {
@@ -291,7 +293,7 @@ fn mentions_local_filter_no_operator_completion_and_jump_to_post()
 
     let fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
     assert!(fx.iter().any(|e| matches!(
@@ -307,7 +309,7 @@ fn alt_1_to_4_and_mouse_clicks_switch_all_four_tabs() -> Result<(), Box<dyn std:
     let (mut state, ..) = mentions_state()?;
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('f'), Modifiers::CONTROL)),
     );
 
     for (ch, expected) in [
@@ -318,7 +320,7 @@ fn alt_1_to_4_and_mouse_clicks_switch_all_four_tabs() -> Result<(), Box<dyn std:
     ] {
         let _ = reduce(
             &mut state,
-            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::ALT)),
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), Modifiers::ALT)),
         );
         assert!(matches!(&state.overlay, Overlay::Search(m) if m.tab == expected));
     }
@@ -343,7 +345,7 @@ fn alt_1_to_4_and_mouse_clicks_switch_all_four_tabs() -> Result<(), Box<dyn std:
             kind: MouseEventKind::Down(MouseButton::Left),
             column: col,
             row: 3,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         };
         let _ = reduce(&mut state, Action::Mouse(click));
         assert!(matches!(&state.overlay, Overlay::Search(m) if m.tab == expected));

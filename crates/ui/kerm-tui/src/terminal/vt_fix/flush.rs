@@ -3,18 +3,16 @@
 
 use std::io::Write;
 
-use crossterm::{
-    cursor::MoveTo,
-    queue,
-    style::{Color as CtColor, SetBackgroundColor},
-    terminal::{Clear, ClearType},
+use ratatui::backend::{Backend, IntoTermina as _};
+use termina::{
+    escape::csi::{Csi, Edit, EraseInLine, Sgr},
+    style::ColorSpec,
 };
-use ratatui::backend::Backend;
 
 use super::{BorderCell, LineTail, RectRowClear, SplitRowReanchor};
-use crate::hyperlinks::to_crossterm_color;
+use crate::terminal::move_to_csi;
 
-/// Re-anchors split-pane divider + right-pane rows with explicit `MoveTo` and BCE `EL` (`\x1b[K`).
+/// Re-anchors split-pane divider + right-pane rows with explicit `MoveTo` and BCE `EL` (`\x1b[0K`).
 pub fn flush_split_reanchors<B: Backend>(
     reanchors: &[SplitRowReanchor],
     backend: &mut B,
@@ -36,15 +34,16 @@ pub fn flush_split_reanchors<B: Backend>(
 }
 
 fn clear_split_rows(reanchors: &[SplitRowReanchor], out: &mut impl Write) -> std::io::Result<()> {
+    let erase_eol = Csi::Edit(Edit::EraseInLine(EraseInLine::EraseToEndOfLine));
     for row in reanchors {
-        queue!(
+        write!(
             out,
-            MoveTo(row.clear_from_x, row.y),
-            SetBackgroundColor(to_crossterm_color(row.clear_bg)),
-            Clear(ClearType::UntilNewLine),
+            "{}{}{erase_eol}",
+            move_to_csi(row.clear_from_x, row.y),
+            Csi::Sgr(Sgr::Background(row.clear_bg.into_termina())),
         )?;
     }
-    queue!(out, SetBackgroundColor(CtColor::Reset))?;
+    write!(out, "{}", Csi::Sgr(Sgr::Background(ColorSpec::Reset)))?;
     out.flush()
 }
 
@@ -59,24 +58,27 @@ fn redraw_split_rows<B: Backend>(
     backend.flush()
 }
 
-/// Emits VT100 `EL` (`CSI K`) with BCE background color at each [`LineTail`] so `ConPTY`/`xterm.js`
+/// Emits VT100 `EL` (`CSI 0K`) with BCE background color at each [`LineTail`] so `ConPTY`/`xterm.js`
 /// never leaves stranded trailing characters after incremental scrolling while preserving tonal
 /// surface backgrounds.
 pub fn flush_line_tails(tails: &[LineTail], out: &mut impl Write) {
     if tails.is_empty() {
         return;
     }
+    let erase_eol = Csi::Edit(Edit::EraseInLine(EraseInLine::EraseToEndOfLine));
     for tail in tails {
-        if let Err(err) = queue!(
+        if let Err(err) = write!(
             out,
-            MoveTo(tail.x, tail.y),
-            SetBackgroundColor(to_crossterm_color(tail.bg)),
-            Clear(ClearType::UntilNewLine),
+            "{}{}{erase_eol}",
+            move_to_csi(tail.x, tail.y),
+            Csi::Sgr(Sgr::Background(tail.bg.into_termina())),
         ) {
             tracing::warn!(error = %err, row = tail.y, "failed to queue line-tail clear");
         }
     }
-    if let Err(err) = queue!(out, SetBackgroundColor(CtColor::Reset)).and_then(|()| out.flush()) {
+    if let Err(err) =
+        write!(out, "{}", Csi::Sgr(Sgr::Background(ColorSpec::Reset))).and_then(|()| out.flush())
+    {
         tracing::warn!(error = %err, "failed to flush line-tail clears");
     }
 }
@@ -88,17 +90,19 @@ pub fn flush_interior_clears(clears: &[RectRowClear], out: &mut impl Write) {
         return;
     }
     for clear in clears.iter().filter(|c| c.count > 0) {
-        if let Err(err) = queue!(
+        if let Err(err) = write!(
             out,
-            MoveTo(clear.x, clear.y),
-            SetBackgroundColor(to_crossterm_color(clear.bg)),
-        )
-        .and_then(|()| write!(out, "\x1b[{}X", clear.count))
-        {
+            "{}{}{}",
+            move_to_csi(clear.x, clear.y),
+            Csi::Sgr(Sgr::Background(clear.bg.into_termina())),
+            Csi::Edit(Edit::EraseCharacter(u32::from(clear.count))),
+        ) {
             tracing::warn!(error = %err, row = clear.y, "failed to write interior clear");
         }
     }
-    if let Err(err) = queue!(out, SetBackgroundColor(CtColor::Reset)).and_then(|()| out.flush()) {
+    if let Err(err) =
+        write!(out, "{}", Csi::Sgr(Sgr::Background(ColorSpec::Reset))).and_then(|()| out.flush())
+    {
         tracing::warn!(error = %err, "failed to flush interior clears");
     }
 }

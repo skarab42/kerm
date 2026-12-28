@@ -1,6 +1,5 @@
 //! Unit and `TestBackend` UI tests for Slice 2 DM/GM hide/close, auto-unhide, and Pusher sync.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{
     channel::Channel,
     post::Post,
@@ -11,7 +10,10 @@ use kerm_chat_core::sidebar::{
     DIRECT_CHANNEL_SHOW_CATEGORY, GROUP_CHANNEL_SHOW_CATEGORY, SidebarMenuAction,
 };
 use kerm_chat_rt::{EventScope, RealtimeEvent};
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use ratatui::{Terminal, backend::TestBackend};
 use uuid::Uuid;
 
@@ -30,7 +32,7 @@ const DM_ALICE_UUID: Uuid = Uuid::from_u128(101);
 const GM_TEAM_UUID: Uuid = Uuid::from_u128(102);
 
 fn press(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
-    reduce(state, Action::Key(KeyEvent::new(code, KeyModifiers::NONE)))
+    reduce(state, Action::Key(KeyEvent::new(code, Modifiers::NONE)))
 }
 
 fn submit_command(state: &mut AppState, cmd: &str) -> Vec<Effect> {

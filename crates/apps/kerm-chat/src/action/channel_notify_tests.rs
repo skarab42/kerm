@@ -2,7 +2,6 @@
 
 use std::time::Instant;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::{
     ChannelAutoFollowThreads, ChannelIgnoreMentions, ChannelMarkUnread, ChannelNotifyLevel,
     ChannelNotifyProps, ChannelThreadNotify, UpdateChannelNotifyPropsRequest,
@@ -14,7 +13,10 @@ use kerm_chat_api::{
     },
 };
 use kerm_chat_core::config::NotifyMode;
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -28,7 +30,7 @@ use crate::{
 };
 
 fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 fn mouse(kind: MouseEventKind, col: u16, row: u16) -> MouseEvent {
@@ -36,7 +38,7 @@ fn mouse(kind: MouseEventKind, col: u16, row: u16) -> MouseEvent {
         kind,
         column: col,
         row,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     }
 }
 

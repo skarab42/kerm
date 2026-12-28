@@ -249,8 +249,8 @@ fn keymap_picker_row_line(
 mod tests {
     use std::fs;
 
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use ratatui::layout::Position;
+    use termina::event::{KeyCode, KeyEvent, Modifiers};
 
     use super::{
         KeymapPickerLabels, KeymapPickerLayout, KeymapPickerOutcome, KeymapPickerState,
@@ -306,19 +306,19 @@ mod tests {
         assert_eq!(picker.current_selection(&registry), "default");
 
         let mut common = CommonKeymap::from_preset(KeymapPreset::Vim);
-        let j = KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE);
+        let j = KeyEvent::new(KeyCode::Char('j'), Modifiers::NONE);
         let j_global = common.global.dispatch(j);
         assert_eq!(
             picker.handle_key(&mut common.nav, &j_global, j, &registry),
             KeymapPickerOutcome::Moved("vim".to_owned())
         );
-        let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+        let enter = KeyEvent::new(KeyCode::Enter, Modifiers::NONE);
         let enter_global = common.global.dispatch(enter);
         assert_eq!(
             picker.handle_key(&mut common.nav, &enter_global, enter, &registry),
             KeymapPickerOutcome::Apply("vim".to_owned())
         );
-        let esc = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
+        let esc = KeyEvent::new(KeyCode::Escape, Modifiers::NONE);
         let esc_global = common.global.dispatch(esc);
         assert_eq!(
             picker.handle_key(&mut common.nav, &esc_global, esc, &registry),

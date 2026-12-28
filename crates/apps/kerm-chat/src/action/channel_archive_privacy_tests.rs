@@ -1,9 +1,9 @@
 //! Reducer and command tests for `/archive`, `/unarchive`, `/privacy`, `/channel archive|unarchive|privacy`,
 //! Browse Archived restore, and archive/privacy confirmation modals.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::channel::ChannelType;
 use kerm_chat_core::channel_lifecycle::BrowseChannelFilter;
+use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 use uuid::Uuid;
 
 use super::{
@@ -14,7 +14,7 @@ use super::{
 use crate::state::{BannerKind, FocusPane, Overlay};
 
 fn key(code: KeyCode) -> Action {
-    Action::Key(KeyEvent::new(code, KeyModifiers::NONE))
+    Action::Key(KeyEvent::new(code, Modifiers::NONE))
 }
 
 fn run_command(state: &mut crate::state::AppState, cmd: &str) -> Vec<Effect> {
@@ -231,7 +231,7 @@ fn privacy_command_converts_bidirectional_and_maps_quota_error() {
         Overlay::ChannelPrivacyConfirm(c)
             if c.channel_id == general.id && c.target_privacy == ChannelType::Public
     ));
-    let _ = reduce(&mut state, key(KeyCode::Esc));
+    let _ = reduce(&mut state, key(KeyCode::Escape));
     assert_eq!(state.overlay, Overlay::None);
 
     let _ = reduce(

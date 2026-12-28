@@ -6,6 +6,7 @@ use base64::Engine as _;
 use ratatui::layout::Rect;
 
 use super::{GraphicsProtocol, RgbaFrame};
+use crate::terminal::move_to_csi;
 
 /// Assumed terminal cell pixel dimensions (`8×16` px is standard on Windows Terminal & Kitty).
 const CELL_PX_W: u32 = 8;
@@ -94,7 +95,7 @@ pub fn write_hd_image(
     if !clear.is_empty() {
         out.write_all(clear.as_bytes())?;
     }
-    crossterm::queue!(out, crossterm::cursor::MoveTo(img.col, img.row))?;
+    write!(out, "{}", move_to_csi(img.col, img.row))?;
     out.write_all(img.payload.as_bytes())?;
     out.flush()
 }

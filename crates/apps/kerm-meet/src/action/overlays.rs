@@ -1,10 +1,9 @@
 //! Overlay modal key handlers for `/help`, `/theme`, `/keymap`, `/audio`, and `/camera`.
 
-use crossterm::event::KeyEvent;
 use kerm_meet_media::{AudioDevices, CameraDeviceInfo, CameraDeviceStatus, VoiceCommand};
 use kerm_tui::{
     CommonGlobalAction, DispatchOutcome, HelpModalOutcome, KeymapPickerOutcome, ListPickerAction,
-    ThemePickerOutcome, handle_help_modal_key, handle_list_picker_key, wrap_index,
+    ThemePickerOutcome, event::KeyEvent, handle_help_modal_key, handle_list_picker_key, wrap_index,
 };
 
 use super::{Effect, composer, notify};

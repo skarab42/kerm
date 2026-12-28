@@ -1,7 +1,6 @@
 //! Deterministic TEA reducer tests for post actions:
 //! mark unread (`U`), copy permalink (`K`), copy post ID (`I`), and ephemeral guards.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::{
     Subdomain,
     models::{
@@ -12,7 +11,10 @@ use kerm_chat_api::{
         user::CurrentUser,
     },
 };
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use rust_i18n::t;
 use serde_json::json;
 use uuid::Uuid;
@@ -93,9 +95,9 @@ fn make_ephemeral(
 
 fn press_char(state: &mut AppState, ch: char) -> Vec<Effect> {
     let modifiers = if ch.is_ascii_uppercase() {
-        KeyModifiers::SHIFT
+        Modifiers::SHIFT
     } else {
-        KeyModifiers::NONE
+        Modifiers::NONE
     };
     reduce(
         state,
@@ -143,7 +145,7 @@ fn channel_mark_unread_sets_divider_and_suppresses_read_receipt() -> TestResult 
 
     let tail_effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::End, Modifiers::NONE)),
     );
     assert!(
         !tail_effects
@@ -179,7 +181,7 @@ fn channel_mark_unread_emits_read_receipt_when_returning_to_channel() -> TestRes
     assert_eq!(
         reduce(
             &mut state,
-            Action::Key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE))
+            Action::Key(KeyEvent::new(KeyCode::End, Modifiers::NONE))
         ),
         Vec::new()
     );

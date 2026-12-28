@@ -17,7 +17,6 @@ dist = true
 [dependencies]
 clap.workspace = true
 color-eyre.workspace = true
-crossterm.workspace = true
 futures-util.workspace = true
 kerm-core.workspace = true
 kerm-meet-media.workspace = true

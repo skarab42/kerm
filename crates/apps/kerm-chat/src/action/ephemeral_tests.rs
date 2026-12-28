@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{
     channel::Channel,
     command::{CommandResponse, CommandResponseType},
@@ -12,7 +11,10 @@ use kerm_chat_api::models::{
     user::CurrentUser,
 };
 use kerm_chat_rt::{EVENT_EPHEMERAL_MESSAGE, EventScope, RealtimeEvent};
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use rust_i18n::t;
 use serde_json::json;
 use uuid::Uuid;
@@ -85,7 +87,7 @@ fn make_ephemeral_post(
 }
 
 fn press_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
-    reduce(state, Action::Key(KeyEvent::new(code, KeyModifiers::NONE)))
+    reduce(state, Action::Key(KeyEvent::new(code, Modifiers::NONE)))
 }
 
 fn dispatch_ephemeral_event(state: &mut AppState, payload: serde_json::Value) -> Vec<Effect> {

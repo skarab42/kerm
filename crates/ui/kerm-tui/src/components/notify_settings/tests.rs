@@ -1,5 +1,5 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{Terminal, backend::TestBackend};
+use termina::event::{KeyCode, KeyEvent, Modifiers};
 
 use super::{
     NotifySettingsLabels, NotifySettingsOutcome, NotifySettingsState, NotifySettingsValues,
@@ -9,7 +9,7 @@ use super::{
 use crate::{CommonKeymap, KeymapPreset, NotifyCapabilities, Theme, ThemePreset};
 
 const fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn key_handler_maps_navigation_activation_test_and_close() {
         NotifySettingsOutcome::Test
     );
     assert_eq!(
-        handle_notify_settings_key(&mut common, &mut state, key(KeyCode::Esc)),
+        handle_notify_settings_key(&mut common, &mut state, key(KeyCode::Escape)),
         NotifySettingsOutcome::Close
     );
     assert_eq!(

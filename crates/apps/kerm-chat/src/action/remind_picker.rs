@@ -1,6 +1,5 @@
 //! Post reminder picker (`m` on a selected message): keyboard, paste, and async result reducer.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::{ReminderPreset, ReminderTarget, models::post::Post};
 use kerm_chat_core::{
     attachments::first_post_file,
@@ -8,7 +7,11 @@ use kerm_chat_core::{
     messages::resolve_author,
     reminders::parse_custom_reminder_secs_now,
 };
-use kerm_tui::{CommonNavAction, DispatchOutcome, format_inline_text};
+use kerm_tui::{
+    CommonNavAction, DispatchOutcome,
+    event::{KeyCode, KeyEvent, Modifiers},
+    format_inline_text,
+};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -99,7 +102,7 @@ pub(super) fn handle_remind_picker_key(state: &mut AppState, key: KeyEvent) -> V
         }
         return Vec::new();
     }
-    if key.code == KeyCode::Enter && key.modifiers == KeyModifiers::NONE {
+    if key.code == KeyCode::Enter && key.modifiers == Modifiers::NONE {
         return confirm_remind_picker(state);
     }
     match focus {
@@ -150,11 +153,11 @@ pub(super) fn click_remind_picker_preset(state: &mut AppState, idx: usize) -> Ve
 }
 
 fn handle_presets_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Char('q') && key.modifiers == KeyModifiers::NONE {
+    if key.code == KeyCode::Char('q') && key.modifiers == Modifiers::NONE {
         state.dismiss_overlay();
         return Vec::new();
     }
-    if key.modifiers == KeyModifiers::CONTROL {
+    if key.modifiers == Modifiers::CONTROL {
         let delta = match key.code {
             KeyCode::Char('p') => Some(-1),
             KeyCode::Char('n') => Some(1),
@@ -185,7 +188,7 @@ fn handle_presets_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         }
         return Vec::new();
     }
-    if key.modifiers == KeyModifiers::NONE
+    if key.modifiers == Modifiers::NONE
         && let Some(d) = match key.code {
             KeyCode::Char('k') => Some(-1),
             KeyCode::Char('j') => Some(1),
@@ -199,7 +202,7 @@ fn handle_presets_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 }
 
 fn handle_custom_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Up && key.modifiers == KeyModifiers::NONE {
+    if key.code == KeyCode::Up && key.modifiers == Modifiers::NONE {
         let theme = state.theme;
         if let Overlay::RemindPicker(modal) = &mut state.overlay {
             modal.focus_presets(&theme);

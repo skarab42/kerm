@@ -1,6 +1,5 @@
 //! Per-channel notification preferences modal lifecycle, key/mouse handlers, and API response reducer.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::{
     ChannelMarkUnread, ChannelNotifyProps, UpdateChannelNotifyPropsRequest,
     models::channel::ChannelMember,
@@ -9,7 +8,10 @@ use kerm_chat_core::{
     notify::upsert_member_notify_props,
     sidebar::{MuteLookup, ResolvedMuteTarget, resolve_mute_target as core_resolve_mute_target},
 };
-use kerm_tui::{CommonNavAction, DispatchOutcome};
+use kerm_tui::{
+    CommonNavAction, DispatchOutcome,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -92,7 +94,7 @@ pub(super) fn handle_channel_notify_key(state: &mut AppState, key: KeyEvent) -> 
         && key.code == KeyCode::Char(' ')
         && !key
             .modifiers
-            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            .intersects(Modifiers::CONTROL | Modifiers::ALT)
     {
         if let Overlay::ChannelNotify(modal) = &mut state.overlay {
             modal.cycle_selected(1);

@@ -1,7 +1,6 @@
 //! Action and rendering tests for inline `@mention`, `:emoji:`, `~channel`, and slash detail-bar
 //! autocomplete in main and thread composers.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{
     channel::Channel,
     emoji::CustomEmoji,
@@ -9,7 +8,10 @@ use kerm_chat_api::models::{
     user::{CurrentUser, User},
 };
 use kerm_chat_core::command::ServerCommand;
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use ratatui::{Terminal, backend::TestBackend};
 use ratatui_textarea::CursorMove;
 use uuid::Uuid;
@@ -18,7 +20,7 @@ use super::{Action, reduce};
 use crate::state::{AppState, CompletionVisibility, EditingPost, FocusPane};
 
 fn key(code: KeyCode) -> Action {
-    Action::Key(KeyEvent::new(code, KeyModifiers::NONE))
+    Action::Key(KeyEvent::new(code, Modifiers::NONE))
 }
 
 fn type_str(state: &mut AppState, text: &str) {
@@ -93,7 +95,7 @@ fn main_composer_tab_cycles_mentions_right_accepts_ghost_and_esc_dismisses() {
     assert_eq!(state.composer.lines(), &["Hi @alice ".to_owned()]);
 
     // Esc dismisses strip without clearing composer text
-    reduce(&mut state, key(KeyCode::Esc));
+    reduce(&mut state, key(KeyCode::Escape));
     assert_eq!(state.completion_visibility, CompletionVisibility::Dismissed);
     assert_eq!(state.composer.lines(), &["Hi @alice ".to_owned()]);
 
@@ -131,12 +133,12 @@ fn main_composer_supports_multiline_midline_and_edit_mode_inline_completion() {
     );
 
     // Esc dismisses completion strip first without exiting edit mode
-    reduce(&mut state, key(KeyCode::Esc));
+    reduce(&mut state, key(KeyCode::Escape));
     assert_eq!(state.completion_visibility, CompletionVisibility::Dismissed);
     assert!(state.editing_post.is_some());
 
     // Second Esc exits edit mode
-    reduce(&mut state, key(KeyCode::Esc));
+    reduce(&mut state, key(KeyCode::Escape));
     assert!(state.editing_post.is_none());
 }
 
@@ -205,7 +207,7 @@ fn thread_composer_tab_completes_inline_vs_cycles_focus_and_esc_dismisses() {
     );
 
     // Esc dismisses strip without clearing thread composer or closing thread
-    reduce(&mut state, key(KeyCode::Esc));
+    reduce(&mut state, key(KeyCode::Escape));
     assert!(state.thread.is_some());
     assert_eq!(
         state
@@ -295,7 +297,7 @@ fn channel_inline_autocomplete_works_in_main_and_thread_and_ignores_strikethroug
     assert_eq!(state.composer.lines(), &["see ~dev-ops ".to_owned()]);
 
     // Esc dismisses without clearing text.
-    reduce(&mut state, key(KeyCode::Esc));
+    reduce(&mut state, key(KeyCode::Escape));
     assert_eq!(state.completion_visibility, CompletionVisibility::Dismissed);
     assert_eq!(state.composer.lines(), &["see ~dev-ops ".to_owned()]);
 

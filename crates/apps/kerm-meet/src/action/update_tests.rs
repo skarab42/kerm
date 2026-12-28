@@ -1,11 +1,13 @@
 //! Unit tests for `/update`, interactive update modal, "What's new" modal, and status badge.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use kerm_core::{
     InstallOrigin, ReleaseInfo, UpdateCheckFrequency, UpdateCheckOutcome, UpdateEvent,
 };
 use kerm_meet_rt::ConnectionState;
-use kerm_tui::{BannerKind, ThemePreset, UpdateModalPhase, WhatsNewModalState};
+use kerm_tui::{
+    BannerKind, ThemePreset, UpdateModalPhase, WhatsNewModalState,
+    event::{KeyCode, KeyEvent, Modifiers, MouseEvent, MouseEventKind},
+};
 use ratatui::{Terminal, backend::TestBackend};
 
 use super::{Action, Effect, reduce};
@@ -15,7 +17,7 @@ use crate::{
 };
 
 const fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 fn meet_release(version: &str) -> ReleaseInfo {
@@ -172,12 +174,12 @@ fn meet_whats_new_modal_scrolls_and_closes_cleanly() {
             kind: MouseEventKind::ScrollDown,
             column: 40,
             row: 12,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert!(matches!(state.overlay, Overlay::WhatsNew(ref m) if m.scroll >= 4));
 
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Esc)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
     assert_eq!(state.overlay, Overlay::None);
 }
 

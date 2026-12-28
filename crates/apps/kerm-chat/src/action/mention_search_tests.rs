@@ -1,14 +1,14 @@
 //! Deterministic TEA reducer tests for debounced server-side `@mention` user search fallback.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{post::Post, server::Server, user::User};
+use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 use uuid::Uuid;
 
 use super::{Action, Effect, MentionSearchAction, QueryEffect, WorkspaceAction, reduce};
 use crate::state::{AppState, CompletionVisibility, FocusPane};
 
 fn key(code: KeyCode) -> Action {
-    Action::Key(KeyEvent::new(code, KeyModifiers::NONE))
+    Action::Key(KeyEvent::new(code, Modifiers::NONE))
 }
 
 fn type_str_collect(state: &mut AppState, text: &str) -> Vec<Effect> {
@@ -109,7 +109,7 @@ fn main_and_thread_composers_trigger_mention_search_at_two_chars_and_cancel_on_e
     assert_eq!(mention_search_queries(&effects), vec!["ré"]);
 
     // Esc dismisses completions (when non-empty) or clears composer, cancelling pending search
-    let effects = reduce(&mut state, key(KeyCode::Esc));
+    let effects = reduce(&mut state, key(KeyCode::Escape));
     assert!(has_cancel(&effects));
     assert!(state.mention_search.pending_query.is_none());
 
@@ -251,6 +251,6 @@ fn failed_mention_search_clears_pending_without_banner_or_permanent_cache() {
 
     // Dismissed visibility prevents triggering search until typing re-enables it
     state.completion_visibility = CompletionVisibility::Dismissed;
-    let effects = reduce(&mut state, key(KeyCode::Esc));
+    let effects = reduce(&mut state, key(KeyCode::Escape));
     assert_eq!(mention_search_queries(&effects), Vec::<&str>::new());
 }

@@ -58,10 +58,10 @@ Notes:
   `\x1bPtmux;...\x1b\\` (doubling every inner `\x1b`).
 - **Alacritty** (0.13+ / 0.15+) supports Kitty keyboard protocol, Mode 2026
   synchronized output, and OSC 52 clipboard writes by default (`terminal.osc52`).
-- **Warp & Unix mouse capture**: never enable `?1003h` (any-motion) blindly on
-  Unix (`crossterm::EnableMouseCapture` enables `?1003h`, flooding Warp with
-  pixel-motion events). Emit `\x1b[?1000h\x1b[?1006h` on Unix and reserve
-  `EnableMouseCapture` for Windows ConPTY.
+- **Warp & mouse capture**: never enable `?1003h` (any-motion) blindly
+  (it floods Warp with pixel-motion events). `kerm-tui` emits
+  `\x1b[?1000h\x1b[?1006h` (and resets `\x1b[?1006l\x1b[?1000l`) uniformly
+  across Unix and Windows VTE input mode via `termina`.
 
 ---
 

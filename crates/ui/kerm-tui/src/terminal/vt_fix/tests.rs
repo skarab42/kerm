@@ -33,7 +33,7 @@ fn interior_clears_skip_trailing_wide_emoji_and_emit_ech_only() {
     flush_interior_clears(&clears, &mut out);
     let emitted = String::from_utf8_lossy(&out);
     assert!(emitted.contains("\x1b[6X"), "expected ECH in {emitted:?}");
-    assert!(!emitted.contains("\x1b[K"), "unexpected EL in {emitted:?}");
+    assert!(!emitted.contains("\x1b[0K"), "unexpected EL in {emitted:?}");
 }
 
 #[test]
@@ -87,7 +87,6 @@ fn modal_fixes_emit_bounded_ech_and_reanchor_right_border_on_emoji_rows() {
 
 #[test]
 fn frameless_painted_modal_emits_bce_ech_preserving_surface_bg() {
-    crossterm::style::force_color_output(true);
     let modal = Rect::new(1, 1, 10, 4);
     let mut buf = Buffer::empty(Rect::new(0, 0, 14, 6));
     let surface_bg = Color::Rgb(35, 38, 52);
@@ -128,7 +127,6 @@ fn frameless_painted_modal_emits_bce_ech_preserving_surface_bg() {
 
 #[test]
 fn strip_tails_and_flush_line_tails_preserve_painted_surface_without_writing_last_col() {
-    crossterm::style::force_color_output(true);
     let mut buf = Buffer::empty(Rect::new(0, 0, 12, 2));
     let surface_bg = Color::Rgb(0x18, 0x18, 0x25);
     buf.set_style(buf.area, Style::default().bg(surface_bg));
@@ -162,14 +160,13 @@ fn strip_tails_and_flush_line_tails_preserve_painted_surface_without_writing_las
     flush_line_tails(&fixes.line_tails, &mut out);
     let emitted = String::from_utf8_lossy(&out);
     assert!(
-        emitted.contains("\x1b[48;2;24;24;37m") && emitted.contains("\x1b[K"),
+        emitted.contains("\x1b[48;2;24;24;37m") && emitted.contains("\x1b[0K"),
         "expected BCE RGB bg + EL in {emitted:?}"
     );
 }
 
 #[test]
 fn split_reanchors_preserve_distinct_left_and_right_tonal_surfaces() {
-    crossterm::style::force_color_output(true);
     let mut buf = Buffer::empty(Rect::new(0, 0, 16, 1));
     let left_bg = Color::Rgb(0x18, 0x18, 0x25);
     let right_bg = Color::Rgb(0x1e, 0x1e, 0x2e);
@@ -192,11 +189,11 @@ fn split_reanchors_preserve_distinct_left_and_right_tonal_surfaces() {
     fixes.flush(&mut backend, &mut out);
     let emitted = String::from_utf8_lossy(&out);
     assert!(
-        emitted.contains("\x1b[48;2;24;24;37m\x1b[K"),
+        emitted.contains("\x1b[48;2;24;24;37m\x1b[0K"),
         "expected left-pane BCE EL in {emitted:?}"
     );
     assert!(
-        emitted.contains("\x1b[48;2;30;30;46m\x1b[K"),
+        emitted.contains("\x1b[48;2;30;30;46m\x1b[0K"),
         "expected right-pane BCE EL in {emitted:?}"
     );
     assert_eq!(backend.buffer()[(8, 0)].symbol(), "h");

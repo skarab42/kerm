@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::{
     channel::Channel,
     post::{Post, PostPriority, PostPriorityLevel},
@@ -13,7 +12,10 @@ use kerm_chat_core::{
     attachments::{AttachmentSource, PendingAttachment},
     messages::ComposerPriority,
 };
-use kerm_tui::{BannerKind, ThemePreset};
+use kerm_tui::{
+    BannerKind, ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use ratatui::{Terminal, backend::TestBackend};
 use serde_json::json;
 use uuid::Uuid;
@@ -27,7 +29,7 @@ use crate::{
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-fn press(state: &mut AppState, code: KeyCode, mods: KeyModifiers) -> Vec<Effect> {
+fn press(state: &mut AppState, code: KeyCode, mods: Modifiers) -> Vec<Effect> {
     reduce(state, Action::Key(KeyEvent::new(code, mods)))
 }
 
@@ -36,7 +38,7 @@ fn click(state: &mut AppState, pos: (u16, u16)) {
         kind: MouseEventKind::Down(MouseButton::Left),
         column: pos.0,
         row: pos.1,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     };
     let _ = reduce(state, Action::Mouse(ev));
 }
@@ -76,14 +78,14 @@ fn alt_m_opens_in_main_composer_and_blocks_thread_and_edit_modes() -> TestResult
     let _locale = TestLocaleGuard::set("en");
     let (mut state, ch1, _) = setup_state()?;
 
-    let _ = press(&mut state, KeyCode::Char('m'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('m'), Modifiers::ALT);
     assert!(matches!(state.overlay, Overlay::PriorityPicker(_)));
     state.dismiss_overlay();
 
     let root = sample_post(50, ch1, Uuid::from_u128(10))?;
     state.open_thread(ch1, root);
     state.focus = FocusPane::ThreadComposer;
-    let _ = press(&mut state, KeyCode::Char('m'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('m'), Modifiers::ALT);
     assert_eq!(state.overlay, Overlay::None);
     assert!(
         state
@@ -99,7 +101,7 @@ fn alt_m_opens_in_main_composer_and_blocks_thread_and_edit_modes() -> TestResult
         channel_id: ch1,
         in_thread: false,
     });
-    let _ = press(&mut state, KeyCode::Char('m'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('m'), Modifiers::ALT);
     assert_eq!(state.overlay, Overlay::None);
     state.editing_post = None;
 
@@ -110,7 +112,7 @@ fn alt_m_opens_in_main_composer_and_blocks_thread_and_edit_modes() -> TestResult
             "channel_id": ch1, "message": "later", "scheduled_at": 1_800_000_000_000_u64
         }),
     )?));
-    let _ = press(&mut state, KeyCode::Char('m'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('m'), Modifiers::ALT);
     assert!(matches!(state.overlay, Overlay::PriorityPicker(_)));
     state.dismiss_overlay();
     state.editing_scheduled = None;
@@ -125,7 +127,7 @@ fn alt_m_blocks_preview_channel_and_deactivated_dm() -> TestResult {
     state.preview_channel = Some(serde_json::from_value(json!({
         "id": Uuid::from_u128(300), "name": "preview", "display_name": "Preview", "type": "O"
     }))?);
-    let _ = press(&mut state, KeyCode::Char('m'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('m'), Modifiers::ALT);
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(
         state.banner.as_ref().map(|b| b.kind),
@@ -154,7 +156,7 @@ fn alt_m_blocks_preview_channel_and_deactivated_dm() -> TestResult {
         },
     )]);
     state.active_channel_id = Some(dm_id);
-    let _ = press(&mut state, KeyCode::Char('m'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('m'), Modifiers::ALT);
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(
         state.banner.as_ref().map(|b| b.kind),
@@ -169,12 +171,12 @@ fn slash_priority_handles_bare_valid_invalid_and_thread() -> TestResult {
     let (mut state, ch1, _) = setup_state()?;
 
     state.replace_composer_text("/priority");
-    let _ = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert!(matches!(state.overlay, Overlay::PriorityPicker(_)));
     state.dismiss_overlay();
 
     state.replace_composer_text("/priority urgent ack persistent");
-    let _ = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert_eq!(
         state.composer_priority,
         ComposerPriority {
@@ -190,7 +192,7 @@ fn slash_priority_handles_bare_valid_invalid_and_thread() -> TestResult {
         "/priority bogus",
     ] {
         state.replace_composer_text(bad);
-        let _ = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+        let _ = press(&mut state, KeyCode::Enter, Modifiers::NONE);
         assert_eq!(state.composer_priority.level, PostPriorityLevel::Urgent);
         assert_eq!(
             state.banner.as_ref().map(|b| b.kind),
@@ -199,14 +201,14 @@ fn slash_priority_handles_bare_valid_invalid_and_thread() -> TestResult {
     }
 
     state.replace_composer_text("/priority standard");
-    let _ = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert!(state.composer_priority.is_standard());
 
     let root = sample_post(55, ch1, Uuid::from_u128(10))?;
     state.open_thread(ch1, root);
     state.focus = FocusPane::ThreadComposer;
     state.replace_thread_composer_text("/priority urgent");
-    let _ = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert!(state.composer_priority.is_standard());
     assert_eq!(
         state.banner.as_ref().map(|b| b.kind),
@@ -220,7 +222,7 @@ fn priority_picker_keyboard_cancel_leaves_composer_unchanged() -> TestResult {
     let _locale = TestLocaleGuard::set("en");
     let (mut state, _, _) = setup_state()?;
 
-    let _ = press(&mut state, KeyCode::Char('m'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('m'), Modifiers::ALT);
     for code in [
         KeyCode::Char('j'),
         KeyCode::Char('j'),
@@ -230,7 +232,7 @@ fn priority_picker_keyboard_cancel_leaves_composer_unchanged() -> TestResult {
         KeyCode::End,
         KeyCode::Char(' '),
     ] {
-        let _ = press(&mut state, code, KeyModifiers::NONE);
+        let _ = press(&mut state, code, Modifiers::NONE);
     }
     assert!(matches!(
         state.overlay,
@@ -243,7 +245,7 @@ fn priority_picker_keyboard_cancel_leaves_composer_unchanged() -> TestResult {
             ..
         })
     ));
-    let _ = press(&mut state, KeyCode::Char('q'), KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('q'), Modifiers::NONE);
     assert_eq!(state.overlay, Overlay::None);
     assert!(state.composer_priority.is_standard());
     Ok(())
@@ -256,7 +258,7 @@ fn priority_picker_mouse_selection_clears_incompatible_flags_and_outside_click_c
     let (mut state, _, _) = setup_state()?;
     let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
 
-    let _ = press(&mut state, KeyCode::Char('m'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('m'), Modifiers::ALT);
     let _ = terminal.draw(|frame| ui::draw(frame, &state))?;
     let list = state.layout.get().overlay_list;
 
@@ -264,7 +266,7 @@ fn priority_picker_mouse_selection_clears_incompatible_flags_and_outside_click_c
     for offset in [2_u16, 3, 4, 1] {
         click(&mut state, (list.x + 2, list.y + offset));
     }
-    let _ = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(
         state.composer_priority,
@@ -276,10 +278,10 @@ fn priority_picker_mouse_selection_clears_incompatible_flags_and_outside_click_c
     );
 
     // Re-open, select Standard, then outside-click cancels without applying.
-    let _ = press(&mut state, KeyCode::Char('m'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('m'), Modifiers::ALT);
     let _ = terminal.draw(|frame| ui::draw(frame, &state))?;
-    let _ = press(&mut state, KeyCode::Home, KeyModifiers::NONE);
-    let _ = press(&mut state, KeyCode::Char(' '), KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Home, Modifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char(' '), Modifiers::NONE);
     click(&mut state, (0, 0));
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.composer_priority.level, PostPriorityLevel::Important);
@@ -297,7 +299,7 @@ fn send_message_and_attachments_forward_priority_and_reset_state() -> TestResult
         persistent_notifications: true,
     };
     state.replace_composer_text("Deploy now");
-    let effects = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let effects = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert!(state.composer_priority.is_standard());
     assert!(effects.iter().any(|e| matches!(
         e,
@@ -324,7 +326,7 @@ fn send_message_and_attachments_forward_priority_and_reset_state() -> TestResult
         source: AttachmentSource::Bytes(vec![1, 2, 3]),
     });
     state.replace_composer_text("See attached");
-    let effects = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let effects = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert!(state.composer_priority.is_standard());
     assert!(effects.iter().any(|e| matches!(
         e,
@@ -350,7 +352,7 @@ fn ctrl_u_and_channel_switch_reset_priority_while_broadcast_confirm_preserves_it
         .composer_priority
         .set_level(PostPriorityLevel::Important);
     state.replace_composer_text("draft");
-    let _ = press(&mut state, KeyCode::Char('u'), KeyModifiers::CONTROL);
+    let _ = press(&mut state, KeyCode::Char('u'), Modifiers::CONTROL);
     assert!(state.composer_priority.is_standard());
 
     state.channel_member_counts.insert(ch1, 25);
@@ -360,12 +362,12 @@ fn ctrl_u_and_channel_switch_reset_priority_while_broadcast_confirm_preserves_it
         persistent_notifications: false,
     };
     state.replace_composer_text("Heads up @all");
-    let effects = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let effects = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert_eq!(effects, Vec::new());
     assert!(matches!(state.overlay, Overlay::BroadcastConfirm(_)));
     assert_eq!(state.composer_priority.level, PostPriorityLevel::Urgent);
 
-    let effects = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let effects = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert_eq!(state.overlay, Overlay::None);
     assert!(state.composer_priority.is_standard());
     assert!(effects.iter().any(|e| matches!(
@@ -399,9 +401,9 @@ fn channel_draft_saves_and_restores_priority_without_textless_drafts() -> TestRe
         persistent_notifications: true,
     };
 
-    let _ = press(&mut state, KeyCode::Char('m'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('m'), Modifiers::ALT);
     for code in [KeyCode::Char('j'), KeyCode::Char(' '), KeyCode::Enter] {
-        let fx = press(&mut state, code, KeyModifiers::NONE);
+        let fx = press(&mut state, code, Modifiers::NONE);
         assert!(
             !fx.iter()
                 .any(|e| matches!(e, Effect::Post(PostEffect::UpsertDraft(_))))
@@ -410,7 +412,7 @@ fn channel_draft_saves_and_restores_priority_without_textless_drafts() -> TestRe
     assert!(!state.has_channel_draft(ch1));
 
     state.replace_composer_text("Deploy checklist");
-    let _ = press(&mut state, KeyCode::Char('m'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('m'), Modifiers::ALT);
     for code in [
         KeyCode::Char('j'),
         KeyCode::Char(' '),
@@ -419,9 +421,9 @@ fn channel_draft_saves_and_restores_priority_without_textless_drafts() -> TestRe
         KeyCode::End,
         KeyCode::Char(' '),
     ] {
-        let _ = press(&mut state, code, KeyModifiers::NONE);
+        let _ = press(&mut state, code, Modifiers::NONE);
     }
-    let fx = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let fx = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert!(fx.iter().any(|e| matches!(
         e,
         Effect::Post(PostEffect::UpsertDraft(p))

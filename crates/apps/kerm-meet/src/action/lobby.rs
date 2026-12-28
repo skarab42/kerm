@@ -1,9 +1,8 @@
 //! Lobby keyboard navigation, input editing, and room-join validation.
 
-use crossterm::event::KeyEvent;
 use kerm_core::parse_meeting_code;
 use kerm_meet_rt::{DisplayName, EndpointId, RoomName, extract_room_from_input};
-use kerm_tui::{CommonNavAction, DispatchOutcome, is_bare_printable_char};
+use kerm_tui::{CommonNavAction, DispatchOutcome, event::KeyEvent, is_bare_printable_char};
 use rust_i18n::t;
 
 use super::Effect;

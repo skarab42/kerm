@@ -1,6 +1,6 @@
 ---
 name: tui-design
-description: Design, review, and refine modern terminal user interfaces (TUIs) for kerm using Rust, Ratatui, and Crossterm. Use when designing new screens, modals, or interactions (threads, autocomplete, message actions, status pickers), reviewing TUI ergonomics and visual hierarchy, or troubleshooting Unicode width, colors, focus, mouse, or cross-terminal rendering.
+description: Design, review, and refine modern terminal user interfaces (TUIs) for kerm using Rust, Ratatui, and Termina. Use when designing new screens, modals, or interactions (threads, autocomplete, message actions, status pickers), reviewing TUI ergonomics and visual hierarchy, or troubleshooting Unicode width, colors, focus, mouse, or cross-terminal rendering.
 ---
 
 # TUI Design Skill (`kerm` — Ratatui)
@@ -13,7 +13,7 @@ Adapted from curated references in `pageton/tui-design-skill`, stripped of non-R
 
 ## `kerm` Context & Non-Negotiable Invariants
 
-- **Stack:** Rust Edition 2024, `ratatui` 0.30, `crossterm` 0.29, `ratatui-textarea`, `tui-markdown`, `emojis`, TEA architecture (`state` → `ui` → `action` → `runtime`).
+- **Stack:** Rust Edition 2024, `ratatui` 0.30 (`termina` backend), `termina` 0.3, `ratatui-textarea`, `tui-markdown`, `emojis`, TEA architecture (`state` → `ui` → `action` → `runtime`).
 - **Shared primitives:** Reuse existing `kerm-tui` building blocks (`ModalFrame`, `render_app_shell`, `render_banner_toast`, `build_responsive_help_bar`, `render_open_composer`, `render_input_box`, `handle_list_picker_key`, `truncate_to_width`, `keymap`) before building new widgets.
 - **Aesthetic direction:** Modern **frameless, surface-driven** terminal layouts (inspired by OpenCode and Charm Crush): tonal surface elevation (`surface_base` → `surface_panel` → `surface_elevated` → `surface_input`), left-accent bars (`┃` / `▎`), generous padding and whitespace, and semantic `Theme` tokens (zero hardcoded colors). Reserve thin borders only for transparent/`Color::Reset` or `NO_COLOR` fallbacks where floating overlays lack a painted surface.
 - **i18n & Hygiene:** Every user-facing string must use `rust_i18n::t!(...)` (synced across `en.toml` and `fr.toml`). Every untrusted remote string must pass through `sanitize_terminal_text` / `sanitize_multiline_text`.

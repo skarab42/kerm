@@ -1,10 +1,10 @@
 //! Unit tests for Mark Category as Read, Category Sort Modes, Optional `UNREADS` section,
 //! and live Pusher preference sync.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::channel::{CategorySorting, ChannelCategory, ChannelMember};
 use kerm_chat_core::sidebar::{SECTION_CHANNELS, SECTION_UNREADS};
 use kerm_chat_rt::{EventScope, RealtimeEvent};
+use kerm_tui::event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 use serde_json::json;
 use uuid::Uuid;
@@ -23,11 +23,11 @@ use crate::state::{AppState, BannerKind, FocusPane, LayoutRegions, Overlay, Side
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn key(code: KeyCode) -> Action {
-    Action::Key(KeyEvent::new(code, KeyModifiers::NONE))
+    Action::Key(KeyEvent::new(code, Modifiers::NONE))
 }
 
 fn shift_key(code: KeyCode) -> Action {
-    Action::Key(KeyEvent::new(code, KeyModifiers::SHIFT))
+    Action::Key(KeyEvent::new(code, Modifiers::SHIFT))
 }
 
 fn mouse_click(col: u16, row: u16) -> Action {
@@ -35,7 +35,7 @@ fn mouse_click(col: u16, row: u16) -> Action {
         kind: MouseEventKind::Down(MouseButton::Left),
         column: col,
         row,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     })
 }
 
@@ -48,7 +48,7 @@ fn mouse_scroll(down: bool, col: u16, row: u16) -> Action {
         },
         column: col,
         row,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     })
 }
 
@@ -116,7 +116,7 @@ fn mark_category_read_empty_info_and_confirm_cancel_flow() -> TestResult {
         &state.overlay,
         Overlay::CategoryMarkReadConfirm(c) if c.channel_ids == vec![gen_id]
     ));
-    let _ = reduce(&mut state, key(KeyCode::Esc));
+    let _ = reduce(&mut state, key(KeyCode::Escape));
     assert_eq!(state.overlay, Overlay::None);
 
     let _ = run_slash(&mut state, "/category read channels");

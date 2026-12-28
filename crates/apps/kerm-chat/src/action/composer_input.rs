@@ -1,8 +1,11 @@
 //! Composer keyboard handling: slash completion, history navigation, editing, and typing.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_core::typing::TypingScope;
-use kerm_tui::{ComposerContext, ComposerStyle, DispatchOutcome, is_bare_printable_char};
+use kerm_tui::{
+    ComposerContext, ComposerStyle, DispatchOutcome,
+    event::{KeyCode, KeyEvent, Modifiers},
+    is_bare_printable_char,
+};
 use uuid::Uuid;
 
 use super::{
@@ -33,7 +36,7 @@ pub(super) fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Ef
 pub(super) fn handle_preview_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     let outcome = state.keymap.composer.dispatch(key);
     if matches!(outcome, DispatchOutcome::Matched(ChatComposerAction::Send))
-        || (key.code == KeyCode::Enter && key.modifiers == KeyModifiers::NONE)
+        || (key.code == KeyCode::Enter && key.modifiers == Modifiers::NONE)
     {
         return join_previewed_channel(state);
     }

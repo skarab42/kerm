@@ -6,8 +6,8 @@ mod render;
 #[cfg(test)]
 mod tests;
 
-use crossterm::event::KeyEvent;
 use ratatui::layout::Rect;
+use termina::event::KeyEvent;
 
 pub use self::render::{render_notify_settings_modal, render_notify_settings_modal_with};
 use crate::{

@@ -1,22 +1,25 @@
-//! Terminal mode enable/disable lifecycle: bracketed paste, focus reporting, mouse tracking,
-//! Kitty Keyboard Protocol progressive enhancement, Mode 2027 (Unicode Core), steady cursor
-//! style, and guaranteed teardown ordering.
+//! Terminal mode enable/disable lifecycle using typed [`termina`] CSI sequences: bracketed paste,
+//! focus reporting, SGR mouse tracking, Kitty Keyboard Protocol, Mode 2027 (Unicode Core),
+//! Mode 2031 (color-scheme change notifications + initial `CSI ? 996 n` query), `DECAWM` autowrap,
+//! steady cursor style, and guaranteed teardown ordering.
 
 use std::{
+    fmt::Display,
     io::{self, Write, stdout},
-    sync::atomic::{AtomicBool, Ordering},
+    panic::PanicHookInfo,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::ThreadId,
 };
 
-#[cfg(windows)]
-use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
-use crossterm::{
-    cursor::SetCursorStyle,
-    event::{
-        DisableBracketedPaste, DisableFocusChange, EnableBracketedPaste, EnableFocusChange,
-        KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+use termina::{
+    PlatformTerminal, Terminal as _,
+    escape::csi::{
+        Csi, Cursor, DecPrivateMode, DecPrivateModeCode, Keyboard, KittyKeyboardFlags, Mode,
     },
-    execute,
-    terminal::supports_keyboard_enhancement,
+    style::CursorStyle,
 };
 
 use super::{
@@ -24,103 +27,115 @@ use super::{
     progress::reset_terminal_progress_if_active,
 };
 
-/// DEC private mode 2027 enable sequence (Unicode Core grapheme cluster width).
-pub(super) const ENABLE_UNICODE_CORE_SEQ: &str = "\x1b[?2027h";
-/// DEC private mode 2027 disable sequence (Unicode Core grapheme cluster width).
-pub(super) const DISABLE_UNICODE_CORE_SEQ: &str = "\x1b[?2027l";
-/// DEC private mode 7 disable sequence (`DECAWM` off — prevents EOL autowrap drift in ConPTY/xterm.js).
-pub(super) const DISABLE_AUTOWRAP_SEQ: &str = "\x1b[?7l";
-/// DEC private mode 7 enable sequence (`DECAWM` on — restores normal terminal line wrapping).
-pub(super) const ENABLE_AUTOWRAP_SEQ: &str = "\x1b[?7h";
+pub(super) static ACTIVE_UI_THREAD: Mutex<Option<ThreadId>> = Mutex::new(None);
+pub(super) static PANIC_RESTORED: AtomicBool = AtomicBool::new(false);
 
 static AUTOWRAP_DISABLED: AtomicBool = AtomicBool::new(false);
 static CURSOR_STYLE_MODIFIED: AtomicBool = AtomicBool::new(false);
 static KITTY_KEYBOARD_ENABLED: AtomicBool = AtomicBool::new(false);
+static THEME_NOTIFY_ENABLED: AtomicBool = AtomicBool::new(false);
 static UNICODE_CORE_ENABLED: AtomicBool = AtomicBool::new(false);
 
+pub(super) const fn dec_set(code: DecPrivateModeCode) -> Csi {
+    Csi::Mode(Mode::SetDecPrivateMode(DecPrivateMode::Code(code)))
+}
+
+pub(super) const fn dec_reset(code: DecPrivateModeCode) -> Csi {
+    Csi::Mode(Mode::ResetDecPrivateMode(DecPrivateMode::Code(code)))
+}
+
 pub(super) fn enable_terminal_modes(options: TerminalOptions) {
-    if let Err(err) = execute!(stdout(), EnableBracketedPaste) {
+    if let Err(err) = write_stdout_csi(dec_set(DecPrivateModeCode::BracketedPaste)) {
         tracing::warn!(error = %err, "failed to enable bracketed paste");
     }
-    if let Err(err) = execute!(stdout(), EnableFocusChange) {
+    if let Err(err) = write_stdout_csi(dec_set(DecPrivateModeCode::FocusTracking)) {
         tracing::warn!(error = %err, "failed to enable focus change reporting");
     }
     if options.mouse_capture
-        && let Err(err) = enable_mouse_tracking()
+        && let Err(err) = set_mouse_tracking(true)
     {
         tracing::warn!(error = %err, "failed to enable mouse tracking");
     }
-    let _ = enable_kitty_keyboard_if_supported(
+    let _ = enable_mode_with(
         &KITTY_KEYBOARD_ENABLED,
-        supports_keyboard_enhancement,
-        |flags| execute!(stdout(), PushKeyboardEnhancementFlags(flags)),
+        "Kitty keyboard enhancement",
+        Csi::Keyboard(Keyboard::PushFlags(
+            KittyKeyboardFlags::DISAMBIGUATE_ESCAPE_CODES,
+        )),
+        write_stdout_csi,
     );
-    let _ = enable_unicode_core_mode(&UNICODE_CORE_ENABLED, write_stdout_mode);
+    let _ = enable_mode_with(
+        &UNICODE_CORE_ENABLED,
+        "Mode 2027 (Unicode Core)",
+        dec_set(DecPrivateModeCode::GraphemeClustering),
+        write_stdout_csi,
+    );
     let _ = enable_mode_with(
         &AUTOWRAP_DISABLED,
         "DECAWM autowrap disable",
-        DISABLE_AUTOWRAP_SEQ,
-        write_stdout_mode,
+        dec_reset(DecPrivateModeCode::AutoWrap),
+        write_stdout_csi,
     );
-    let _ =
-        apply_steady_cursor_if_requested(options.reduced_motion, &CURSOR_STYLE_MODIFIED, |style| {
-            execute!(stdout(), style)
-        });
+    let _ = enable_theme_notifications(&THEME_NOTIFY_ENABLED, write_stdout_pair);
+    let _ = apply_steady_cursor_if_requested(
+        options.reduced_motion,
+        &CURSOR_STYLE_MODIFIED,
+        write_stdout_csi,
+    );
 }
 
 pub(super) fn disable_terminal_modes() {
     reset_terminal_progress_if_active();
     reset_terminal_background_if_modified();
     crate::notify::reset_window_title_if_modified();
-    let _ =
-        reset_cursor_style_if_modified(&CURSOR_STYLE_MODIFIED, |style| execute!(stdout(), style));
+    let _ = reset_cursor_style_if_modified(&CURSOR_STYLE_MODIFIED, write_stdout_csi);
+    let _ = disable_mode_with(
+        &THEME_NOTIFY_ENABLED,
+        "Mode 2031 (theme notifications)",
+        dec_reset(DecPrivateModeCode::Theme),
+        write_stdout_csi,
+    );
     let _ = disable_mode_with(
         &AUTOWRAP_DISABLED,
         "DECAWM autowrap",
-        ENABLE_AUTOWRAP_SEQ,
-        write_stdout_mode,
+        dec_set(DecPrivateModeCode::AutoWrap),
+        write_stdout_csi,
     );
-    let _ = disable_unicode_core_mode_if_enabled(&UNICODE_CORE_ENABLED, write_stdout_mode);
-    let _ = disable_kitty_keyboard_if_enabled(&KITTY_KEYBOARD_ENABLED, || {
-        execute!(stdout(), PopKeyboardEnhancementFlags)
-    });
-    if let Err(err) = disable_mouse_tracking() {
+    let _ = disable_mode_with(
+        &UNICODE_CORE_ENABLED,
+        "Mode 2027 (Unicode Core)",
+        dec_reset(DecPrivateModeCode::GraphemeClustering),
+        write_stdout_csi,
+    );
+    let _ = disable_mode_with(
+        &KITTY_KEYBOARD_ENABLED,
+        "Kitty keyboard enhancement",
+        Csi::Keyboard(Keyboard::PopFlags(1)),
+        write_stdout_csi,
+    );
+    if let Err(err) = set_mouse_tracking(false) {
         tracing::warn!(error = %err, "failed to disable mouse tracking");
     }
-    if let Err(err) = execute!(stdout(), DisableFocusChange) {
+    if let Err(err) = write_stdout_csi(dec_reset(DecPrivateModeCode::FocusTracking)) {
         tracing::warn!(error = %err, "failed to disable focus change reporting");
     }
-    if let Err(err) = execute!(stdout(), DisableBracketedPaste) {
+    if let Err(err) = write_stdout_csi(dec_reset(DecPrivateModeCode::BracketedPaste)) {
         tracing::warn!(error = %err, "failed to disable bracketed paste");
     }
 }
 
-pub(super) fn enable_kitty_keyboard_if_supported(
-    enabled: &AtomicBool,
-    supports: impl FnOnce() -> io::Result<bool>,
-    push: impl FnOnce(KeyboardEnhancementFlags) -> io::Result<()>,
+pub(super) fn enable_mode_with<T>(
+    active: &AtomicBool,
+    mode: &'static str,
+    payload: T,
+    emit: impl FnOnce(T) -> io::Result<()>,
 ) -> bool {
-    match supports() {
-        Ok(true) => {
-            if let Err(err) = push(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES) {
-                tracing::warn!(
-                    error = %err,
-                    "failed to push Kitty keyboard enhancement flags"
-                );
-                return false;
-            }
-            enabled.store(true, Ordering::Release);
-            true
-        }
-        Ok(false) => false,
-        Err(err) => {
-            tracing::debug!(
-                error = %err,
-                "failed to query Kitty keyboard enhancement support"
-            );
-            false
-        }
+    if let Err(err) = emit(payload) {
+        tracing::warn!(error = %err, mode, "failed to enable terminal mode");
+        return false;
     }
+    active.store(true, Ordering::Release);
+    true
 }
 
 pub(super) fn disable_mode_with<T>(
@@ -138,55 +153,33 @@ pub(super) fn disable_mode_with<T>(
     true
 }
 
-pub(super) fn disable_kitty_keyboard_if_enabled(
-    enabled: &AtomicBool,
-    pop: impl FnOnce() -> io::Result<()>,
-) -> bool {
-    disable_mode_with(enabled, "Kitty keyboard enhancement", (), |()| pop())
-}
-
-pub(super) fn enable_mode_with<T>(
+pub(super) fn enable_theme_notifications(
     active: &AtomicBool,
-    mode: &'static str,
-    payload: T,
-    emit: impl FnOnce(T) -> io::Result<()>,
+    emit: impl FnOnce(Csi, Csi) -> io::Result<()>,
 ) -> bool {
-    if let Err(err) = emit(payload) {
-        tracing::warn!(error = %err, mode, "failed to enable terminal mode");
+    if let Err(err) = emit(
+        dec_set(DecPrivateModeCode::Theme),
+        Csi::Mode(Mode::QueryTheme),
+    ) {
+        tracing::warn!(
+            error = %err,
+            "failed to enable Mode 2031 theme notifications / query initial theme"
+        );
         return false;
     }
     active.store(true, Ordering::Release);
     true
 }
 
-pub(super) fn enable_unicode_core_mode(
-    enabled: &AtomicBool,
-    emit: impl FnOnce(&str) -> io::Result<()>,
-) -> bool {
-    if let Err(err) = emit(ENABLE_UNICODE_CORE_SEQ) {
-        tracing::warn!(error = %err, "failed to enable Mode 2027 (Unicode Core)");
-        return false;
-    }
-    enabled.store(true, Ordering::Release);
-    true
-}
-
-pub(super) fn disable_unicode_core_mode_if_enabled(
-    enabled: &AtomicBool,
-    emit: impl FnOnce(&str) -> io::Result<()>,
-) -> bool {
-    disable_mode_with(enabled, "Mode 2027", DISABLE_UNICODE_CORE_SEQ, emit)
-}
-
 pub(super) fn apply_steady_cursor_if_requested(
     reduced_motion: bool,
     modified: &AtomicBool,
-    emit: impl FnOnce(SetCursorStyle) -> io::Result<()>,
+    emit: impl FnOnce(Csi) -> io::Result<()>,
 ) -> bool {
     if !reduced_motion {
         return false;
     }
-    if let Err(err) = emit(SetCursorStyle::SteadyBar) {
+    if let Err(err) = emit(Csi::Cursor(Cursor::CursorStyle(CursorStyle::SteadyBar))) {
         tracing::warn!(error = %err, "failed to set steady cursor style");
         return false;
     }
@@ -196,38 +189,114 @@ pub(super) fn apply_steady_cursor_if_requested(
 
 pub(super) fn reset_cursor_style_if_modified(
     modified: &AtomicBool,
-    emit: impl FnOnce(SetCursorStyle) -> io::Result<()>,
+    emit: impl FnOnce(Csi) -> io::Result<()>,
 ) -> bool {
-    disable_mode_with(modified, "cursor", SetCursorStyle::DefaultUserShape, emit)
+    disable_mode_with(
+        modified,
+        "cursor",
+        Csi::Cursor(Cursor::CursorStyle(CursorStyle::Default)),
+        emit,
+    )
 }
 
-fn write_stdout_mode(sequence: &str) -> io::Result<()> {
-    let mut out = stdout().lock();
-    out.write_all(sequence.as_bytes())?;
+/// Toggles normal click/wheel + SGR extended mouse coordinates (`?1000h ?1006h` / `?1006l ?1000l`)
+/// without `?1003h` any-motion tracking, unified across Unix and Windows VTE input mode.
+pub(super) fn set_mouse_tracking(enabled: bool) -> io::Result<()> {
+    let (first, second) = if enabled {
+        (
+            dec_set(DecPrivateModeCode::MouseTracking),
+            dec_set(DecPrivateModeCode::SGRMouse),
+        )
+    } else {
+        (
+            dec_reset(DecPrivateModeCode::SGRMouse),
+            dec_reset(DecPrivateModeCode::MouseTracking),
+        )
+    };
+    write_stdout_pair(first, second)
+}
+
+/// Switches between the alternate screen (cursor hidden) and main screen (cursor visible).
+pub(super) fn set_alternate_screen(out: &mut impl Write, enter: bool) -> io::Result<()> {
+    let (first, second) = if enter {
+        (
+            dec_set(DecPrivateModeCode::ClearAndEnableAlternateScreen),
+            dec_reset(DecPrivateModeCode::ShowCursor),
+        )
+    } else {
+        (
+            dec_set(DecPrivateModeCode::ShowCursor),
+            dec_reset(DecPrivateModeCode::ClearAndEnableAlternateScreen),
+        )
+    };
+    write!(out, "{first}{second}")?;
     out.flush()
 }
 
-#[cfg(windows)]
-pub(super) fn enable_mouse_tracking() -> io::Result<()> {
-    // On Windows, crossterm reads Win32 `MOUSE_EVENT_RECORD` via `SetConsoleMode(ENABLE_MOUSE_INPUT)`
-    // rather than VT escape sequences; `EnableMouseCapture` delegates to WinAPI and never emits `?1003h`.
-    execute!(stdout(), EnableMouseCapture)
+pub(super) fn leave_alternate_screen_stdout() -> io::Result<()> {
+    let mut out = stdout().lock();
+    set_alternate_screen(&mut out, false)
 }
 
-#[cfg(not(windows))]
-pub(super) fn enable_mouse_tracking() -> io::Result<()> {
-    // Normal click/wheel + SGR extended coordinates only (`?1000h ?1006h`). `crossterm`'s
-    // `EnableMouseCapture` additionally enables `?1003h` any-motion tracking, which floods
-    // terminals like Warp with one event per cursor pixel under load.
-    write_stdout_mode("\x1b[?1000h\x1b[?1006h")
+fn write_stdout_csi(seq: impl Display) -> io::Result<()> {
+    let mut out = stdout().lock();
+    write!(out, "{seq}")?;
+    out.flush()
 }
 
-#[cfg(windows)]
-pub(super) fn disable_mouse_tracking() -> io::Result<()> {
-    execute!(stdout(), DisableMouseCapture)
+fn write_stdout_pair(first: impl Display, second: impl Display) -> io::Result<()> {
+    let mut out = stdout().lock();
+    write!(out, "{first}{second}")?;
+    out.flush()
 }
 
-#[cfg(not(windows))]
-pub(super) fn disable_mouse_tracking() -> io::Result<()> {
-    write_stdout_mode("\x1b[?1006l\x1b[?1000l")
+type PanicHook = Arc<dyn Fn(&PanicHookInfo<'_>) + Send + Sync>;
+
+pub(super) fn install_ui_panic_hook(pt: &mut PlatformTerminal) {
+    let prev_hook: PanicHook = Arc::from(std::panic::take_hook());
+    let prev_for_termina = Arc::clone(&prev_hook);
+    std::panic::set_hook(Box::new(move |info| prev_for_termina(info)));
+    pt.set_panic_hook(|out| {
+        disable_terminal_modes();
+        if let Err(err) = set_alternate_screen(out, false) {
+            tracing::debug!(error = %err, "failed to leave alternate screen in panic hook");
+        }
+    });
+    let termina_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let active_ui = ACTIVE_UI_THREAD.lock().ok().and_then(|g| *g);
+        dispatch_panic_hook(
+            active_ui,
+            std::thread::current().id(),
+            || {
+                PANIC_RESTORED.store(true, Ordering::Release);
+                termina_hook(info);
+            },
+            || prev_hook(info),
+            || tracing::error!(panic = %info, "background thread panicked while TUI was active"),
+        );
+    }));
+}
+
+pub(super) fn dispatch_panic_hook(
+    active_ui: Option<ThreadId>,
+    current: ThreadId,
+    ui_hook: impl FnOnce(),
+    prev_hook: impl FnOnce(),
+    on_background: impl FnOnce(),
+) {
+    match active_ui {
+        Some(ui_id) if ui_id == current => ui_hook(),
+        Some(_) => on_background(),
+        None => prev_hook(),
+    }
+}
+
+pub(super) fn should_teardown_on_drop(
+    suspended: bool,
+    panicking: bool,
+    panic_restored: &AtomicBool,
+) -> bool {
+    let already_restored = panic_restored.swap(false, Ordering::AcqRel);
+    !(suspended || (panicking && already_restored))
 }

@@ -14,12 +14,13 @@ mod tests;
 use std::{io::stdout, path::PathBuf};
 
 use color_eyre::Result;
-use crossterm::event::{Event, EventStream};
 use futures_util::StreamExt;
 use kerm_core::BearerToken;
 use kerm_tui::{
     FrameFixes, NotifyCapabilities, TerminalEvent, TerminalSession, UI_TICK_INTERVAL,
-    clear_hd_on_deactivate, drain_wheel_burst, poll_ready_terminal_event, wheel_scroll_direction,
+    clear_hd_on_deactivate, drain_wheel_burst,
+    event::{Event, EventStream},
+    poll_ready_terminal_event, wheel_scroll_direction,
 };
 use tokio::{
     sync::mpsc,
@@ -76,6 +77,10 @@ enum LoopEvent {
 }
 
 /// Runs the interactive `kerm-meet` TUI event loop.
+#[expect(
+    clippy::future_not_send,
+    reason = "termina 0.3 EventStream filter lacks + Send + Sync; TUI loop runs on main thread"
+)]
 pub(crate) async fn run(
     store: ConfigStore,
     config: MeetConfig,
@@ -92,6 +97,10 @@ pub(crate) async fn run(
     run_loop(&mut session, store, config, registries, launch).await
 }
 
+#[expect(
+    clippy::future_not_send,
+    reason = "termina 0.3 EventStream filter lacks + Send + Sync; TUI loop runs on main thread"
+)]
 async fn run_loop(
     session: &mut TerminalSession,
     store: ConfigStore,
@@ -101,11 +110,11 @@ async fn run_loop(
 ) -> Result<()> {
     let (mut state, mut ctx, mut rx) =
         init_runtime_session(store, config, registries, launch).await;
-    let mut events = UiEventStream::Terminal(EventStream::new());
+    let reader = session.event_reader();
+    let mut events = UiEventStream::Terminal(session.event_stream());
     let mut tick = UiTickTimer::new();
     let mut hd_video = HdVideoRenderer::default();
-    let mut needs_redraw = true;
-    let mut force_full_repaint = false;
+    let (mut needs_redraw, mut force_full_repaint) = (true, false);
     let mut pending_event: Option<LoopEvent> = None;
 
     while !state.should_quit {
@@ -117,13 +126,11 @@ async fn run_loop(
             hd_now,
         ) {
             hd_video.clear();
-            force_full_repaint = true;
-            needs_redraw = true;
+            (force_full_repaint, needs_redraw) = (true, true);
         }
         if needs_redraw {
             draw_frame(session, &state, &mut hd_video, force_full_repaint)?;
-            force_full_repaint = false;
-            needs_redraw = false;
+            (force_full_repaint, needs_redraw) = (false, false);
         }
         let event = match pending_event.take() {
             Some(ev) => ev,
@@ -131,9 +138,8 @@ async fn run_loop(
         };
         pending_event = apply_loop_event(
             event,
-            &mut state,
-            &mut ctx,
-            &mut hd_video,
+            (&mut state, &mut ctx),
+            (&reader, &mut hd_video),
             (&mut needs_redraw, &mut force_full_repaint),
         )
         .await;
@@ -152,11 +158,12 @@ async fn run_loop(
 
 async fn apply_loop_event(
     event: LoopEvent,
-    state: &mut AppState,
-    ctx: &mut RuntimeContext,
-    hd_video: &mut HdVideoRenderer,
+    app: (&mut AppState, &mut RuntimeContext),
+    io_ctx: (&kerm_tui::event::EventReader, &mut HdVideoRenderer),
     flags: (&mut bool, &mut bool),
 ) -> Option<LoopEvent> {
+    let (state, ctx) = app;
+    let (reader, hd_video) = io_ctx;
     let (needs_redraw, force_full_repaint) = flags;
     match event {
         LoopEvent::Action(action) => {
@@ -166,9 +173,13 @@ async fn apply_loop_event(
             };
             let mut effects = reduce(state, action);
             let pending = direction.and_then(|dir| {
-                drain_wheel_burst(dir, poll_ready_terminal_event, |mouse| {
-                    effects.extend(reduce(state, Action::Mouse(mouse)));
-                })
+                drain_wheel_burst(
+                    dir,
+                    || poll_ready_terminal_event(reader),
+                    |mouse| {
+                        effects.extend(reduce(state, Action::Mouse(mouse)));
+                    },
+                )
                 .map(|ev| terminal_event_to_loop(ev, state))
             });
             if effects
@@ -237,6 +248,10 @@ enum UiEventStream {
 }
 
 impl UiEventStream {
+    #[expect(
+        clippy::future_not_send,
+        reason = "termina 0.3 EventStream filter lacks + Send + Sync; TUI loop runs on main thread"
+    )]
     async fn next(&mut self) -> Option<std::io::Result<Event>> {
         match self {
             Self::Terminal(stream) => stream.next().await,
@@ -269,6 +284,10 @@ impl UiTickTimer {
     }
 }
 
+#[expect(
+    clippy::future_not_send,
+    reason = "termina 0.3 EventStream filter lacks + Send + Sync; TUI loop runs on main thread"
+)]
 async fn poll_ui_event(
     rx: &mut mpsc::Receiver<Action>,
     events: &mut UiEventStream,
@@ -280,6 +299,10 @@ async fn poll_ui_event(
     next_ui_event(rx, events, interval, hd_video, state).await
 }
 
+#[expect(
+    clippy::future_not_send,
+    reason = "termina 0.3 EventStream filter lacks + Send + Sync; TUI loop runs on main thread"
+)]
 async fn next_ui_event(
     rx: &mut mpsc::Receiver<Action>,
     events: &mut UiEventStream,
@@ -309,6 +332,10 @@ fn terminal_event_to_loop(event: TerminalEvent, state: &mut AppState) -> LoopEve
         TerminalEvent::Paste(text) => Action::Paste(text),
         TerminalEvent::FocusGained => Action::FocusChanged(true),
         TerminalEvent::FocusLost => Action::FocusChanged(false),
+        TerminalEvent::ColorSchemeChanged(mode) => {
+            tracing::debug!(?mode, "terminal reported color scheme change");
+            return LoopEvent::Ignore;
+        }
         TerminalEvent::Redraw => return LoopEvent::Redraw,
         TerminalEvent::Quit => {
             state.should_quit = true;

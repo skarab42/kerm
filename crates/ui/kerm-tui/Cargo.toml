@@ -13,7 +13,7 @@ workspace = true
 [dependencies]
 base64.workspace = true
 clap.workspace = true
-crossterm.workspace = true
+termina.workspace = true
 kerm-app.workspace = true
 kerm-core.workspace = true
 keybinds.workspace = true

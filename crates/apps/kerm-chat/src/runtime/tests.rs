@@ -10,7 +10,6 @@ use std::{
     time::Duration,
 };
 
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use kerm_chat_api::{BearerToken, ChatClient, HostResolver, Subdomain, Url};
 use kerm_chat_core::{
     config::{ConfigStore, UserConfig},
@@ -18,7 +17,10 @@ use kerm_chat_core::{
     sync::{DebouncedBatcher, RefreshCoalescer, SerializedWriteQueue},
 };
 use kerm_core::KermPaths;
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{Event, KeyCode, KeyEvent, KeyEventKind, Modifiers},
+};
 use tempfile::TempDir;
 use tokio::{net::TcpListener, sync::mpsc, time::timeout};
 use uuid::Uuid;
@@ -250,10 +252,7 @@ async fn assert_workspace_switch_failure(
     let mut fixture = WorkspaceFailureFixture::new(status)?;
     let generation = fixture.state.workspace_generation;
     fixture.state.composer.insert_str("/ws beta");
-    fixture.dispatch(Action::Key(KeyEvent::new(
-        KeyCode::Enter,
-        KeyModifiers::NONE,
-    )));
+    fixture.dispatch(Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)));
     let pending_preference = fixture.ctx.store.load_config().workspace;
 
     let typing = |user_id| Action::Realtime {
@@ -388,21 +387,21 @@ async fn spawn_coalesced_cancels_pending_work_when_run_once_reports_auth_failure
 #[test]
 fn map_terminal_event_ignores_key_release_and_forwards_press_and_repeat() {
     let mut state = AppState::new(ThemePreset::Kerm);
-    let mut release = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
+    let mut release = KeyEvent::new(KeyCode::Char('a'), Modifiers::NONE);
     release.kind = KeyEventKind::Release;
     assert!(matches!(
         map_terminal_event(Some(Ok(Event::Key(release))), &mut state),
         LoopEvent::Ignore
     ));
 
-    let mut repeat = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
+    let mut repeat = KeyEvent::new(KeyCode::Char('a'), Modifiers::NONE);
     repeat.kind = KeyEventKind::Repeat;
     assert!(matches!(
         map_terminal_event(Some(Ok(Event::Key(repeat))), &mut state),
         LoopEvent::Action(Action::Key(_))
     ));
 
-    let press = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
+    let press = KeyEvent::new(KeyCode::Char('a'), Modifiers::NONE);
     assert!(matches!(
         map_terminal_event(Some(Ok(Event::Key(press))), &mut state),
         LoopEvent::Action(Action::Key(_))
@@ -753,8 +752,10 @@ async fn text_preview_flags_truncated_payload() -> Result<(), Box<dyn std::error
 fn coalesce_wheel_burst_merges_same_direction_skips_ignored_and_preserves_next_event() {
     use std::collections::VecDeque;
 
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
-    use kerm_tui::TerminalEvent;
+    use kerm_tui::{
+        TerminalEvent,
+        event::{KeyCode, KeyEvent, Modifiers, MouseEvent, MouseEventKind},
+    };
     use ratatui::layout::Rect;
 
     let mut state = AppState::new(ThemePreset::Kerm);
@@ -769,13 +770,13 @@ fn coalesce_wheel_burst_merges_same_direction_skips_ignored_and_preserves_next_e
         kind: MouseEventKind::ScrollUp,
         column: 10,
         row: 5,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     };
     let mut queue = VecDeque::from([
         TerminalEvent::Ignore,
         TerminalEvent::Mouse(scroll_up),
         TerminalEvent::Mouse(scroll_up),
-        TerminalEvent::Key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE)),
+        TerminalEvent::Key(KeyEvent::new(KeyCode::Char('x'), Modifiers::NONE)),
     ]);
 
     let mut effects = Vec::new();
@@ -798,8 +799,10 @@ fn coalesce_wheel_burst_merges_same_direction_skips_ignored_and_preserves_next_e
 fn coalesce_wheel_burst_caps_steps_per_frame() {
     use std::collections::VecDeque;
 
-    use crossterm::event::{KeyModifiers, MouseEvent, MouseEventKind};
-    use kerm_tui::TerminalEvent;
+    use kerm_tui::{
+        TerminalEvent,
+        event::{Modifiers, MouseEvent, MouseEventKind},
+    };
     use ratatui::layout::Rect;
 
     let mut state = AppState::new(ThemePreset::Kerm);
@@ -814,7 +817,7 @@ fn coalesce_wheel_burst_caps_steps_per_frame() {
         kind: MouseEventKind::ScrollUp,
         column: 10,
         row: 5,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     };
     let mut queue = VecDeque::from(vec![TerminalEvent::Mouse(scroll_up); 10]);
 

@@ -2,7 +2,6 @@
 
 use std::path::PathBuf;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::{
     channel::{Channel, ChannelType},
     server::Server,
@@ -12,6 +11,7 @@ use kerm_chat_core::{
     BroadcastMention,
     attachments::{AttachmentSource, PendingAttachment},
 };
+use kerm_tui::event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind};
 use uuid::Uuid;
 
 use super::{Action, Effect, PostEffect, QueryEffect, WorkspaceAction, reduce};
@@ -55,7 +55,7 @@ fn dummy_attachment() -> PendingAttachment {
 }
 
 fn press_key(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
-    reduce(state, Action::Key(KeyEvent::new(code, KeyModifiers::NONE)))
+    reduce(state, Action::Key(KeyEvent::new(code, Modifiers::NONE)))
 }
 
 fn click_at(state: &mut AppState, column: u16, row: u16) -> Vec<Effect> {
@@ -65,7 +65,7 @@ fn click_at(state: &mut AppState, column: u16, row: u16) -> Vec<Effect> {
             kind: MouseEventKind::Down(MouseButton::Left),
             column,
             row,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     )
 }
@@ -98,7 +98,7 @@ fn large_public_channel_opens_modal_cancel_preserves_and_confirm_sends_with_atta
     assert!(matches!(state.overlay, Overlay::BroadcastConfirm(_)));
 
     // Esc cancels and preserves composer text + pending attachments.
-    let effects = press_key(&mut state, KeyCode::Esc);
+    let effects = press_key(&mut state, KeyCode::Escape);
     assert_eq!(effects, Vec::new());
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.composer.lines().join("\n"), "Heads up @channel!");
@@ -179,7 +179,7 @@ fn thread_composer_large_channel_triggers_modal_cancel_and_confirm() -> TestResu
     assert!(matches!(state.overlay, Overlay::BroadcastConfirm(_)));
 
     // Esc cancels and preserves thread composer text.
-    assert_eq!(press_key(&mut state, KeyCode::Esc), Vec::new());
+    assert_eq!(press_key(&mut state, KeyCode::Escape), Vec::new());
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(
         state

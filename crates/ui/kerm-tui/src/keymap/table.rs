@@ -2,11 +2,14 @@
 
 use std::{collections::BTreeMap, fmt::Debug, hash::Hash};
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use keybinds::{Key, KeyInput, KeySeq, Keybind, Keybinds, Mods};
+use termina::event::KeyEvent;
 use tracing::warn;
 
-use super::format::{format_key_inputs, format_key_seq, format_key_seq_toml};
+use super::{
+    format::{format_key_inputs, format_key_seq, format_key_seq_toml},
+    input::key_event_to_input,
+};
 
 /// Result of dispatching a [`KeyEvent`] through a [`Keymap`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,7 +86,7 @@ where
         self.rebuild_dispatcher();
     }
 
-    /// Dispatches a crossterm [`KeyEvent`] against the table.
+    /// Dispatches a [`KeyEvent`] against the table.
     ///
     /// Pressing `Esc` while a multi-key chord is pending cancels the pending state and returns
     /// [`DispatchOutcome::Unmatched`]. Key-release and modifier-only events are ignored without
@@ -215,7 +218,7 @@ where
 /// Parses a human-friendly key sequence string into a normalized [`KeySeq`].
 ///
 /// Normalizes `BackTab` to `Shift+Tab`, lowercases `Ctrl+<UPPER>` ASCII letters so `"Ctrl+C"`
-/// matches crossterm's `KeyEvent(Char('c'), CONTROL)`, and normalizes `Ctrl+Shift+<letter>`
+/// matches `KeyEvent(Char('c'), CONTROL)`, and normalizes `Ctrl+Shift+<letter>`
 /// (in any modifier order, including with `Alt`) to `Ctrl+<UPPER>` so it stays distinct from
 /// `Ctrl+<letter>` while satisfying `keybinds`'s Shift invariant.
 ///
@@ -283,16 +286,6 @@ fn rewrite_combo(combo: &str) -> String {
         return out.join("+");
     }
     combo.to_owned()
-}
-
-fn key_event_to_input(mut key: KeyEvent) -> KeyInput {
-    if key.modifiers.contains(KeyModifiers::SHIFT)
-        && let KeyCode::Char(ch) = key.code
-        && ch.is_ascii_lowercase()
-    {
-        key.code = KeyCode::Char(ch.to_ascii_uppercase());
-    }
-    KeyInput::from(key)
 }
 
 fn seqs_conflict(a: &KeySeq, b: &KeySeq) -> bool {

@@ -11,24 +11,21 @@ mod tests;
 mod vt_fix;
 
 use std::{
-    io::{Stdout, Write, stdout},
-    sync::Mutex,
-    thread::ThreadId,
+    io::{self, Stdout, Write, stdout},
+    sync::atomic::Ordering,
     time::Duration,
 };
 
-use crossterm::{
-    cursor::{Hide, Show},
-    execute,
-    terminal::{
-        BeginSynchronizedUpdate, EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen,
-        disable_raw_mode, enable_raw_mode,
-    },
+use ratatui::{Frame, Terminal, backend::TerminaBackend};
+use termina::{
+    EventReader, EventStream, OneBased, PlatformTerminal, Terminal as _,
+    escape::csi::{Csi, Cursor, DecPrivateModeCode},
 };
-use ratatui::{DefaultTerminal, Frame};
 
 use self::modes::{
-    disable_mouse_tracking, disable_terminal_modes, enable_mouse_tracking, enable_terminal_modes,
+    ACTIVE_UI_THREAD, PANIC_RESTORED, dec_reset, dec_set, disable_terminal_modes,
+    enable_terminal_modes, install_ui_panic_hook, leave_alternate_screen_stdout,
+    set_alternate_screen, set_mouse_tracking, should_teardown_on_drop,
 };
 pub use self::{
     background::{
@@ -50,10 +47,21 @@ pub use self::{
     },
 };
 
-static ACTIVE_UI_THREAD: Mutex<Option<ThreadId>> = Mutex::new(None);
+/// Ratatui terminal backed by [`termina::PlatformTerminal`].
+pub type AppTerminal = Terminal<TerminaBackend<PlatformTerminal>>;
 
 /// UI animation / spinner / status tick interval shared across `kerm` TUI runtimes.
 pub const UI_TICK_INTERVAL: Duration = Duration::from_millis(150);
+
+/// Builds a typed `CSI <line>;<col> H` cursor-position sequence from zero-based coordinates.
+pub(crate) const fn move_to_csi(col: u16, row: u16) -> Csi {
+    let clamped_col = if col == u16::MAX { u16::MAX - 1 } else { col };
+    let clamped_row = if row == u16::MAX { u16::MAX - 1 } else { row };
+    Csi::Cursor(Cursor::Position {
+        line: OneBased::from_zero_based(clamped_row),
+        col: OneBased::from_zero_based(clamped_col),
+    })
+}
 
 /// Configuration options for initializing a [`TerminalSession`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,18 +86,18 @@ impl Default for TerminalOptions {
     }
 }
 
-/// RAII terminal session managing Ratatui raw/alternate screen and active terminal protocol modes.
+/// RAII terminal session managing Ratatui's `TerminaBackend`, raw/alternate screen, event reader,
+/// and active terminal protocol modes.
 ///
-/// Manages bracketed paste, focus tracking, mouse capture, Kitty Keyboard Protocol, Mode 2027
-/// (Unicode Core), `OSC 9;4` progress teardown reset, and optional steady cursor style.
-/// Automatically restores terminal state on drop, including during UI-thread panic unwinds.
-/// Background-thread panics are logged via `tracing` without corrupting the active alternate screen.
-#[expect(
-    missing_debug_implementations,
-    reason = "wraps ratatui::DefaultTerminal which does not implement Debug"
-)]
+/// Manages bracketed paste, focus tracking, SGR mouse capture, Kitty Keyboard Protocol, Mode 2027
+/// (Unicode Core), Mode 2031 (color-scheme change notifications + initial `CSI ? 996 n` query),
+/// `OSC 9;4` progress teardown reset, and optional steady cursor style. Automatically restores
+/// terminal state on drop, including during UI-thread panic unwinds. Background-thread panics are
+/// logged via `tracing` without corrupting the active alternate screen.
+#[derive(Debug)]
 pub struct TerminalSession {
-    terminal: DefaultTerminal,
+    terminal: AppTerminal,
+    event_reader: EventReader,
     options: TerminalOptions,
     suspended: bool,
 }
@@ -101,7 +109,7 @@ impl TerminalSession {
     /// # Errors
     ///
     /// Returns any I/O error raised while initializing raw mode or the alternate screen.
-    pub fn enter() -> std::io::Result<Self> {
+    pub fn enter() -> io::Result<Self> {
         Self::enter_with_options(TerminalOptions::default())
     }
 
@@ -110,17 +118,21 @@ impl TerminalSession {
     /// # Errors
     ///
     /// Returns any I/O error raised while initializing raw mode or the alternate screen.
-    pub fn enter_with_options(options: TerminalOptions) -> std::io::Result<Self> {
-        Self::enter_with_init(ratatui::try_init, ratatui::try_restore, options)
+    pub fn enter_with_options(options: TerminalOptions) -> io::Result<Self> {
+        Self::enter_with_init(
+            init_termina_terminal,
+            leave_alternate_screen_stdout,
+            options,
+        )
     }
 
     fn enter_with_init(
-        init: impl FnOnce() -> std::io::Result<DefaultTerminal>,
-        restore: impl FnOnce() -> std::io::Result<()>,
+        init: impl FnOnce() -> io::Result<(AppTerminal, EventReader)>,
+        restore: impl FnOnce() -> io::Result<()>,
         options: TerminalOptions,
-    ) -> std::io::Result<Self> {
-        let terminal = match init() {
-            Ok(terminal) => terminal,
+    ) -> io::Result<Self> {
+        let (mut terminal, event_reader) = match init() {
+            Ok(pair) => pair,
             Err(err) => {
                 if let Err(restore_err) = restore() {
                     tracing::debug!(
@@ -131,30 +143,36 @@ impl TerminalSession {
                 return Err(err);
             }
         };
-        let prev_hook = std::panic::take_hook();
         if let Ok(mut guard) = ACTIVE_UI_THREAD.lock() {
             *guard = Some(std::thread::current().id());
         }
-        std::panic::set_hook(Box::new(move |info| {
-            let active_ui = ACTIVE_UI_THREAD.lock().ok().and_then(|g| *g);
-            match active_ui {
-                Some(ui_id) if ui_id == std::thread::current().id() => {
-                    disable_terminal_modes();
-                    ratatui::restore();
-                    prev_hook(info);
-                }
-                Some(_) => {
-                    tracing::error!(panic = %info, "background thread panicked while TUI was active");
-                }
-                None => prev_hook(info),
-            }
-        }));
+        PANIC_RESTORED.store(false, Ordering::Release);
+        install_ui_panic_hook(terminal.backend_mut().terminal_mut());
         enable_terminal_modes(options);
         Ok(Self {
             terminal,
+            event_reader,
             options,
             suspended: false,
         })
+    }
+
+    /// Returns a cloneable [`EventReader`] backed by this session's terminal input handle.
+    #[must_use]
+    pub fn event_reader(&self) -> EventReader {
+        self.event_reader.clone()
+    }
+
+    /// Creates an async [`EventStream`] backed by this session's terminal input handle.
+    #[must_use]
+    pub fn event_stream(&self) -> EventStream {
+        EventStream::new(self.event_reader.clone(), |_| true)
+    }
+
+    /// Non-blocking poll of this session's event reader for wheel-burst coalescing.
+    #[must_use]
+    pub fn poll_ready_event(&self) -> Option<TerminalEvent> {
+        poll_ready_terminal_event(&self.event_reader)
     }
 
     /// Synchronizes the terminal's native background (`OSC 11` / `OSC 111`) with `surface_base`
@@ -170,34 +188,29 @@ impl TerminalSession {
     /// # Errors
     ///
     /// Returns any I/O error raised when toggling mouse tracking on stdout/console.
-    pub fn set_mouse_capture(&mut self, enabled: bool) -> std::io::Result<()> {
+    pub fn set_mouse_capture(&mut self, enabled: bool) -> io::Result<()> {
         self.options.mouse_capture = enabled;
-        if enabled {
-            enable_mouse_tracking()
-        } else {
-            disable_mouse_tracking()
-        }
+        set_mouse_tracking(enabled)
     }
 
     /// Temporarily suspends the TUI session so an interactive child process (e.g. `kerm-meet`)
     /// can own the terminal cleanly.
     ///
-    /// Disables terminal modes (progress bar reset, window title reset, cursor style, Mode 2027,
-    /// Kitty keyboard flags, mouse capture, focus reporting, bracketed paste), leaves the
-    /// alternate screen, restores cursor visibility, disables raw mode, and flushes stdout.
+    /// Disables terminal modes (progress bar reset, window title reset, cursor style, Mode 2031,
+    /// Mode 2027, Kitty keyboard flags, mouse capture, focus reporting, bracketed paste), leaves
+    /// the alternate screen, restores cursor visibility, enters cooked mode, and flushes output.
     ///
     /// # Errors
     ///
     /// Returns any I/O error raised while restoring terminal modes.
-    pub fn suspend(&mut self) -> std::io::Result<()> {
+    pub fn suspend(&mut self) -> io::Result<()> {
         if self.suspended {
             return Ok(());
         }
         disable_terminal_modes();
-        let mut out = stdout();
-        execute!(out, Show, LeaveAlternateScreen)?;
-        disable_raw_mode()?;
-        out.flush()?;
+        let backend = self.terminal.backend_mut();
+        set_alternate_screen(backend, false)?;
+        backend.terminal_mut().enter_cooked_mode()?;
         self.suspended = true;
         Ok(())
     }
@@ -208,22 +221,22 @@ impl TerminalSession {
     /// # Errors
     ///
     /// Returns any I/O error raised while re-initializing terminal modes or clearing the screen.
-    pub fn resume(&mut self) -> std::io::Result<()> {
+    pub fn resume(&mut self) -> io::Result<()> {
         if !self.suspended {
             return Ok(());
         }
-        enable_raw_mode()?;
+        let backend = self.terminal.backend_mut();
+        backend.terminal_mut().enter_raw_mode()?;
         self.suspended = false;
-        let mut out = stdout();
-        execute!(out, EnterAlternateScreen, Hide)?;
-        out.flush()?;
+        set_alternate_screen(backend, true)?;
         enable_terminal_modes(self.options);
         self.terminal.clear()?;
         Ok(())
     }
 
-    /// Renders a frame inside a synchronized terminal update (`BSU`/`ESU`), optionally clearing
-    /// the screen before drawing and running `post_flush` before ending the synchronized block.
+    /// Renders a frame inside a synchronized terminal update (`BSU`/`ESU`, Mode 2026), optionally
+    /// clearing the screen before drawing and running `post_flush` before ending the synchronized
+    /// block.
     ///
     /// # Errors
     ///
@@ -232,10 +245,12 @@ impl TerminalSession {
         &mut self,
         full_repaint: bool,
         render: impl FnOnce(&mut Frame<'_>) -> T,
-        post_flush: impl FnOnce(T, &mut DefaultTerminal, &mut Stdout),
-    ) -> std::io::Result<()> {
+        post_flush: impl FnOnce(T, &mut AppTerminal, &mut Stdout),
+    ) -> io::Result<()> {
         let mut out = stdout();
-        if let Err(err) = execute!(out, BeginSynchronizedUpdate) {
+        let begin_sync = dec_set(DecPrivateModeCode::SynchronizedOutput);
+        let end_sync = dec_reset(DecPrivateModeCode::SynchronizedOutput);
+        if let Err(err) = write!(out, "{begin_sync}").and_then(|()| out.flush()) {
             tracing::warn!(error = %err, "failed to begin synchronized terminal update");
         }
         if full_repaint && let Err(err) = self.terminal.clear() {
@@ -253,7 +268,7 @@ impl TerminalSession {
         {
             post_flush(data, &mut self.terminal, &mut out);
         }
-        if let Err(err) = execute!(out, EndSynchronizedUpdate) {
+        if let Err(err) = write!(out, "{end_sync}").and_then(|()| out.flush()) {
             tracing::warn!(error = %err, "failed to end synchronized terminal update");
         }
         result
@@ -265,9 +280,25 @@ impl Drop for TerminalSession {
         if let Ok(mut guard) = ACTIVE_UI_THREAD.lock() {
             *guard = None;
         }
-        if !self.suspended {
+        if should_teardown_on_drop(self.suspended, std::thread::panicking(), &PANIC_RESTORED) {
             disable_terminal_modes();
-            ratatui::restore();
+            let backend = self.terminal.backend_mut();
+            if let Err(err) = set_alternate_screen(backend, false) {
+                tracing::debug!(error = %err, "failed to leave alternate screen on drop");
+            }
+            if let Err(err) = backend.terminal_mut().enter_cooked_mode() {
+                tracing::debug!(error = %err, "failed to restore cooked mode on drop");
+            }
         }
     }
+}
+
+fn init_termina_terminal() -> io::Result<(AppTerminal, EventReader)> {
+    let mut pt = PlatformTerminal::new()?;
+    pt.enter_raw_mode()?;
+    set_alternate_screen(&mut pt, true)?;
+    let reader = pt.event_reader();
+    let backend = TerminaBackend::new(pt);
+    let terminal = Terminal::new(backend)?;
+    Ok((terminal, reader))
 }

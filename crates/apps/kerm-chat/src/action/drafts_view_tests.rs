@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{
     channel::Channel,
     post::{PostPriority, PostPriorityLevel},
@@ -12,7 +11,10 @@ use kerm_chat_api::models::{
 };
 use kerm_chat_core::{messages::ComposerPriority, scheduled::ScheduledPostEntry};
 use kerm_chat_rt::{EventScope, RealtimeEvent};
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use uuid::Uuid;
 
 use super::{
@@ -74,7 +76,7 @@ fn sample_scheduled_api_post(id: u128, user_id: Uuid, channel_id: Uuid) -> Sched
     }
 }
 
-fn press(state: &mut AppState, code: KeyCode, mods: KeyModifiers) -> Vec<Effect> {
+fn press(state: &mut AppState, code: KeyCode, mods: Modifiers) -> Vec<Effect> {
     reduce(state, Action::Key(KeyEvent::new(code, mods)))
 }
 
@@ -82,7 +84,7 @@ fn press(state: &mut AppState, code: KeyCode, mods: KeyModifiers) -> Vec<Effect>
 fn alt_s_opens_schedule_modal_preserves_composer_on_403_and_clears_on_success()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, ch_id, me_id) = seeded_state()?;
-    let _ = press(&mut state, KeyCode::Char('s'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('s'), Modifiers::ALT);
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(
         state.banner.as_ref().map(|b| b.kind),
@@ -91,10 +93,10 @@ fn alt_s_opens_schedule_modal_preserves_composer_on_403_and_clears_on_success()
 
     state.replace_composer_text("Deploy at 18:00");
     state.upsert_local_draft(ch_id, None, "Deploy at 18:00".to_owned());
-    let _ = press(&mut state, KeyCode::Char('s'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('s'), Modifiers::ALT);
     assert!(matches!(state.overlay, Overlay::ScheduleModal(_)));
 
-    let effects = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let effects = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.composer.lines().join("\n"), "Deploy at 18:00");
     assert!(effects.iter().any(|e| matches!(
@@ -140,14 +142,14 @@ fn schedule_modal_custom_input_rejects_past_timestamp_and_keeps_modal_open()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, ..) = seeded_state()?;
     state.replace_composer_text("Reminder");
-    let _ = press(&mut state, KeyCode::Char('s'), KeyModifiers::ALT);
-    let _ = press(&mut state, KeyCode::Tab, KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('s'), Modifiers::ALT);
+    let _ = press(&mut state, KeyCode::Tab, Modifiers::NONE);
     assert!(matches!(
         &state.overlay,
         Overlay::ScheduleModal(m) if m.focus == ScheduleModalFocus::CustomInput
     ));
     let _ = reduce(&mut state, Action::Paste("2020-01-01 09:00".to_owned()));
-    let fx = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let fx = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert_eq!(fx, Vec::new());
     assert!(matches!(&state.overlay, Overlay::ScheduleModal(m) if m.error.is_some()));
     Ok(())
@@ -164,7 +166,7 @@ fn drafts_view_scheduled_actions_and_realtime_refresh_work()
             600, me_id, ch_id,
         )));
 
-    let fx_open = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    let fx_open = press(&mut state, KeyCode::Char('d'), Modifiers::ALT);
     assert_eq!(state.main_view, MainView::Drafts);
     assert_eq!(state.focus, FocusPane::DraftsList);
     assert!(
@@ -173,19 +175,19 @@ fn drafts_view_scheduled_actions_and_realtime_refresh_work()
             .any(|e| matches!(e, Effect::Query(QueryEffect::LoadScheduledPosts { .. })))
     );
 
-    let _ = press(&mut state, KeyCode::Right, KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Right, Modifiers::NONE);
     assert_eq!(state.drafts_view.tab, DraftsTab::Scheduled);
-    let _ = press(&mut state, KeyCode::Char('r'), KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('r'), Modifiers::NONE);
     assert!(matches!(&state.overlay, Overlay::ScheduleModal(m) if m.is_reschedule()));
     state.dismiss_overlay();
 
-    let fx_send = press(&mut state, KeyCode::Char('s'), KeyModifiers::NONE);
+    let fx_send = press(&mut state, KeyCode::Char('s'), Modifiers::NONE);
     assert!(fx_send.iter().any(|e| matches!(
         e,
         Effect::Post(PostEffect::SendScheduledNow(p)) if p.scheduled_id == sched_id
     )));
 
-    let fx_del = press(&mut state, KeyCode::Char('d'), KeyModifiers::NONE);
+    let fx_del = press(&mut state, KeyCode::Char('d'), Modifiers::NONE);
     assert!(fx_del.iter().any(|e| matches!(
         e,
         Effect::Post(PostEffect::DeleteScheduledPost(p)) if p.id == sched_id
@@ -249,7 +251,7 @@ fn slash_schedule_preserves_attachments_on_403_and_clears_on_created()
             b"data".to_vec(),
         ));
     state.replace_composer_text("/schedule +30m Ship it");
-    let fx = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let fx = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert!(fx.iter().any(|e| matches!(
         e,
         Effect::Post(PostEffect::CreateScheduledPost(p))
@@ -296,7 +298,7 @@ fn empty_submit_with_attachments_preserves_editing_scheduled()
             b"png".to_vec(),
         ));
     state.clear_composer();
-    let fx = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let fx = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert_eq!(fx, Vec::new());
     assert!(state.editing_scheduled.is_some());
     Ok(())
@@ -323,17 +325,17 @@ fn leaving_drafts_view_emits_read_receipt_and_jump_syncs_sidebar()
         ch.total_msg_count_root = 1;
     }
 
-    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('d'), Modifiers::ALT);
     assert_eq!(state.main_view, MainView::Drafts);
 
-    let fx_leave = press(&mut state, KeyCode::Esc, KeyModifiers::NONE);
+    let fx_leave = press(&mut state, KeyCode::Escape, Modifiers::NONE);
     assert_eq!(state.main_view, MainView::Channel);
     assert!(fx_leave.iter().any(|e| matches!(
         e,
         Effect::Post(PostEffect::MarkChannelViewed { channel_id, .. }) if *channel_id == ch_id
     )));
 
-    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('d'), Modifiers::ALT);
     assert_eq!(state.main_view, MainView::Drafts);
     let _ = super::jump::jump_to_post(&mut state, ch_id, post_id, None);
     assert_eq!(state.main_view, MainView::Channel);
@@ -359,7 +361,7 @@ fn editing_regular_post_clears_editing_scheduled() -> Result<(), Box<dyn std::er
     state.focus = FocusPane::Messages;
     state.stream.selected_post_id = Some(post_id);
 
-    let _ = press(&mut state, KeyCode::Char('e'), KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('e'), Modifiers::NONE);
     assert!(state.editing_scheduled.is_none());
     assert!(state.editing_post.is_some_and(|e| e.post_id == post_id));
     Ok(())
@@ -369,11 +371,11 @@ fn editing_regular_post_clears_editing_scheduled() -> Result<(), Box<dyn std::er
 fn channel_switch_from_drafts_view_resets_focus_to_composer()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, _ch_id, _me_id) = seeded_state()?;
-    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('d'), Modifiers::ALT);
     assert_eq!(state.main_view, MainView::Drafts);
     assert_eq!(state.focus, FocusPane::DraftsList);
 
-    let _ = press(&mut state, KeyCode::Down, KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Down, Modifiers::ALT);
     assert_eq!(state.main_view, MainView::Channel);
     assert_eq!(state.focus, FocusPane::Composer);
     Ok(())
@@ -392,27 +394,27 @@ fn hidden_thread_is_not_focusable_while_drafts_view_is_active()
     regions.narrow_thread_only = true;
     state.layout.set(regions);
 
-    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('d'), Modifiers::ALT);
     assert_eq!(state.main_view, MainView::Drafts);
     assert_eq!(state.focus, FocusPane::DraftsList);
 
     // Alt+4 / Alt+5 must not focus hidden ThreadMessages / ThreadComposer.
-    let _ = press(&mut state, KeyCode::Char('4'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('4'), Modifiers::ALT);
     assert_eq!(state.focus, FocusPane::DraftsList);
-    let _ = press(&mut state, KeyCode::Char('5'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('5'), Modifiers::ALT);
     assert_eq!(state.focus, FocusPane::DraftsList);
 
     // Alt+2 keeps focus on DraftsList even with stale narrow_thread_only.
-    let _ = press(&mut state, KeyCode::Char('2'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('2'), Modifiers::ALT);
     assert_eq!(state.focus, FocusPane::DraftsList);
 
     // Alt+3 leaves Drafts view to the channel composer rather than hidden ThreadComposer.
-    let _ = press(&mut state, KeyCode::Char('3'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('3'), Modifiers::ALT);
     assert_eq!(state.main_view, MainView::Channel);
     assert_eq!(state.focus, FocusPane::Composer);
 
     // Closing a thread while in Drafts view restores DraftsList, not hidden Messages.
-    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('d'), Modifiers::ALT);
     state.focus = FocusPane::ThreadMessages;
     state.close_thread();
     assert_eq!(state.focus, FocusPane::DraftsList);
@@ -424,7 +426,7 @@ fn async_sent_draft_removal_clamps_drafts_view_selection() -> Result<(), Box<dyn
 {
     let (mut state, ch_id, me_id) = seeded_state()?;
     let ch2 = Uuid::from_u128(21);
-    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('d'), Modifiers::ALT);
     state
         .drafts
         .upsert_local_at((ch_id, None), "First draft".into(), None, 200);
@@ -461,22 +463,22 @@ fn vim_pending_nav_chord_in_drafts_list_cancels_on_escape_without_leaving()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, _ch_id, _me_id) = seeded_state()?;
     state.keymap = crate::keymap::ChatKeymap::from_preset(kerm_tui::KeymapPreset::Vim);
-    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('d'), Modifiers::ALT);
     state
         .drafts
         .upsert_local(Uuid::from_u128(21), None, "Keep me".into(), None);
     assert_eq!(state.main_view, MainView::Drafts);
 
     // Start `g g` chord, then cancel with Esc -> must stay in Drafts view.
-    let _ = press(&mut state, KeyCode::Char('g'), KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('g'), Modifiers::NONE);
     assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
-    let _ = press(&mut state, KeyCode::Esc, KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Escape, Modifiers::NONE);
     assert_eq!(state.keymap.pending_prefix(), None);
     assert_eq!(state.main_view, MainView::Drafts);
 
     // Start `g g` chord, then press `d` -> cancels chord without deleting draft.
-    let _ = press(&mut state, KeyCode::Char('g'), KeyModifiers::NONE);
-    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('g'), Modifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('d'), Modifiers::NONE);
     assert_eq!(state.keymap.pending_prefix(), None);
     assert_eq!(state.drafts.len(), 1);
     Ok(())
@@ -492,7 +494,7 @@ fn stale_scheduled_list_loaded_is_ignored_after_mutation() -> Result<(), Box<dyn
         .scheduled
         .upsert(ScheduledPostEntry::from_api(sched_post.clone()));
 
-    let fx_open = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
+    let fx_open = press(&mut state, KeyCode::Char('d'), Modifiers::ALT);
     let stale_req_id = fx_open
         .iter()
         .find_map(|e| match e {
@@ -533,12 +535,12 @@ fn send_now_guards_duplicates_and_preserves_entry_when_delete_fails()
         .upsert(ScheduledPostEntry::from_api(sample_scheduled_api_post(
             802, me_id, ch_id,
         )));
-    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
-    let _ = press(&mut state, KeyCode::Right, KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('d'), Modifiers::ALT);
+    let _ = press(&mut state, KeyCode::Right, Modifiers::NONE);
 
-    let fx1 = press(&mut state, KeyCode::Char('s'), KeyModifiers::NONE);
+    let fx1 = press(&mut state, KeyCode::Char('s'), Modifiers::NONE);
     assert_eq!(fx1.len(), 1);
-    let fx2 = press(&mut state, KeyCode::Char('s'), KeyModifiers::NONE);
+    let fx2 = press(&mut state, KeyCode::Char('s'), Modifiers::NONE);
     assert_eq!(fx2, Vec::new());
 
     let sent_post: kerm_chat_api::models::post::Post = serde_json::from_value(serde_json::json!({
@@ -562,7 +564,7 @@ fn send_now_guards_duplicates_and_preserves_entry_when_delete_fails()
     );
 
     // Retry is unlocked after completion; a subsequent failed send unlocks retry too.
-    let fx3 = press(&mut state, KeyCode::Char('s'), KeyModifiers::NONE);
+    let fx3 = press(&mut state, KeyCode::Char('s'), Modifiers::NONE);
     assert_eq!(fx3.len(), 1);
     let _ = reduce(
         &mut state,
@@ -572,7 +574,7 @@ fn send_now_guards_duplicates_and_preserves_entry_when_delete_fails()
             message: "HTTP 500".to_owned(),
         }),
     );
-    let fx4 = press(&mut state, KeyCode::Char('s'), KeyModifiers::NONE);
+    let fx4 = press(&mut state, KeyCode::Char('s'), Modifiers::NONE);
     assert_eq!(fx4.len(), 1);
     Ok(())
 }
@@ -677,13 +679,13 @@ fn scheduled_edit_submit_and_thread_composer_scheduling_work()
     state
         .scheduled
         .upsert(ScheduledPostEntry::from_api(sched.clone()));
-    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
-    let _ = press(&mut state, KeyCode::Right, KeyModifiers::NONE);
-    let _ = press(&mut state, KeyCode::Char('e'), KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('d'), Modifiers::ALT);
+    let _ = press(&mut state, KeyCode::Right, Modifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('e'), Modifiers::NONE);
     assert!(state.editing_scheduled.is_some());
 
     state.replace_composer_text("Updated scheduled body");
-    let fx_upd = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let fx_upd = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert!(fx_upd.iter().any(|e| matches!(
         e,
         Effect::Post(PostEffect::UpdateScheduledPost(p))
@@ -697,8 +699,8 @@ fn scheduled_edit_submit_and_thread_composer_scheduling_work()
     }))?;
     state.open_thread(ch_id, root_post);
     state.replace_thread_composer_text("Thread scheduled reply");
-    let _ = press(&mut state, KeyCode::Char('s'), KeyModifiers::ALT);
-    let fx_thread = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('s'), Modifiers::ALT);
+    let fx_thread = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert!(fx_thread.iter().any(|e| matches!(
         e,
         Effect::Post(PostEffect::CreateScheduledPost(p))
@@ -734,8 +736,8 @@ fn scheduled_create_captures_and_resets_priority_on_confirm()
 
     state.replace_composer_text("Deploy at 18:00");
     state.composer_priority = ComposerPriority::from_api_priority(Some(&urgent));
-    let _ = press(&mut state, KeyCode::Char('s'), KeyModifiers::ALT);
-    let fx = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('s'), Modifiers::ALT);
+    let fx = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert!(fx.iter().any(|e| matches!(
         e,
         Effect::Post(PostEffect::CreateScheduledPost(p))
@@ -762,7 +764,7 @@ fn slash_schedule_captures_and_resets_priority_on_confirm() -> Result<(), Box<dy
     let important = important_priority();
     state.composer_priority = ComposerPriority::from_api_priority(Some(&important));
     state.replace_composer_text("/schedule +30m Check metrics");
-    let fx_slash = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let fx_slash = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert!(fx_slash.iter().any(|e| matches!(
         e,
         Effect::Post(PostEffect::CreateScheduledPost(p))
@@ -794,17 +796,17 @@ fn scheduled_reschedule_and_send_now_preserve_priority() -> Result<(), Box<dyn s
         .scheduled
         .upsert(ScheduledPostEntry::from_api(post.clone()));
 
-    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
-    let _ = press(&mut state, KeyCode::Right, KeyModifiers::NONE);
-    let _ = press(&mut state, KeyCode::Char('r'), KeyModifiers::NONE);
-    let fx_resched = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('d'), Modifiers::ALT);
+    let _ = press(&mut state, KeyCode::Right, Modifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('r'), Modifiers::NONE);
+    let fx_resched = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert!(fx_resched.iter().any(|e| matches!(
         e,
         Effect::Post(PostEffect::UpdateScheduledPost(p))
             if p.id == post.id && p.priority.as_ref() == Some(&urgent)
     )));
 
-    let fx_send_now = press(&mut state, KeyCode::Char('s'), KeyModifiers::NONE);
+    let fx_send_now = press(&mut state, KeyCode::Char('s'), Modifiers::NONE);
     assert!(fx_send_now.iter().any(|e| matches!(
         e,
         Effect::Post(PostEffect::SendScheduledNow(p))
@@ -825,14 +827,14 @@ fn scheduled_edit_restores_and_updates_root_priority() -> Result<(), Box<dyn std
         .scheduled
         .upsert(ScheduledPostEntry::from_api(root_sched.clone()));
 
-    let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::ALT);
-    let _ = press(&mut state, KeyCode::Right, KeyModifiers::NONE);
-    let _ = press(&mut state, KeyCode::Char('e'), KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('d'), Modifiers::ALT);
+    let _ = press(&mut state, KeyCode::Right, Modifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('e'), Modifiers::NONE);
     assert_eq!(state.composer_priority.to_api_priority(), Some(important));
 
     // Edit priority via `/priority` while editing root scheduled post keeps edit mode & body.
     state.replace_composer_text("/priority urgent ack persistent");
-    let _ = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert!(state.editing_scheduled.is_some());
     assert_eq!(state.composer.lines().join("\n"), "Deploy at 18:00");
     assert_eq!(
@@ -841,7 +843,7 @@ fn scheduled_edit_restores_and_updates_root_priority() -> Result<(), Box<dyn std
     );
 
     state.replace_composer_text("Deploy urgently");
-    let fx_upd = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let fx_upd = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert!(fx_upd.iter().any(|e| matches!(
         e,
         Effect::Post(PostEffect::UpdateScheduledPost(p))
@@ -866,12 +868,12 @@ fn scheduled_edit_blocks_and_strips_thread_priority() -> Result<(), Box<dyn std:
     state.editing_scheduled = Some(ScheduledPostEntry::from_api(thread_sched.clone()));
     state.focus = FocusPane::ThreadComposer;
     state.replace_thread_composer_text("/priority urgent");
-    let _ = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert!(state.editing_scheduled.is_some());
     assert!(state.composer_priority.is_standard());
 
     state.replace_thread_composer_text("Updated thread reply");
-    let fx_thread_upd = press(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let fx_thread_upd = press(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert!(fx_thread_upd.iter().any(|e| matches!(
         e,
         Effect::Post(PostEffect::UpdateScheduledPost(p))
@@ -889,10 +891,10 @@ fn schedule_modal_presets_respect_common_nav_cancel_when_global_dismiss_unbound(
     );
     state.keymap = crate::keymap::ChatKeymap::load(kerm_tui::KeymapPreset::Default, &file);
     state.replace_composer_text("Deploy at 5pm");
-    let _ = press(&mut state, KeyCode::Char('s'), KeyModifiers::ALT);
+    let _ = press(&mut state, KeyCode::Char('s'), Modifiers::ALT);
     assert!(matches!(state.overlay, Overlay::ScheduleModal(_)));
 
-    let _ = press(&mut state, KeyCode::Char('q'), KeyModifiers::NONE);
+    let _ = press(&mut state, KeyCode::Char('q'), Modifiers::NONE);
     assert_eq!(state.overlay, Overlay::None);
     Ok(())
 }

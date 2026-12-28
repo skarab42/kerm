@@ -1018,8 +1018,8 @@ fn narrow_thread_focus_skips_hidden_panes_and_theme_invalidates_thread_cache()
 #[test]
 fn narrow_resize_reconciles_stranded_composer_focus_to_thread_composer()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use kerm_chat_api::models::{server::Server, user::CurrentUser};
+    use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 
     use crate::action::{Action, Effect, PostEffect, reduce};
 
@@ -1048,10 +1048,10 @@ fn narrow_resize_reconciles_stranded_composer_focus_to_thread_composer()
     assert!(state.is_narrow_thread_only());
 
     for ch in ['h', 'i'] {
-        let key = KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE);
+        let key = KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE);
         let _ = reduce(&mut state, Action::Key(key));
     }
-    let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+    let enter = KeyEvent::new(KeyCode::Enter, Modifiers::NONE);
     let effects = reduce(&mut state, Action::Key(enter));
 
     assert_eq!(state.focus, FocusPane::ThreadComposer);
@@ -1072,7 +1072,7 @@ fn narrow_resize_reconciles_stranded_composer_focus_to_thread_composer()
 #[test]
 fn narrow_resize_reconciles_hidden_list_panes_and_preserves_sidebar()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 
     use crate::action::{Action, reduce};
 
@@ -1094,7 +1094,7 @@ fn narrow_resize_reconciles_hidden_list_panes_and_preserves_sidebar()
         state.focus = hidden;
         let _ = reduce(
             &mut state,
-            Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::NONE)),
         );
         assert_eq!(
             state.focus,
@@ -1107,7 +1107,7 @@ fn narrow_resize_reconciles_hidden_list_panes_and_preserves_sidebar()
     state.focus = FocusPane::Sidebar;
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::NONE)),
     );
     assert_eq!(state.focus, FocusPane::Sidebar);
 
@@ -1234,7 +1234,7 @@ fn narrow_thread_renders_error_banner_toast() -> Result<(), Box<dyn std::error::
 
 #[test]
 fn text_media_preview_clamps_scroll_after_page_down() -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 
     let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = LoadStatus::Ready;
@@ -1261,7 +1261,7 @@ fn text_media_preview_clamps_scroll_after_page_down() -> Result<(), Box<dyn std:
     for _ in 0..2 {
         crate::action::reduce(
             &mut state,
-            crate::action::Action::Key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE)),
+            crate::action::Action::Key(KeyEvent::new(KeyCode::PageDown, Modifiers::NONE)),
         );
     }
 
@@ -2723,7 +2723,7 @@ fn search_modal_french_saved_tab_fits_footer_and_empty_state_on_80x24()
 #[test]
 fn search_modal_trailing_blank_row_on_odd_height_does_not_jump_on_click()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    use kerm_tui::event::{Modifiers, MouseButton, MouseEvent, MouseEventKind};
 
     let _guard = crate::i18n::TestLocaleGuard::set("en");
     let (mut state, ch_id, alice_id) = setup_channel_with_alice()?;
@@ -2754,7 +2754,7 @@ fn search_modal_trailing_blank_row_on_odd_height_does_not_jump_on_click()
         kind: MouseEventKind::Down(MouseButton::Left),
         column: regions.overlay_list.x + 1,
         row: trailing_blank_y,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     };
     let effects = crate::action::reduce(&mut state, crate::action::Action::Mouse(click));
     assert_eq!(effects, Vec::new());
@@ -3718,7 +3718,7 @@ fn media_preview_subtitle_shows_truncated_notice_when_text_is_truncated()
 #[test]
 fn media_preview_actions_y_o_s_show_banner_above_open_modal_at_80x24()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 
     use crate::action::{Action, Effect, MediaAction, MediaEffect, reduce};
 
@@ -3726,7 +3726,7 @@ fn media_preview_actions_y_o_s_show_banner_above_open_modal_at_80x24()
     let press = |s: &mut AppState, ch: char| {
         reduce(
             s,
-            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE)),
         )
     };
     let mut state = seeded_media_preview_state(

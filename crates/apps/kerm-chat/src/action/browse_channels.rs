@@ -1,9 +1,12 @@
 //! Keyboard, filter, selection, and confirmation handlers for the `/browse` channel browser modal.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::channel::{Channel, ChannelType};
 use kerm_chat_core::channel_lifecycle::{BrowseChannelFilter, channel_display_name};
-use kerm_tui::{ListPickerAction, handle_filterable_picker_key, wrap_index};
+use kerm_tui::{
+    ListPickerAction,
+    event::{KeyCode, KeyEvent, Modifiers},
+    handle_filterable_picker_key, wrap_index,
+};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -85,39 +88,39 @@ pub(super) fn handle_browse_channels_key(state: &mut AppState, key: KeyEvent) ->
 
 fn handle_browse_shortcut(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effect>> {
     match (key.code, key.modifiers) {
-        (KeyCode::Tab, KeyModifiers::NONE) | (KeyCode::Right, KeyModifiers::ALT) => {
+        (KeyCode::Tab, Modifiers::NONE) | (KeyCode::Right, Modifiers::ALT) => {
             let next = match &state.overlay {
                 Overlay::BrowseChannels(m) => m.filter.next(),
                 _ => return None,
             };
             Some(set_browse_channels_filter(state, next))
         }
-        (KeyCode::BackTab, _) | (KeyCode::Left, KeyModifiers::ALT) => {
+        (KeyCode::BackTab, _) | (KeyCode::Left, Modifiers::ALT) => {
             let prev = match &state.overlay {
                 Overlay::BrowseChannels(m) => m.filter.prev(),
                 _ => return None,
             };
             Some(set_browse_channels_filter(state, prev))
         }
-        (KeyCode::Char('h' | 'H'), KeyModifiers::CONTROL) => {
+        (KeyCode::Char('h' | 'H'), Modifiers::CONTROL) => {
             toggle_browse_channels_hide_joined(state);
             Some(Vec::new())
         }
-        (KeyCode::PageUp, KeyModifiers::NONE) => {
+        (KeyCode::PageUp, Modifiers::NONE) => {
             move_browse_channels_selection(state, -5);
             Some(Vec::new())
         }
-        (KeyCode::PageDown, KeyModifiers::NONE) => {
+        (KeyCode::PageDown, Modifiers::NONE) => {
             move_browse_channels_selection(state, 5);
             Some(Vec::new())
         }
-        (KeyCode::Home, KeyModifiers::NONE) => {
+        (KeyCode::Home, Modifiers::NONE) => {
             if let Overlay::BrowseChannels(modal) = &mut state.overlay {
                 modal.selected = 0;
             }
             Some(Vec::new())
         }
-        (KeyCode::End, KeyModifiers::NONE) => {
+        (KeyCode::End, Modifiers::NONE) => {
             let len = match &state.overlay {
                 Overlay::BrowseChannels(modal) => state.browse_channels_rows(modal).len(),
                 _ => 0,

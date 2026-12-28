@@ -619,8 +619,8 @@ fn make_wrapped_message(idx: usize, tag: &str) -> RoomMessage {
 
 #[test]
 fn scrolled_up_chat_viewport_stays_anchored_when_wrapped_messages_arrive() {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use kerm_meet_rt::MeetEvent;
+    use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 
     use crate::action::{Action, reduce};
 
@@ -634,7 +634,7 @@ fn scrolled_up_chat_viewport_stays_anchored_when_wrapped_messages_arrive() {
     for _ in 0..2 {
         let _ = reduce(
             &mut state,
-            Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::PageUp, Modifiers::NONE)),
         );
     }
     assert!(state.chat_scroll_offset > 0);
@@ -662,7 +662,7 @@ fn scrolled_up_chat_viewport_stays_anchored_when_wrapped_messages_arrive() {
     // Jumping to bottom via End clears unread badge and resumes bottom-follow.
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::End, Modifiers::NONE)),
     );
     assert_eq!((state.chat_scroll_offset, state.unread_below), (0, 0));
 
@@ -820,7 +820,7 @@ fn room_with_participants(count: usize) -> AppState {
 
 #[test]
 fn sidebar_keyboard_scroll_reveals_25th_attendee_with_scroll_cues() {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 
     use crate::action::{Action, reduce};
 
@@ -829,7 +829,7 @@ fn sidebar_keyboard_scroll_reveals_25th_attendee_with_scroll_cues() {
     for idx in 0..12 {
         state.push_message(make_wrapped_message(idx, "CHAT"));
     }
-    let key = |code| Action::Key(KeyEvent::new(code, KeyModifiers::NONE));
+    let key = |code| Action::Key(KeyEvent::new(code, Modifiers::NONE));
 
     let initial = render_to_string(&state, 80, 24);
     assert!(initial.contains("Alice") && !initial.contains("Peer24"));
@@ -858,9 +858,7 @@ fn sidebar_keyboard_scroll_reveals_25th_attendee_with_scroll_cues() {
 
 #[test]
 fn sidebar_left_click_after_scroll_pins_visible_attendee() {
-    use crossterm::event::{
-        KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
-    };
+    use kerm_tui::event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind};
 
     use crate::{
         action::{Action, reduce},
@@ -872,7 +870,7 @@ fn sidebar_left_click_after_scroll_pins_visible_attendee() {
     for _ in 0..25 {
         let _ = reduce(
             &mut state,
-            Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::NONE)),
         );
     }
     let scrolled = render_to_string(&state, 80, 24);
@@ -886,7 +884,7 @@ fn sidebar_left_click_after_scroll_pins_visible_attendee() {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: list.x + 2,
             row: last_row_y,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(
@@ -897,7 +895,7 @@ fn sidebar_left_click_after_scroll_pins_visible_attendee() {
 
 #[test]
 fn sidebar_mouse_wheel_routes_by_pane_and_clamps_on_participant_removal() {
-    use crossterm::event::{KeyModifiers, MouseEvent, MouseEventKind};
+    use kerm_tui::event::{Modifiers, MouseEvent, MouseEventKind};
 
     use crate::action::{Action, reduce};
 
@@ -918,7 +916,7 @@ fn sidebar_mouse_wheel_routes_by_pane_and_clamps_on_participant_removal() {
             kind: MouseEventKind::ScrollDown,
             column: regions.sidebar.x + 2,
             row: regions.sidebar.y + 3,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(state.participants_scroll, 3);
@@ -931,7 +929,7 @@ fn sidebar_mouse_wheel_routes_by_pane_and_clamps_on_participant_removal() {
             kind: MouseEventKind::ScrollUp,
             column: regions.chat_area.x + 2,
             row: regions.chat_area.y + 1,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(state.participants_scroll, 3);

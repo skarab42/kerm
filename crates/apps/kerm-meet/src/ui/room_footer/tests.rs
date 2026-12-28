@@ -1,6 +1,8 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_meet_rt::ConnectionState;
-use kerm_tui::{DispatchOutcome, KeymapPreset, ThemePreset};
+use kerm_tui::{
+    DispatchOutcome, KeymapPreset, ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
 
 use super::{build_status_strip_line, render_status_strip};
@@ -26,7 +28,7 @@ fn busy_room_state(room: &str, connection: ConnectionState) -> AppState {
         state
             .keymap
             .controls
-            .dispatch(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE)),
+            .dispatch(KeyEvent::new(KeyCode::Char('g'), Modifiers::NONE)),
         DispatchOutcome::Pending("g".to_owned())
     );
     assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));

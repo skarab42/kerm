@@ -1,8 +1,8 @@
 use std::fmt::Write as _;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_core::{InstallOrigin, ReleaseInfo};
 use ratatui::style::{Color, Modifier};
+use termina::event::{KeyCode, KeyEvent, Modifiers};
 
 use super::{
     UpdateModalLabels, UpdateModalLayout, UpdateModalOutcome, UpdateModalPhase, UpdateModalState,
@@ -16,11 +16,11 @@ use crate::{
 };
 
 const fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 const fn ctrl(ch: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL)
+    KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL)
 }
 
 fn default_update_labels() -> UpdateModalLabels<'static> {
@@ -305,7 +305,7 @@ fn update_modal_dismiss_always_closes_even_while_busy() {
             0,
             &mut vim,
             &DispatchOutcome::Matched(CommonGlobalAction::Dismiss),
-            key(KeyCode::Esc),
+            key(KeyCode::Escape),
         ),
         UpdateModalOutcome::Close
     );

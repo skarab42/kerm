@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::{
     channel::Channel,
     post::{Post, PostList},
@@ -11,7 +10,10 @@ use kerm_chat_api::models::{
     user::{CurrentUser, User},
 };
 use kerm_chat_rt::{ConnectionState, EventScope, RealtimeEvent};
-use kerm_tui::{KeymapPreset, ThemePreset};
+use kerm_tui::{
+    KeymapPreset, ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use ratatui::layout::Rect;
 use rust_i18n::t;
 use serde_json::json;
@@ -67,14 +69,14 @@ fn post_list_from(posts: Vec<Post>) -> PostList {
     }
 }
 
-fn key(state: &mut AppState, code: KeyCode, mods: KeyModifiers) -> Vec<Effect> {
+fn key(state: &mut AppState, code: KeyCode, mods: Modifiers) -> Vec<Effect> {
     reduce(state, Action::Key(KeyEvent::new(code, mods)))
 }
 
 fn submit_slash(state: &mut AppState, cmd: &str) -> Vec<Effect> {
     state.composer.insert_str(cmd);
     state.focus = FocusPane::Composer;
-    key(state, KeyCode::Enter, KeyModifiers::NONE)
+    key(state, KeyCode::Enter, Modifiers::NONE)
 }
 
 fn open_populated_modal(state: &mut AppState, posts: Vec<Post>) {
@@ -126,7 +128,7 @@ fn slash_pins_alias_and_alt_p_open_modal_and_handle_no_channel() -> TestResult {
     let root = crate::test_helpers::test_post(Uuid::from_u128(100), thread_ch, ME_ID, "root");
     state.open_thread(thread_ch, root);
     state.focus = FocusPane::ThreadMessages;
-    let fx_thread = key(&mut state, KeyCode::Char('p'), KeyModifiers::ALT);
+    let fx_thread = key(&mut state, KeyCode::Char('p'), Modifiers::ALT);
     assert!(matches!(
         fx_thread.as_slice(),
         [Effect::Query(QueryEffect::LoadPinnedPosts(p))] if p.channel_id == thread_ch
@@ -135,7 +137,7 @@ fn slash_pins_alias_and_alt_p_open_modal_and_handle_no_channel() -> TestResult {
     state.dismiss_overlay();
     state.close_thread();
     state.active_channel_id = None;
-    let fx_none = key(&mut state, KeyCode::Char('p'), KeyModifiers::ALT);
+    let fx_none = key(&mut state, KeyCode::Char('p'), Modifiers::ALT);
     assert_eq!(fx_none, []);
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(
@@ -152,7 +154,7 @@ fn pinned_loaded_fences_request_id_orders_newest_first_and_merges_authors() -> T
     let author: User = serde_json::from_value(json!({
         "id": author_id, "username": "alice", "first_name": "Alice", "last_name": "Doe"
     }))?;
-    let fx = key(&mut state, KeyCode::Char('p'), KeyModifiers::ALT);
+    let fx = key(&mut state, KeyCode::Char('p'), Modifiers::ALT);
     let [Effect::Query(QueryEffect::LoadPinnedPosts(params))] = fx.as_slice() else {
         return Err(format!("expected LoadPinnedPosts, got {fx:?}").into());
     };
@@ -193,7 +195,7 @@ fn pinned_loaded_fences_request_id_orders_newest_first_and_merges_authors() -> T
 #[test]
 fn pinned_failed_sets_modal_error_only_when_request_id_matches() -> TestResult {
     let mut state = setup_pinned_workspace()?;
-    let fx = key(&mut state, KeyCode::Char('p'), KeyModifiers::ALT);
+    let fx = key(&mut state, KeyCode::Char('p'), Modifiers::ALT);
     let [Effect::Query(QueryEffect::LoadPinnedPosts(p))] = fx.as_slice() else {
         return Err("expected LoadPinnedPosts".into());
     };
@@ -221,7 +223,7 @@ fn pinned_failed_sets_modal_error_only_when_request_id_matches() -> TestResult {
         &state.overlay,
         Overlay::PinnedPosts(m) if !m.loading && m.error.as_deref() == Some("HTTP 500")
     ));
-    assert_eq!(key(&mut state, KeyCode::Esc, KeyModifiers::NONE), []);
+    assert_eq!(key(&mut state, KeyCode::Escape, Modifiers::NONE), []);
     assert_eq!(state.overlay, Overlay::None);
     Ok(())
 }
@@ -236,18 +238,18 @@ fn pinned_modal_navigation_and_jump_support_root_and_thread_reply() -> TestResul
 
     open_populated_modal(&mut state, vec![reply.clone(), root.clone()]);
     for (code, mods, expected) in [
-        (KeyCode::Char('j'), KeyModifiers::NONE, 1),
-        (KeyCode::Char('k'), KeyModifiers::NONE, 0),
-        (KeyCode::Char('n'), KeyModifiers::CONTROL, 1),
-        (KeyCode::Char('p'), KeyModifiers::CONTROL, 0),
-        (KeyCode::Char('G'), KeyModifiers::SHIFT, 1),
-        (KeyCode::Home, KeyModifiers::NONE, 0),
+        (KeyCode::Char('j'), Modifiers::NONE, 1),
+        (KeyCode::Char('k'), Modifiers::NONE, 0),
+        (KeyCode::Char('n'), Modifiers::CONTROL, 1),
+        (KeyCode::Char('p'), Modifiers::CONTROL, 0),
+        (KeyCode::Char('G'), Modifiers::SHIFT, 1),
+        (KeyCode::Home, Modifiers::NONE, 0),
     ] {
         let _ = key(&mut state, code, mods);
         assert!(matches!(&state.overlay, Overlay::PinnedPosts(m) if m.selected == expected));
     }
 
-    let fx_reply = key(&mut state, KeyCode::Enter, KeyModifiers::NONE);
+    let fx_reply = key(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.focus, FocusPane::ThreadMessages);
     assert!(fx_reply.iter().any(|e| matches!(
@@ -256,8 +258,8 @@ fn pinned_modal_navigation_and_jump_support_root_and_thread_reply() -> TestResul
     )));
 
     open_populated_modal(&mut state, vec![reply, root]);
-    let _ = key(&mut state, KeyCode::Down, KeyModifiers::NONE);
-    let _ = key(&mut state, KeyCode::Char('g'), KeyModifiers::NONE);
+    let _ = key(&mut state, KeyCode::Down, Modifiers::NONE);
+    let _ = key(&mut state, KeyCode::Char('g'), Modifiers::NONE);
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.focus, FocusPane::Messages);
     assert_eq!(state.stream.selected_post_id, Some(root_id));
@@ -273,7 +275,7 @@ fn pinned_modal_unpin_and_failure_rollback_restore_buffers_and_refresh_modal() -
     state.open_thread(CH_ID, p1.clone());
     open_populated_modal(&mut state, vec![p1.clone(), p2.clone()]);
 
-    let fx = key(&mut state, KeyCode::Char('P'), KeyModifiers::SHIFT);
+    let fx = key(&mut state, KeyCode::Char('P'), Modifiers::SHIFT);
     let [Effect::Post(PostEffect::SetPostPinned(params))] = fx.as_slice() else {
         return Err(format!("expected SetPostPinned, got {fx:?}").into());
     };
@@ -296,8 +298,8 @@ fn pinned_modal_unpin_and_failure_rollback_restore_buffers_and_refresh_modal() -
     ));
     assert!(matches!(&state.overlay, Overlay::PinnedPosts(m) if m.posts.len() == 2));
 
-    let fx_d = key(&mut state, KeyCode::Char('d'), KeyModifiers::NONE);
-    let fx_del = key(&mut state, KeyCode::Delete, KeyModifiers::NONE);
+    let fx_d = key(&mut state, KeyCode::Char('d'), Modifiers::NONE);
+    let fx_del = key(&mut state, KeyCode::Delete, Modifiers::NONE);
     assert!(
         matches!(fx_d.as_slice(), [Effect::Post(PostEffect::SetPostPinned(p))] if p.post_id == p1.id)
     );
@@ -395,7 +397,7 @@ fn pinned_modal_handles_mouse_wheel_row_click_and_outside_dismiss() -> TestResul
                 kind,
                 column: col,
                 row,
-                modifiers: KeyModifiers::NONE,
+                modifiers: Modifiers::NONE,
             }),
         )
     };

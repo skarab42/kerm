@@ -1,6 +1,5 @@
 //! Scrollable 2-column `/help` modal shared across all `kerm` TUI applications.
 
-use crossterm::event::KeyEvent;
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -8,6 +7,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Padding, Paragraph, Wrap},
 };
+use termina::event::KeyEvent;
 
 use crate::{
     CommonKeymap, ModalFrame, ModalFrameSpec, Theme,
@@ -218,7 +218,7 @@ fn build_help_lines(sections: &[HelpSection<'_>], theme: &Theme) -> Vec<Line<'st
 
 #[cfg(test)]
 mod tests {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use termina::event::{KeyCode, KeyEvent, Modifiers};
 
     use super::{
         HelpModalLabels, HelpModalOutcome, HelpSection, handle_help_modal_key, render_help_modal,
@@ -230,13 +230,13 @@ mod tests {
     };
 
     const fn key(code: KeyCode) -> KeyEvent {
-        KeyEvent::new(code, KeyModifiers::NONE)
+        KeyEvent::new(code, Modifiers::NONE)
     }
 
     #[test]
     fn close_keys_return_close() {
         let mut nav = CommonKeymap::from_preset(KeymapPreset::Default).nav;
-        for code in [KeyCode::Esc, KeyCode::Enter, KeyCode::Char('q')] {
+        for code in [KeyCode::Escape, KeyCode::Enter, KeyCode::Char('q')] {
             assert_eq!(
                 handle_help_modal_key(&mut nav, 4, 10, key(code)),
                 HelpModalOutcome::Close
@@ -294,7 +294,7 @@ mod tests {
                 &mut vim.nav,
                 5,
                 20,
-                KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL)
+                KeyEvent::new(KeyCode::Char('d'), Modifiers::CONTROL)
             ),
             HelpModalOutcome::Scroll(8)
         );
@@ -303,7 +303,7 @@ mod tests {
                 &mut vim.nav,
                 5,
                 20,
-                KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL)
+                KeyEvent::new(KeyCode::Char('u'), Modifiers::CONTROL)
             ),
             HelpModalOutcome::Scroll(2)
         );

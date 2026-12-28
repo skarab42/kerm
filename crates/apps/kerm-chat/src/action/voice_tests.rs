@@ -1,7 +1,6 @@
 //! Deterministic TEA reducer tests for voice message actions:
 //! `ToggleTranscript` (`Space`), `Copy` (`y`), `OpenMedia` (`o`), and `SaveMedia` (`s`).
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::{
     Subdomain,
     models::{
@@ -13,7 +12,10 @@ use kerm_chat_api::{
 };
 use kerm_chat_core::messages::VOICE_TRANSCRIPT_COLLAPSE_CHARS;
 use kerm_chat_rt::{ConnectionState, RealtimeEvent};
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -27,7 +29,7 @@ use crate::state::{AppState, FocusPane, TypingIndicator};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 fn seeded_state() -> Result<(AppState, Uuid, Uuid), serde_json::Error> {

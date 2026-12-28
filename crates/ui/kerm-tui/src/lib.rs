@@ -9,6 +9,17 @@ pub mod components;
 pub mod config;
 mod custom_file;
 pub mod emoji;
+/// Canonical terminal input, stream, and theme event types re-exported from [`termina`].
+pub mod event {
+    pub use termina::{
+        Event, EventReader, EventStream, WindowSize,
+        escape::csi::ThemeMode,
+        event::{
+            KeyCode, KeyEvent, KeyEventKind, KeyEventState, MediaKeyCode, ModifierKeyCode,
+            Modifiers, MouseButton, MouseEvent, MouseEventKind,
+        },
+    };
+}
 pub mod graphics;
 pub mod hyperlinks;
 pub mod keymap;
@@ -152,9 +163,9 @@ pub use notify::{
 };
 pub use os::{open_file_in_os, open_target_in_os};
 pub use terminal::{
-    BorderCell, FrameFixes, LineTail, MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME, ProgressGuard,
-    ProgressTracker, RectRowClear, SplitRowReanchor, TerminalCapabilities, TerminalEvent,
-    TerminalOptions, TerminalProgress, TerminalSession, UI_TICK_INTERVAL,
+    AppTerminal, BorderCell, FrameFixes, LineTail, MAX_COALESCE_POLLS, MAX_WHEEL_STEPS_PER_FRAME,
+    ProgressGuard, ProgressTracker, RectRowClear, SplitRowReanchor, TerminalCapabilities,
+    TerminalEvent, TerminalOptions, TerminalProgress, TerminalSession, UI_TICK_INTERVAL,
     collect_rect_interior_clears, collect_rect_line_tails, collect_split_reanchors,
     drain_wheel_burst, encode_osc9_progress, encode_osc11_background, flush_interior_clears,
     flush_line_tails, flush_split_reanchors, map_terminal_event, normalize_altgr_key,

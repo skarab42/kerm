@@ -1,9 +1,11 @@
 //! Tests for wide Markdown tables, wide fenced code blocks, inline horizontal scrollbars,
 //! keyboard/mouse horizontal scrolling, and wide `MediaPreview` horizontal scrolling.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::{channel::Channel, post::Post};
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use ratatui::{Terminal, backend::TestBackend};
 use uuid::Uuid;
 
@@ -107,16 +109,11 @@ fn fitting_gfm_table_wraps_cells_without_inline_scrollbar_at_80x24_and_120x36()
     Ok(())
 }
 
-fn send_key(state: &mut AppState, code: KeyCode, modifiers: KeyModifiers) {
+fn send_key(state: &mut AppState, code: KeyCode, modifiers: Modifiers) {
     let _ = reduce(state, Action::Key(KeyEvent::new(code, modifiers)));
 }
 
-fn send_mouse(
-    state: &mut AppState,
-    kind: MouseEventKind,
-    pos: (u16, u16),
-    modifiers: KeyModifiers,
-) {
+fn send_mouse(state: &mut AppState, kind: MouseEventKind, pos: (u16, u16), modifiers: Modifiers) {
     let _ = reduce(
         state,
         Action::Mouse(MouseEvent {
@@ -140,7 +137,7 @@ fn wide_table_and_code_block_preserve_gutter_and_scroll_via_keyboard_in_channel_
     assert!(state.stream.post_has_horizontal_overflow(post_id));
 
     for _ in 0..16 {
-        send_key(&mut state, KeyCode::Right, KeyModifiers::SHIFT);
+        send_key(&mut state, KeyCode::Right, Modifiers::SHIFT);
     }
     assert!(state.stream.post_scroll_x(post_id) > 0);
     let scrolled = render_to_string(&state, 80, 24)?;
@@ -148,7 +145,7 @@ fn wide_table_and_code_block_preserve_gutter_and_scroll_via_keyboard_in_channel_
     assert!(scrolled.lines().filter(|l| l.contains("  ┃ ")).count() >= 4);
 
     for _ in 0..16 {
-        send_key(&mut state, KeyCode::Char('H'), KeyModifiers::NONE);
+        send_key(&mut state, KeyCode::Char('H'), Modifiers::NONE);
     }
     assert_eq!(state.stream.post_scroll_x(post_id), 0);
 
@@ -160,7 +157,7 @@ fn wide_table_and_code_block_preserve_gutter_and_scroll_via_keyboard_in_channel_
     }
     state.focus = FocusPane::ThreadMessages;
     let _ = render_to_string(&state, 120, 36)?;
-    send_key(&mut state, KeyCode::Char('L'), KeyModifiers::NONE);
+    send_key(&mut state, KeyCode::Char('L'), Modifiers::NONE);
     assert!(
         state
             .thread
@@ -193,7 +190,7 @@ fn mouse_horizontal_wheel_shift_wheel_and_scrollbar_click_pan_wide_post()
     let right_x = left_x.saturating_add(hit.width.saturating_sub(1));
     let mid_x = left_x.saturating_add(hit.width / 2);
 
-    let none = KeyModifiers::NONE;
+    let none = Modifiers::NONE;
     let click = MouseEventKind::Down(MouseButton::Left);
     send_mouse(&mut state, click, (right_x, bar_y), none);
     assert_eq!(state.stream.post_scroll_x(post_id), 6);
@@ -214,7 +211,7 @@ fn mouse_horizontal_wheel_shift_wheel_and_scrollbar_click_pan_wide_post()
         &mut state,
         MouseEventKind::ScrollUp,
         above,
-        KeyModifiers::SHIFT,
+        Modifiers::SHIFT,
     );
     assert!(state.stream.post_scroll_x(post_id) < after_right);
     Ok(())
@@ -250,7 +247,7 @@ fn media_preview_wide_markdown_scrolls_horizontally_and_renders_bottom_scrollbar
     assert!(before.contains("←/→") && !before.contains("Z99"));
 
     for _ in 0..16 {
-        send_key(&mut state, KeyCode::Right, KeyModifiers::NONE);
+        send_key(&mut state, KeyCode::Right, Modifiers::NONE);
     }
     let after = render_to_string(&state, 80, 24)?;
     assert!(after.contains("Z99"));
@@ -260,7 +257,7 @@ fn media_preview_wide_markdown_scrolls_horizontally_and_renders_bottom_scrollbar
         &mut state,
         MouseEventKind::ScrollUp,
         (modal.x + 2, modal.y + 2),
-        KeyModifiers::SHIFT,
+        Modifiers::SHIFT,
     );
     let Overlay::MediaPreview(preview) = &state.overlay else {
         return Err("expected MediaPreview overlay".into());
@@ -297,7 +294,7 @@ fn webhook_attachment_wide_code_block_scrolls_horizontally_and_highlights_when_s
     assert!(state.stream.post_has_horizontal_overflow(post_id));
 
     for _ in 0..16 {
-        send_key(&mut state, KeyCode::Right, KeyModifiers::SHIFT);
+        send_key(&mut state, KeyCode::Right, Modifiers::SHIFT);
     }
     let after = render_to_string(&state, 80, 24)?;
     assert!(after.contains("TAIL_CODE"));
@@ -320,7 +317,7 @@ fn six_column_table_triggers_inline_scrollbar_instead_of_cramping_cells()
     assert!(!before.contains("Primary production cluster"));
 
     for _ in 0..12 {
-        send_key(&mut state, KeyCode::Right, KeyModifiers::SHIFT);
+        send_key(&mut state, KeyCode::Right, Modifiers::SHIFT);
     }
     let after = render_to_string(&state, 100, 24)?;
     assert!(after.contains("Primary production cluster"));
@@ -364,9 +361,9 @@ fn markdown_media_preview_caches_rows_across_scroll_frames_and_rebuilds_on_width
     for step in 0..20 {
         let _ = render_to_string(&state, 80, 24)?;
         if step % 2 == 0 {
-            send_key(&mut state, KeyCode::Down, KeyModifiers::NONE);
+            send_key(&mut state, KeyCode::Down, Modifiers::NONE);
         } else {
-            send_key(&mut state, KeyCode::Right, KeyModifiers::NONE);
+            send_key(&mut state, KeyCode::Right, Modifiers::NONE);
         }
     }
 
@@ -453,8 +450,8 @@ pub fn greet(name: &str) -> String {
     assert!(state.layout.get().overlay_max_scroll_x > 0);
 
     // Scrolling horizontally and vertically must hit MediaPreviewTextCache without rebuilding.
-    send_key(&mut state, KeyCode::Right, KeyModifiers::NONE);
-    send_key(&mut state, KeyCode::Down, KeyModifiers::NONE);
+    send_key(&mut state, KeyCode::Right, Modifiers::NONE);
+    send_key(&mut state, KeyCode::Down, Modifiers::NONE);
     let _ = render_to_string(&state, 80, 24)?;
     let build_count = |s: &AppState| match &s.overlay {
         Overlay::MediaPreview(p) => p.text_cache.build_count(),

@@ -1,10 +1,12 @@
 //! Keyboard and bracketed-paste input handlers for `Overlay::Search`.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_tui::{
     CommonGlobalAction, CommonNavAction, ComposerStyle, DispatchOutcome, InlineToken,
-    InlineTriggerKind, completion::char_col_to_byte, is_bare_printable_char, next_completion,
-    prev_completion, replace_inline_token, sanitize_pasted_text,
+    InlineTriggerKind,
+    completion::char_col_to_byte,
+    event::{KeyCode, KeyEvent, Modifiers},
+    is_bare_printable_char, next_completion, prev_completion, replace_inline_token,
+    sanitize_pasted_text,
 };
 
 use super::{
@@ -81,10 +83,10 @@ pub(in crate::action) fn paste_search_input(state: &mut AppState, text: &str) {
 }
 
 fn handle_search_shortcut_key(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effect>> {
-    if key.modifiers == KeyModifiers::ALT {
+    if key.modifiers == Modifiers::ALT {
         return handle_alt_search_key(state, key.code);
     }
-    if key.modifiers == KeyModifiers::CONTROL {
+    if key.modifiers == Modifiers::CONTROL {
         return handle_files_ctrl_key(state, key.code);
     }
     None
@@ -155,7 +157,7 @@ fn dispatch_search_modal_action(state: &mut AppState, key: KeyEvent) -> Option<V
 
 pub(in crate::action) const fn is_blocked_single_line_newline(key: KeyEvent) -> bool {
     matches!(key.code, KeyCode::Enter | KeyCode::Char('\n' | '\r'))
-        || (key.modifiers.contains(KeyModifiers::CONTROL)
+        || (key.modifiers.contains(Modifiers::CONTROL)
             && matches!(key.code, KeyCode::Char('j' | 'm')))
 }
 

@@ -3,10 +3,10 @@
 
 use std::time::{Duration, Instant};
 
-use crossterm::event::KeyEvent;
 use kerm_meet_rt::{Participant, RoomMessage};
 use kerm_tui::{
-    NotifySettingsOutcome, NotifySettingsState, sanitize_terminal_text, truncate_to_width,
+    NotifySettingsOutcome, NotifySettingsState, event::KeyEvent, sanitize_terminal_text,
+    truncate_to_width,
 };
 use rust_i18n::t;
 

@@ -8,9 +8,9 @@ mod render;
 #[cfg(test)]
 mod tests;
 
-use crossterm::event::KeyEvent;
 pub use kerm_app::update::UpdatePhase as UpdateModalPhase;
 use ratatui::{layout::Rect, text::Text};
+use termina::event::KeyEvent;
 
 pub use self::{
     localized::{

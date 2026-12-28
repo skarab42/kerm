@@ -1,11 +1,13 @@
 //! Interactive keyboard, paste, selection, and confirmation handlers for `Overlay::DmPicker`.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_core::{
     lookup::{DmPickerItem, ToggleGmPeerOutcome, build_gm_participant_ids, toggle_gm_peer},
     model::MAX_GM_PEERS,
 };
-use kerm_tui::{handle_filterable_picker_key, wrap_index};
+use kerm_tui::{
+    event::{KeyCode, KeyEvent, Modifiers},
+    handle_filterable_picker_key, wrap_index,
+};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -32,12 +34,12 @@ pub(in crate::action) fn paste_dm_picker_input(state: &mut AppState, text: &str)
 
 /// Handles keyboard input while [`Overlay::DmPicker`] is open.
 pub(in crate::action) fn handle_dm_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Tab && key.modifiers == KeyModifiers::NONE {
+    if key.code == KeyCode::Tab && key.modifiers == Modifiers::NONE {
         toggle_highlighted_gm_peer(state);
         return Vec::new();
     }
     if key.code == KeyCode::Backspace
-        && key.modifiers == KeyModifiers::NONE
+        && key.modifiers == Modifiers::NONE
         && pop_selected_peer_on_empty_query(state)
     {
         return Vec::new();

@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, str::FromStr};
 
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
+use termina::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, Modifiers};
 
 use super::{
     CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction, CommonNavAction,
@@ -12,11 +12,11 @@ use super::{
 };
 
 const fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 const fn ctrl(ch: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL)
+    KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL)
 }
 
 #[test]
@@ -138,11 +138,11 @@ fn ctrl_shift_letter_stays_distinct_from_ctrl_letter_in_dispatch() {
         map.dispatch(ctrl('c')),
         DispatchOutcome::Matched(TestAction::Quit)
     );
-    // Ctrl+Shift+C with uppercase 'C' (standard crossterm) -> Copy
+    // Ctrl+Shift+C with uppercase 'C' -> Copy
     assert_eq!(
         map.dispatch(KeyEvent::new(
             KeyCode::Char('C'),
-            KeyModifiers::CONTROL | KeyModifiers::SHIFT
+            Modifiers::CONTROL | Modifiers::SHIFT
         )),
         DispatchOutcome::Matched(TestAction::Copy)
     );
@@ -150,7 +150,7 @@ fn ctrl_shift_letter_stays_distinct_from_ctrl_letter_in_dispatch() {
     assert_eq!(
         map.dispatch(KeyEvent::new(
             KeyCode::Char('c'),
-            KeyModifiers::CONTROL | KeyModifiers::SHIFT
+            Modifiers::CONTROL | Modifiers::SHIFT
         )),
         DispatchOutcome::Matched(TestAction::Copy)
     );
@@ -165,7 +165,7 @@ fn default_preset_dispatches_expected_keys() {
     );
     assert_eq!(
         def.global
-            .dispatch(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT)),
+            .dispatch(KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT)),
         DispatchOutcome::Matched(CommonGlobalAction::FocusPrev)
     );
     assert_eq!(
@@ -174,7 +174,7 @@ fn default_preset_dispatches_expected_keys() {
     );
     assert_eq!(
         def.composer
-            .dispatch(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT)),
+            .dispatch(KeyEvent::new(KeyCode::Enter, Modifiers::SHIFT)),
         DispatchOutcome::Matched(CommonComposerAction::Newline)
     );
     assert_eq!(
@@ -241,7 +241,7 @@ fn multi_key_chord_reports_pending_ignores_release_and_resets_on_esc_or_explicit
     // Key release events must not disturb the active chord.
     let release = KeyEvent {
         code: KeyCode::Char('g'),
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
         kind: KeyEventKind::Release,
         state: KeyEventState::NONE,
     };
@@ -261,13 +261,13 @@ fn multi_key_chord_reports_pending_ignores_release_and_resets_on_esc_or_explicit
         DispatchOutcome::Pending("g".to_owned())
     );
     assert_eq!(
-        vim.nav.dispatch(key(KeyCode::Esc)),
+        vim.nav.dispatch(key(KeyCode::Escape)),
         DispatchOutcome::Unmatched
     );
     assert!(!vim.nav.is_pending());
     // Next Esc triggers Cancel normally.
     assert_eq!(
-        vim.nav.dispatch(key(KeyCode::Esc)),
+        vim.nav.dispatch(key(KeyCode::Escape)),
         DispatchOutcome::Matched(CommonNavAction::Cancel)
     );
 
@@ -300,7 +300,10 @@ fn overrides_evict_exact_prefix_and_extension_conflicts_and_support_unbind() {
             .contains(&"g g".to_owned())
     );
     assert_eq!(nav.primary_key(CommonNavAction::Cancel), None);
-    assert_eq!(nav.dispatch(key(KeyCode::Esc)), DispatchOutcome::Unmatched);
+    assert_eq!(
+        nav.dispatch(key(KeyCode::Escape)),
+        DispatchOutcome::Unmatched
+    );
 
     // 3. Rebind JumpTop to "g g" -> evicts "g" from MoveDown (extension conflict).
     let mut ext_overrides = BTreeMap::new();

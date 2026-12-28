@@ -1,7 +1,49 @@
 //! Single-line `String` editing helpers (used by modal inputs, onboarding, and filter boxes).
 
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use ratatui_textarea::TextArea;
+use ratatui_textarea::{Input, Key as TextAreaKey, TextArea};
+use termina::event::{KeyCode, KeyEvent, KeyEventKind, Modifiers};
+
+/// Converts a [`termina::event::KeyEvent`] into a [`ratatui_textarea::Input`].
+#[must_use]
+pub(super) fn key_event_to_textarea_input(key: KeyEvent) -> Input {
+    if key.kind == KeyEventKind::Release {
+        return Input::default();
+    }
+    let ctrl = key.modifiers.contains(Modifiers::CONTROL);
+    let alt = key.modifiers.contains(Modifiers::ALT);
+    if key.code == KeyCode::BackTab {
+        return Input {
+            key: TextAreaKey::Tab,
+            ctrl,
+            alt,
+            shift: true,
+        };
+    }
+    let mapped = match key.code {
+        KeyCode::Char(c) => TextAreaKey::Char(c),
+        KeyCode::Backspace => TextAreaKey::Backspace,
+        KeyCode::Enter => TextAreaKey::Enter,
+        KeyCode::Left => TextAreaKey::Left,
+        KeyCode::Right => TextAreaKey::Right,
+        KeyCode::Up => TextAreaKey::Up,
+        KeyCode::Down => TextAreaKey::Down,
+        KeyCode::Tab => TextAreaKey::Tab,
+        KeyCode::Delete => TextAreaKey::Delete,
+        KeyCode::Home => TextAreaKey::Home,
+        KeyCode::End => TextAreaKey::End,
+        KeyCode::PageUp => TextAreaKey::PageUp,
+        KeyCode::PageDown => TextAreaKey::PageDown,
+        KeyCode::Escape => TextAreaKey::Esc,
+        KeyCode::Function(n) => TextAreaKey::F(n),
+        _ => TextAreaKey::Null,
+    };
+    Input {
+        key: mapped,
+        ctrl,
+        alt,
+        shift: key.modifiers.contains(Modifiers::SHIFT),
+    }
+}
 
 /// Sanitizes pasted `text` for a single-line buffer, preserving Unicode while stripping escapes.
 ///
@@ -55,8 +97,8 @@ pub fn apply_line_key(buf: &mut String, key: KeyEvent) -> bool {
     if key.kind == KeyEventKind::Release {
         return false;
     }
-    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-    let alt = key.modifiers.contains(KeyModifiers::ALT);
+    let ctrl = key.modifiers.contains(Modifiers::CONTROL);
+    let alt = key.modifiers.contains(Modifiers::ALT);
     if ctrl && key.code == KeyCode::Char('u') {
         buf.clear();
         return true;

@@ -2,9 +2,10 @@
 
 mod list_nav;
 
-use crossterm::event::KeyEvent;
 use kerm_chat_api::models::user::PresenceState;
-use kerm_tui::{CommonGlobalAction, DispatchOutcome, ListPickerAction, wrap_index};
+use kerm_tui::{
+    CommonGlobalAction, DispatchOutcome, ListPickerAction, event::KeyEvent, wrap_index,
+};
 
 pub(super) use self::list_nav::{
     ListModalNav, TextInputModalNav, dispatch_list_modal_nav, dispatch_text_input_modal_nav,

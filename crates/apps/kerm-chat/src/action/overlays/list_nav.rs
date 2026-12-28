@@ -1,7 +1,9 @@
 //! Shared navigation key dispatch for non-filterable list modals (`/reminders`, `/pins`).
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use kerm_tui::{CommonModalAction, CommonNavAction, DispatchOutcome};
+use kerm_tui::{
+    CommonModalAction, CommonNavAction, DispatchOutcome,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 
 use super::PickerConfirmFn;
 use crate::{action::Effect, state::AppState};
@@ -24,15 +26,15 @@ pub(crate) fn dispatch_list_modal_nav(
     key: KeyEvent,
 ) -> ListModalNav {
     match (key.code, key.modifiers) {
-        (KeyCode::Esc | KeyCode::Char('q'), KeyModifiers::NONE) => ListModalNav::Dismiss,
-        (KeyCode::Char('p'), KeyModifiers::CONTROL)
-        | (KeyCode::Up | KeyCode::Char('k'), KeyModifiers::NONE) => ListModalNav::Move(-1),
-        (KeyCode::Char('n'), KeyModifiers::CONTROL)
-        | (KeyCode::Down | KeyCode::Char('j'), KeyModifiers::NONE) => ListModalNav::Move(1),
-        (KeyCode::Home, KeyModifiers::NONE) => ListModalNav::First,
-        (KeyCode::End, KeyModifiers::NONE)
-        | (KeyCode::Char('G'), KeyModifiers::NONE | KeyModifiers::SHIFT) => ListModalNav::Last,
-        (KeyCode::Enter, KeyModifiers::NONE) => ListModalNav::Confirm,
+        (KeyCode::Escape | KeyCode::Char('q'), Modifiers::NONE) => ListModalNav::Dismiss,
+        (KeyCode::Char('p'), Modifiers::CONTROL)
+        | (KeyCode::Up | KeyCode::Char('k'), Modifiers::NONE) => ListModalNav::Move(-1),
+        (KeyCode::Char('n'), Modifiers::CONTROL)
+        | (KeyCode::Down | KeyCode::Char('j'), Modifiers::NONE) => ListModalNav::Move(1),
+        (KeyCode::Home, Modifiers::NONE) => ListModalNav::First,
+        (KeyCode::End, Modifiers::NONE)
+        | (KeyCode::Char('G'), Modifiers::NONE | Modifiers::SHIFT) => ListModalNav::Last,
+        (KeyCode::Enter, Modifiers::NONE) => ListModalNav::Confirm,
         _ => match nav.dispatch(key) {
             DispatchOutcome::Matched(CommonNavAction::MoveUp) => ListModalNav::Move(-1),
             DispatchOutcome::Matched(CommonNavAction::MoveDown) => ListModalNav::Move(1),

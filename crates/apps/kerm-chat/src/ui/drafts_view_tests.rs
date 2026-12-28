@@ -280,17 +280,17 @@ schedule_message = ["Ctrl+Alt+s"]
 
     let _ = crate::action::reduce(
         &mut state,
-        crate::action::Action::Key(crossterm::event::KeyEvent::new(
-            crossterm::event::KeyCode::Esc,
-            crossterm::event::KeyModifiers::NONE,
+        crate::action::Action::Key(kerm_tui::event::KeyEvent::new(
+            kerm_tui::event::KeyCode::Escape,
+            kerm_tui::event::Modifiers::NONE,
         )),
     );
     state.replace_composer_text("/schedule");
     let _ = crate::action::reduce(
         &mut state,
-        crate::action::Action::Key(crossterm::event::KeyEvent::new(
-            crossterm::event::KeyCode::Enter,
-            crossterm::event::KeyModifiers::NONE,
+        crate::action::Action::Key(kerm_tui::event::KeyEvent::new(
+            kerm_tui::event::KeyCode::Enter,
+            kerm_tui::event::Modifiers::NONE,
         )),
     );
     assert!(
@@ -305,7 +305,7 @@ schedule_message = ["Ctrl+Alt+s"]
 #[test]
 fn odd_height_drafts_list_trailing_blank_row_click_is_noop()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    use kerm_tui::event::{Modifiers, MouseButton, MouseEvent, MouseEventKind};
 
     let (mut state, ch_id) = setup_state()?;
     state.main_view = MainView::Drafts;
@@ -335,7 +335,7 @@ fn odd_height_drafts_list_trailing_blank_row_click_is_noop()
             kind: MouseEventKind::Down(MouseButton::Left),
             column: list.x + 1,
             row: list.y + list.height,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(fx.len(), 0);

@@ -1,13 +1,15 @@
 //! Unit and reducer tests for the contextual sidebar Actions modal (`a`).
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::{
     channel::{Channel, ChannelCategory, ChannelMember},
     server::Server,
     user::CurrentUser,
 };
 use kerm_chat_core::sidebar::SidebarMenuAction;
-use kerm_tui::{DispatchOutcome, KeymapPreset, ThemePreset};
+use kerm_tui::{
+    DispatchOutcome, KeymapPreset, ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -19,7 +21,7 @@ use crate::{
 };
 
 fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 fn mouse_action(kind: MouseEventKind, column: u16, row: u16) -> Action {
@@ -27,7 +29,7 @@ fn mouse_action(kind: MouseEventKind, column: u16, row: u16) -> Action {
         kind,
         column,
         row,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     })
 }
 
@@ -249,7 +251,7 @@ fn sidebar_actions_navigation_home_end_and_esc_dismiss() -> Result<(), Box<dyn s
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Up)));
     assert!(matches!(&state.overlay, Overlay::SidebarActions(m) if m.selected == len - 1));
 
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Esc)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
     assert_eq!(state.overlay, Overlay::None);
     Ok(())
 }

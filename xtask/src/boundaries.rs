@@ -17,6 +17,7 @@ const CORE_AND_SERVICE_BANNED: &[&str] = &[
     "ratatui",
     "ratatui-textarea",
     "rust-i18n",
+    "termina",
     "tui-markdown",
 ];
 

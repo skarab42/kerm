@@ -1,13 +1,15 @@
 //! Deterministic `TestBackend` render tests for inline voice message cards,
 //! expand/collapse states, `NO_COLOR` mode, thread panel, and contextual help bar hints.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{
     post::{Post, VOICE_POST_TYPE},
     user::User,
 };
 use kerm_chat_core::messages::VOICE_TRANSCRIPT_COLLAPSE_CHARS;
-use kerm_tui::{Theme, ThemePreset};
+use kerm_tui::{
+    Theme, ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use ratatui::style::Color;
 use serde_json::json;
 use uuid::Uuid;
@@ -265,7 +267,7 @@ fn expanding_long_voice_near_top_of_scrolled_stream_keeps_header_visible() -> Te
     // Dispatch Space via reducer (deferred visibility flag), then re-render.
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char(' '), Modifiers::NONE)),
     );
     assert!(state.stream.is_transcript_expanded(voice.id));
     let after = render_app_to_string(&state, 80, 24)?;

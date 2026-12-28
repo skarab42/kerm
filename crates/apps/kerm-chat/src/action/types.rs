@@ -2,7 +2,6 @@
 
 mod workspace;
 
-use crossterm::event::{KeyEvent, MouseEvent};
 use kerm_chat_api::{
     FileSearchResults, PostSearchResults, ReminderTarget, Subdomain,
     models::{
@@ -17,6 +16,7 @@ use kerm_chat_core::{
     loader::{LoadError, LoadedReminders},
 };
 use kerm_chat_rt::RealtimeEvent;
+use kerm_tui::event::{KeyEvent, MouseEvent};
 use uuid::Uuid;
 
 pub(crate) use self::workspace::{WorkspaceAction, WorkspaceSnapshot, WorkspaceSwitchOutcome};

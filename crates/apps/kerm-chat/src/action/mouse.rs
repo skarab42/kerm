@@ -3,8 +3,10 @@
 mod overlay;
 mod overlay_chrome;
 
-use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
-use kerm_tui::hit_list_row;
+use kerm_tui::{
+    event::{Modifiers, MouseButton, MouseEvent, MouseEventKind},
+    hit_list_row,
+};
 use ratatui::layout::{Position, Rect};
 
 use self::overlay::handle_overlay_mouse;
@@ -40,7 +42,7 @@ pub(super) fn handle_mouse(state: &mut AppState, event: MouseEvent) -> Vec<Effec
         return handle_overlay_mouse(state, event.kind, event.modifiers, pos);
     }
 
-    let shift = event.modifiers.contains(KeyModifiers::SHIFT);
+    let shift = event.modifiers.contains(Modifiers::SHIFT);
     match event.kind {
         MouseEventKind::Down(MouseButton::Left) => handle_chat_click(state, pos),
         MouseEventKind::ScrollLeft => {

@@ -2,10 +2,12 @@
 
 use std::time::Duration;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::{Subdomain, Url};
 use kerm_chat_core::config::UserConfig;
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::{
@@ -297,7 +299,7 @@ async fn quitting_with_saturated_ui_queue_finishes_latest_write() -> TestResult 
     .await;
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('c'), Modifiers::CONTROL)),
     );
     dispatch_effects(None, &mut ctx, &state, effects);
     assert!(state.should_quit);
@@ -338,7 +340,7 @@ fn switch_workspace(ctx: &mut RuntimeContext, state: &mut AppState, name: &str) 
     let generation = state.workspace_generation;
     let effects = reduce(
         state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(effects.iter().any(|effect| matches!(
         effect,
@@ -623,7 +625,7 @@ fn submit_enter_without_early_delete(
 ) {
     let effects = reduce(
         state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(
         !effects
@@ -765,7 +767,7 @@ fn retry_draft_delete_from_sidebar(
     state.focus = crate::state::FocusPane::DraftsList;
     let effects = reduce(
         state,
-        Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('d'), Modifiers::NONE)),
     );
     dispatch_effects(None, ctx, state, effects);
     Ok(())

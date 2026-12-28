@@ -17,13 +17,15 @@ mod update;
 mod update_tests;
 mod video;
 
-use crossterm::event::{KeyEvent, MouseEvent};
 use kerm_core::{ReleaseInfo, UpdateCheckFrequency, UpdateEvent};
 use kerm_meet_media::{
     AudioDevices, CameraDeviceInfo, VoiceCommand, VoiceEvent, VoiceSessionConfig,
 };
 use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, RoomName};
-use kerm_tui::{CompletionVisibility, KeymapFile, KeymapPreset, ThemeFileOutcome, ThemePalette};
+use kerm_tui::{
+    CompletionVisibility, KeymapFile, KeymapPreset, ThemeFileOutcome, ThemePalette,
+    event::{KeyEvent, MouseEvent},
+};
 
 pub(crate) use self::notify::sync_window_title;
 use crate::{

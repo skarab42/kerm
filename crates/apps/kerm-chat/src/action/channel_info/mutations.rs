@@ -1,11 +1,14 @@
 //! Add Member sub-mode, role toggle, remove member, and pending guest cancel handlers.
 
-use crossterm::event::{KeyCode, KeyEvent};
 use kerm_chat_api::models::user::CurrentUser;
 use kerm_chat_core::channel_info::{
     can_cancel_pending_guest, can_remove_channel_member, can_toggle_member_admin,
 };
-use kerm_tui::{CommonNavAction, DispatchOutcome, ListPickerAction, handle_filterable_picker_key};
+use kerm_tui::{
+    CommonNavAction, DispatchOutcome, ListPickerAction,
+    event::{KeyCode, KeyEvent},
+    handle_filterable_picker_key,
+};
 use uuid::Uuid;
 
 use super::{
@@ -46,7 +49,7 @@ pub(super) fn open_add_member_mode(state: &mut AppState) -> Vec<Effect> {
 }
 
 pub(super) fn handle_add_member_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Esc {
+    if key.code == KeyCode::Escape {
         if let Overlay::ChannelInfo(modal) = &mut state.overlay {
             modal.add_member = None;
         }
@@ -183,7 +186,7 @@ pub(super) fn trigger_remove_or_cancel_selected(state: &mut AppState) -> Vec<Eff
 pub(super) fn handle_confirm_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     match key.code {
         KeyCode::Char('y' | 'Y') | KeyCode::Enter => return confirm_channel_info_pending(state),
-        KeyCode::Char('n' | 'N') | KeyCode::Esc => {
+        KeyCode::Char('n' | 'N') | KeyCode::Escape => {
             if let Overlay::ChannelInfo(modal) = &mut state.overlay {
                 modal.pending_confirm = None;
             }

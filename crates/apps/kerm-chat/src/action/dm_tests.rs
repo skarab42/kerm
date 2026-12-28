@@ -1,12 +1,14 @@
 //! Unit tests for `/msg` DM creation, user search, `DmPicker`, and `Ctrl+K` New DM entries.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::{
     channel::{Channel, ChannelType},
     server::Server,
     user::{CurrentUser, User},
 };
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use uuid::Uuid;
 
 use super::{
@@ -17,7 +19,7 @@ use super::{
 use crate::state::{AppState, BannerKind, DmPickerState, FocusPane, Overlay, QuickSwitcherState};
 
 pub(super) fn key(code: KeyCode) -> Action {
-    Action::Key(KeyEvent::new(code, KeyModifiers::NONE))
+    Action::Key(KeyEvent::new(code, Modifiers::NONE))
 }
 
 fn type_and_enter(state: &mut AppState, text: &str) -> Vec<Effect> {
@@ -356,7 +358,7 @@ fn deactivated_dm_blocks_channel_messages_attachments_and_scheduling() {
     state.clear_banner();
     let alt_s = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Char('s'), Modifiers::ALT)),
     );
     assert_eq!(alt_s, Vec::new());
     assert_eq!(state.overlay, Overlay::None);
@@ -387,7 +389,7 @@ fn deactivated_dm_blocks_thread_replies_and_thread_scheduling() {
     state.clear_banner();
     let thread_alt_s = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Char('s'), Modifiers::ALT)),
     );
     assert_eq!(thread_alt_s, Vec::new());
     assert_eq!(state.overlay, Overlay::None);
@@ -499,7 +501,7 @@ fn dm_picker_failed_clears_loading_and_mouse_scroll_moves_selection() {
         kind: MouseEventKind::ScrollDown,
         column: 10,
         row: 10,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     };
     reduce(&mut state, Action::Mouse(scroll));
     assert!(matches!(state.overlay, Overlay::DmPicker(ref p) if p.selected == 1));
@@ -508,7 +510,7 @@ fn dm_picker_failed_clears_loading_and_mouse_scroll_moves_selection() {
         kind: MouseEventKind::Down(MouseButton::Left),
         column: 0,
         row: 0,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     };
     reduce(&mut state, Action::Mouse(click_outside));
     assert_eq!(state.overlay, Overlay::None);
@@ -612,7 +614,7 @@ fn superseded_direct_search_and_stale_dm_failed_are_ignored() {
     }) else {
         unreachable!("expected ListTeamUsers");
     };
-    reduce(&mut state, key(KeyCode::Esc));
+    reduce(&mut state, key(KeyCode::Escape));
     assert_eq!(state.overlay, Overlay::None);
     reduce(
         &mut state,

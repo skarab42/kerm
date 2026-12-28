@@ -1,10 +1,12 @@
 //! Unit tests for the dedicated Threads view (`All` / `Unread`), shortcuts, pagination, and realtime.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::thread::{ThreadSummary, UserThreadsResponse};
 use kerm_chat_core::loader::UnreadThreadsTotals;
 use kerm_chat_rt::{EventScope, RealtimeEvent};
-use kerm_tui::{KeymapPreset, ThemePreset};
+use kerm_tui::{
+    KeymapPreset, ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use ratatui::layout::Rect;
 use uuid::Uuid;
 
@@ -22,11 +24,11 @@ struct Seeded {
 }
 
 fn key(code: KeyCode) -> Action {
-    Action::Key(KeyEvent::new(code, KeyModifiers::NONE))
+    Action::Key(KeyEvent::new(code, Modifiers::NONE))
 }
 
 fn ctrl(ch: char) -> Action {
-    Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL))
+    Action::Key(KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL))
 }
 
 fn make_summary(
@@ -223,7 +225,7 @@ fn threads_list_navigation_filter_toggle_open_and_escape_flow()
         Effect::Query(QueryEffect::LoadPostThread(p)) if p.root_post_id == t1.id && p.channel_id == ch_b
     )));
 
-    let _ = reduce(&mut state, key(KeyCode::Esc));
+    let _ = reduce(&mut state, key(KeyCode::Escape));
     assert!(state.thread.is_none());
     assert_eq!(state.main_view, MainView::Threads);
     assert_eq!(state.focus, FocusPane::ThreadsList);
@@ -235,7 +237,7 @@ fn threads_list_navigation_filter_toggle_open_and_escape_flow()
         Effect::Query(QueryEffect::LoadThreadsList(p)) if p.filter == ThreadsFilter::Unread
     )));
 
-    let _ = reduce(&mut state, key(KeyCode::Esc));
+    let _ = reduce(&mut state, key(KeyCode::Escape));
     assert_eq!(state.main_view, MainView::Channel);
     assert_eq!(state.focus, FocusPane::Composer);
     Ok(())
@@ -389,7 +391,7 @@ fn focus_cycling_mouse_tabs_and_window_title_badge_include_threads()
             kind: MouseEventKind::Down(MouseButton::Left),
             column: 42,
             row: 0,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(state.threads_view.inbox.filter, ThreadsFilter::Unread);
@@ -440,7 +442,7 @@ fn open_thread_from_threads_view_preserves_webhook_props_on_fallback_root_post()
         .and_then(kerm_chat_api::models::post::Post::attachment_summary);
     assert_eq!(root_summary.as_deref(), Some("[FIRING:1] DiskFull"));
 
-    let fx = reduce(&mut state, key(KeyCode::Esc));
+    let fx = reduce(&mut state, key(KeyCode::Escape));
     assert_eq!(fx, Vec::new());
     Ok(())
 }
@@ -541,13 +543,13 @@ fn esc_on_threads_list_closes_open_thread_before_leaving_view()
 
     // Move focus back to ThreadsList while cross-channel thread remains open.
     state.focus = FocusPane::ThreadsList;
-    let _ = reduce(&mut state, key(KeyCode::Esc));
+    let _ = reduce(&mut state, key(KeyCode::Escape));
     assert!(state.thread.is_none());
     assert_eq!(state.main_view, MainView::Threads);
     assert_eq!(state.focus, FocusPane::ThreadsList);
 
     // Second Esc leaves Threads view cleanly.
-    let _ = reduce(&mut state, key(KeyCode::Esc));
+    let _ = reduce(&mut state, key(KeyCode::Escape));
     assert_eq!(state.main_view, MainView::Channel);
     assert_eq!(state.focus, FocusPane::Composer);
     assert!(state.thread.is_none());
@@ -603,7 +605,7 @@ fn channel_switches_from_threads_list_reset_focus_to_composer()
     );
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::ALT)),
     );
     assert_eq!(
         (state.main_view, state.focus),
@@ -626,7 +628,7 @@ fn channel_switches_from_threads_list_reset_focus_to_composer()
             kind: MouseEventKind::Down(MouseButton::Left),
             column: 4,
             row: 2 + u16::try_from(visual_row)?,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(
@@ -714,7 +716,7 @@ fn channel_read_receipt_deferred_in_threads_view_and_flushed_on_leave()
         "must not emit MarkChannelViewed while viewing MainView::Threads"
     );
 
-    let leave_fx = reduce(&mut state, key(KeyCode::Esc));
+    let leave_fx = reduce(&mut state, key(KeyCode::Escape));
     assert_eq!(state.main_view, MainView::Channel);
     assert!(leave_fx.iter().any(|e| matches!(
         e,

@@ -1,12 +1,14 @@
 //! Reducer and mouse interaction tests for the multi-item post picker (`o`, `s`, `g`).
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::{
     PostPageCursor,
     models::{channel::Channel, post::Post, server::Server},
 };
 use kerm_chat_core::attachments::PermalinkTarget;
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use ratatui::{Terminal, backend::TestBackend};
 use serde_json::json;
 use uuid::Uuid;
@@ -44,7 +46,7 @@ fn seed_state_with_post(post: Post) -> Result<AppState, Box<dyn std::error::Erro
 }
 
 fn key(code: KeyCode) -> Action {
-    Action::Key(KeyEvent::new(code, KeyModifiers::NONE))
+    Action::Key(KeyEvent::new(code, Modifiers::NONE))
 }
 
 fn mouse(kind: MouseEventKind, column: u16, row: u16) -> Action {
@@ -52,7 +54,7 @@ fn mouse(kind: MouseEventKind, column: u16, row: u16) -> Action {
         kind,
         column,
         row,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     })
 }
 

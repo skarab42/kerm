@@ -1,7 +1,7 @@
 //! Global `Alt+Esc` mark-all-read trigger, confirmation modal handler, and completion reducer.
 
-use crossterm::event::KeyEvent;
 use kerm_chat_core::sidebar::is_channel_entry_unread;
+use kerm_tui::event::KeyEvent;
 use rust_i18n::t;
 use uuid::Uuid;
 

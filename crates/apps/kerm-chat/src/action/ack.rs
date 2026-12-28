@@ -1,8 +1,8 @@
 //! Post acknowledgement / unacknowledgement flow and Acknowledgements Detail modal actions.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::post::PostAcknowledgement;
 use kerm_chat_core::messages::{AckActionState, resolve_ack_action};
+use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -191,7 +191,7 @@ pub(super) fn handle_ack_details_modal_key(state: &mut AppState, key: KeyEvent) 
     };
     let post_id = modal.post_id;
     match (key.code, key.modifiers) {
-        (KeyCode::Char('a'), KeyModifiers::NONE) => {
+        (KeyCode::Char('a'), Modifiers::NONE) => {
             if state
                 .find_post_by_id(post_id)
                 .is_some_and(|p| state.is_channel_previewed(p.channel_id))
@@ -201,11 +201,11 @@ pub(super) fn handle_ack_details_modal_key(state: &mut AppState, key: KeyEvent) 
             }
             return acknowledge_post_by_id(state, post_id);
         }
-        (KeyCode::PageUp, KeyModifiers::NONE) => {
+        (KeyCode::PageUp, Modifiers::NONE) => {
             move_ack_details_selection(state, -ACK_MODAL_PAGE_STEP);
             return Vec::new();
         }
-        (KeyCode::PageDown, KeyModifiers::NONE) => {
+        (KeyCode::PageDown, Modifiers::NONE) => {
             move_ack_details_selection(state, ACK_MODAL_PAGE_STEP);
             return Vec::new();
         }

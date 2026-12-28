@@ -2,12 +2,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::{server::Server, user::CurrentUser};
 use kerm_core::{
     InstallOrigin, ReleaseInfo, UpdateCheckFrequency, UpdateCheckOutcome, UpdateEvent,
 };
-use kerm_tui::{ThemePreset, UpdateModalPhase, UpdateModalState, WhatsNewModalState};
+use kerm_tui::{
+    ThemePreset, UpdateModalPhase, UpdateModalState, WhatsNewModalState,
+    event::{KeyCode, KeyEvent, Modifiers, MouseEvent, MouseEventKind},
+};
 use ratatui::{Terminal, backend::TestBackend};
 
 use super::{Action, Effect, SessionEffect, WorkspaceAction, WorkspaceSnapshot, reduce};
@@ -17,7 +19,7 @@ use crate::{
 };
 
 const fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 fn sample_release(version: &str) -> ReleaseInfo {
@@ -200,12 +202,12 @@ fn whats_new_modal_scrolls_and_closes_cleanly() {
         kind: MouseEventKind::ScrollDown,
         column: 40,
         row: 12,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     };
     let _ = reduce(&mut state, Action::Mouse(wheel_down));
     assert!(matches!(state.overlay, Overlay::WhatsNew(ref m) if m.scroll > 1));
 
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Esc)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
     assert_eq!(state.overlay, Overlay::None);
 }
 

@@ -1,8 +1,7 @@
 //! Message stream keyboard navigation, post actions (edit/delete/react), and pagination prefetch.
 
-use crossterm::event::KeyEvent;
 use kerm_chat_api::PostPageCursor;
-use kerm_tui::DispatchOutcome;
+use kerm_tui::{DispatchOutcome, event::KeyEvent};
 use tracing::info;
 use uuid::Uuid;
 

@@ -1,10 +1,9 @@
 //! Unit and reducer tests for Slice 3 custom sidebar category CRUD (Create, Rename, Delete,
 //! kSuite quota pre-checks, `/category create|rename|delete`, and window title sync).
 
-use crossterm::event::KeyCode;
 use kerm_chat_api::models::channel::ChannelMember;
 use kerm_chat_core::sidebar::{SECTION_CHANNELS, SECTION_FAVORITES, custom_section_id};
-use kerm_tui::{BannerKind, KeymapPreset};
+use kerm_tui::{BannerKind, KeymapPreset, event::KeyCode};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -190,7 +189,10 @@ fn rename_category_ignores_non_custom_and_handles_noop() {
 
     select_header(&mut state, &custom_section_id("cat_ops"));
     state.apply_keymap(KeymapPreset::Vscode);
-    assert_eq!(reduce(&mut state, Action::Key(key(KeyCode::F(2)))), vec![]);
+    assert_eq!(
+        reduce(&mut state, Action::Key(key(KeyCode::Function(2)))),
+        vec![]
+    );
     assert!(matches!(
         &state.overlay,
         Overlay::CategoryInput(m)

@@ -1,9 +1,10 @@
 //! Keyboard handler for the 2-field API-token onboarding screen.
 
-use crossterm::event::{KeyCode, KeyEvent};
 use kerm_chat_api::BearerToken;
 use kerm_tui::{
-    CommonGlobalAction, CommonModalAction, CommonNavAction, DispatchOutcome, is_bare_printable_char,
+    CommonGlobalAction, CommonModalAction, CommonNavAction, DispatchOutcome,
+    event::{KeyCode, KeyEvent},
+    is_bare_printable_char,
 };
 use rust_i18n::t;
 

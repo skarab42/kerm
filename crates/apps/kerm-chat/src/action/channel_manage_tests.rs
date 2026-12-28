@@ -1,9 +1,9 @@
 //! Reducer and command tests for `/channel create`, `/rename`, `/header`, `/purpose`,
 //! Create Channel modal, and Edit Channel modal.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::channel::ChannelType;
 use kerm_chat_core::channel_lifecycle::ChannelEditField;
+use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 use uuid::Uuid;
 
 use super::{
@@ -14,11 +14,11 @@ use super::{
 use crate::state::{BannerKind, CreateChannelField, FocusPane, Overlay};
 
 fn key(code: KeyCode) -> Action {
-    Action::Key(KeyEvent::new(code, KeyModifiers::NONE))
+    Action::Key(KeyEvent::new(code, Modifiers::NONE))
 }
 
 fn shift_tab() -> Action {
-    Action::Key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT))
+    Action::Key(KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT))
 }
 
 fn run_command(state: &mut crate::state::AppState, cmd: &str) -> Vec<Effect> {
@@ -359,7 +359,7 @@ fn patch_failed_sets_inline_modal_error_when_open_or_banner_otherwise() {
 }
 
 fn ctrl(c: char) -> Action {
-    Action::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL))
+    Action::Key(KeyEvent::new(KeyCode::Char(c), Modifiers::CONTROL))
 }
 
 fn read_form_input(overlay: &Overlay) -> &str {

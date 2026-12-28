@@ -1,8 +1,8 @@
 //! Unit tests for multi-select GM picker, GM search, and GM creation reducer flows.
 
-use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::channel::ChannelType;
 use kerm_chat_core::model::MAX_GM_PEERS;
+use kerm_tui::event::{KeyCode, Modifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 use uuid::Uuid;
 
@@ -313,7 +313,7 @@ fn mouse_click_on_dm_picker_row_toggles_user_when_peers_selected() {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: 5,
             row: click_y,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(effects, Vec::new());

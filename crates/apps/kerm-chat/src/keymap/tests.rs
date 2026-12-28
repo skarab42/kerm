@@ -2,9 +2,11 @@
 
 use std::path::PathBuf;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{channel::Channel, post::Post};
-use kerm_tui::{CommonGlobalAction, DispatchOutcome, KeymapFile, KeymapPreset, ThemePreset};
+use kerm_tui::{
+    CommonGlobalAction, DispatchOutcome, KeymapFile, KeymapPreset, ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use ratatui::{Terminal, backend::TestBackend};
 use serde_json::json;
 use uuid::Uuid;
@@ -19,15 +21,15 @@ use crate::{
 };
 
 fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 fn ctrl(ch: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL)
+    KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL)
 }
 
 fn alt(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::ALT)
+    KeyEvent::new(code, Modifiers::ALT)
 }
 
 fn make_post(id: u128, channel_id: Uuid, message: &str, ts: u64) -> Post {
@@ -89,7 +91,7 @@ fn default_and_vscode_presets_expose_expected_bindings() {
         DispatchOutcome::Matched(ChatGlobalAction::QuickSwitcher)
     );
     assert_eq!(
-        vscode_km.messages.dispatch(key(KeyCode::F(2))),
+        vscode_km.messages.dispatch(key(KeyCode::Function(2))),
         DispatchOutcome::Matched(ChatMessagesAction::Edit)
     );
     assert_eq!(
@@ -103,13 +105,13 @@ fn default_and_vscode_presets_expose_expected_bindings() {
     assert_eq!(
         vscode_km
             .global
-            .dispatch(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::ALT)),
+            .dispatch(KeyEvent::new(KeyCode::Char('d'), Modifiers::ALT)),
         DispatchOutcome::Matched(ChatGlobalAction::OpenDrafts)
     );
     assert_eq!(
         vscode_km
             .composer
-            .dispatch(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT)),
+            .dispatch(KeyEvent::new(KeyCode::Char('s'), Modifiers::ALT)),
         DispatchOutcome::Matched(ChatComposerAction::ScheduleMessage)
     );
 }
@@ -124,10 +126,7 @@ fn vscode_ctrl_shift_c_copies_without_triggering_quit() {
             .as_deref(),
         Some("Ctrl+Shift+C")
     );
-    let ctrl_shift_c = KeyEvent::new(
-        KeyCode::Char('C'),
-        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
-    );
+    let ctrl_shift_c = KeyEvent::new(KeyCode::Char('C'), Modifiers::CONTROL | Modifiers::SHIFT);
     assert_eq!(
         vscode_km.common.global.dispatch(ctrl_shift_c),
         DispatchOutcome::Unmatched
@@ -193,17 +192,17 @@ fn sidebar_category_actions_are_bound_across_all_presets() {
         );
         assert_eq!(
             km.sidebar
-                .dispatch(KeyEvent::new(KeyCode::Char('M'), KeyModifiers::SHIFT)),
+                .dispatch(KeyEvent::new(KeyCode::Char('M'), Modifiers::SHIFT)),
             DispatchOutcome::Matched(ChatSidebarAction::MoveChannel)
         );
         assert_eq!(
             km.sidebar
-                .dispatch(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT)),
+                .dispatch(KeyEvent::new(KeyCode::Up, Modifiers::SHIFT)),
             DispatchOutcome::Matched(ChatSidebarAction::ReorderCategoryUp)
         );
         assert_eq!(
             km.sidebar
-                .dispatch(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT)),
+                .dispatch(KeyEvent::new(KeyCode::Down, Modifiers::SHIFT)),
             DispatchOutcome::Matched(ChatSidebarAction::ReorderCategoryDown)
         );
     }
@@ -211,12 +210,12 @@ fn sidebar_category_actions_are_bound_across_all_presets() {
     let mut vim = ChatKeymap::from_preset(KeymapPreset::Vim);
     assert_eq!(
         vim.sidebar
-            .dispatch(KeyEvent::new(KeyCode::Char('K'), KeyModifiers::SHIFT)),
+            .dispatch(KeyEvent::new(KeyCode::Char('K'), Modifiers::SHIFT)),
         DispatchOutcome::Matched(ChatSidebarAction::ReorderCategoryUp)
     );
     assert_eq!(
         vim.sidebar
-            .dispatch(KeyEvent::new(KeyCode::Char('J'), KeyModifiers::SHIFT)),
+            .dispatch(KeyEvent::new(KeyCode::Char('J'), Modifiers::SHIFT)),
         DispatchOutcome::Matched(ChatSidebarAction::ReorderCategoryDown)
     );
 }
@@ -250,7 +249,7 @@ fn ack_actions_are_bound_across_all_presets() {
         );
         assert_eq!(
             km.messages
-                .dispatch(KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT)),
+                .dispatch(KeyEvent::new(KeyCode::Char('A'), Modifiers::SHIFT)),
             DispatchOutcome::Matched(ChatMessagesAction::ViewAcknowledgements)
         );
         assert_eq!(
@@ -382,7 +381,7 @@ fn pending_chord_cancels_on_esc_without_clearing_selection_and_resets_on_focus_c
     assert_eq!(state.stream.selected_post_id, Some(p2.id));
 
     // Press `Esc` -> cancels pending chord WITHOUT clearing selected_post_id.
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Esc)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
     assert_eq!(state.keymap.pending_prefix(), None);
     assert_eq!(state.stream.selected_post_id, Some(p2.id));
 
@@ -748,7 +747,7 @@ fn renders_keymap_picker_help_modal_and_pending_indicator_at_80x24()
 #[test]
 fn normalized_redraw_and_modal_actions_respect_keymap_overrides() {
     let mut state = AppState::new(ThemePreset::default());
-    let effects = reduce(&mut state, Action::Key(key(KeyCode::F(5))));
+    let effects = reduce(&mut state, Action::Key(key(KeyCode::Function(5))));
     assert_eq!(effects, vec![Effect::Session(SessionEffect::Redraw)]);
 
     let effects = reduce(&mut state, Action::Key(ctrl('l')));
@@ -760,11 +759,11 @@ fn normalized_redraw_and_modal_actions_respect_keymap_overrides() {
          [chat.modals]\nclear_custom_status = \"c\"\nunsave_post = \"Ctrl+X\"\n",
     ));
     assert_eq!(
-        reduce(&mut state, Action::Key(key(KeyCode::F(5)))),
+        reduce(&mut state, Action::Key(key(KeyCode::Function(5)))),
         Vec::new()
     );
     assert_eq!(
-        reduce(&mut state, Action::Key(key(KeyCode::F(6)))),
+        reduce(&mut state, Action::Key(key(KeyCode::Function(6)))),
         vec![Effect::Session(SessionEffect::Redraw)]
     );
 
@@ -966,7 +965,7 @@ fn search_modal_unsave_post_chord_holds_pending_without_typing_and_triggers_on_s
     assert!(matches!(&state.overlay, Overlay::Search(m) if m.query().is_empty()));
 
     // Pressing `Esc` while chord is pending cancels the chord without closing Search.
-    let effects = reduce(&mut state, Action::Key(key(KeyCode::Esc)));
+    let effects = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
     assert_eq!(effects, Vec::new());
     assert_eq!(state.keymap.pending_prefix(), None);
     assert!(matches!(&state.overlay, Overlay::Search(_)));
@@ -1086,7 +1085,7 @@ focus_composer = "c"
 
 #[test]
 fn presets_bind_scroll_left_and_scroll_right_without_conflicting_with_pane_focus() {
-    let shift = |code| KeyEvent::new(code, KeyModifiers::SHIFT);
+    let shift = |code| KeyEvent::new(code, Modifiers::SHIFT);
     let mut default_km = ChatKeymap::from_preset(KeymapPreset::Default);
     for (ev, expected) in [
         (shift(KeyCode::Left), ChatMessagesAction::ScrollLeft),
@@ -1138,13 +1137,10 @@ fn presets_bind_scroll_left_and_scroll_right_without_conflicting_with_pane_focus
 
 #[test]
 fn slice1_presets_bind_help_and_dm_picker_cleanly() {
-    let ctrl_shift_k = KeyEvent::new(
-        KeyCode::Char('K'),
-        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
-    );
+    let ctrl_shift_k = KeyEvent::new(KeyCode::Char('K'), Modifiers::CONTROL | Modifiers::SHIFT);
     let q_keys = [
         key(KeyCode::Char('?')),
-        KeyEvent::new(KeyCode::Char('?'), KeyModifiers::SHIFT),
+        KeyEvent::new(KeyCode::Char('?'), Modifiers::SHIFT),
     ];
 
     for (preset, help_key) in [
@@ -1167,7 +1163,7 @@ fn slice1_presets_bind_help_and_dm_picker_cleanly() {
         );
         for (ev, expected) in [
             (ctrl('/'), ChatGlobalAction::ToggleHelp),
-            (key(KeyCode::F(1)), ChatGlobalAction::ToggleHelp),
+            (key(KeyCode::Function(1)), ChatGlobalAction::ToggleHelp),
             (ctrl_shift_k, ChatGlobalAction::OpenDmPicker),
             (ctrl('k'), ChatGlobalAction::QuickSwitcher),
         ] {
@@ -1188,7 +1184,7 @@ fn slice1_presets_bind_help_and_dm_picker_cleanly() {
 
 #[test]
 fn slice1_presets_bind_unread_channel_navigation_cleanly() {
-    let alt_shift = |code| KeyEvent::new(code, KeyModifiers::ALT | KeyModifiers::SHIFT);
+    let alt_shift = |code| KeyEvent::new(code, Modifiers::ALT | Modifiers::SHIFT);
     for (preset, prev_key) in [
         (KeymapPreset::Default, "Alt+Shift+↑"),
         (KeymapPreset::Vim, "Alt+K"),
@@ -1237,7 +1233,7 @@ fn help_toggle_and_pane_question_mark_open_and_close_without_breaking_composers(
     state.open_thread(ch_id, make_post(10, ch_id, "root", 1000));
     state.focus = FocusPane::Composer;
 
-    for toggle_key in [ctrl('/'), key(KeyCode::F(1))] {
+    for toggle_key in [ctrl('/'), key(KeyCode::Function(1))] {
         let _ = reduce(&mut state, Action::Key(toggle_key));
         assert_eq!(state.overlay, Overlay::Help);
         let _ = reduce(&mut state, Action::Key(toggle_key));
@@ -1254,7 +1250,7 @@ fn help_toggle_and_pane_question_mark_open_and_close_without_breaking_composers(
         state.focus = pane;
         let _ = reduce(
             &mut state,
-            Action::Key(KeyEvent::new(KeyCode::Char('?'), KeyModifiers::SHIFT)),
+            Action::Key(KeyEvent::new(KeyCode::Char('?'), Modifiers::SHIFT)),
         );
         assert_eq!(state.overlay, Overlay::Help);
         let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('?'))));
@@ -1296,7 +1292,7 @@ fn ctrl_shift_k_opens_dm_picker() {
         &mut state,
         Action::Key(KeyEvent::new(
             KeyCode::Char('K'),
-            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            Modifiers::CONTROL | Modifiers::SHIFT,
         )),
     );
     assert!(matches!(state.overlay, Overlay::DmPicker(_)));
@@ -1341,8 +1337,8 @@ fn seed_unread_channels(state: &mut AppState) -> (Uuid, Uuid, Uuid) {
 fn alt_shift_arrows_jump_unread_channels_and_respect_hidden_muted() {
     let mut state = seeded_acme_state();
     let (_alpha, beta, gamma) = seed_unread_channels(&mut state);
-    let down = KeyEvent::new(KeyCode::Down, KeyModifiers::ALT | KeyModifiers::SHIFT);
-    let up = KeyEvent::new(KeyCode::Up, KeyModifiers::ALT | KeyModifiers::SHIFT);
+    let down = KeyEvent::new(KeyCode::Down, Modifiers::ALT | Modifiers::SHIFT);
+    let up = KeyEvent::new(KeyCode::Up, Modifiers::ALT | Modifiers::SHIFT);
 
     let _ = reduce(&mut state, Action::Key(down));
     assert_eq!(state.active_channel_id, Some(beta));
@@ -1401,10 +1397,7 @@ fn help_modal_renders_new_slice1_shortcuts_dynamically_at_80x24()
 }
 
 fn ctrl_shift_u() -> KeyEvent {
-    KeyEvent::new(
-        KeyCode::Char('U'),
-        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
-    )
+    KeyEvent::new(KeyCode::Char('U'), Modifiers::CONTROL | Modifiers::SHIFT)
 }
 
 #[test]
@@ -1579,7 +1572,7 @@ fn ctrl_shift_u_toggles_unread_filter_anchors_active_channel_and_resets_on_works
 #[test]
 fn sidebar_mouse_click_hits_correct_row_with_unread_filter_chip()
 -> Result<(), std::convert::Infallible> {
-    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use kerm_tui::event::{MouseButton, MouseEvent, MouseEventKind};
 
     let mut state = seeded_acme_state();
     let (_alpha, beta, _gamma, _delta) = seed_filter_channels(&mut state);
@@ -1600,7 +1593,7 @@ fn sidebar_mouse_click_hits_correct_row_with_unread_filter_chip()
             kind: MouseEventKind::Down(MouseButton::Left),
             column,
             row,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         })
     };
     let _ = reduce(&mut state, click(regions.sidebar.x + 2, 1));
@@ -1716,8 +1709,8 @@ fn jumping_to_post_in_read_channel_reanchors_filtered_sidebar() {
 
 #[test]
 fn mark_all_read_bound_to_alt_esc_without_colliding_with_dismiss() {
-    let alt_esc = alt(KeyCode::Esc);
-    let plain_esc = key(KeyCode::Esc);
+    let alt_esc = alt(KeyCode::Escape);
+    let plain_esc = key(KeyCode::Escape);
     for &preset in KeymapPreset::ALL {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
@@ -1753,7 +1746,7 @@ fn sidebar_category_crud_bindings_match_all_presets() {
         ),
         (
             KeymapPreset::Vscode,
-            &[KeyCode::F(2), KeyCode::Char('r')][..],
+            &[KeyCode::Function(2), KeyCode::Char('r')][..],
             &[KeyCode::Delete, KeyCode::Char('d')][..],
         ),
     ] {
@@ -1780,7 +1773,7 @@ fn sidebar_category_crud_bindings_match_all_presets() {
         );
         assert_eq!(
             km.sidebar
-                .dispatch(KeyEvent::new(KeyCode::Char('R'), KeyModifiers::SHIFT)),
+                .dispatch(KeyEvent::new(KeyCode::Char('R'), Modifiers::SHIFT)),
             DispatchOutcome::Matched(ChatSidebarAction::MarkCategoryRead)
         );
         assert_eq!(
@@ -1792,10 +1785,7 @@ fn sidebar_category_crud_bindings_match_all_presets() {
 
 #[test]
 fn open_mentions_is_bound_to_ctrl_shift_m_across_all_presets() {
-    let ctrl_shift_m = KeyEvent::new(
-        KeyCode::Char('M'),
-        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
-    );
+    let ctrl_shift_m = KeyEvent::new(KeyCode::Char('M'), Modifiers::CONTROL | Modifiers::SHIFT);
     for preset in [
         KeymapPreset::Default,
         KeymapPreset::Vim,

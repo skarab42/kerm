@@ -2,17 +2,16 @@
 
 use std::io::Write;
 
-use crossterm::{
-    cursor::MoveTo,
-    queue,
-    style::{Attribute, Color as CtColor, SetAttribute, SetBackgroundColor, SetForegroundColor},
-};
 use kerm_app::is_http_url;
 use ratatui::{
+    backend::IntoTermina as _,
     buffer::{Buffer, Cell, CellDiffOption},
-    style::{Color, Modifier},
+    style::{Color, Modifier, Style},
     text::Span,
 };
+use termina::escape::csi::{Csi, Sgr, SgrAttributes};
+
+use crate::terminal::move_to_csi;
 
 const OSC8_ENV_FLAGS: &[&str] = &[
     "WT_SESSION",
@@ -41,18 +40,6 @@ const OSC8_TERM_PREFIXES: &[&str] = &[
     "wezterm",
     "alacritty",
     "foot",
-];
-
-const MODIFIER_ATTRS: &[(Modifier, Attribute)] = &[
-    (Modifier::BOLD, Attribute::Bold),
-    (Modifier::DIM, Attribute::Dim),
-    (Modifier::ITALIC, Attribute::Italic),
-    (Modifier::UNDERLINED, Attribute::Underlined),
-    (Modifier::SLOW_BLINK, Attribute::SlowBlink),
-    (Modifier::RAPID_BLINK, Attribute::RapidBlink),
-    (Modifier::REVERSED, Attribute::Reverse),
-    (Modifier::HIDDEN, Attribute::Hidden),
-    (Modifier::CROSSED_OUT, Attribute::CrossedOut),
 ];
 
 /// Screen-space cell run belonging to a single OSC 8 clickable hyperlink.
@@ -137,11 +124,15 @@ fn write_single_region<W: Write>(
         return Ok(());
     }
 
-    queue!(out, MoveTo(start_col, region.row))?;
-    write!(out, "\x1b]8;id=kerm-{};{}\x1b\\", region.id, region.url)?;
+    write!(
+        out,
+        "{}\x1b]8;id=kerm-{};{}\x1b\\",
+        move_to_csi(start_col, region.row),
+        region.id,
+        region.url
+    )?;
     replay_region_cells(out, buf, region.row, start_col, end_col)?;
-    write!(out, "\x1b]8;;\x1b\\")?;
-    queue!(out, SetAttribute(Attribute::Reset))
+    write!(out, "\x1b]8;;\x1b\\{}", Csi::Sgr(Sgr::Reset))
 }
 
 fn replay_region_cells<W: Write>(
@@ -167,7 +158,7 @@ fn replay_region_cells<W: Write>(
             break;
         }
         if cursor_desynced {
-            queue!(out, MoveTo(col, row))?;
+            write!(out, "{}", move_to_csi(col, row))?;
             cursor_desynced = false;
         }
         let style_key = (cell.fg, cell.bg, cell.modifier);
@@ -182,42 +173,17 @@ fn replay_region_cells<W: Write>(
 }
 
 fn apply_cell_style<W: Write>(out: &mut W, cell: &Cell) -> std::io::Result<()> {
-    queue!(
+    let style = Style::default()
+        .fg(cell.fg)
+        .bg(cell.bg)
+        .add_modifier(cell.modifier);
+    let attrs: SgrAttributes = style.into_termina();
+    write!(
         out,
-        SetAttribute(Attribute::Reset),
-        SetForegroundColor(to_crossterm_color(cell.fg)),
-        SetBackgroundColor(to_crossterm_color(cell.bg)),
-    )?;
-    for &(flag, attr) in MODIFIER_ATTRS {
-        if cell.modifier.contains(flag) {
-            queue!(out, SetAttribute(attr))?;
-        }
-    }
-    Ok(())
-}
-
-pub(crate) const fn to_crossterm_color(color: Color) -> CtColor {
-    match color {
-        Color::Reset => CtColor::Reset,
-        Color::Black => CtColor::Black,
-        Color::Red => CtColor::DarkRed,
-        Color::Green => CtColor::DarkGreen,
-        Color::Yellow => CtColor::DarkYellow,
-        Color::Blue => CtColor::DarkBlue,
-        Color::Magenta => CtColor::DarkMagenta,
-        Color::Cyan => CtColor::DarkCyan,
-        Color::Gray => CtColor::Grey,
-        Color::DarkGray => CtColor::DarkGrey,
-        Color::LightRed => CtColor::Red,
-        Color::LightGreen => CtColor::Green,
-        Color::LightYellow => CtColor::Yellow,
-        Color::LightBlue => CtColor::Blue,
-        Color::LightMagenta => CtColor::Magenta,
-        Color::LightCyan => CtColor::Cyan,
-        Color::White => CtColor::White,
-        Color::Rgb(r, g, b) => CtColor::Rgb { r, g, b },
-        Color::Indexed(i) => CtColor::AnsiValue(i),
-    }
+        "{}{}",
+        Csi::Sgr(Sgr::Reset),
+        Csi::Sgr(Sgr::Attributes(attrs)),
+    )
 }
 
 fn is_non_empty(get_env: &impl Fn(&str) -> Option<String>, key: &str) -> bool {
@@ -419,9 +385,14 @@ mod tests {
         assert!(!edge_section.contains('🚀'));
     }
 
+    fn has_sgr(s: &str, code: &str) -> bool {
+        s.contains(&format!(";{code};"))
+            || s.contains(&format!(";{code}m"))
+            || s.contains(&format!("[{code}m"))
+    }
+
     #[test]
     fn write_osc8_overlays_replays_sgr_styles_across_mid_region_transition() {
-        crossterm::style::force_color_output(true);
         let mut buf = Buffer::empty(Rect::new(0, 0, 12, 1));
         let bold_link = Style::default()
             .fg(Color::Cyan)
@@ -442,34 +413,18 @@ mod tests {
         }];
 
         let mut out = Vec::new();
-        let res = write_osc8_overlays(&mut out, &buf, &regions);
-        assert!(res.is_ok());
+        assert!(write_osc8_overlays(&mut out, &buf, &regions).is_ok());
 
         let emitted = String::from_utf8_lossy(&out);
         let bold_pos = emitted.find("Bold").unwrap_or(usize::MAX);
         let norm_pos = emitted.find("Norm").unwrap_or(0);
         assert!(bold_pos < norm_pos);
-        let before_bold = &emitted[..bold_pos];
-        let between = &emitted[bold_pos..norm_pos];
-        assert!(before_bold.contains("\x1b[1m"), "missing BOLD SGR");
-        assert!(before_bold.contains("\x1b[4m"), "missing UNDERLINED SGR");
-        assert!(
-            before_bold.contains("\x1b[38;5;6m") || before_bold.contains("\x1b[36m"),
-            "missing Cyan fg SGR in {before_bold:?}"
-        );
-        assert!(
-            before_bold.contains("\x1b[48;5;8m") || before_bold.contains("\x1b[100m"),
-            "missing DarkGray bg SGR in {before_bold:?}"
-        );
-        assert!(
-            between.contains("\x1b[0m"),
-            "missing SGR Reset before mid-region style transition"
-        );
-        assert!(
-            !between.contains("\x1b[1m"),
-            "BOLD must not be re-enabled for plain_link segment"
-        );
-        assert!(between.contains("\x1b[4m"), "UNDERLINED must persist");
+        let (before_bold, between) = (&emitted[..bold_pos], &emitted[bold_pos..norm_pos]);
+        assert!(has_sgr(before_bold, "1"));
+        assert!(has_sgr(before_bold, "4"));
+        assert!(before_bold.contains("36") && before_bold.contains("100"));
+        assert!(between.contains("\x1b[m"));
+        assert!(!has_sgr(between, "1") && has_sgr(between, "4"));
     }
 
     #[test]

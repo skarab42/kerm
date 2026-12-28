@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::{
     channel::{Channel, ChannelCategory, ChannelMember},
     server::Server,
@@ -12,7 +11,10 @@ use kerm_chat_core::{
     loader::{ChannelsRefreshSnapshot, UnreadThreadsTotals},
     sidebar::{SidebarMenuAction, SidebarMoveSession, SidebarMoveTarget},
 };
-use kerm_tui::{KeymapPreset, ThemePreset};
+use kerm_tui::{
+    KeymapPreset, ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use ratatui::{Terminal, backend::TestBackend};
 use serde_json::json;
 use uuid::Uuid;
@@ -24,15 +26,15 @@ use super::{
 use crate::state::{AppState, FocusPane, LoadStatus, Overlay, SidebarRow};
 
 fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 fn shift_key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::SHIFT)
+    KeyEvent::new(code, Modifiers::SHIFT)
 }
 
 fn ctrl_key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::CONTROL)
+    KeyEvent::new(code, Modifiers::CONTROL)
 }
 
 struct TestWorkspace {
@@ -275,7 +277,7 @@ fn esc_focus_lost_tab_and_mouse_click_cancel_and_restore_snapshot_with_zero_netw
     let _ = reduce(&mut ws.state, Action::Key(shift_key(KeyCode::Down)));
     assert_ne!(ws.state.category_order, orig_order);
     assert_eq!(
-        reduce(&mut ws.state, Action::Key(key(KeyCode::Esc))),
+        reduce(&mut ws.state, Action::Key(key(KeyCode::Escape))),
         Vec::new()
     );
     assert!(ws.state.sidebar_move.is_none());
@@ -311,7 +313,7 @@ fn esc_focus_lost_tab_and_mouse_click_cancel_and_restore_snapshot_with_zero_netw
         kind: MouseEventKind::Down(MouseButton::Left),
         column: 5,
         row: 5,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     };
     assert_eq!(reduce(&mut ws.state, Action::Mouse(click)), Vec::new());
     assert!(ws.state.sidebar_move.is_none());
@@ -363,7 +365,7 @@ fn background_channels_refresh_mid_move_does_not_clobber_preview_and_reconciles_
     assert!(ws.state.deferred_channels_refresh);
 
     // Cancelling restores pre-move order and emits a coalesced RefreshChannels query.
-    let effects = reduce(&mut ws.state, Action::Key(key(KeyCode::Esc)));
+    let effects = reduce(&mut ws.state, Action::Key(key(KeyCode::Escape)));
     assert!(!ws.state.deferred_channels_refresh);
     assert_eq!(
         ws.state.category_order,
@@ -446,7 +448,7 @@ fn move_mode_renders_chip_grabbed_row_and_dynamic_help_bar_in_en_and_fr()
     }
 
     // Vim preset reflects dynamic `[k/j]` key in help bar, and category header shows `┃ ↕ OPS`.
-    let _ = reduce(&mut ws.state, Action::Key(key(KeyCode::Esc)));
+    let _ = reduce(&mut ws.state, Action::Key(key(KeyCode::Escape)));
     ws.state.apply_keymap(KeymapPreset::Vim);
     select_header(&mut ws.state, "cat:cat_ops");
     let _ = reduce(&mut ws.state, Action::Key(shift_key(KeyCode::Char('J'))));

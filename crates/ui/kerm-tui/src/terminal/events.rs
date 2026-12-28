@@ -3,13 +3,15 @@
 
 use std::time::Duration;
 
-use crossterm::event::{
-    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+use termina::{
+    Event, EventReader,
+    escape::csi::{Csi, Mode, ThemeMode},
+    event::{KeyCode, KeyEvent, KeyEventKind, Modifiers, MouseButton, MouseEvent, MouseEventKind},
 };
 
 /// Extra queued same-direction wheel events applied per frame beyond the triggering one.
 ///
-/// The rest stay queued in `crossterm`'s input buffer for subsequent frames, so trackpad
+/// The rest stay queued in `termina`'s input buffer for subsequent frames, so trackpad
 /// momentum bursts drain at a bounded pace without one unbounded jump or 1-frame-per-tick lag.
 pub const MAX_WHEEL_STEPS_PER_FRAME: usize = 6;
 
@@ -30,15 +32,17 @@ pub enum TerminalEvent {
     FocusGained,
     /// Terminal window or pane lost focus (`CSI O`).
     FocusLost,
-    /// Full terminal repaint requested (`Resize`).
+    /// Terminal reported a light/dark color-scheme notification (DEC Mode 2031 / `CSI ? 997 ; n`).
+    ColorSchemeChanged(ThemeMode),
+    /// Full terminal repaint requested (`WindowResized`).
     Redraw,
     /// Input stream closed or errored; caller should exit cleanly.
     Quit,
-    /// Unhandled/ignored event (`KeyEventKind::Release`, mouse move, etc.).
+    /// Unhandled/ignored event (`KeyEventKind::Release`, mouse move, protocol replies, etc.).
     Ignore,
 }
 
-/// Maps a raw `crossterm` event stream item into a normalized [`TerminalEvent`].
+/// Maps a raw `termina` event stream item into a normalized [`TerminalEvent`].
 #[must_use]
 pub fn map_terminal_event(maybe_event: Option<std::io::Result<Event>>) -> TerminalEvent {
     match maybe_event {
@@ -60,9 +64,12 @@ pub fn map_terminal_event(maybe_event: Option<std::io::Result<Event>>) -> Termin
             TerminalEvent::Mouse(mouse)
         }
         Some(Ok(Event::Paste(text))) => TerminalEvent::Paste(text),
-        Some(Ok(Event::FocusGained)) => TerminalEvent::FocusGained,
-        Some(Ok(Event::FocusLost)) => TerminalEvent::FocusLost,
-        Some(Ok(Event::Resize(_, _))) => TerminalEvent::Redraw,
+        Some(Ok(Event::FocusIn)) => TerminalEvent::FocusGained,
+        Some(Ok(Event::FocusOut)) => TerminalEvent::FocusLost,
+        Some(Ok(Event::WindowResized(_))) => TerminalEvent::Redraw,
+        Some(Ok(Event::Csi(Csi::Mode(Mode::ReportTheme(mode))))) => {
+            TerminalEvent::ColorSchemeChanged(mode)
+        }
         Some(Err(err)) => {
             tracing::error!(error = %err, "terminal event stream failed");
             TerminalEvent::Quit
@@ -76,19 +83,19 @@ pub fn map_terminal_event(maybe_event: Option<std::io::Result<Event>>) -> Termin
 /// so text editors do not drop `\`, `@`, `#`, `{`, `}`, `[`, `]`, `|`, or `~`.
 #[must_use]
 pub fn normalize_altgr_key(mut key: KeyEvent) -> KeyEvent {
-    let altgr = KeyModifiers::CONTROL | KeyModifiers::ALT;
+    let altgr = Modifiers::CONTROL | Modifiers::ALT;
     if matches!(key.code, KeyCode::Char(_)) && key.modifiers.contains(altgr) {
         key.modifiers.remove(altgr);
     }
     key
 }
 
-/// Non-blocking poll of `crossterm`'s shared internal event reader without touching
-/// `EventStream`'s background waker.
+/// Non-blocking poll of `termina`'s shared [`EventReader`] without touching `EventStream`'s
+/// background waker.
 #[must_use]
-pub fn poll_ready_terminal_event() -> Option<TerminalEvent> {
-    match crossterm::event::poll(Duration::ZERO) {
-        Ok(true) => Some(map_terminal_event(Some(crossterm::event::read()))),
+pub fn poll_ready_terminal_event(reader: &EventReader) -> Option<TerminalEvent> {
+    match reader.poll(Some(Duration::ZERO), |_| true) {
+        Ok(true) => Some(map_terminal_event(Some(reader.read(|_| true)))),
         Ok(false) => None,
         Err(err) => {
             tracing::warn!(error = %err, "failed to poll ready terminal events during wheel coalesce");
