@@ -1,6 +1,7 @@
 //! Post, attachment metadata, and paginated post-list models.
 
 mod priority;
+mod wrangler;
 
 use std::collections::BTreeMap;
 
@@ -9,8 +10,9 @@ use serde_json::Value;
 use uuid::Uuid;
 
 pub(crate) use self::priority::deserialize_optional_post_priority;
-pub use self::priority::{
-    CreatePostMetadata, PostAcknowledgement, PostPriority, PostPriorityLevel,
+pub use self::{
+    priority::{CreatePostMetadata, PostAcknowledgement, PostPriority, PostPriorityLevel},
+    wrangler::{WRANGLER_POST_TYPE, WranglerPostInfo, WranglerTranslation},
 };
 pub use super::{
     attachment::{AttachmentField, MessageAttachment},
@@ -143,6 +145,20 @@ impl Post {
     #[must_use]
     pub fn is_ephemeral(&self) -> bool {
         self.kind.as_deref() == Some(EPHEMERAL_POST_TYPE)
+    }
+
+    /// Returns `true` if this post is a Wrangler move-thread system post
+    /// (`type == "system_wrangler"`).
+    #[must_use]
+    pub fn is_wrangler(&self) -> bool {
+        self.kind.as_deref() == Some(WRANGLER_POST_TYPE)
+    }
+
+    /// Parses structured [`WranglerPostInfo`] from `props` when [`Self::is_wrangler`] is `true`.
+    #[must_use]
+    pub fn wrangler_info(&self) -> Option<WranglerPostInfo> {
+        self.is_wrangler()
+            .then(|| wrangler::parse_wrangler_info(&self.props))
     }
 
     /// Returns `true` if this post is a voice message (`type == "custom_voice"`).

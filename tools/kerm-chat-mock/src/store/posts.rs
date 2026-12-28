@@ -207,7 +207,7 @@ impl MockStore {
     }
 }
 
-fn parse_optional_root_id(raw: &str) -> Option<Uuid> {
+pub(super) fn parse_optional_root_id(raw: &str) -> Option<Uuid> {
     if raw.is_empty() {
         return None;
     }
@@ -282,7 +282,7 @@ fn insert_new_post(state: &mut MockState, input: NewPostInput) -> PostRecord {
     post
 }
 
-fn update_channel_and_thread_counters(
+pub(super) fn update_channel_and_thread_counters(
     state: &mut MockState,
     channel_id: Uuid,
     root_id: Option<Uuid>,

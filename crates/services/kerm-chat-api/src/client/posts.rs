@@ -11,6 +11,11 @@ struct SetPostUnreadBody {
     collapsed_threads_supported: bool,
 }
 
+#[derive(Serialize)]
+struct MoveThreadBody {
+    channel_id: Uuid,
+}
+
 fn post_ack_path(user_id: Uuid, post_id: Uuid) -> String {
     format!("/api/v4/users/{user_id}/posts/{post_id}/ack")
 }
@@ -103,6 +108,28 @@ impl ChatClient {
         post_id: Uuid,
     ) -> Result<(), ApiError> {
         self.delete_discard(subdomain, &post_ack_path(user_id, post_id))
+            .await
+    }
+
+    /// Moves the thread containing `post_id` into `channel_id`
+    /// (`POST /api/v4/posts/:postId/move`).
+    ///
+    /// Sends `{"channel_id": channel_id}` and discards the response body on any HTTP 2xx
+    /// status so `{"status":"OK"}`, empty `204`, and PHP/Laravel response quirks all succeed.
+    /// This is a non-idempotent mutation and is never retried automatically.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ApiError`] on transport or HTTP status failure (for example `403 Forbidden`
+    /// when lacking move permissions or `501 Not Implemented` when Wrangler is unavailable).
+    pub async fn move_thread(
+        &self,
+        subdomain: &Subdomain,
+        post_id: Uuid,
+        channel_id: Uuid,
+    ) -> Result<(), ApiError> {
+        let body = MoveThreadBody { channel_id };
+        self.post_json_discard(subdomain, &format!("/api/v4/posts/{post_id}/move"), &body)
             .await
     }
 }

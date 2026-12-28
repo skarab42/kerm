@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     http::{HttpRequest, HttpResponse},
-    store::{MockStore, NewPostInput, PostsPageParams},
+    store::{MockStore, MoveThreadError, NewPostInput, PostsPageParams},
 };
 
 #[derive(Deserialize)]
@@ -26,6 +26,11 @@ struct CreatePostBody {
 #[derive(Deserialize)]
 struct PatchPostBody {
     message: String,
+}
+
+#[derive(Deserialize)]
+struct MoveThreadBody {
+    channel_id: Uuid,
 }
 
 #[derive(Deserialize)]
@@ -65,6 +70,9 @@ pub(crate) fn dispatch(
             Some(with_uuid_lookup(post_id, |id| store.get_post_thread(id)))
         }
         ("POST", ["api", "v4", "posts"]) => Some(handle_create_post(req, store)),
+        ("POST", ["api", "v4", "posts", post_id, "move"]) => {
+            Some(handle_move_thread(post_id, req, store))
+        }
         ("PUT", ["api", "v4", "posts", post_id, "patch"]) => {
             Some(handle_patch_post(post_id, req, store))
         }
@@ -148,6 +156,25 @@ fn handle_patch_post(post_id: &str, req: &HttpRequest, store: &MockStore) -> Htt
         || HttpResponse::not_found(post_id),
         |v| HttpResponse::ok(&v),
     )
+}
+
+fn handle_move_thread(post_id: &str, req: &HttpRequest, store: &MockStore) -> HttpResponse {
+    let id = match parse_uuid(post_id) {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
+    let body: MoveThreadBody = match parse_json(&req.body) {
+        Ok(b) => b,
+        Err(resp) => return resp,
+    };
+    match store.move_thread(id, body.channel_id) {
+        Ok(()) => HttpResponse::status_ok(),
+        Err(MoveThreadError::PostNotFound) => HttpResponse::not_found(post_id),
+        Err(MoveThreadError::ChannelNotFound) => HttpResponse::not_found("channel"),
+        Err(MoveThreadError::InvalidTargetChannel) => HttpResponse::bad_request(
+            "target channel must be a different public or private channel",
+        ),
+    }
 }
 
 fn handle_add_reaction(req: &HttpRequest, store: &MockStore) -> HttpResponse {
