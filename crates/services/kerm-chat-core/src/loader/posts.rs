@@ -1,6 +1,7 @@
 //! Asynchronous kChat API loaders for channel posts, reactions, and read receipts.
 
 mod ack;
+mod forward;
 
 use std::{collections::HashSet, hash::BuildHasher};
 
@@ -17,7 +18,10 @@ use kerm_chat_api::{
 use tracing::info;
 use uuid::Uuid;
 
-pub use self::ack::{acknowledge_post, unacknowledge_post};
+pub use self::{
+    ack::{acknowledge_post, unacknowledge_post},
+    forward::{ForwardPostDestination, ForwardedPostOutcome, forward_post},
+};
 use super::{LoadError, errors::call_api, log_and_format_error, resolve_missing_authors};
 use crate::{messages::normalize_scoped_priority, model::POSTS_PAGE_SIZE};
 

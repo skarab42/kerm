@@ -8,6 +8,7 @@ pub mod config;
 pub mod domain;
 pub mod drafts;
 pub mod endpoints;
+pub mod forward;
 pub mod loader;
 pub mod lookup;
 pub mod markdown;

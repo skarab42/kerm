@@ -64,9 +64,10 @@ pub use self::{
         start_or_answer_conference,
     },
     posts::{
-        acknowledge_post, add_reaction, delete_post, edit_post, get_post, load_channel_posts,
-        load_deleted_posts, load_pinned_posts, mark_channel_viewed, mark_post_unread, pin_post,
-        remove_reaction, send_post, unacknowledge_post, unpin_post,
+        ForwardPostDestination, ForwardedPostOutcome, acknowledge_post, add_reaction, delete_post,
+        edit_post, forward_post, get_post, load_channel_posts, load_deleted_posts,
+        load_pinned_posts, mark_channel_viewed, mark_post_unread, pin_post, remove_reaction,
+        send_post, unacknowledge_post, unpin_post,
     },
     reminders::{LoadedReminders, delete_reminder, load_reminders, set_post_reminder},
     scheduled::{
@@ -661,6 +662,82 @@ mod tests {
         assert_eq!(ack.acknowledged_at, 1_700_000_001_000);
 
         super::unacknowledge_post(&mock.api, &mock.sub, user_id, post_id).await?;
+        assert_eq!(mock.requests.load(Ordering::SeqCst), 3);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn forward_post_to_existing_channel_loader() -> Result<(), Box<dyn std::error::Error>> {
+        let ch_id = Uuid::from_u128(70);
+        let me_id = Uuid::from_u128(72);
+        let post_1 = Uuid::from_u128(74);
+        let body = format!(
+            r#"{{"id":"{post_1}","channel_id":"{ch_id}","user_id":"{me_id}","message":"FYI\n\nhttps://acme.kchat.infomaniak.com/acme/pl/1","create_at":1700000000000}}"#
+        );
+        let mock = spawn_mock_api(vec![http_json_response("200 OK", &body)])?;
+
+        let outcome = super::forward_post(
+            &mock.api,
+            &mock.sub,
+            super::ForwardPostDestination::Channel(ch_id),
+            "FYI\n\nhttps://acme.kchat.infomaniak.com/acme/pl/1".to_owned(),
+        )
+        .await?;
+        assert_eq!(outcome.channel_id, ch_id);
+        assert!(outcome.created_dm.is_none());
+        assert_eq!(outcome.post.id, post_1);
+        assert_eq!(mock.requests.load(Ordering::SeqCst), 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn forward_post_to_new_dm_creates_channel_and_propagates_errors()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dm_id = Uuid::from_u128(71);
+        let me_id = Uuid::from_u128(72);
+        let peer_id = Uuid::from_u128(73);
+        let post_2 = Uuid::from_u128(75);
+        let dm_resp = http_json_response(
+            "200 OK",
+            &format!(
+                r#"{{"id":"{dm_id}","type":"D","display_name":"","name":"{me_id}__{peer_id}"}}"#
+            ),
+        );
+        let post_resp = http_json_response(
+            "200 OK",
+            &format!(
+                r#"{{"id":"{post_2}","channel_id":"{dm_id}","user_id":"{me_id}","message":"https://acme.kchat.infomaniak.com/acme/pl/1","create_at":1700000000001}}"#
+            ),
+        );
+        let err_resp = http_json_response(
+            "403 Forbidden",
+            r#"{"id":"api.context.permissions.app_error","message":"forbidden"}"#,
+        );
+        let mock = spawn_mock_api(vec![dm_resp, post_resp, err_resp])?;
+
+        let outcome = super::forward_post(
+            &mock.api,
+            &mock.sub,
+            super::ForwardPostDestination::NewDm { me_id, peer_id },
+            "https://acme.kchat.infomaniak.com/acme/pl/1".to_owned(),
+        )
+        .await?;
+        assert_eq!(outcome.channel_id, dm_id);
+        assert_eq!(outcome.created_dm.as_ref().map(|c| c.id), Some(dm_id));
+        assert_eq!(outcome.post.id, post_2);
+
+        let err = super::forward_post(
+            &mock.api,
+            &mock.sub,
+            super::ForwardPostDestination::NewDm { me_id, peer_id },
+            "https://acme.kchat.infomaniak.com/acme/pl/1".to_owned(),
+        )
+        .await
+        .err();
+        assert!(matches!(
+            err.map(|e| e.reason),
+            Some(LoadErrorReason::Forbidden(_))
+        ));
         assert_eq!(mock.requests.load(Ordering::SeqCst), 3);
         Ok(())
     }
