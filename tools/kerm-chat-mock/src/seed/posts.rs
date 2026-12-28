@@ -13,6 +13,8 @@ use crate::store::{PostMetadataRecord, PostRecord, ReactionRecord};
 
 pub(crate) const POST_GENERAL_WELCOME: Uuid =
     Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_1001);
+const POST_GENERAL_WELCOME_REV_1: Uuid = Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_1101);
+const POST_GENERAL_WELCOME_REV_2: Uuid = Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_1102);
 pub(crate) const POST_GENERAL_SAVED: Uuid =
     Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_1002);
 pub(crate) const POST_GENERAL_FOLLOWUP: Uuid =
@@ -93,6 +95,8 @@ fn build_welcome_post() -> PostRecord {
          - Named custom keymaps (`default`, `vim`, `vscode`)\n\
          - Full docs at https://github.com/skarab42/kerm",
     );
+    welcome.edit_at = BASE_TS_MS + 660_000;
+    welcome.update_at = BASE_TS_MS + 660_000;
     welcome.metadata.reactions = vec![
         make_reaction(
             USER_ALEX,
@@ -246,6 +250,7 @@ pub(super) fn make_post(
         channel_id,
         user_id,
         root_id: String::new(),
+        original_id: String::new(),
         message: message.to_owned(),
         kind: String::new(),
         create_at,
@@ -274,4 +279,33 @@ fn make_reaction(user_id: Uuid, post_id: Uuid, emoji_name: &str, create_at: u64)
         emoji_name: emoji_name.to_owned(),
         create_at,
     }
+}
+
+pub(crate) fn seed_post_edit_history() -> BTreeMap<Uuid, Vec<PostRecord>> {
+    let mut rev1 = make_post(
+        POST_GENERAL_WELCOME_REV_1,
+        CH_GENERAL,
+        USER_ALICE,
+        BASE_TS_MS + 600_000,
+        "### 🚀 Welcome to Acme Engineering\n\n\
+         Good morning team! Key highlights for the **v0.2 sprint**:\n\
+         - Zero-latency viewport rendering in `kerm-chat`",
+    );
+    rev1.original_id = POST_GENERAL_WELCOME.to_string();
+
+    let mut rev2 = make_post(
+        POST_GENERAL_WELCOME_REV_2,
+        CH_GENERAL,
+        USER_ALICE,
+        BASE_TS_MS + 600_000,
+        "### 🚀 Welcome to Acme Engineering\n\n\
+         Good morning team! Key highlights for the **v0.2 sprint**:\n\
+         - Zero-latency viewport rendering in `kerm-chat`\n\
+         - Named custom keymaps (`default`, `vim`, `vscode`)",
+    );
+    rev2.original_id = POST_GENERAL_WELCOME.to_string();
+    rev2.edit_at = BASE_TS_MS + 630_000;
+    rev2.update_at = BASE_TS_MS + 630_000;
+
+    BTreeMap::from([(POST_GENERAL_WELCOME, vec![rev1, rev2])])
 }

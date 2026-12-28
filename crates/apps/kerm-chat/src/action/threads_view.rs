@@ -332,6 +332,7 @@ fn fallback_root_post(summary: &ThreadSummary) -> Post {
         channel_id: summary.post.channel_id,
         user_id: summary.post.user_id,
         root_id: None,
+        original_id: None,
         message: summary.post.message.clone(),
         kind: None,
         create_at: summary.post.create_at,

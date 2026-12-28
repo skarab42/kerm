@@ -33,6 +33,9 @@ use uuid::Uuid;
 /// Header name sent on HTTP requests to suppress Pusher echo back to the active WebSocket.
 const SOCKET_ID_HEADER: HeaderName = HeaderName::from_static("x-socket-id");
 
+/// Header name sent on post version restore mutations to identify the caller's WebSocket connection.
+const CONNECTION_ID_HEADER: HeaderName = HeaderName::from_static("connection-id");
+
 use self::{retry::RetryMode, transport::execute_once};
 pub use self::{
     retry::RetryPolicy,

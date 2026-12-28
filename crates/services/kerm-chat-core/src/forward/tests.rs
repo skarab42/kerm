@@ -52,6 +52,7 @@ fn make_post(id: u128, channel_id: u128, message: &str) -> Post {
         channel_id: Uuid::from_u128(channel_id),
         user_id: Uuid::from_u128(99),
         root_id: None,
+        original_id: None,
         message: message.to_owned(),
         kind: None,
         create_at: 1_700_000_000_000,

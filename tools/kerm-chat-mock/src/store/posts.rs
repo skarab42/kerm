@@ -87,11 +87,14 @@ impl MockStore {
 
     pub(crate) fn patch_post(&self, post_id: Uuid, message: String) -> Option<Value> {
         let (post, team_channel) = self.write(|state| {
+            let previous = state
+                .posts
+                .get(&post_id)
+                .filter(|p| p.delete_at == 0)?
+                .clone();
+            super::edit_history::snapshot_post_revision(state, &previous);
             let ts = state.next_timestamp_ms();
             let post = state.posts.get_mut(&post_id)?;
-            if post.delete_at > 0 {
-                return None;
-            }
             post.message = message;
             post.edit_at = ts;
             post.update_at = ts;
@@ -264,6 +267,7 @@ fn insert_new_post(state: &mut MockState, input: NewPostInput) -> PostRecord {
         channel_id: input.channel_id,
         user_id: me_id,
         root_id: input.root_id.map_or_default(|r| r.to_string()),
+        original_id: String::new(),
         message: input.message,
         kind: String::new(),
         create_at: ts,

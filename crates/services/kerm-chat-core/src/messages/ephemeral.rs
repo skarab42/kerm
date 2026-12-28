@@ -27,27 +27,14 @@ pub fn build_ephemeral_command_post(
         return None;
     }
 
-    let mut props = response.props.clone();
-    if !response.attachments.is_empty() {
-        props.insert(
-            "attachments".to_owned(),
-            Value::Array(response.attachments.clone()),
-        );
-    }
-    let trimmed_username = response.username.trim();
-    if !trimmed_username.is_empty() {
-        props.insert("from_bot".to_owned(), Value::String("true".to_owned()));
-        props.insert(
-            "override_username".to_owned(),
-            Value::String(trimmed_username.to_owned()),
-        );
-    }
+    let props = build_ephemeral_props(response);
 
     let post = Post {
         id: Uuid::new_v4(),
         channel_id,
         user_id: Uuid::nil(),
         root_id,
+        original_id: None,
         message: response.text.clone(),
         kind: Some(EPHEMERAL_POST_TYPE.to_owned()),
         create_at: now_ms,
@@ -74,6 +61,25 @@ pub fn build_ephemeral_command_post(
     }
 
     Some(post)
+}
+
+fn build_ephemeral_props(response: &CommandResponse) -> std::collections::BTreeMap<String, Value> {
+    let mut props = response.props.clone();
+    if !response.attachments.is_empty() {
+        props.insert(
+            "attachments".to_owned(),
+            Value::Array(response.attachments.clone()),
+        );
+    }
+    let trimmed_username = response.username.trim();
+    if !trimmed_username.is_empty() {
+        props.insert("from_bot".to_owned(), Value::String("true".to_owned()));
+        props.insert(
+            "override_username".to_owned(),
+            Value::String(trimmed_username.to_owned()),
+        );
+    }
+    props
 }
 
 #[cfg(test)]

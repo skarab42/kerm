@@ -181,6 +181,7 @@ pub const fn placeholder_root_post(channel_id: Uuid, root_post_id: Uuid) -> Post
         channel_id,
         user_id: Uuid::nil(),
         root_id: None,
+        original_id: None,
         message: String::new(),
         kind: None,
         create_at: 0,

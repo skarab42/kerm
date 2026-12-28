@@ -153,6 +153,7 @@ fn insert_wrangler_post(
         channel_id,
         user_id: me_id,
         root_id: root_id.map_or_default(|r| r.to_string()),
+        original_id: String::new(),
         message,
         kind: WRANGLER_POST_TYPE.to_owned(),
         create_at: ts,

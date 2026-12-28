@@ -57,6 +57,7 @@ pub(crate) fn build_mock_state() -> MockState {
         categories,
         category_order,
         posts: seeded_posts,
+        post_edit_history: posts::seed_post_edit_history(),
         files: extras::seed_files(),
         reminders: extras::seed_reminders(),
         drafts: channels::seed_drafts(),
