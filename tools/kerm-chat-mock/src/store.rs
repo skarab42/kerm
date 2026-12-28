@@ -3,6 +3,7 @@
 mod channel_info;
 mod conferences;
 mod extras;
+mod move_thread;
 mod posts;
 mod threads;
 mod users;
@@ -26,6 +27,7 @@ pub(crate) use self::{
     channel_info::{ChannelGroupRecord, ChannelRosterEntry, PendingGuestRecord},
     conferences::ConferenceRecord,
     extras::{ChannelSearchParams, FileInfoRecord, ReminderRecord},
+    move_thread::MoveThreadError,
     posts::{NewPostInput, PostsPageParams},
     threads::ThreadsFilter,
     workspace::{UpdateCategoryInput, UpsertDraftInput},

@@ -137,3 +137,22 @@ pub(crate) struct ForwardPostParams {
     /// Final assembled message body (optional comment + permalink URL).
     pub(crate) message: String,
 }
+
+/// Parameters for moving a thread to another public or private channel.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct MoveThreadParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Modal request fencing ID.
+    pub(crate) request_id: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Thread root post ID being moved.
+    pub(crate) root_post_id: Uuid,
+    /// Source channel ID currently containing the thread.
+    pub(crate) source_channel_id: Uuid,
+    /// Destination public or private channel ID.
+    pub(crate) target_channel_id: Uuid,
+    /// Formatted destination display label (`#channel` or `🔒 channel`).
+    pub(crate) target_label: String,
+}

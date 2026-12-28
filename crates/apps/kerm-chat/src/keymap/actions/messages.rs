@@ -57,6 +57,8 @@ pub(crate) enum ChatMessagesAction {
     Remind,
     /// Forward the selected message to another channel or DM.
     ForwardPost,
+    /// Move the selected thread to another public or private channel.
+    MoveThread,
     /// Mark the active channel or open thread unread starting from the selected message.
     MarkUnread,
     /// Copy the canonical kChat permalink URL of the selected message to clipboard.
@@ -119,6 +121,11 @@ impl_chat_action_names!(
         ),
         (Remind, "remind", "Set a reminder for the selected message"),
         (ForwardPost, "forward_post", "Forward selected message"),
+        (
+            MoveThread,
+            "move_thread",
+            "Move selected thread to another channel"
+        ),
         (
             MarkUnread,
             "mark_unread",

@@ -28,6 +28,7 @@ mod meet_launch;
 mod meet_tasks;
 #[cfg(test)]
 mod mention_search_tests;
+mod move_thread_tasks;
 mod mutation_tasks;
 mod pin_tasks;
 #[cfg(test)]
@@ -60,6 +61,8 @@ use tokio::sync::mpsc;
 use tracing::info;
 
 pub(crate) use self::endpoints::{EndpointOverrides, parse_cli_endpoints};
+#[cfg(test)]
+pub(crate) use self::move_thread_tasks::format_move_thread_error;
 #[cfg(test)]
 use self::render_fix::collect_chat_line_tails;
 use self::{

@@ -1,8 +1,9 @@
 //! Single-post block rendering (author header, `(edited)`, Markdown body, attachments, reactions).
 
 mod header;
+mod wrangler;
 
-use kerm_chat_api::models::post::Post;
+use kerm_chat_api::models::post::{Post, WranglerTranslation};
 pub(super) use kerm_chat_core::messages::post_has_renderable_extras;
 use kerm_tui::{format_inline_text, wrap_styled_spans};
 use ratatui::{
@@ -11,9 +12,12 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use self::header::{AuthorHeader, build_author_header, pinned_badge_style};
 pub(super) use self::header::{
     build_bot_badge, build_priority_badge, build_system_badge, resolve_author,
+};
+use self::{
+    header::{AuthorHeader, build_author_header, pinned_badge_style},
+    wrangler::append_wrangler_system_post,
 };
 use super::{
     linked_markdown::{LinkedMarkdownOpts, RenderedLines, append_linked_markdown},
@@ -190,7 +194,23 @@ fn append_system_post(
     body_width: usize,
     state: &AppState,
 ) {
+    if let Some(info) = post.wrangler_info()
+        && info.translation != WranglerTranslation::Unknown
+    {
+        append_wrangler_system_post(lines, &info, time_str, body_width, state);
+        return;
+    }
     let body = format_inline_text(&post.message);
+    append_plain_system_post(lines, &body, time_str, body_width, state);
+}
+
+fn append_plain_system_post(
+    lines: &mut RenderedLines,
+    body: &str,
+    time_str: &str,
+    body_width: usize,
+    state: &AppState,
+) {
     let muted = Style::default().fg(state.theme.text_muted);
     let text = Span::styled(format!("{body}  ({time_str})"), muted);
     for (idx, row) in wrap_styled_spans(vec![text], body_width)

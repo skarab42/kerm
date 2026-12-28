@@ -70,6 +70,9 @@ mod mention_search;
 mod mention_search_tests;
 mod messages_input;
 mod mouse;
+mod move_thread_modal;
+#[cfg(test)]
+mod move_thread_modal_tests;
 mod mute;
 mod notify;
 #[cfg(test)]

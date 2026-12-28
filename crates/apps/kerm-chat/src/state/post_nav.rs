@@ -71,6 +71,14 @@ impl AppState {
         self.stream_ref(in_thread)?.selected_post()
     }
 
+    /// Returns the currently selected post in the channel or thread stream including system posts.
+    #[must_use]
+    pub(crate) fn selected_raw_post(&self, in_thread: bool) -> Option<&Post> {
+        let stream = self.stream_ref(in_thread)?;
+        let id = stream.selected_post_id?;
+        stream.buffer.posts.iter().find(|p| p.id == id)
+    }
+
     /// Returns the latest editable own non-ephemeral post in the active channel (`in_thread = false`)
     /// or open thread (`in_thread = true`).
     #[must_use]

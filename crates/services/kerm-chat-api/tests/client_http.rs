@@ -2637,3 +2637,62 @@ async fn acknowledge_and_unacknowledge_post_endpoints() -> Result<(), Box<dyn st
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn move_thread_encodes_request_and_accepts_200_and_204()
+-> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let post_id = Uuid::from_u128(520);
+    let target_channel_id = Uuid::from_u128(521);
+    let expected_line = format!("POST /api/v4/posts/{post_id}/move HTTP/1.1");
+    let expected_body = serde_json::json!({ "channel_id": target_channel_id });
+
+    for resp in [
+        json_ok_response(r#"{"status":"OK"}"#),
+        "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned(),
+    ] {
+        let (url, rx) = spawn_single_response_server(resp)?;
+        make_client(url)?
+            .move_thread(&sub, post_id, target_channel_id)
+            .await?;
+        let req = rx.recv()?;
+        assert_eq!(req.request_line, expected_line);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&req.body)?,
+            expected_body
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn move_thread_propagates_403_and_501_errors() -> Result<(), Box<dyn std::error::Error>> {
+    let sub = Subdomain::parse("acme")?;
+    let post_id = Uuid::from_u128(520);
+    let target_channel_id = Uuid::from_u128(521);
+
+    let forbidden = http_json_response(
+        "403 Forbidden",
+        r#"{"id":"api.post.move.forbidden","message":"Insufficient permissions"}"#,
+    );
+    let (url, _rx) = spawn_single_response_server(forbidden)?;
+    assert!(matches!(
+        make_client(url)?
+            .move_thread(&sub, post_id, target_channel_id)
+            .await,
+        Err(ApiError::Forbidden { .. })
+    ));
+
+    let not_implemented = http_json_response(
+        "501 Not Implemented",
+        r#"{"id":"api.post.move.not_implemented","message":"Wrangler unavailable"}"#,
+    );
+    let (url, _rx) = spawn_single_response_server(not_implemented)?;
+    assert!(matches!(
+        make_client(url)?
+            .move_thread(&sub, post_id, target_channel_id)
+            .await,
+        Err(ApiError::HttpStatus { status: 501, .. })
+    ));
+    Ok(())
+}

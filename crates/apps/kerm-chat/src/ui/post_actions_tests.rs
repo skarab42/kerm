@@ -105,12 +105,12 @@ fn help_modal_shows_mark_unread_permalink_and_post_id_at_80x24() -> TestResult {
         (
             "en",
             "Thread·Edit/Del/React/Copy/Save/Pin/Rem/Ack",
-            "Jump/Unread/Link/ID",
+            "Fwd/Mv/Jmp/Unr/Lnk/ID/V·DM·?",
         ),
         (
             "fr",
             "Thread·Édit/Supp/Réag/Cop/Sauv/Ép/Rap/Ack",
-            "Aller/Non lu/Lien/ID",
+            "Tf/Dp/Alr/NL/Lien/ID/V·DM·?",
         ),
     ] {
         let _guard = crate::i18n::TestLocaleGuard::set(locale);
@@ -120,8 +120,8 @@ fn help_modal_shows_mark_unread_permalink_and_post_id_at_80x24() -> TestResult {
             "missing primary message actions row in /help modal ({locale}):\n{out}"
         );
         assert!(
-            out.contains("g/U/K/I") && out.contains(extra_label),
-            "missing g/U/K/I row in /help modal ({locale}):\n{out}"
+            out.contains("F/W/g/U/K/I") && out.contains(extra_label),
+            "missing F/W/g/U/K/I row in /help modal ({locale}):\n{out}"
         );
         state.help_scroll = state.layout.get().overlay_max_scroll;
         let bottom = render_to_string(&state, 80, 24)?;

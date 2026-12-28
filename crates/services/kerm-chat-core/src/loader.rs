@@ -66,8 +66,8 @@ pub use self::{
     posts::{
         ForwardPostDestination, ForwardedPostOutcome, acknowledge_post, add_reaction, delete_post,
         edit_post, forward_post, get_post, load_channel_posts, load_deleted_posts,
-        load_pinned_posts, mark_channel_viewed, mark_post_unread, pin_post, remove_reaction,
-        send_post, unacknowledge_post, unpin_post,
+        load_pinned_posts, mark_channel_viewed, mark_post_unread, move_thread, pin_post,
+        remove_reaction, send_post, unacknowledge_post, unpin_post,
     },
     reminders::{LoadedReminders, delete_reminder, load_reminders, set_post_reminder},
     scheduled::{
@@ -739,6 +739,40 @@ mod tests {
             Some(LoadErrorReason::Forbidden(_))
         ));
         assert_eq!(mock.requests.load(Ordering::SeqCst), 3);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn move_thread_loader_delegates_to_move_endpoint_and_propagates_errors()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let post_id = Uuid::from_u128(80);
+        let target_channel_id = Uuid::from_u128(81);
+        let ok_resp = http_json_response("200 OK", r#"{"status":"OK"}"#);
+        let err_resp = http_json_response(
+            "403 Forbidden",
+            r#"{"id":"api.context.permissions.app_error","message":"forbidden"}"#,
+        );
+        let mock = spawn_mock_api(vec![ok_resp, err_resp])?;
+
+        super::move_thread(&mock.api, &mock.sub, post_id, target_channel_id).await?;
+        let raw_request = mock.recorded.recv()?;
+        assert!(
+            raw_request.starts_with(&format!("POST /api/v4/posts/{post_id}/move HTTP/1.1")),
+            "unexpected request line: {raw_request}"
+        );
+        assert!(
+            raw_request.contains(&format!(r#""channel_id":"{target_channel_id}""#)),
+            "missing target channel_id in request body: {raw_request}"
+        );
+
+        let err = super::move_thread(&mock.api, &mock.sub, post_id, target_channel_id)
+            .await
+            .err();
+        assert!(matches!(
+            err.map(|e| e.reason),
+            Some(LoadErrorReason::Forbidden(_))
+        ));
+        assert_eq!(mock.requests.load(Ordering::SeqCst), 2);
         Ok(())
     }
 }

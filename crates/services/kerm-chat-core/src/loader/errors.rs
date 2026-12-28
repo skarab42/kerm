@@ -40,6 +40,12 @@ pub enum LoadErrorReason {
     /// Server rejected request payload or parameters (`HTTP 422`, with optional sanitized detail).
     #[error("{}", format_optional_detail("unprocessable request", .0.as_deref()))]
     Unprocessable(Option<String>),
+    /// Endpoint or feature is not implemented or disabled on the server (`HTTP 501`, with optional sanitized detail).
+    #[error(
+        "{}",
+        format_optional_detail("feature not implemented or disabled", .0.as_deref())
+    )]
+    NotImplemented(Option<String>),
     /// Rate limit exceeded (`HTTP 429`).
     #[error("rate limited by kChat API")]
     RateLimited,
@@ -189,6 +195,10 @@ pub fn classify_api_error(error: &ApiError) -> LoadErrorReason {
             status: 422,
             message,
         } => LoadErrorReason::Unprocessable(clean_detail(Some(message.as_str()))),
+        ApiError::HttpStatus {
+            status: 501,
+            message,
+        } => LoadErrorReason::NotImplemented(clean_detail(Some(message.as_str()))),
         ApiError::RateLimited { .. } => LoadErrorReason::RateLimited,
         ApiError::Transport(_) => LoadErrorReason::Network,
         ApiError::Decode(_) => LoadErrorReason::Decode,
@@ -338,6 +348,18 @@ mod tests {
         assert_eq!(
             classify_api_error(&conflict),
             LoadErrorReason::Conflict(Some("category quota reached".to_owned()))
+        );
+    }
+
+    #[test]
+    fn classify_api_error_maps_http_501_to_not_implemented() {
+        let not_implemented = ApiError::HttpStatus {
+            status: 501,
+            message: "  wrangler disabled\x1b[31m  ".to_owned(),
+        };
+        assert_eq!(
+            classify_api_error(&not_implemented),
+            LoadErrorReason::NotImplemented(Some("wrangler disabled".to_owned()))
         );
     }
 

@@ -18,6 +18,7 @@ mod init;
 mod lookup;
 mod media_preview;
 mod move_channel;
+mod move_thread_modal;
 mod onboarding;
 mod overlays;
 mod pin;
@@ -94,6 +95,7 @@ pub(crate) use self::{
     drafts_view::{DraftsTab, DraftsViewState, ScheduledPostEntry, ScheduledStore},
     forward_modal::{ForwardModalFocus, ForwardPostModalState, ForwardPostPreview},
     move_channel::MoveChannelModalState,
+    move_thread_modal::MoveThreadModalState,
     onboarding::{
         OnboardingFeedback, OnboardingFocus, OnboardingSaveMode, OnboardingState, Screen,
         cycle_onboarding_save_mode,
@@ -247,6 +249,7 @@ pub(crate) struct AppState {
     pub(crate) channel_info_request_id: u64,
     pub(crate) dm_search_request_id: u64,
     pub(crate) forward_post_request_id: u64,
+    pub(crate) move_thread_request_id: u64,
     pub(crate) browse_channels_gen: u64,
     pub(crate) switcher_channels_gen: u64,
     pub(crate) auth_backend: AuthBackend,
@@ -283,6 +286,12 @@ impl AppState {
     pub(crate) const fn next_forward_post_request_id(&mut self) -> u64 {
         self.forward_post_request_id = self.forward_post_request_id.wrapping_add(1);
         self.forward_post_request_id
+    }
+
+    /// Allocates a new monotonic request ID for Move Thread modal submissions.
+    pub(crate) const fn next_move_thread_request_id(&mut self) -> u64 {
+        self.move_thread_request_id = self.move_thread_request_id.wrapping_add(1);
+        self.move_thread_request_id
     }
 
     /// Inserts or updates cached user profiles and invalidates rendered message lines if non-empty.

@@ -24,6 +24,7 @@ use super::{
     draft_tasks::DraftWrite,
     mark_all_read_task::{spawn_mark_all_read, spawn_mark_channels_read},
     meet_tasks::spawn_meet_effect,
+    move_thread_tasks::spawn_move_thread,
     mutation_tasks::{
         dispatch_status_effect, spawn_add_reaction, spawn_delete_post, spawn_edit_post,
         spawn_execute_command, spawn_forward_post, spawn_mark_post_unread, spawn_remove_reaction,
@@ -313,6 +314,7 @@ fn dispatch_post_misc(ctx: &RuntimeContext, effect: PostEffect) {
             post_id,
         } => spawn_delete_post(ctx, generation, subdomain, channel_id, post_id),
         PostEffect::ForwardPost(params) => spawn_forward_post(ctx, params),
+        PostEffect::MoveThread(params) => spawn_move_thread(ctx, params),
         PostEffect::ExecuteCommand(params) => spawn_execute_command(ctx, params),
         PostEffect::MarkChannelViewed {
             generation,

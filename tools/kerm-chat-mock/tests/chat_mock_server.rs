@@ -869,3 +869,166 @@ async fn channel_search_rejects_blank_term_with_422() -> TestResult {
     server.shutdown().await;
     Ok(())
 }
+
+#[tokio::test]
+async fn move_thread_moves_posts_emits_wrangler_notices_and_validates_errors() -> TestResult {
+    use kerm_chat_api::models::channel::ChannelType;
+
+    let (server, client, sub) = start_mock_client().await?;
+    let snap = load_acme(&client).await?;
+    let dev_id = channel_id_by_name(&snap, "dev")?;
+    let ops_id = channel_id_by_name(&snap, "ops")?;
+    let dm_id = snap
+        .channels
+        .iter()
+        .find(|c| c.kind == ChannelType::Direct)
+        .map(|c| c.id)
+        .ok_or("missing DM channel")?;
+
+    let q = ChannelPostsQuery::default();
+    let dev_before = client.list_channel_posts(&sub, dev_id, &q).await?;
+    let root_id = dev_before
+        .posts
+        .values()
+        .find(|p| p.reply_count == 3)
+        .map(|p| p.id)
+        .ok_or("missing 3-reply thread root in #dev")?;
+    let reply_id = client
+        .get_post_thread(&sub, root_id, &ThreadPostsQuery::default())
+        .await?
+        .posts
+        .values()
+        .find(|p| p.root_id == Some(root_id))
+        .map(|p| p.id)
+        .ok_or("missing reply in #dev thread")?;
+
+    let error_cases = [
+        (Uuid::new_v4(), ops_id, 404),
+        (root_id, Uuid::new_v4(), 404),
+        (root_id, dev_id, 400),
+        (root_id, dm_id, 400),
+    ];
+    verify_move_thread_errors(&client, &sub, &error_cases).await?;
+    client.move_thread(&sub, reply_id, ops_id).await?;
+    verify_source_wrangler_post(&client, &sub, root_id, dev_id).await?;
+    verify_target_wrangler_post(&client, &sub, root_id, ops_id).await?;
+    verify_single_message_move(&client, &sub, ops_id, dev_id).await?;
+
+    server.shutdown().await;
+    Ok(())
+}
+
+async fn verify_move_thread_errors(
+    client: &ChatClient,
+    sub: &Subdomain,
+    cases: &[(Uuid, Uuid, u16)],
+) -> TestResult {
+    use kerm_chat_api::ApiError;
+
+    for &(post_id, channel_id, expected_status) in cases {
+        let res = client.move_thread(sub, post_id, channel_id).await;
+        assert!(
+            matches!(res, Err(ApiError::HttpStatus { status, .. }) if status == expected_status),
+            "expected HTTP {expected_status}, got {res:?}"
+        );
+    }
+    Ok(())
+}
+
+async fn verify_source_wrangler_post(
+    client: &ChatClient,
+    sub: &Subdomain,
+    root_id: Uuid,
+    source_id: Uuid,
+) -> TestResult {
+    use kerm_chat_api::{WranglerTranslation, models::post::Post};
+
+    let dev_after = client
+        .list_channel_posts(sub, source_id, &ChannelPostsQuery::default())
+        .await?;
+    assert!(!dev_after.posts.contains_key(&root_id));
+    let source_info = dev_after
+        .posts
+        .values()
+        .find_map(Post::wrangler_info)
+        .ok_or("missing source system_wrangler post in #dev")?;
+    assert_eq!(
+        source_info.translation,
+        WranglerTranslation::ChannelMultipleMessages
+    );
+    assert_eq!(source_info.num_messages, Some(4));
+    assert!(
+        source_info
+            .moved_thread_permalink
+            .as_deref()
+            .is_some_and(|link| link.contains(&root_id.to_string()))
+    );
+    Ok(())
+}
+
+async fn verify_target_wrangler_post(
+    client: &ChatClient,
+    sub: &Subdomain,
+    root_id: Uuid,
+    target_id: Uuid,
+) -> TestResult {
+    use kerm_chat_api::WranglerTranslation;
+
+    let ops_after = client
+        .list_channel_posts(sub, target_id, &ChannelPostsQuery::default())
+        .await?;
+    assert!(ops_after.posts.contains_key(&root_id));
+    let moved_thread = client
+        .get_post_thread(sub, root_id, &ThreadPostsQuery::default())
+        .await?;
+    assert!(
+        moved_thread
+            .posts
+            .values()
+            .all(|p| p.channel_id == target_id)
+    );
+    let target_wrangler = moved_thread
+        .posts
+        .values()
+        .find(|p| p.is_wrangler())
+        .ok_or("missing target system_wrangler post in #ops thread")?;
+    assert_eq!(target_wrangler.root_id, Some(root_id));
+    assert_eq!(
+        target_wrangler.wrangler_info().map(|i| i.translation),
+        Some(WranglerTranslation::FromAnotherChannel)
+    );
+    Ok(())
+}
+
+async fn verify_single_message_move(
+    client: &ChatClient,
+    sub: &Subdomain,
+    from_id: Uuid,
+    to_id: Uuid,
+) -> TestResult {
+    use kerm_chat_api::WranglerTranslation;
+
+    let solo = client
+        .create_post(
+            sub,
+            &CreatePostRequest {
+                channel_id: from_id,
+                message: "Solo message to move".to_owned(),
+                root_id: None,
+                file_ids: Vec::new(),
+                metadata: None,
+            },
+        )
+        .await?;
+    client.move_thread(sub, solo.id, to_id).await?;
+    let from_after = client
+        .list_channel_posts(sub, from_id, &ChannelPostsQuery::default())
+        .await?;
+    assert!(from_after.posts.values().any(|p| {
+        p.wrangler_info().is_some_and(|info| {
+            info.translation == WranglerTranslation::ChannelOneMessage
+                && info.num_messages == Some(1)
+        })
+    }));
+    Ok(())
+}

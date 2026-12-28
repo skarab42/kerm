@@ -9,7 +9,7 @@ use kerm_tui::{
 
 pub(super) use self::list_nav::{
     ListModalNav, TextInputModalNav, dispatch_list_modal_nav, dispatch_text_input_modal_nav,
-    dispatch_yes_no_confirm,
+    dispatch_yes_no_confirm, step_picker_selection,
 };
 use super::{
     Effect, PostEffect, QueryEffect,
@@ -30,6 +30,7 @@ use super::{
     forward_modal::handle_forward_modal_key,
     mark_all_read::handle_mark_all_read_confirm_key,
     media::handle_media_preview_key,
+    move_thread_modal::handle_move_thread_modal_key,
     notify::handle_notify_settings_key,
     pinned_modal::handle_pinned_modal_key,
     post_items_picker::{
@@ -200,6 +201,7 @@ fn handle_secondary_overlay_key(
         Overlay::ScheduleModal(_) => handle_schedule_modal_key(state, key),
         Overlay::RemindPicker(_) => handle_remind_picker_key(state, key),
         Overlay::ForwardPost(_) => handle_forward_modal_key(state, key),
+        Overlay::MoveThread(_) => handle_move_thread_modal_key(state, key),
         Overlay::RemindersModal(_) => handle_reminders_modal_key(state, key),
         Overlay::PinnedPosts(_) => handle_pinned_modal_key(state, key),
         Overlay::AckDetails(_) => handle_ack_details_modal_key(state, key),

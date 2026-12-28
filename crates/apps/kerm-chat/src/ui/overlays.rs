@@ -1,5 +1,7 @@
 //! Centered modal overlays and shared filterable modal shell.
 
+mod helpers;
+
 use kerm_tui::{Theme, UpdateOverlayRef, render_modal_frame, render_update_overlay_with};
 use ratatui::{
     Frame,
@@ -10,6 +12,9 @@ use ratatui::{
 };
 use rust_i18n::t;
 
+pub(super) use self::helpers::{
+    record_overlay_list_window, record_overlay_modal_reset_list, render_modal_feedback_row,
+};
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, Overlay},
@@ -192,6 +197,7 @@ fn render_secondary_overlay(frame: &mut Frame<'_>, area: Rect, state: &AppState)
         Overlay::ScheduleModal(m) => super::schedule_modal::render(frame, area, state, m),
         Overlay::RemindPicker(m) => super::remind_picker::render(frame, area, state, m),
         Overlay::ForwardPost(m) => super::forward_modal::render(frame, area, state, m),
+        Overlay::MoveThread(m) => super::move_thread_modal::render(frame, area, state, m),
         Overlay::RemindersModal(m) => super::reminders_modal::render(frame, area, state, m),
         Overlay::PinnedPosts(m) => super::pinned_modal::render(frame, area, state, m),
         Overlay::AckDetails(m) => super::ack_details_modal::render(frame, area, state, *m),
@@ -314,12 +320,8 @@ pub(super) fn record_overlay_modal(state: &AppState, modal: Rect) {
 
 /// Records modal outer/list hit-testing geometry for single-page list modals (offset `0`).
 pub(super) fn record_modal_list_regions(state: &AppState, modal: Rect, list: Rect) {
-    state.layout.set(crate::state::LayoutRegions {
-        overlay_modal: modal,
-        overlay_list: list,
-        overlay_list_offset: 0,
-        ..state.layout.get()
-    });
+    record_overlay_modal(state, modal);
+    record_overlay_list_window(state, list, 0);
 }
 
 /// Renders a centered frameless filterable picker shell, records its modal rect, renders its

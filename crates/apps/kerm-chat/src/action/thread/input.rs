@@ -17,6 +17,7 @@ use crate::{
             HORIZONTAL_SCROLL_STEP, begin_edit_selected_post,
             open_delete_confirm_for_selected_post, scroll_selected_post_horizontal,
         },
+        move_thread_modal::open_move_thread_modal_for_selected_post,
         post_actions::{
             copy_selected_post_id, copy_selected_post_permalink, copy_selected_post_text,
             mark_selected_post_unread, toggle_pin_selected_post, toggle_selected_transcript,
@@ -143,7 +144,8 @@ fn handle_thread_post_action(state: &mut AppState, action: ChatMessagesAction) -
         | ChatMessagesAction::Delete
         | ChatMessagesAction::React
         | ChatMessagesAction::Remind
-        | ChatMessagesAction::ForwardPost => {
+        | ChatMessagesAction::ForwardPost
+        | ChatMessagesAction::MoveThread => {
             open_thread_overlay_action(state, action);
             Vec::new()
         }
@@ -158,6 +160,7 @@ fn open_thread_overlay_action(state: &mut AppState, action: ChatMessagesAction) 
         ChatMessagesAction::React => open_reaction_picker_for_selected_post(state, true),
         ChatMessagesAction::Remind => open_remind_picker_for_selected_post(state, true),
         ChatMessagesAction::ForwardPost => open_forward_modal_for_selected_post(state, true),
+        ChatMessagesAction::MoveThread => open_move_thread_modal_for_selected_post(state, true),
         _ => {}
     }
 }

@@ -133,4 +133,19 @@ pub(crate) enum PostAction {
         request_id: u64,
         message: String,
     },
+    /// Thread was successfully moved to another channel.
+    ThreadMoved {
+        generation: u64,
+        request_id: u64,
+        root_post_id: Uuid,
+        source_channel_id: Uuid,
+        target_channel_id: Uuid,
+        target_label: String,
+    },
+    /// Moving a thread failed with a localized error message.
+    MoveThreadFailed {
+        generation: u64,
+        request_id: u64,
+        message: String,
+    },
 }
