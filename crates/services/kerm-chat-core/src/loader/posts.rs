@@ -2,6 +2,7 @@
 
 mod ack;
 mod actions;
+mod edit_history;
 mod forward;
 
 use std::{collections::HashSet, hash::BuildHasher};
@@ -22,6 +23,7 @@ use uuid::Uuid;
 pub use self::{
     ack::{acknowledge_post, unacknowledge_post},
     actions::{mark_post_unread, move_thread, pin_post, unpin_post},
+    edit_history::{load_post_edit_history, load_post_info, restore_post_version},
     forward::{ForwardPostDestination, ForwardedPostOutcome, forward_post},
 };
 use super::{LoadError, errors::call_api, log_and_format_error, resolve_missing_authors};

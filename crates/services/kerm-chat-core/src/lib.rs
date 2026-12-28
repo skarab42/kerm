@@ -7,6 +7,7 @@ pub mod command;
 pub mod config;
 pub mod domain;
 pub mod drafts;
+pub mod edit_history;
 pub mod endpoints;
 pub mod forward;
 pub mod loader;
