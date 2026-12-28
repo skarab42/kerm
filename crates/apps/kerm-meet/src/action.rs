@@ -23,7 +23,7 @@ use kerm_meet_media::{
 };
 use kerm_meet_rt::{DisplayName, MeetCommand, MeetEvent, RoomName};
 use kerm_tui::{
-    CompletionVisibility, KeymapFile, KeymapPreset, ThemeFileOutcome, ThemePalette,
+    ColorScheme, CompletionVisibility, KeymapFile, KeymapPreset, ThemeFileOutcome, ThemePalette,
     event::{KeyEvent, MouseEvent},
 };
 
@@ -44,6 +44,8 @@ pub(crate) enum Action {
     Paste(String),
     /// Terminal window focus changed (`FocusGained` = `true`, `FocusLost` = `false`).
     FocusChanged(bool),
+    /// Terminal reported a light or dark color-scheme preference (DEC Mode 2031).
+    ColorSchemeChanged(ColorScheme),
     /// Periodic tick while connecting.
     Tick,
     /// Generation-fenced signaling event emitted by `kerm-meet-rt`.
@@ -120,8 +122,10 @@ pub(crate) enum Effect {
     },
     /// Persist preferred local webcam device name to `config.toml`.
     SaveCameraDevice(Option<String>),
-    /// Persist a newly chosen theme name to shared `config.toml`.
-    SaveTheme(String),
+    /// Persist a newly chosen theme name and automatic switching flag to shared `config.toml`.
+    SaveTheme { name: String, auto: bool },
+    /// Persist only `[ui] theme_auto` to shared `config.toml` (e.g. toggling inside `/theme`).
+    SaveThemeAuto(bool),
     /// Create a brand-new `<themes_dir>/<name>.toml` file cloned from `source` and open it in the OS editor.
     CreateTheme { name: String, source: ThemePalette },
     /// Open an existing `<themes_dir>/<name>.toml` file in the OS editor.

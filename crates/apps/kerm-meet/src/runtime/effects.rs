@@ -184,10 +184,11 @@ fn dispatch_config_effect(ctx: &mut RuntimeContext, effect: Effect) {
                 cfg.camera_device = camera;
             });
         }
-        Effect::SaveTheme(name) => {
-            ctx.config.ui.theme.clone_from(&name);
-            let res = ctx.store.update_ui_preferences(|ui| ui.theme = name);
-            apply_persisted_preference(&mut ctx.config.ui, "theme", res);
+        Effect::SaveTheme { name, auto } => {
+            persist_ui_pref(ctx, "theme", |ui| {
+                ui.theme.clone_from(&name);
+                ui.theme_auto = auto;
+            });
         }
         Effect::CreateTheme { name, source } => {
             spawn_config(ctx, ConfigTaskKind::CreateTheme { name, source });
@@ -225,10 +226,11 @@ fn dispatch_update_effect(ctx: &mut RuntimeContext, effect: Effect) {
                 cfg.notifications = notifications;
             });
         }
+        Effect::SaveThemeAuto(auto) => {
+            persist_ui_pref(ctx, "theme_auto", |ui| ui.theme_auto = auto);
+        }
         Effect::SaveUpdateCheck(freq) => {
-            ctx.config.ui.update_check = freq;
-            let res = ctx.store.update_ui_preferences(|ui| ui.update_check = freq);
-            apply_persisted_preference(&mut ctx.config.ui, "update_check", res);
+            persist_ui_pref(ctx, "update_check", |ui| ui.update_check = freq);
         }
         Effect::CheckForUpdate => {
             #[cfg(test)]
@@ -263,6 +265,16 @@ fn dispatch_update_effect(ctx: &mut RuntimeContext, effect: Effect) {
         }
         _ => {}
     }
+}
+
+fn persist_ui_pref(
+    ctx: &mut RuntimeContext,
+    label: &'static str,
+    mutate: impl Fn(&mut kerm_tui::UiPreferences),
+) {
+    mutate(&mut ctx.config.ui);
+    let res = ctx.store.update_ui_preferences(mutate);
+    apply_persisted_preference(&mut ctx.config.ui, label, res);
 }
 
 fn spawn_config(ctx: &RuntimeContext, kind: ConfigTaskKind) {

@@ -66,6 +66,13 @@ pub trait NamedPickerRegistry {
 
     /// Builds the unhandled-key outcome.
     fn outcome_unhandled() -> Self::Outcome;
+
+    /// Optional domain-specific key hook invoked when neither `[common.global]` nor
+    /// `[common.nav]` matched `key` (and no chord is pending).
+    #[must_use]
+    fn outcome_unmatched_key(_key: KeyEvent) -> Self::Outcome {
+        Self::outcome_unhandled()
+    }
 }
 
 /// Shared scrollable modal picker state for any named registry (`ThemeRegistry`, `KeymapRegistry`).
@@ -146,7 +153,14 @@ impl<R: NamedPickerRegistry> NamedPickerState<R> {
             ListPickerAction::Move(delta) => self
                 .move_by(delta, registry)
                 .map_or_else(R::outcome_unhandled, R::outcome_moved),
-            ListPickerAction::QueryChanged | ListPickerAction::Unhandled => R::outcome_unhandled(),
+            ListPickerAction::QueryChanged => R::outcome_unhandled(),
+            ListPickerAction::Unhandled => {
+                if matches!(global, DispatchOutcome::Pending(_)) || nav.is_pending() {
+                    R::outcome_unhandled()
+                } else {
+                    R::outcome_unmatched_key(key)
+                }
+            }
         }
     }
 }

@@ -340,6 +340,7 @@ mod tests {
             lang: Some("fr".to_owned()),
             update_check: kerm_core::UpdateCheckFrequency::Daily,
             reduced_motion: false,
+            theme_auto: true,
         };
         store.update_ui_preferences(|ui| *ui = expected_ui.clone())?;
         let terminal_prefs = TuiPreferences {

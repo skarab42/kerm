@@ -40,6 +40,10 @@ pub struct UiConfig {
     /// Whether reduced-motion accessibility mode is enabled (`false` when omitted).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reduced_motion: Option<bool>,
+    /// Whether automatic terminal light/dark color-scheme switching (DEC Mode 2031) is enabled
+    /// (`true` when omitted).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme_auto: Option<bool>,
 }
 
 impl UiConfig {
@@ -57,5 +61,12 @@ impl UiConfig {
     #[must_use]
     pub const fn reduced_motion_enabled(&self) -> bool {
         matches!(self.reduced_motion, Some(true))
+    }
+
+    /// Returns whether automatic terminal light/dark theme switching is enabled (`true` when
+    /// omitted).
+    #[must_use]
+    pub const fn theme_auto_enabled(&self) -> bool {
+        !matches!(self.theme_auto, Some(false))
     }
 }

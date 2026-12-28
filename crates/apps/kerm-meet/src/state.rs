@@ -16,8 +16,8 @@ use kerm_core::UpdateCheckFrequency;
 use kerm_meet_media::{AudioDeviceStatus, AudioLevelSnapshot, CameraDeviceStatus, VoiceState};
 use kerm_meet_rt::{ConnectionState, ExtDiscoService, MediaFlags, Participant, RoomMessage};
 use kerm_tui::{
-    BannerKind, CompletionVisibility, GraphicsProtocol, InputHistory, NotifyCapabilities,
-    SpinnerFrame, Theme, ThemePreset, ThemeRegistry,
+    BannerKind, ColorScheme, CompletionVisibility, GraphicsProtocol, InputHistory,
+    NotifyCapabilities, SpinnerFrame, Theme, ThemePreset, ThemeRegistry,
 };
 use ratatui_textarea::TextArea;
 
@@ -81,6 +81,8 @@ pub(crate) struct AppState {
     pub(crate) theme_registry: ThemeRegistry,
     pub(crate) theme_name: String,
     pub(crate) theme: Theme,
+    pub(crate) theme_auto: bool,
+    pub(crate) detected_color_scheme: Option<ColorScheme>,
     pub(crate) keymap_registry: kerm_tui::KeymapRegistry,
     pub(crate) keymap_name: String,
     pub(crate) keymap: MeetKeymap,
@@ -166,6 +168,8 @@ impl AppState {
             graphics_protocol: GraphicsProtocol::Halfblocks,
             composer: Self::new_composer(&theme, false),
             theme,
+            theme_auto: true,
+            detected_color_scheme: None,
             keymap_registry: kerm_tui::KeymapRegistry::built_in(),
             keymap_name: kerm_tui::KeymapPreset::default().as_str().to_owned(),
             keymap: MeetKeymap::default(),

@@ -177,6 +177,7 @@ pub fn render_keymap_picker_modal(
                 navigate: labels.select,
                 confirm: labels.apply,
                 cancel: labels.cancel,
+                extra: None,
             },
         },
         (theme, common),

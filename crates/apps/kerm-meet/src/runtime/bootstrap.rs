@@ -97,6 +97,7 @@ fn build_initial_state(
         config.recent_rooms.clone(),
     );
     state.theme_registry = theme_registry;
+    state.theme_auto = config.ui.theme_auto;
     state.reduced_motion = config.ui.reduced_motion;
     #[cfg(not(test))]
     {

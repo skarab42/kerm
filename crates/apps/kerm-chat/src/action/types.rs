@@ -16,7 +16,10 @@ use kerm_chat_core::{
     loader::{LoadError, LoadedReminders},
 };
 use kerm_chat_rt::RealtimeEvent;
-use kerm_tui::event::{KeyEvent, MouseEvent};
+use kerm_tui::{
+    ColorScheme,
+    event::{KeyEvent, MouseEvent},
+};
 use uuid::Uuid;
 
 pub(crate) use self::workspace::{WorkspaceAction, WorkspaceSnapshot, WorkspaceSwitchOutcome};
@@ -51,6 +54,7 @@ pub(crate) enum Action {
     Mouse(MouseEvent),
     Paste(String),
     FocusChanged(bool),
+    ColorSchemeChanged(ColorScheme),
     Realtime {
         generation: u64,
         event: RealtimeEvent,

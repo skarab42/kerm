@@ -66,6 +66,8 @@ impl AppState {
             theme_registry: ThemeRegistry::builtin(),
             theme_name: preset.as_str().to_owned(),
             theme,
+            theme_auto: true,
+            detected_color_scheme: None,
             keymap_registry: kerm_tui::KeymapRegistry::built_in(),
             keymap_name: KeymapPreset::default().as_str().to_owned(),
             keymap: ChatKeymap::default(),

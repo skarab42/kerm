@@ -67,8 +67,8 @@ use kerm_chat_core::{
 use kerm_chat_rt::ConnectionState;
 use kerm_core::{AuthBackend, UpdateCheckFrequency};
 use kerm_tui::{
-    GraphicsProtocol, HyperlinkRegion, InlineCycleState, InputHistory, NotifyCapabilities,
-    SpinnerFrame, Theme, ThemeRegistry,
+    ColorScheme, GraphicsProtocol, HyperlinkRegion, InlineCycleState, InputHistory,
+    NotifyCapabilities, SpinnerFrame, Theme, ThemeRegistry,
 };
 use ratatui_textarea::TextArea;
 use uuid::Uuid;
@@ -141,6 +141,8 @@ pub(crate) struct AppState {
     pub(crate) theme_registry: ThemeRegistry,
     pub(crate) theme_name: String,
     pub(crate) theme: Theme,
+    pub(crate) theme_auto: bool,
+    pub(crate) detected_color_scheme: Option<ColorScheme>,
     pub(crate) keymap_registry: kerm_tui::KeymapRegistry,
     pub(crate) keymap_name: String,
     pub(crate) keymap: ChatKeymap,

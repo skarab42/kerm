@@ -6,7 +6,7 @@ use kerm_core::{
     parse_toml_section,
 };
 
-use crate::presets::ThemePreset;
+use crate::{presets::ThemePreset, theme::AUTO_THEME_NAME};
 
 /// Resolved `[ui]` preferences shared across all `kerm` applications.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +19,9 @@ pub struct UiPreferences {
     pub update_check: UpdateCheckFrequency,
     /// Whether reduced-motion accessibility mode is enabled (defaults to `false`).
     pub reduced_motion: bool,
+    /// Whether automatic terminal light/dark theme switching (DEC Mode 2031) is enabled
+    /// (defaults to `true`).
+    pub theme_auto: bool,
 }
 
 impl Default for UiPreferences {
@@ -28,6 +31,7 @@ impl Default for UiPreferences {
             lang: None,
             update_check: UpdateCheckFrequency::Daily,
             reduced_motion: false,
+            theme_auto: true,
         }
     }
 }
@@ -44,6 +48,7 @@ impl UiPreferences {
         let ui: UiConfig = parse_toml_section(table, SECTION_UI);
         let update_check = ui.update_check_frequency();
         let reduced_motion = ui.reduced_motion_enabled();
+        let theme_auto = ui.theme_auto_enabled();
         Self {
             theme: ui
                 .theme
@@ -53,6 +58,7 @@ impl UiPreferences {
             lang: ui.lang,
             update_check,
             reduced_motion,
+            theme_auto,
         }
     }
 
@@ -67,6 +73,7 @@ impl UiPreferences {
             lang: self.lang.clone(),
             update_check: Some(self.update_check),
             reduced_motion: self.reduced_motion.then_some(true),
+            theme_auto: (!self.theme_auto).then_some(false),
         };
         merge_toml_section(table, SECTION_UI, &ui)?;
         if let Some(toml::Value::Table(section)) = table.get_mut(SECTION_UI) {
@@ -75,6 +82,9 @@ impl UiPreferences {
             }
             if !self.reduced_motion {
                 section.remove("reduced_motion");
+            }
+            if self.theme_auto {
+                section.remove("theme_auto");
             }
         }
         Ok(())
@@ -96,11 +106,20 @@ impl UiPreferences {
 
     /// Applies optional `theme` and `lang` overrides in place, returning `true` if any override
     /// was provided.
+    ///
+    /// Passing `"auto"` (case-insensitive) for `theme` enables [`Self::theme_auto`] without
+    /// overwriting [`Self::theme`]; any other non-empty theme name sets [`Self::theme`] and pins
+    /// [`Self::theme_auto`] to `false`.
     pub fn apply_overrides(&mut self, theme: Option<&str>, lang: Option<&str>) -> bool {
         let theme_override = theme.and_then(normalize_pref_name);
         let mut changed = theme_override.is_some();
         if let Some(theme) = theme_override {
-            self.theme = theme;
+            if theme == AUTO_THEME_NAME {
+                self.theme_auto = true;
+            } else {
+                self.theme = theme;
+                self.theme_auto = false;
+            }
         }
         if let Some(lang) = lang {
             self.lang = Some(lang.to_owned());
@@ -157,11 +176,19 @@ mod tests {
             lang: Some("fr".to_owned()),
             update_check: UpdateCheckFrequency::Weekly,
             reduced_motion: true,
+            theme_auto: false,
         };
         prefs.write_to_table(&mut table)?;
 
         assert_eq!(UiPreferences::load_from_table(&table), prefs);
         assert!(table.contains_key("chat"));
+        assert_eq!(
+            table
+                .get(SECTION_UI)
+                .and_then(|v| v.get("theme_auto"))
+                .and_then(toml::Value::as_bool),
+            Some(false)
+        );
         Ok(())
     }
 
@@ -185,6 +212,7 @@ mod tests {
                 lang: Some("en".to_owned()),
                 update_check: UpdateCheckFrequency::Daily,
                 reduced_motion: false,
+                theme_auto: true,
             }
         );
         loaded.write_to_table(&mut table)?;
@@ -195,12 +223,17 @@ mod tests {
                 .and_then(toml::Value::as_bool),
             Some(true)
         );
+        assert_eq!(
+            table.get(SECTION_UI).and_then(|v| v.get("theme_auto")),
+            None
+        );
 
         let mut blank_ui = toml::Table::new();
         blank_ui.insert("theme".to_owned(), toml::Value::String("   ".to_owned()));
         table.insert(SECTION_UI.to_owned(), toml::Value::Table(blank_ui));
         let loaded_blank = UiPreferences::load_from_table(&table);
         assert_eq!(loaded_blank.theme, "kerm");
+        assert!(loaded_blank.theme_auto);
         Ok(())
     }
 
@@ -216,6 +249,7 @@ mod tests {
             lang: Some("fr".to_owned()),
             update_check: UpdateCheckFrequency::Weekly,
             reduced_motion: true,
+            theme_auto: false,
         };
         with_lang.write_to_table(&mut table)?;
         assert_eq!(
@@ -223,10 +257,12 @@ mod tests {
             Some("fr")
         );
         assert!(UiPreferences::load_from_table(&table).reduced_motion);
+        assert!(!UiPreferences::load_from_table(&table).theme_auto);
 
         let cleared = UiPreferences {
             lang: None,
             reduced_motion: false,
+            theme_auto: true,
             ..with_lang
         };
         cleared.write_to_table(&mut table)?;
@@ -234,9 +270,14 @@ mod tests {
         let reloaded = UiPreferences::load_from_table(&table);
         assert_eq!(reloaded.lang, None);
         assert!(!reloaded.reduced_motion);
+        assert!(reloaded.theme_auto);
         assert_eq!(reloaded, cleared);
         assert_eq!(
             table.get(SECTION_UI).and_then(|v| v.get("reduced_motion")),
+            None
+        );
+        assert_eq!(
+            table.get(SECTION_UI).and_then(|v| v.get("theme_auto")),
             None
         );
         assert_eq!(
@@ -256,22 +297,31 @@ mod tests {
             lang: Some("en".to_owned()),
             update_check: UpdateCheckFrequency::Daily,
             reduced_motion: false,
+            theme_auto: true,
         };
 
         assert!(!prefs.apply_overrides(None, None));
         assert_eq!(prefs.theme, "kerm");
+        assert!(prefs.theme_auto);
         assert_eq!(prefs.lang.as_deref(), Some("en"));
 
         assert!(prefs.apply_overrides(Some("  Nord-Dark  "), None));
         assert_eq!(prefs.theme, "nord-dark");
+        assert!(!prefs.theme_auto);
         assert_eq!(prefs.lang.as_deref(), Some("en"));
+
+        assert!(prefs.apply_overrides(Some("  AUTO  "), None));
+        assert_eq!(prefs.theme, "nord-dark");
+        assert!(prefs.theme_auto);
 
         assert!(prefs.apply_overrides(None, Some("fr")));
         assert_eq!(prefs.theme, "nord-dark");
+        assert!(prefs.theme_auto);
         assert_eq!(prefs.lang.as_deref(), Some("fr"));
 
         assert!(prefs.apply_overrides(Some("kerm-light"), Some("en")));
         assert_eq!(prefs.theme, "kerm-light");
+        assert!(!prefs.theme_auto);
         assert_eq!(prefs.lang.as_deref(), Some("en"));
     }
 
@@ -293,6 +343,7 @@ mod tests {
             lang: Some("fr".to_owned()),
             update_check: UpdateCheckFrequency::Startup,
             reduced_motion: false,
+            theme_auto: true,
         }
         .write_to_table(&mut initial)?;
         paths.save_toml_table(&initial)?;
@@ -307,6 +358,7 @@ mod tests {
                 lang: Some("fr".to_owned()),
                 update_check: UpdateCheckFrequency::Weekly,
                 reduced_motion: false,
+                theme_auto: true,
             }
         );
 

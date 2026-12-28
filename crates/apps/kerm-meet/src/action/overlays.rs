@@ -96,7 +96,12 @@ fn handle_theme_picker_key(
             return Vec::new();
         }
         ThemePickerOutcome::Apply(name) => return apply_theme_picker(state, &name),
-        ThemePickerOutcome::Preview(name) => state.apply_theme_name(&name),
+        ThemePickerOutcome::Preview(name) => state.apply_theme_preview(&name),
+        ThemePickerOutcome::ToggleAuto => {
+            state.theme_auto = !state.theme_auto;
+            state.overlay = Overlay::ThemePicker(picker);
+            return vec![Effect::SaveThemeAuto(state.theme_auto)];
+        }
         ThemePickerOutcome::Unhandled => {}
     }
     state.overlay = Overlay::ThemePicker(picker);
@@ -198,8 +203,20 @@ fn finish_overlay_effects(state: &mut AppState, effects: Option<Vec<Effect>>) ->
 }
 
 pub(super) fn apply_theme_picker(state: &mut AppState, name: &str) -> Vec<Effect> {
-    finish_theme_picker(state, name);
-    vec![Effect::SaveTheme(state.theme_name.clone())]
+    let resolved = state.theme_registry.select_for_scheme(
+        name,
+        &mut state.theme_auto,
+        state.detected_color_scheme,
+        state.theme.monochrome,
+    );
+    state.overlay = Overlay::None;
+    state.keymap.reset_pending();
+    state.set_resolved_theme(resolved);
+    state.sync_composer_focus();
+    vec![Effect::SaveTheme {
+        name: state.theme_name.clone(),
+        auto: state.theme_auto,
+    }]
 }
 
 pub(super) fn apply_keymap_picker(state: &mut AppState, name: &str) -> Vec<Effect> {
@@ -209,13 +226,9 @@ pub(super) fn apply_keymap_picker(state: &mut AppState, name: &str) -> Vec<Effec
 }
 
 pub(super) fn cancel_theme_picker(state: &mut AppState, original: &str) {
-    finish_theme_picker(state, original);
-}
-
-fn finish_theme_picker(state: &mut AppState, name: &str) {
     state.overlay = Overlay::None;
     state.keymap.reset_pending();
-    state.apply_theme_name(name);
+    state.apply_theme_name(original);
     state.sync_composer_focus();
 }
 
@@ -223,7 +236,7 @@ pub(super) fn move_theme_picker(state: &mut AppState, delta: isize) {
     if let Overlay::ThemePicker(picker) = &mut state.overlay
         && let Some(name) = picker.move_by(delta, &state.theme_registry)
     {
-        state.apply_theme_name(&name);
+        state.apply_theme_preview(&name);
     }
 }
 

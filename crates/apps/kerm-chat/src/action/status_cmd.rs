@@ -3,7 +3,7 @@
 use kerm_chat_api::models::user::{CustomStatus, PresenceState, UserStatus};
 use kerm_chat_core::lookup::{StatusCommandArg, parse_status_command_arg};
 use kerm_tui::{
-    BannerKind, ThemeCommandArg, ThemeEditTargetError, ThemeFileOutcome,
+    AutoThemeArg, BannerKind, ThemeCommandArg, ThemeEditTargetError, ThemeFileOutcome,
     normalize_custom_theme_name, parse_theme_command_arg, resolve_theme_edit_target,
 };
 use rust_i18n::t;
@@ -81,21 +81,24 @@ pub(super) fn cmd_theme(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> 
         ThemeCommandArg::Reload => vec![Effect::Session(SessionEffect::ReloadThemes)],
         ThemeCommandArg::New(raw_name) => handle_theme_new_cmd(state, raw_name),
         ThemeCommandArg::Edit(explicit) => handle_theme_edit_cmd(state, explicit),
-        ThemeCommandArg::Select(name) => {
-            let Some(entry) = state.theme_registry.find(name) else {
-                let avail = state.theme_registry.available_names();
-                let msg = t!(
-                    "cmd.theme_unknown",
-                    theme = name,
-                    available = avail.as_str()
-                );
-                state.set_error(msg.into_owned());
-                return Vec::new();
-            };
-            let canonical = entry.name.clone();
-            apply_theme_name_cmd(state, &canonical)
-        }
+        ThemeCommandArg::Auto(auto_arg) => handle_theme_auto_cmd(state, auto_arg),
+        ThemeCommandArg::Select(name) => handle_theme_select_cmd(state, name),
     }
+}
+
+fn handle_theme_select_cmd(state: &mut AppState, name: &str) -> Vec<Effect> {
+    let Some(entry) = state.theme_registry.find(name) else {
+        let avail = state.theme_registry.available_names();
+        let msg = t!(
+            "cmd.theme_unknown",
+            theme = name,
+            available = avail.as_str()
+        );
+        state.set_error(msg.into_owned());
+        return Vec::new();
+    };
+    let canonical = entry.name.clone();
+    apply_theme_name_cmd(state, &canonical)
 }
 
 fn handle_theme_new_cmd(state: &mut AppState, raw_name: Option<&str>) -> Vec<Effect> {
@@ -109,9 +112,11 @@ fn handle_theme_new_cmd(state: &mut AppState, raw_name: Option<&str>) -> Vec<Eff
     };
     vec![Effect::Session(SessionEffect::CreateTheme {
         name,
-        source: state
-            .theme_registry
-            .active_source_palette(&state.theme_name),
+        source: state.theme_registry.active_source_palette_for_scheme(
+            &state.theme_name,
+            state.theme_auto,
+            state.detected_color_scheme,
+        ),
     })]
 }
 
@@ -130,11 +135,45 @@ fn handle_theme_edit_cmd(state: &mut AppState, explicit: Option<&str>) -> Vec<Ef
     }
 }
 
+fn handle_theme_auto_cmd(state: &mut AppState, arg: AutoThemeArg<'_>) -> Vec<Effect> {
+    let resolved = match state.theme_registry.apply_auto_arg(
+        &state.theme_name,
+        arg,
+        &mut state.theme_auto,
+        (state.detected_color_scheme, state.theme.monochrome),
+    ) {
+        Ok(resolved) => resolved,
+        Err(raw) => {
+            state.set_error(t!("cmd.theme_auto_invalid", arg = raw).into_owned());
+            return Vec::new();
+        }
+    };
+    state.set_resolved_theme(resolved);
+    let key = if state.theme_auto {
+        "cmd.theme_auto_on"
+    } else {
+        "cmd.theme_auto_off"
+    };
+    state.set_info(t!(key).into_owned());
+    vec![Effect::Session(SessionEffect::SaveTheme {
+        name: state.theme_name.clone(),
+        auto: state.theme_auto,
+    })]
+}
+
 pub(super) fn apply_theme_name_cmd(state: &mut AppState, name: &str) -> Vec<Effect> {
-    state.apply_theme_name(name);
-    let active = state.theme_name.clone();
-    state.set_info(t!("cmd.theme_switched", theme = active.as_str()).into_owned());
-    vec![Effect::Session(SessionEffect::SaveTheme(active))]
+    let resolved = state.theme_registry.select_for_scheme(
+        name,
+        &mut state.theme_auto,
+        state.detected_color_scheme,
+        state.theme.monochrome,
+    );
+    state.set_resolved_theme(resolved);
+    state.set_info(t!("cmd.theme_switched", theme = state.theme_name.as_str()).into_owned());
+    vec![Effect::Session(SessionEffect::SaveTheme {
+        name: state.theme_name.clone(),
+        auto: state.theme_auto,
+    })]
 }
 
 pub(super) fn apply_config_workspace_action(
@@ -199,7 +238,10 @@ fn apply_theme_file_result(state: &mut AppState, mut outcome: ThemeFileOutcome) 
         state.set_error(msg);
     }
     activated.map_or_else(Vec::new, |name| {
-        vec![Effect::Session(SessionEffect::SaveTheme(name))]
+        vec![Effect::Session(SessionEffect::SaveTheme {
+            name,
+            auto: state.theme_auto,
+        })]
     })
 }
 

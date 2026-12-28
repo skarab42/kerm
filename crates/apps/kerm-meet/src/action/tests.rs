@@ -1693,7 +1693,13 @@ fn slash_commands_match_case_insensitively_and_report_bare_slash_and_toggle_usag
 
     let effects = submit(&mut state, "/Theme tokyo-night");
     assert_eq!(state.theme_name, "tokyo-night");
-    assert_eq!(effects, vec![Effect::SaveTheme("tokyo-night".to_owned())]);
+    assert_eq!(
+        effects,
+        vec![Effect::SaveTheme {
+            name: "tokyo-night".to_owned(),
+            auto: true,
+        }]
+    );
 
     let effects = submit(&mut state, "/");
     assert_eq!(effects, Vec::new());
@@ -2200,7 +2206,10 @@ fn custom_theme_commands_reload_and_edit_work() -> Result<(), Box<dyn std::error
     assert_eq!(state.theme_registry.custom_count(), 1);
     assert_eq!(
         submit(&mut state, "/theme NORD"),
-        vec![Effect::SaveTheme("nord".to_owned())]
+        vec![Effect::SaveTheme {
+            name: "nord".to_owned(),
+            auto: true,
+        }]
     );
     assert_eq!(state.theme_name, "nord");
     assert_eq!(
@@ -2247,7 +2256,13 @@ fn theme_new_created_outcome_registers_activates_and_persists()
         state.theme.accent,
         kerm_tui::Theme::from_preset(ThemePreset::TokyoNight).accent
     );
-    assert_eq!(fx, vec![Effect::SaveTheme("gruvbox".to_owned())]);
+    assert_eq!(
+        fx,
+        vec![Effect::SaveTheme {
+            name: "gruvbox".to_owned(),
+            auto: true,
+        }]
+    );
     assert_eq!(state.banner_kind, kerm_tui::BannerKind::Info);
 
     Ok(())
@@ -2284,9 +2299,168 @@ fn custom_theme_scrolled_picker_click_applies_entry() -> Result<(), Box<dyn std:
     );
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.theme_name, "solar");
-    assert_eq!(effects, vec![Effect::SaveTheme("solar".to_owned())]);
+    assert_eq!(
+        effects,
+        vec![Effect::SaveTheme {
+            name: "solar".to_owned(),
+            auto: true,
+        }]
+    );
 
     Ok(())
+}
+
+#[test]
+fn mode_2031_live_switches_builtin_and_custom_theme_pairs() -> Result<(), Box<dyn std::error::Error>>
+{
+    use kerm_tui::ColorScheme;
+
+    let submit = |state: &mut AppState, input: &str| {
+        state.replace_composer_text(input);
+        reduce(
+            state,
+            Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
+        )
+    };
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    std::fs::write(
+        dir.join("brand.toml"),
+        "is_light = false\naccent = \"#112233\"\n",
+    )?;
+    std::fs::write(
+        dir.join("brand-light.toml"),
+        "is_light = true\naccent = \"#445566\"\n",
+    )?;
+    std::fs::write(
+        dir.join("solo.toml"),
+        "is_light = false\naccent = \"#778899\"\n",
+    )?;
+
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.room_focus = RoomFocus::Chat;
+    state.reload_themes(kerm_tui::ThemeRegistry::load_from_dir(dir));
+
+    assert_eq!(state.theme_name, "kerm");
+    assert!(state.theme_auto);
+    assert_eq!(state.detected_color_scheme, None);
+
+    assert_eq!(
+        reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Light)),
+        Vec::new()
+    );
+    assert_eq!(state.theme_name, "kerm-light");
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Dark));
+    assert_eq!(state.theme_name, "kerm");
+
+    let _ = submit(&mut state, "/theme tokyo-night");
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Light));
+    assert_eq!(state.theme_name, "tokyo-day");
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Dark));
+    assert_eq!(state.theme_name, "tokyo-night");
+
+    let _ = submit(&mut state, "/theme brand");
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Light));
+    assert_eq!(state.theme_name, "brand-light");
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Dark));
+    assert_eq!(state.theme_name, "brand");
+
+    let _ = submit(&mut state, "/theme solo");
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Light));
+    assert_eq!(state.theme_name, "solo");
+    Ok(())
+}
+
+#[test]
+fn mode_2031_opposite_polarity_disables_auto_and_theme_auto_command_works() {
+    use kerm_tui::ColorScheme;
+
+    let submit = |state: &mut AppState, input: &str| {
+        state.replace_composer_text(input);
+        reduce(
+            state,
+            Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
+        )
+    };
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.room_focus = RoomFocus::Chat;
+
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Dark));
+    let fx = submit(&mut state, "/theme kerm-light");
+    assert_eq!(state.theme_name, "kerm-light");
+    assert!(!state.theme_auto);
+    assert_eq!(
+        fx,
+        vec![Effect::SaveTheme {
+            name: "kerm-light".to_owned(),
+            auto: false,
+        }]
+    );
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Dark));
+    assert_eq!(state.theme_name, "kerm-light");
+
+    let on_fx = submit(&mut state, "/theme auto on");
+    assert!(state.theme_auto);
+    assert_eq!(state.theme_name, "kerm");
+    assert_eq!(
+        on_fx,
+        vec![Effect::SaveTheme {
+            name: "kerm".to_owned(),
+            auto: true,
+        }]
+    );
+    let off_fx = submit(&mut state, "/theme auto");
+    assert!(!state.theme_auto);
+    assert_eq!(
+        off_fx,
+        vec![Effect::SaveTheme {
+            name: "kerm".to_owned(),
+            auto: false,
+        }]
+    );
+    let _ = submit(&mut state, "/theme auto on");
+    assert_eq!(submit(&mut state, "/theme auto nope"), Vec::new());
+    assert_eq!(state.banner_kind, kerm_tui::BannerKind::Error);
+}
+
+#[test]
+fn mode_2031_theme_picker_preview_guard_toggle_and_no_color() {
+    use kerm_tui::ColorScheme;
+
+    let key = |code: KeyCode| KeyEvent::new(code, Modifiers::NONE);
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.room_focus = RoomFocus::Chat;
+
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Dark));
+    state.open_theme_picker();
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Down)));
+    assert_eq!(state.theme_name, "kerm-light");
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Light));
+    assert_eq!(state.theme_name, "kerm-light");
+    assert_eq!(
+        reduce(&mut state, Action::Key(key(KeyCode::Char('a')))),
+        vec![Effect::SaveThemeAuto(false)]
+    );
+    assert!(!state.theme_auto);
+    assert_eq!(
+        reduce(&mut state, Action::Key(key(KeyCode::Char('a')))),
+        vec![Effect::SaveThemeAuto(true)]
+    );
+    assert!(state.theme_auto);
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
+    assert_eq!(state.overlay, Overlay::None);
+    assert_eq!(state.theme_name, "kerm-light");
+
+    state.theme.monochrome = true;
+    let _ = reduce(&mut state, Action::ColorSchemeChanged(ColorScheme::Dark));
+    assert_eq!(state.theme_name, "kerm");
+    assert!(state.theme.monochrome);
+    state.replace_composer_text("/theme auto off");
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
+    assert!(state.theme.monochrome);
 }
 
 #[test]

@@ -9,9 +9,10 @@ use ratatui::{
 };
 
 use super::{
-    NamedColor, Theme, ThemeColor, ThemeCommandArg, ThemePalette, ThemePreset, ThemeRegistry,
-    clear_surface_rect, create_theme_file, fill_surface, normalize_custom_theme_name,
-    parse_theme_command_arg, resolve_existing_theme_file, to_ratatui_color,
+    ColorScheme, NamedColor, Theme, ThemeColor, ThemeCommandArg, ThemePalette, ThemePreset,
+    ThemeRegistry, clear_surface_rect, create_theme_file, fill_surface,
+    normalize_custom_theme_name, parse_theme_command_arg, resolve_existing_theme_file,
+    to_ratatui_color,
 };
 
 #[test]
@@ -221,6 +222,25 @@ fn resolve_honors_no_color_and_falls_back_to_kerm_when_unknown() -> Result<(), i
     let (fallback_name, fallback_theme) = reg.resolve("missing", false);
     assert_eq!(fallback_name, "kerm");
     assert_eq!(fallback_theme, Theme::from_preset(ThemePreset::Kerm));
+
+    let (light_name, light_theme) =
+        reg.resolve_for_scheme("tokyo-night", true, Some(ColorScheme::Light), false);
+    assert_eq!(light_name, "tokyo-day");
+    assert_eq!(light_theme, Theme::from_preset(ThemePreset::TokyoDay));
+
+    let (mono_light_name, mono_light_theme) =
+        reg.resolve_for_scheme("tokyo-night", true, Some(ColorScheme::Light), true);
+    assert_eq!(mono_light_name, "tokyo-day");
+    assert!(mono_light_theme.monochrome);
+    assert_eq!(mono_light_theme.accent, Color::Reset);
+
+    let mut auto_cli = Some("  AUTO ".to_owned());
+    reg.validate_cli_theme(&mut auto_cli);
+    assert_eq!(auto_cli.as_deref(), Some("auto"));
+
+    let mut unknown_cli = Some("no-such-theme".to_owned());
+    reg.validate_cli_theme(&mut unknown_cli);
+    assert_eq!(unknown_cli, None);
 
     Ok(())
 }

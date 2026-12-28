@@ -40,6 +40,7 @@ pub(super) fn init_runtime_session(
         onboarding.storage = OnboardingStorage::from_backend(user_config.auth.backend);
     }
     state.theme_registry = theme_registry;
+    state.theme_auto = user_config.ui.theme_auto;
     state.reduced_motion = user_config.ui.reduced_motion;
     hydrate_terminal_capabilities(&mut state);
     state.apply_theme_name(&user_config.ui.theme);

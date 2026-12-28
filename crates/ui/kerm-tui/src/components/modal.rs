@@ -205,6 +205,7 @@ pub(crate) struct PickerFooterLabels<'a> {
     pub(crate) navigate: &'a str,
     pub(crate) confirm: &'a str,
     pub(crate) cancel: &'a str,
+    pub(crate) extra: Option<(&'a str, &'a str)>,
 }
 
 /// Content specification for [`render_picker_modal_shell`].
@@ -260,12 +261,15 @@ fn picker_footer_bindings<'a>(
     common: &CommonKeymap,
     labels: PickerFooterLabels<'a>,
 ) -> (Vec<(String, &'a str)>, Option<String>) {
-    let mut bindings = Vec::with_capacity(3);
+    let mut bindings = Vec::with_capacity(4);
     if let Some(nav) = modal_picker_nav_key(common) {
         bindings.push((nav, labels.navigate));
     }
     if let Some(confirm) = modal_confirm_key(common) {
         bindings.push((confirm, labels.confirm));
+    }
+    if let Some((key, action)) = labels.extra {
+        bindings.push((key.to_owned(), action));
     }
     let cancel_key = modal_cancel_key(common);
     if let Some(cancel) = &cancel_key {

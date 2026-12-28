@@ -3,7 +3,7 @@
 
 use kerm_meet_media::{AudioDevices, CameraDeviceInfo};
 use kerm_tui::{
-    ComposerStyle, KeymapPickerState, NotifySettingsState, ThemePickerState, ThemeRegistry,
+    ComposerStyle, KeymapPickerState, NotifySettingsState, Theme, ThemePickerState, ThemeRegistry,
     UpdateModalState, WhatsNewModalState,
 };
 #[cfg(test)]
@@ -227,9 +227,26 @@ impl AppState {
         self.keymap = MeetKeymap::load(self.keymap.preset, file);
     }
 
-    /// Applies a theme by name from [`Self::theme_registry`] while preserving `NO_COLOR`.
+    /// Applies a theme by name from [`Self::theme_registry`], applying automatic light/dark
+    /// resolution when enabled and preserving `NO_COLOR`.
     pub(crate) fn apply_theme_name(&mut self, name: &str) {
-        let (canonical, resolved) = self.theme_registry.resolve(name, self.theme.monochrome);
+        let (canonical, resolved) = self.theme_registry.resolve_for_scheme(
+            name,
+            self.theme_auto,
+            self.detected_color_scheme,
+            self.theme.monochrome,
+        );
+        self.set_resolved_theme((canonical, resolved));
+    }
+
+    /// Previews an exact theme entry by name without automatic light/dark polarity flipping.
+    pub(crate) fn apply_theme_preview(&mut self, name: &str) {
+        let resolved = self.theme_registry.resolve(name, self.theme.monochrome);
+        self.set_resolved_theme(resolved);
+    }
+
+    /// Commits a pre-resolved `(canonical_name, Theme)` pair and updates the room composer styling.
+    pub(crate) fn set_resolved_theme(&mut self, (canonical, resolved): (String, Theme)) {
         self.theme_name = canonical;
         self.theme = resolved;
         let placeholder = Self::composer_placeholder();

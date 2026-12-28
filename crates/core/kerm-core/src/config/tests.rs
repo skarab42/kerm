@@ -17,9 +17,11 @@ backend = "auto"
         lang: Some("fr".to_owned()),
         update_check: Some(UpdateCheckFrequency::Weekly),
         reduced_motion: Some(true),
+        theme_auto: Some(false),
     };
     assert_eq!(ui.update_check_frequency(), UpdateCheckFrequency::Weekly);
     assert!(ui.reduced_motion_enabled());
+    assert!(!ui.theme_auto_enabled());
     assert_eq!(
         UiConfig::default().update_check_frequency(),
         UpdateCheckFrequency::Daily
@@ -38,6 +40,7 @@ backend = "auto"
 
     let default_encoded = toml::to_string_pretty(&UiConfig::default()).unwrap_or_default();
     assert!(!default_encoded.contains("reduced_motion"));
+    assert!(!default_encoded.contains("theme_auto"));
 
     let paths = KermPaths::from_dir(std::path::PathBuf::from("/tmp/kerm-test"), false);
     assert_eq!(paths.cache_dir(), std::path::Path::new("/tmp/kerm-test"));
@@ -49,6 +52,33 @@ backend = "auto"
         paths.update_state_path(),
         std::path::PathBuf::from("/tmp/kerm-test/update-state.json")
     );
+    Ok(())
+}
+
+#[test]
+fn ui_config_theme_auto_enabled_and_toml_roundtrip() -> Result<(), toml::de::Error> {
+    assert!(UiConfig::default().theme_auto_enabled());
+    assert!(
+        UiConfig {
+            theme_auto: Some(true),
+            ..UiConfig::default()
+        }
+        .theme_auto_enabled()
+    );
+    assert!(
+        !UiConfig {
+            theme_auto: Some(false),
+            ..UiConfig::default()
+        }
+        .theme_auto_enabled()
+    );
+
+    let auto_omitted: UiConfig = toml::from_str("theme = \"kerm\"\n")?;
+    assert!(auto_omitted.theme_auto_enabled());
+    let auto_false: UiConfig = toml::from_str("theme_auto = false\n")?;
+    assert!(!auto_false.theme_auto_enabled());
+    let auto_true: UiConfig = toml::from_str("theme_auto = true\n")?;
+    assert!(auto_true.theme_auto_enabled());
     Ok(())
 }
 
@@ -92,6 +122,7 @@ fn parse_toml_section_handles_valid_missing_and_malformed_sections() {
             lang: Some("fr".to_owned()),
             update_check: None,
             reduced_motion: None,
+            theme_auto: None,
         }
     );
 
@@ -135,6 +166,7 @@ fn write_toml_section_roundtrips_and_preserves_unrelated_sections() -> Result<()
         lang: Some("en".to_owned()),
         update_check: None,
         reduced_motion: None,
+        theme_auto: None,
     };
     write_toml_section(&mut initial, "ui", &initial_ui)?;
     paths.save_toml_table(&initial)?;
@@ -145,6 +177,7 @@ fn write_toml_section_roundtrips_and_preserves_unrelated_sections() -> Result<()
         lang: None,
         update_check: Some(UpdateCheckFrequency::Off),
         reduced_motion: Some(true),
+        theme_auto: Some(false),
     };
     let auth_cfg = AuthConfig {
         backend: AuthBackend::Auto,

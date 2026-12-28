@@ -97,7 +97,11 @@ pub(crate) enum SessionEffect {
         target_privacy: ChannelType,
     },
     SaveWorkspacePreference(Subdomain),
-    SaveTheme(String),
+    SaveTheme {
+        name: String,
+        auto: bool,
+    },
+    SaveThemeAuto(bool),
     CreateTheme {
         name: String,
         source: ThemePalette,

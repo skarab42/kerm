@@ -1,10 +1,10 @@
 use std::{fs, io};
 
 use super::{
-    NamedColor, PaletteRegistry, Rgb, ThemeColor, ThemeCommandArg, ThemePalette, ThemePreset,
-    apca_lc, create_theme_file, is_pure_black_or_white, nick_color_index,
-    normalize_custom_theme_name, parse_color, parse_theme_command_arg, resolve_existing_theme_file,
-    wcag_contrast_ratio,
+    AutoThemeArg, ColorScheme, NamedColor, PaletteRegistry, Rgb, ThemeColor, ThemeCommandArg,
+    ThemePalette, ThemePreset, apca_lc, create_theme_file, is_pure_black_or_white,
+    nick_color_index, normalize_custom_theme_name, parse_color, parse_theme_command_arg,
+    resolve_existing_theme_file, wcag_contrast_ratio,
 };
 
 #[test]
@@ -174,6 +174,32 @@ fn parses_theme_command_arg_and_rejects_invalid_names() {
         parse_theme_command_arg("tokyo-night"),
         ThemeCommandArg::Select("tokyo-night")
     );
+    assert_eq!(
+        parse_theme_command_arg("auto"),
+        ThemeCommandArg::Auto(AutoThemeArg::Toggle)
+    );
+    assert_eq!(
+        parse_theme_command_arg("  AUTO  "),
+        ThemeCommandArg::Auto(AutoThemeArg::Toggle)
+    );
+    assert_eq!(
+        parse_theme_command_arg("auto on"),
+        ThemeCommandArg::Auto(AutoThemeArg::On)
+    );
+    assert_eq!(
+        parse_theme_command_arg("AUTO   OFF"),
+        ThemeCommandArg::Auto(AutoThemeArg::Off)
+    );
+    assert_eq!(
+        parse_theme_command_arg("auto bogus"),
+        ThemeCommandArg::Auto(AutoThemeArg::Invalid("bogus"))
+    );
+    assert_eq!(
+        parse_theme_command_arg("auto-dark"),
+        ThemeCommandArg::Select("auto-dark")
+    );
+    assert_eq!(normalize_custom_theme_name("auto"), None);
+    assert_eq!(normalize_custom_theme_name("AUTO"), None);
     assert_eq!(normalize_custom_theme_name("kerm"), None);
     assert_eq!(normalize_custom_theme_name("kerm-light"), None);
     assert_eq!(normalize_custom_theme_name("../evil"), None);
@@ -512,4 +538,119 @@ fn contrast_helpers_match_known_reference_points() {
     assert!(apca_lc(black, black).abs() < f64::EPSILON);
     assert!((wcag_contrast_ratio(black, white) - 21.0).abs() < 0.01);
     assert!((wcag_contrast_ratio(white, white) - 1.0).abs() < 0.01);
+}
+
+#[test]
+fn resolve_for_scheme_switches_all_builtin_families_and_respects_auto_and_none() {
+    let reg = PaletteRegistry::builtin();
+    for &preset in ThemePreset::ALL {
+        let name = preset.as_str();
+        // Locked (auto == false) or unknown host scheme (None) keeps exact preset.
+        assert_eq!(
+            reg.resolve_for_scheme(name, false, Some(ColorScheme::Light))
+                .0,
+            name
+        );
+        assert_eq!(
+            reg.resolve_for_scheme(name, false, Some(ColorScheme::Dark))
+                .0,
+            name
+        );
+        assert_eq!(reg.resolve_for_scheme(name, true, None).0, name);
+
+        // Auto enabled with known scheme resolves to matching family polarity.
+        let (dark_name, dark_pal) = reg.resolve_for_scheme(name, true, Some(ColorScheme::Dark));
+        assert_eq!(dark_name, preset.with_light(false).as_str());
+        assert!(!dark_pal.is_light);
+
+        let (light_name, light_pal) = reg.resolve_for_scheme(name, true, Some(ColorScheme::Light));
+        assert_eq!(light_name, preset.with_light(true).as_str());
+        assert!(light_pal.is_light);
+    }
+
+    assert!(ColorScheme::Light.is_light());
+    assert!(!ColorScheme::Dark.is_light());
+    assert_eq!(
+        reg.active_source_palette_for_scheme("tokyo-night", true, Some(ColorScheme::Light)),
+        ThemePalette::from_preset(ThemePreset::TokyoDay)
+    );
+}
+
+#[test]
+fn resolve_for_scheme_pairs_custom_themes_by_naming_convention() -> Result<(), io::Error> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    for (file, body) in [
+        ("nord.toml", "is_light = false\naccent = \"#88c0d0\"\n"),
+        ("nord-light.toml", "is_light = true\naccent = \"#5e81ac\"\n"),
+        (
+            "solar-dark.toml",
+            "is_light = false\naccent = \"#268bd2\"\n",
+        ),
+        (
+            "solar-light.toml",
+            "is_light = true\naccent = \"#b58900\"\n",
+        ),
+    ] {
+        fs::write(dir.join(file), body)?;
+    }
+
+    let reg = PaletteRegistry::load_from_dir(dir);
+    for (base, auto, scheme, expected) in [
+        ("nord", true, Some(ColorScheme::Light), "nord-light"),
+        ("nord-light", true, Some(ColorScheme::Dark), "nord"),
+        ("nord", true, Some(ColorScheme::Dark), "nord"),
+        ("nord", false, Some(ColorScheme::Light), "nord"),
+        ("solar-dark", true, Some(ColorScheme::Light), "solar-light"),
+        ("solar-light", true, Some(ColorScheme::Dark), "solar-dark"),
+    ] {
+        assert_eq!(reg.resolve_for_scheme(base, auto, scheme).0, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn resolve_for_scheme_ignores_unpaired_and_wrong_polarity_custom_counterparts()
+-> Result<(), io::Error> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    fs::write(
+        dir.join("solo.toml"),
+        "is_light = false\naccent = \"#ff8800\"\n",
+    )?;
+    fs::write(
+        dir.join("broken.toml"),
+        "is_light = false\naccent = \"#aa0000\"\n",
+    )?;
+    fs::write(
+        dir.join("broken-light.toml"),
+        "is_light = false\naccent = \"#00aa00\"\n",
+    )?;
+
+    let reg = PaletteRegistry::load_from_dir(dir);
+    assert_eq!(
+        reg.resolve_for_scheme("solo", true, Some(ColorScheme::Light))
+            .0,
+        "solo"
+    );
+    assert_eq!(
+        reg.resolve_for_scheme("broken", true, Some(ColorScheme::Light))
+            .0,
+        "broken"
+    );
+    Ok(())
+}
+
+#[test]
+fn should_keep_auto_on_select_preserves_matching_polarity_and_disables_opposite() {
+    let reg = PaletteRegistry::builtin();
+
+    assert!(!reg.should_keep_auto_on_select("kerm", false, Some(ColorScheme::Dark)));
+    assert!(!reg.should_keep_auto_on_select("kerm", false, None));
+    assert!(reg.should_keep_auto_on_select("kerm", true, None));
+    assert!(reg.should_keep_auto_on_select("kerm-light", true, None));
+    assert!(reg.should_keep_auto_on_select("tokyo-night", true, Some(ColorScheme::Dark)));
+    assert!(reg.should_keep_auto_on_select("tokyo-day", true, Some(ColorScheme::Light)));
+    assert!(!reg.should_keep_auto_on_select("tokyo-day", true, Some(ColorScheme::Dark)));
+    assert!(!reg.should_keep_auto_on_select("tokyo-night", true, Some(ColorScheme::Light)));
 }

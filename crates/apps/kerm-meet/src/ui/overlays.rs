@@ -35,6 +35,8 @@ const MEET_THEME_KEYS: ThemePickerLabels<'static> = ThemePickerLabels {
     preview: "theme_picker.preview",
     apply: "theme_picker.apply",
     cancel: "theme_picker.cancel",
+    auto_on: "theme_picker.auto_on",
+    auto_off: "theme_picker.auto_off",
 };
 
 /// Renders active centered modal overlays above `area`.
@@ -46,7 +48,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
             let layout = render_theme_picker_modal_with(
                 frame,
                 area,
-                (picker, &state.theme_registry),
+                (picker, &state.theme_registry, state.theme_auto),
                 (&MEET_THEME_KEYS, |k| t!(k).into_owned()),
                 (&state.theme, &state.keymap.common),
             );

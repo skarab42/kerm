@@ -158,14 +158,14 @@ where
     )
 }
 
-/// Fuzzy-completes a `/theme <arg>` argument against registered theme names plus `new`, `edit`,
-/// and `reload`.
+/// Fuzzy-completes a `/theme <arg>` argument against registered theme names plus `auto`, `new`,
+/// `edit`, and `reload`.
 #[must_use]
 pub fn complete_theme_names<'a>(
     arg: &str,
     names: impl Iterator<Item = &'a str>,
 ) -> Vec<SlashCompletion> {
-    complete_named_subcommands("/theme", arg, names, &["new", "edit", "reload"])
+    complete_named_subcommands("/theme", arg, names, &["auto", "new", "edit", "reload"])
 }
 
 /// Fuzzy-completes a `/<cmd> <arg>` argument against `names` chained with `subcommands`.
@@ -397,7 +397,13 @@ mod tests {
     fn complete_theme_names_matches_registered_themes_and_subcommands() {
         let builtins = || ThemePreset::ALL.iter().map(|preset| preset.as_str());
         let all = complete_theme_names("", builtins());
-        assert_eq!(all.len(), ThemePreset::ALL.len() + 3);
+        assert_eq!(all.len(), ThemePreset::ALL.len() + 4);
+
+        let auto_cmd = complete_theme_names("au", builtins());
+        assert_eq!(
+            auto_cmd.first().map(|c| c.insert.as_str()),
+            Some("/theme auto")
+        );
 
         let tokyo = complete_theme_names("tkn", builtins());
         assert_eq!(tokyo.len(), 1);

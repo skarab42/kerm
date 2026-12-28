@@ -63,11 +63,11 @@ pub use text::{
 };
 pub use text_highlight::find_highlight_ranges;
 pub use theme::{
-    NamedColor, PaletteEntry, PaletteRegistry, ParseThemeColorError, Rgb, ThemeColor,
-    ThemeCommandArg, ThemeEditTargetError, ThemeFileOutcome, ThemePalette,
-    create_and_open_theme_file, create_theme_file, format_color_toml, nick_color_index,
-    normalize_custom_theme_name, open_existing_theme_file, parse_color, parse_theme_command_arg,
-    resolve_existing_theme_file, resolve_theme_edit_target,
+    AUTO_THEME_NAME, AutoThemeArg, ColorScheme, NamedColor, PaletteEntry, PaletteRegistry,
+    ParseThemeColorError, Rgb, ThemeColor, ThemeCommandArg, ThemeEditTargetError, ThemeFileOutcome,
+    ThemePalette, create_and_open_theme_file, create_theme_file, format_color_toml,
+    nick_color_index, normalize_custom_theme_name, open_existing_theme_file, parse_color,
+    parse_theme_command_arg, resolve_existing_theme_file, resolve_theme_edit_target,
 };
 pub use update::{
     UpdatePhase, apply_update_check_outcome, apply_update_event, apply_update_install_outcome,

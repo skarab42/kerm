@@ -66,7 +66,7 @@ pub(crate) fn complete_inline_token(
 const TUI_THEME_SPEC: CommandDef = CommandDef {
     name: "theme",
     aliases: &[],
-    usage: "/theme [name|new|edit|reload]",
+    usage: "/theme [name|auto|new|edit|reload]",
     takes_arg: true,
     description_key: "help_modal.cmd_theme",
 };
@@ -345,7 +345,7 @@ mod tests {
         assert_eq!(fuzzy.first().map(|c| c.label.as_str()), Some("/theme"));
 
         let themes = complete_slash("/theme ", &ctx);
-        assert_eq!(themes.len(), kerm_tui::ThemePreset::ALL.len() + 3);
+        assert_eq!(themes.len(), kerm_tui::ThemePreset::ALL.len() + 4);
     }
 
     fn sample_server_commands() -> Vec<kerm_chat_core::command::ServerCommand> {

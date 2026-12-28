@@ -243,7 +243,7 @@ fn render_named_picker_overlay(frame: &mut Frame<'_>, area: Rect, state: &AppSta
             let l = kerm_tui::render_theme_picker_modal_with(
                 frame,
                 area,
-                (picker, &state.theme_registry),
+                (picker, &state.theme_registry, state.theme_auto),
                 (&super::theme_picker::CHAT_THEME_KEYS, |k| {
                     t!(k).into_owned()
                 }),
