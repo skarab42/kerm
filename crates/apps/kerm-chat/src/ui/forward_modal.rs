@@ -34,12 +34,7 @@ pub(super) fn render(
     let target_h = if is_private { 19 } else { 24 };
     let modal_h = target_h.min(area.height.saturating_sub(2));
     let frame_areas = render_modal_frame(frame, area, (modal_w, modal_h), &title, &state.theme);
-
-    let mut regions = state.layout.get();
-    regions.overlay_modal = frame_areas.outer;
-    regions.overlay_list = Rect::default();
-    regions.overlay_list_offset = 0;
-    state.layout.set(regions);
+    super::overlays::record_overlay_modal_reset_list(state, frame_areas.outer);
 
     if is_private {
         let banner_h = if frame_areas.inner.height >= 14 { 2 } else { 1 };
@@ -196,10 +191,7 @@ fn render_target_list(
 
     let selected = modal.selected.min(targets.len().saturating_sub(1));
     let (start, end) = list_window(selected, targets.len(), usize::from(area.height));
-    let mut regions = state.layout.get();
-    regions.overlay_list = area;
-    regions.overlay_list_offset = start;
-    state.layout.set(regions);
+    super::overlays::record_overlay_list_window(state, area, start);
 
     let width = usize::from(area.width);
     let list_focused = modal.focus == ForwardModalFocus::Target;

@@ -60,6 +60,9 @@ mod modal_footer_keymap_tests;
 mod move_channel;
 #[cfg(test)]
 mod move_channel_tests;
+mod move_thread_modal;
+#[cfg(test)]
+mod move_thread_modal_tests;
 mod notify_settings;
 mod onboarding;
 mod overlays;

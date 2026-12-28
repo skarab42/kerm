@@ -16,7 +16,7 @@ use ratatui::{
 use rust_i18n::t;
 
 use crate::{
-    format::{format_hhmm, sanitize_multiline_text, sanitize_terminal_text},
+    format::{format_hhmm, sanitize_multiline_text},
     state::{AppState, ForwardModalFocus, ForwardPostModalState},
     ui::{
         composer::format_length_badge,
@@ -54,7 +54,16 @@ pub(super) fn render_lower_sections(
     render_comment_section(frame, chunks[1], chunks[2], state, modal);
     render_modal_divider(frame, chunks[3], &state.theme);
     render_preview_card(frame, chunks[4], modal, &state.theme);
-    render_feedback_row(frame, chunks[5], state, modal);
+    let submitting = modal
+        .submitting
+        .then(|| t!("forward.submitting").into_owned());
+    crate::ui::overlays::render_modal_feedback_row(
+        frame,
+        chunks[5],
+        state,
+        submitting.as_deref(),
+        modal.error.as_deref().map(|err| ("", err)),
+    );
     render_footer(frame, chunks[6], state, is_private);
 }
 
@@ -201,33 +210,6 @@ fn split_preview_lines(text: &str, width: usize, max_lines: usize) -> Vec<String
         out.push(truncated);
     }
     out
-}
-
-fn render_feedback_row(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    state: &AppState,
-    modal: &ForwardPostModalState,
-) {
-    let theme = &state.theme;
-    let line = if modal.submitting {
-        let spinner = state.spinner_glyph();
-        Line::from(Span::styled(
-            format!("{spinner} {}", t!("forward.submitting")),
-            Style::default().fg(theme.text_muted),
-        ))
-    } else if let Some(err) = &modal.error {
-        let clean = truncate_to_width(&sanitize_terminal_text(err), usize::from(area.width));
-        Line::from(Span::styled(
-            clean,
-            Style::default()
-                .fg(theme.error)
-                .add_modifier(Modifier::BOLD),
-        ))
-    } else {
-        return;
-    };
-    frame.render_widget(Paragraph::new(line), area);
 }
 
 fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_private: bool) {

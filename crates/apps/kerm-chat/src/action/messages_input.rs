@@ -16,6 +16,7 @@ use super::{
     forward_modal::open_forward_modal_for_selected_post,
     jump::jump_to_selected_permalink,
     media::{open_selected_media, preview_selected_media, save_selected_media},
+    move_thread_modal::open_move_thread_modal_for_selected_post,
     post_actions::{
         copy_selected_post_id, copy_selected_post_permalink, copy_selected_post_text,
         mark_selected_post_unread, toggle_pin_selected_post, toggle_selected_transcript,
@@ -119,7 +120,8 @@ fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction)
         | ChatMessagesAction::Delete
         | ChatMessagesAction::React
         | ChatMessagesAction::Remind
-        | ChatMessagesAction::ForwardPost => {
+        | ChatMessagesAction::ForwardPost
+        | ChatMessagesAction::MoveThread => {
             open_messages_overlay_action(state, action);
             Vec::new()
         }
@@ -134,6 +136,7 @@ fn open_messages_overlay_action(state: &mut AppState, action: ChatMessagesAction
         ChatMessagesAction::React => open_reaction_picker_for_selected_post(state, false),
         ChatMessagesAction::Remind => open_remind_picker_for_selected_post(state, false),
         ChatMessagesAction::ForwardPost => open_forward_modal_for_selected_post(state, false),
+        ChatMessagesAction::MoveThread => open_move_thread_modal_for_selected_post(state, false),
         _ => {}
     }
 }

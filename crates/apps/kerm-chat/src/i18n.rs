@@ -37,6 +37,7 @@ enum ApiLoadReason<'a> {
     Forbidden(Option<&'a str>),
     Conflict(Option<&'a str>),
     Unprocessable(Option<&'a str>),
+    NotImplemented(Option<&'a str>),
     RateLimited,
     Network,
     Decode,
@@ -86,6 +87,9 @@ fn classify_load_error_reason(reason: &LoadErrorReason) -> LoadReasonGroup<'_> {
         LoadErrorReason::Unprocessable(d) => {
             LoadReasonGroup::Api(ApiLoadReason::Unprocessable(d.as_deref()))
         }
+        LoadErrorReason::NotImplemented(d) => {
+            LoadReasonGroup::Api(ApiLoadReason::NotImplemented(d.as_deref()))
+        }
         LoadErrorReason::RateLimited => LoadReasonGroup::Api(ApiLoadReason::RateLimited),
         LoadErrorReason::Network => LoadReasonGroup::Api(ApiLoadReason::Network),
         LoadErrorReason::Decode => LoadReasonGroup::Api(ApiLoadReason::Decode),
@@ -126,6 +130,7 @@ fn format_api_reason(reason: ApiLoadReason<'_>) -> String {
         ApiLoadReason::Forbidden(d) => ("error.forbidden", d),
         ApiLoadReason::Conflict(d) => ("error.conflict", d),
         ApiLoadReason::Unprocessable(d) => ("error.unprocessable", d),
+        ApiLoadReason::NotImplemented(d) => ("error.not_implemented", d),
         ApiLoadReason::RateLimited => ("error.rate_limited", None),
         ApiLoadReason::Network => ("error.network", None),
         ApiLoadReason::Decode => ("error.decode", None),

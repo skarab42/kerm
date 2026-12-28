@@ -294,6 +294,7 @@ pub(crate) enum PostEffect {
     SetPostReminder(params::SetPostReminderParams),
     DeleteReminder(params::DeleteReminderParams),
     ForwardPost(params::ForwardPostParams),
+    MoveThread(params::MoveThreadParams),
     ExecuteCommand(params::ExecuteCommandParams),
 }
 

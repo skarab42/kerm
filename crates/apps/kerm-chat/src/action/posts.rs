@@ -140,6 +140,9 @@ fn reduce_reminder_or_unread_action(state: &mut AppState, action: PostAction) ->
         PostAction::Forwarded { .. } | PostAction::ForwardFailed { .. } => {
             super::forward_modal::reduce_forward_action(state, action)
         }
+        PostAction::ThreadMoved { .. } | PostAction::MoveThreadFailed { .. } => {
+            super::move_thread_modal::reduce_move_thread_action(state, action)
+        }
         _ => Vec::new(),
     }
 }

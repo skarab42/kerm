@@ -137,6 +137,10 @@ fn format_load_error_reason_covers_unprocessable_variant() {
         format_load_error_reason(&LoadErrorReason::Unprocessable(Some("bad date".into()))),
         "Invalid request (HTTP 422): check the input values and retry. (bad date)"
     );
+    assert_eq!(
+        format_load_error_reason(&LoadErrorReason::NotImplemented(None)),
+        "This feature is not supported or disabled on this workspace (HTTP 501)."
+    );
 }
 
 #[test]

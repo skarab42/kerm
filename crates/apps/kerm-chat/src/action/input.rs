@@ -24,6 +24,7 @@ use super::{
     forward_modal::paste_forward_modal_input,
     mention_search::{cancel_mention_search_effect, sync_mention_search_effect},
     messages_input::handle_messages_key,
+    move_thread_modal::paste_move_thread_modal_input,
     onboarding::handle_onboarding_key,
     overlays::handle_overlay_key,
     remind_picker::paste_remind_picker_input,
@@ -76,6 +77,7 @@ fn handle_chat_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         Overlay::ScheduleModal(_) => paste_schedule_modal_input(state, text),
         Overlay::RemindPicker(_) => paste_remind_picker_input(state, text),
         Overlay::ForwardPost(_) => paste_forward_modal_input(state, text),
+        Overlay::MoveThread(_) => paste_move_thread_modal_input(state, text),
         Overlay::CategoryInput(_) => paste_category_input(state, text),
         Overlay::CreateChannel(_) => paste_create_channel_input(state, text),
         Overlay::ChannelEdit(_) | Overlay::ConvertGm(_) => {

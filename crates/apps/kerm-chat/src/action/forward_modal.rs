@@ -15,12 +15,12 @@ use kerm_chat_core::{
 use kerm_tui::{
     ListPickerAction,
     event::{KeyCode, KeyEvent, Modifiers},
-    handle_filterable_picker_key, wrap_index,
+    handle_filterable_picker_key,
 };
 use rust_i18n::t;
 
 pub(super) use self::submit::{reduce_forward_action, submit_forward_post};
-use super::Effect;
+use super::{Effect, overlays::step_picker_selection};
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, ForwardModalFocus, ForwardPostModalState, ForwardPostPreview, Overlay},
@@ -105,7 +105,7 @@ fn build_preview_snapshot(
     }
 }
 
-fn build_preview_text(post: &kerm_chat_api::models::post::Post) -> String {
+pub(super) fn build_preview_text(post: &kerm_chat_api::models::post::Post) -> String {
     let core_summary = build_forward_preview_summary(post);
     if !core_summary.is_empty() {
         return core_summary;
@@ -244,16 +244,7 @@ pub(super) fn forward_modal_target_len(state: &AppState) -> usize {
 /// Moves the highlighted target row in `Overlay::ForwardPost` by `delta` with wrapping.
 pub(super) fn move_forward_modal_target(state: &mut AppState, delta: isize) {
     let len = forward_modal_target_len(state);
-    if len == 0 {
-        return;
-    }
-    if let Overlay::ForwardPost(modal) = &mut state.overlay
-        && !modal.submitting
-        && let Some(next) = wrap_index(modal.selected, delta, len)
-    {
-        modal.selected = next;
-        modal.error = None;
-    }
+    step_picker_selection(state, delta, len);
 }
 
 /// Selects target row `idx` in `Overlay::ForwardPost` (used by mouse click).

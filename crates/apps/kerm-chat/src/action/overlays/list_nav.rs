@@ -100,3 +100,19 @@ pub(in crate::action) fn dispatch_yes_no_confirm(
         }
     }
 }
+
+/// Wraps the active `ForwardPost` or `MoveThread` modal's target selection by `delta` within `0..len`.
+pub(in crate::action) fn step_picker_selection(state: &mut AppState, delta: isize, len: usize) {
+    let (selected, error, submitting) = match &mut state.overlay {
+        crate::state::Overlay::ForwardPost(m) => (&mut m.selected, &mut m.error, m.submitting),
+        crate::state::Overlay::MoveThread(m) => (&mut m.selected, &mut m.error, m.submitting),
+        _ => return,
+    };
+    if !submitting
+        && len > 0
+        && let Some(next) = kerm_tui::wrap_index(*selected, delta, len)
+    {
+        *selected = next;
+        *error = None;
+    }
+}
