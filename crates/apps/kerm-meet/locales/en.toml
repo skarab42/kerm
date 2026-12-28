@@ -69,6 +69,8 @@ pending_keys = "Keys: %{seq}…"
 
 [theme_picker]
 title = "Choose theme"
+dark = "dark"
+light = "light"
 current = "current"
 custom = "custom"
 preview = "Preview"

@@ -28,7 +28,7 @@ pub struct AuthConfig {
 /// Shared `[ui]` section in `<config_dir>/kerm/config.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UiConfig {
-    /// Selected UI theme preset name (e.g. `"charm"`, `"tokyo"`, `"laurent"`, `"light"`).
+    /// Selected UI theme preset name (e.g. `"kerm"`, `"kerm-light"`, `"laurent"`, `"tokyo-night"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
     /// Optional preferred UI locale (`"en"` or `"fr"`).

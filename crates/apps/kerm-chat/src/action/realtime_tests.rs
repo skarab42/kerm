@@ -23,7 +23,7 @@ use super::{Action, Effect, QueryEffect, SearchAction, WorkspaceAction, reduce};
 use crate::state::{AppState, MainView, Overlay, RemindersModalState, SearchModalState, SearchTab};
 
 fn seeded_state() -> Result<(AppState, Uuid, Uuid, Uuid), serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let team_id = Uuid::from_u128(1);
     let me_id = Uuid::from_u128(10);
     let alice_id = Uuid::from_u128(11);

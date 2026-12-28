@@ -31,7 +31,7 @@ fn key(code: KeyCode) -> KeyEvent {
 }
 
 fn seeded_state() -> Result<(AppState, Uuid, Uuid), serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let team_id = Uuid::from_u128(100);
     let me_id = Uuid::from_u128(10);
     let ch_id = Uuid::from_u128(1);

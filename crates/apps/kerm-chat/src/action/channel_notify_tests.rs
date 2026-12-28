@@ -47,7 +47,7 @@ fn seeded_state() -> Result<(AppState, Uuid, Uuid, Uuid), serde_json::Error> {
         Uuid::from_u128(20),
         Uuid::from_u128(99),
     );
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.me = Some(serde_json::from_value::<CurrentUser>(
         json!({"id": me_id, "user_id": 1, "username": "alice", "email": "alice@acme.test"}),
     )?);

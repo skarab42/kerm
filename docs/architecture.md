@@ -62,7 +62,7 @@ All `kerm` TUIs share `<config_dir>/kerm/config.toml` with common `[ui]`, `[tui]
 
 ```toml
 [ui]
-theme = "charm"
+theme = "kerm"
 lang = "fr"
 update_check = "daily" # "daily" | "weekly" | "startup" | "off"
 reduced_motion = false

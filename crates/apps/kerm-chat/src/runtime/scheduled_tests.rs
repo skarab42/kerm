@@ -172,7 +172,7 @@ async fn create_scheduled_uploads_attachments_before_scheduling()
     ])?;
     let (tx, mut rx) = mpsc::channel(8);
     let (_dir, mut ctx) = test_ctx(test_client(url)?, tx)?;
-    let state = AppState::new(kerm_tui::ThemePreset::Charm);
+    let state = AppState::new(kerm_tui::ThemePreset::Kerm);
     let file = PendingAttachment::from_bytes("note.txt".into(), b"data".to_vec());
 
     dispatch_effects(
@@ -211,7 +211,7 @@ async fn create_scheduled_maps_403_to_forbidden_and_401_to_auth_failed()
     ])?;
     let (tx, mut rx) = mpsc::channel(8);
     let (_dir, mut ctx) = test_ctx(test_client(url)?, tx)?;
-    let state = AppState::new(kerm_tui::ThemePreset::Charm);
+    let state = AppState::new(kerm_tui::ThemePreset::Kerm);
 
     dispatch_effects(
         None,
@@ -286,7 +286,7 @@ async fn send_scheduled_now_reports_clean_and_partial_delete_failure()
     ])?;
     let (tx, mut rx) = mpsc::channel(8);
     let (_dir, mut ctx) = test_ctx(test_client(url)?, tx)?;
-    let state = AppState::new(kerm_tui::ThemePreset::Charm);
+    let state = AppState::new(kerm_tui::ThemePreset::Kerm);
 
     for expected_delete_failed in [false, true] {
         dispatch_effects(
@@ -329,7 +329,7 @@ async fn send_scheduled_now_forwards_normalized_priority_in_create_post_metadata
     ])?;
     let (tx, mut rx) = mpsc::channel(8);
     let (_dir, mut ctx) = test_ctx(test_client(url)?, tx)?;
-    let state = AppState::new(kerm_tui::ThemePreset::Charm);
+    let state = AppState::new(kerm_tui::ThemePreset::Kerm);
     let priority = Some(PostPriority {
         priority: PostPriorityLevel::Important,
         requested_ack: true,

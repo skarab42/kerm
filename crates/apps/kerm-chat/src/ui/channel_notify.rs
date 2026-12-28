@@ -239,7 +239,7 @@ mod tests {
     }
 
     fn sample_modal_state() -> AppState {
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         state.open_overlay(Overlay::ChannelNotify(Box::new(ChannelNotifyState {
             channel_id: Uuid::from_u128(10),
             channel_label: "engineering-🚀-very-long-channel-name-for-truncation".to_owned(),

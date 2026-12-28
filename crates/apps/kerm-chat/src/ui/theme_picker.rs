@@ -4,6 +4,8 @@ use kerm_tui::ThemePickerLabels;
 
 pub(super) const CHAT_THEME_KEYS: ThemePickerLabels<'static> = ThemePickerLabels {
     title: "theme_picker.title",
+    dark: "theme_picker.dark",
+    light: "theme_picker.light",
     current: "theme_picker.current",
     custom: "theme_picker.custom",
     preview: "theme_picker.preview",

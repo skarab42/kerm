@@ -60,7 +60,7 @@ fn load_toml_table_returns_empty_when_missing_and_errors_on_malformed_toml()
 
     assert!(paths.load_toml_table()?.is_empty());
 
-    std::fs::write(paths.config_path(), "[ui\ntheme = \"charm\"\n")?;
+    std::fs::write(paths.config_path(), "[ui\ntheme = \"kerm\"\n")?;
     assert!(matches!(
         paths.load_toml_table(),
         Err(crate::CoreError::TomlDeserialize(_))
@@ -73,7 +73,10 @@ fn load_toml_table_returns_empty_when_missing_and_errors_on_malformed_toml()
 fn parse_toml_section_handles_valid_missing_and_malformed_sections() {
     let mut table = toml::Table::new();
     let mut ui = toml::Table::new();
-    ui.insert("theme".to_owned(), toml::Value::String("tokyo".to_owned()));
+    ui.insert(
+        "theme".to_owned(),
+        toml::Value::String("tokyo-night".to_owned()),
+    );
     ui.insert("lang".to_owned(), toml::Value::String("fr".to_owned()));
     table.insert("ui".to_owned(), toml::Value::Table(ui));
     table.insert(
@@ -85,7 +88,7 @@ fn parse_toml_section_handles_valid_missing_and_malformed_sections() {
     assert_eq!(
         parsed_ui,
         UiConfig {
-            theme: Some("tokyo".to_owned()),
+            theme: Some("tokyo-night".to_owned()),
             lang: Some("fr".to_owned()),
             update_check: None,
             reduced_motion: None,
@@ -107,7 +110,7 @@ fn load_config_table_or_default_falls_back_on_missing_or_malformed_toml()
 
     assert!(paths.load_config_table_or_default().is_empty());
 
-    std::fs::write(paths.config_path(), "[ui\ntheme = \"charm\"\n")?;
+    std::fs::write(paths.config_path(), "[ui\ntheme = \"kerm\"\n")?;
     assert!(paths.load_config_table_or_default().is_empty());
 
     std::fs::write(paths.config_path(), "[ui]\ntheme = \"laurent\"\n")?;
@@ -128,7 +131,7 @@ fn write_toml_section_roundtrips_and_preserves_unrelated_sections() -> Result<()
     let unrelated = toml::Table::from_iter([("flag".to_owned(), toml::Value::Boolean(true))]);
     initial.insert("other".to_owned(), toml::Value::Table(unrelated));
     let initial_ui = UiConfig {
-        theme: Some("charm".to_owned()),
+        theme: Some("kerm".to_owned()),
         lang: Some("en".to_owned()),
         update_check: None,
         reduced_motion: None,
@@ -138,7 +141,7 @@ fn write_toml_section_roundtrips_and_preserves_unrelated_sections() -> Result<()
 
     let mut table = paths.load_toml_table()?;
     let updated_ui = UiConfig {
-        theme: Some("tokyo".to_owned()),
+        theme: Some("tokyo-night".to_owned()),
         lang: None,
         update_check: Some(UpdateCheckFrequency::Off),
         reduced_motion: Some(true),
@@ -171,14 +174,14 @@ fn write_toml_section_roundtrips_and_preserves_unrelated_sections() -> Result<()
 fn merge_toml_section_preserves_unknown_keys_and_nested_subtables() -> Result<(), crate::CoreError>
 {
     let mut table: toml::Table = toml::from_str(
-        "[ui]\ntheme = \"charm\"\nfuture_flag = true\n[ui.experimental]\nkeep_me = 42\noverride_me = \"old\"\n",
+        "[ui]\ntheme = \"kerm\"\nfuture_flag = true\n[ui.experimental]\nkeep_me = 42\noverride_me = \"old\"\n",
     )?;
     let exp_patch = toml::Table::from_iter([(
         "override_me".to_owned(),
         toml::Value::String("new".to_owned()),
     )]);
     let update = toml::Table::from_iter([
-        ("theme".to_owned(), toml::Value::String("tokyo".to_owned())),
+        ("theme".to_owned(), "tokyo-night".into()),
         ("experimental".to_owned(), toml::Value::Table(exp_patch)),
     ]);
     merge_toml_section(&mut table, "ui", &update)?;
@@ -187,7 +190,7 @@ fn merge_toml_section_preserves_unknown_keys_and_nested_subtables() -> Result<()
     assert_eq!(
         ui.and_then(|t| t.get("theme"))
             .and_then(toml::Value::as_str),
-        Some("tokyo")
+        Some("tokyo-night")
     );
     assert_eq!(
         ui.and_then(|t| t.get("future_flag"))

@@ -336,7 +336,7 @@ mod tests {
         initial.insert("chat".to_owned(), toml::Value::Table(chat));
         paths.save_toml_table(&initial)?;
         let expected_ui = UiPreferences {
-            theme: "tokyo".to_owned(),
+            theme: "tokyo-night".to_owned(),
             lang: Some("fr".to_owned()),
             update_check: kerm_core::UpdateCheckFrequency::Daily,
             reduced_motion: false,
@@ -394,9 +394,9 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let (_dir, paths, store) = test_store()?;
 
-        // 1. Meet loads initial config (default theme = Charm).
+        // 1. Meet loads initial config (default theme = Kerm).
         let mut meet_cfg = store.load_config();
-        assert_eq!(meet_cfg.ui.theme, "charm");
+        assert_eq!(meet_cfg.ui.theme, "kerm");
 
         // 2. Chat persists a theme change in [ui] of the same config.toml.
         UiPreferences::update_in_config(&paths, |ui| ui.theme = "laurent".to_owned())?;

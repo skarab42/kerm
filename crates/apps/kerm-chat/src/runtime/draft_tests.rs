@@ -201,7 +201,7 @@ async fn same_draft_writes_persist_latest_intent() -> TestResult {
 
 async fn assert_latest_write(next: Effect, expected: Option<&str>) -> TestResult {
     let (_dir, listener, mut ctx, _rx) = context().await?;
-    let state = AppState::new(ThemePreset::Charm);
+    let state = AppState::new(ThemePreset::Kerm);
     let mut store = DraftStore::default();
     let subdomain = Subdomain::parse("acme")?;
     dispatch_effects(
@@ -241,7 +241,7 @@ async fn assert_latest_write(next: Effect, expected: Option<&str>) -> TestResult
 #[tokio::test]
 async fn unrelated_draft_can_write_during_a_held_request() -> TestResult {
     let (_dir, listener, mut ctx, _rx) = context().await?;
-    let state = AppState::new(ThemePreset::Charm);
+    let state = AppState::new(ThemePreset::Kerm);
     let acme = Subdomain::parse("acme")?;
     dispatch_effects(
         None,
@@ -277,7 +277,7 @@ async fn unrelated_draft_can_write_during_a_held_request() -> TestResult {
 #[tokio::test]
 async fn quitting_with_saturated_ui_queue_finishes_latest_write() -> TestResult {
     let (_dir, listener, mut ctx, rx) = context().await?;
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let acme = Subdomain::parse("acme")?;
     dispatch_effects(
         None,
@@ -466,7 +466,7 @@ async fn reload_during_held_write(
     effect: Effect,
     expected: Option<&str>,
 ) -> TestResult {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.servers = serde_json::from_value(workspace_servers())?;
     state.load_status = LoadStatus::Ready;
     let mut store = DraftStore {
@@ -499,7 +499,7 @@ async fn return_to_origin(
 }
 
 fn seeded_send_state() -> TestResult<AppState> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.servers = serde_json::from_value(workspace_servers())?;
     state.me = Some(serde_json::from_value(
         json!({"id": USER, "user_id": 55, "username": "me"}),

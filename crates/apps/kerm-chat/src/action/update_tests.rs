@@ -36,7 +36,7 @@ fn sample_release(version: &str) -> ReleaseInfo {
 }
 
 fn ready_chat_state() -> AppState {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.screen = Screen::Chat;
     state.load_status = LoadStatus::Ready;
     state.focus = FocusPane::Composer;
@@ -285,7 +285,7 @@ fn minimal_workspace_snapshot() -> Result<WorkspaceSnapshot, serde_json::Error> 
 fn workspace_loaded_preserves_whats_new_and_update_overlays_but_dismisses_workspace_overlays()
 -> Result<(), serde_json::Error> {
     // WhatsNew modal survives initial WorkspaceLoaded and keeps composer unfocused
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let generation = state.workspace_generation;
     state.open_overlay(Overlay::WhatsNew(WhatsNewModalState::new(
         "0.2.0",

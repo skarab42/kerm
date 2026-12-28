@@ -323,7 +323,7 @@ mod tests {
             timestamp_ms: 1_765_026_000_000,
             is_self: false,
         });
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let width: u16 = 40;
         let mut cache = ChatTranscriptCache::default();
         let vp = cache.prepare_viewport(TranscriptViewRequest {

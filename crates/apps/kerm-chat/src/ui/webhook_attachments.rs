@@ -289,7 +289,7 @@ mod tests {
 
     #[test]
     fn parse_attachment_color_handles_hex_named_invalid_and_monochrome() {
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         assert_eq!(
             parse_attachment_color(Some("#D63232"), &theme),
             Color::Rgb(0xD6, 0x32, 0x32)
@@ -333,7 +333,7 @@ mod tests {
 
     #[test]
     fn rich_attachment_suppresses_fallback_and_wraps_markdown_inside_accent_bar() {
-        let state = AppState::new(ThemePreset::Charm);
+        let state = AppState::new(ThemePreset::Kerm);
         let gutter = Gutter {
             glyph: "  ▎ ",
             color: Color::White,
@@ -389,7 +389,7 @@ mod tests {
 
     #[test]
     fn fallback_only_attachment_renders_fallback_text_sanitized() {
-        let state = AppState::new(ThemePreset::Charm);
+        let state = AppState::new(ThemePreset::Kerm);
         let gutter = Gutter {
             glyph: "  ▎ ",
             color: Color::White,
@@ -417,7 +417,7 @@ mod tests {
 
         use crate::ui::message_item::{PostRenderOptions, append_post_lines};
 
-        let state = AppState::new(ThemePreset::Charm);
+        let state = AppState::new(ThemePreset::Kerm);
         let post: Post = serde_json::from_value(serde_json::json!({
             "id": uuid::Uuid::from_u128(50),
             "channel_id": uuid::Uuid::from_u128(51),
@@ -464,7 +464,7 @@ mod tests {
 
     #[test]
     fn image_only_attachment_renders_image_badge_and_ignores_non_http_image() {
-        let state = AppState::new(ThemePreset::Charm);
+        let state = AppState::new(ThemePreset::Kerm);
         let gutter = Gutter {
             glyph: "  ▎ ",
             color: Color::White,
@@ -519,7 +519,7 @@ mod tests {
 
     #[test]
     fn short_field_pairs_use_compact_table_alignment_on_wide_terminals() {
-        let state = AppState::new(ThemePreset::Charm);
+        let state = AppState::new(ThemePreset::Kerm);
         let gutter = Gutter {
             glyph: "  ▎ ",
             color: Color::White,

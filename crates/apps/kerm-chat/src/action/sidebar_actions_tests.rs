@@ -58,7 +58,7 @@ fn populate_sample_channels(state: &mut AppState) -> Result<(), serde_json::Erro
 }
 
 fn setup_state() -> Result<AppState, serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = LoadStatus::Ready;
     state.focus = FocusPane::Sidebar;
     state.show_unread_section = true;

@@ -17,7 +17,7 @@ use crate::state::{
 };
 
 fn seed_state_with_post(post: Post) -> Result<AppState, Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let server: Server = serde_json::from_value(json!({
         "id": Uuid::from_u128(1),
         "name": "acme",

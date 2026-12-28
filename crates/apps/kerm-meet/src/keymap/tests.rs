@@ -25,7 +25,7 @@ fn ctrl(c: char) -> KeyEvent {
 }
 
 fn connected_room_state() -> AppState {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Controls;
     state.active_room = Some("standup-dev".to_owned());

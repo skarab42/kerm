@@ -165,7 +165,7 @@ mod tests {
     #[test]
     fn local_preview_hashes_bare_nick_across_locales() {
         let bare_nick = "Alice";
-        let mut state = AppState::new(ThemePreset::Charm, bare_nick.to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, bare_nick.to_owned(), Vec::new());
         state.upsert_participant(Participant {
             endpoint_id: "me".to_owned(),
             nick: format!("\x1b[31m{bare_nick}\x1b[0m"),

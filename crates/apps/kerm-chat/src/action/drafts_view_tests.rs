@@ -39,7 +39,7 @@ fn seeded_state() -> Result<(AppState, Uuid, Uuid), Box<dyn std::error::Error>> 
     let channel: Channel = serde_json::from_value(serde_json::json!({
         "id": ch_id, "team_id": team_id, "type": "O", "display_name": "General", "name": "general"
     }))?;
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let snapshot = WorkspaceSnapshot {
         channels: vec![channel],
         ..WorkspaceSnapshot::minimal(vec![server], me)

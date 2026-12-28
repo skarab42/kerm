@@ -53,7 +53,7 @@ pub(crate) fn fixture_channel(
 }
 
 pub(crate) fn seeded_browse_state() -> (AppState, Channel, Channel) {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = LoadStatus::Ready;
     let team_id = Uuid::from_u128(1);
     let server: Server = serde_json::from_value(serde_json::json!({

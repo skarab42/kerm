@@ -31,7 +31,7 @@ fn render_text(state: &AppState, width: u16, height: u16) -> TestResult<String> 
 #[test]
 fn remind_picker_renders_cleanly_at_80x24_and_120x36_when_custom_enabled() -> TestResult {
     let _locale = TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let mut modal = RemindPickerState::open(
         Uuid::from_u128(1),
         "Alice: Deploy v0.2 tomorrow".to_owned(),
@@ -77,7 +77,7 @@ fn remind_picker_renders_cleanly_at_80x24_and_120x36_when_custom_enabled() -> Te
 #[test]
 fn remind_picker_renders_paid_plan_badge_and_omits_tab_when_custom_disabled() -> TestResult {
     let _locale = TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let modal = RemindPickerState::open(
         Uuid::from_u128(2),
         "Bob: Check metrics".to_owned(),
@@ -112,7 +112,7 @@ fn remind_picker_renders_paid_plan_badge_and_omits_tab_when_custom_disabled() ->
 #[test]
 fn remind_picker_renders_submitting_spinner_when_custom_disabled() -> TestResult {
     let _locale = TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let mut modal = RemindPickerState::open(
         Uuid::from_u128(3),
         "Bob: Check metrics".to_owned(),
@@ -135,7 +135,7 @@ fn remind_picker_renders_submitting_spinner_when_custom_disabled() -> TestResult
 #[test]
 fn remind_picker_french_paid_plan_note_fits_without_truncation_at_80x24() -> TestResult {
     let _locale = TestLocaleGuard::set("fr");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let modal = RemindPickerState::open(
         Uuid::from_u128(4),
         "Bob: Vérifier les métriques".to_owned(),
@@ -159,7 +159,7 @@ fn remind_picker_french_paid_plan_note_fits_without_truncation_at_80x24() -> Tes
 #[test]
 fn help_bar_shows_remind_hint_only_for_non_ephemeral_posts() -> TestResult {
     let _locale = TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch_id = Uuid::from_u128(10);
     state.active_channel_id = Some(ch_id);
     state.focus = FocusPane::Messages;

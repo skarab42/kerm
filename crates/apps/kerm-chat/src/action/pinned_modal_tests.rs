@@ -30,7 +30,7 @@ const ME_ID: Uuid = Uuid::from_u128(30);
 const CH_ID: Uuid = Uuid::from_u128(3);
 
 fn setup_pinned_workspace() -> Result<AppState, serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.servers = vec![serde_json::from_value::<Server>(json!({
         "id": TEAM_ID, "name": "acme", "display_name": "Acme", "team_id": TEAM_ID,
     }))?];

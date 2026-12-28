@@ -12,7 +12,7 @@ use crate::{
 };
 
 fn busy_room_state(room: &str, connection: ConnectionState) -> AppState {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.active_room = Some(room.to_owned());
     state.connection = connection;
@@ -212,7 +212,7 @@ fn subject_and_from_chat_render_cleanly_at_80x24() -> Result<(), Box<dyn std::er
     use ratatui::{Terminal, backend::TestBackend};
 
     let _locale = TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.launch.initial_subject = Some("#equipe".to_owned());
     state.launch.from_chat = true;
     state.begin_room_join("opaque-room-slug-123".to_owned());
@@ -310,7 +310,7 @@ fn from_chat_dm_subject_hides_uuid_and_shows_return_hints_at_80x24_and_120x36() 
         ),
     ] {
         let _locale = TestLocaleGuard::set(locale);
-        let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+        let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
         state.launch.initial_subject = Some("Sébastien Mischler".to_owned());
         state.launch.from_chat = true;
         let _ = state.begin_room_join(UUID_ROOM.to_owned());

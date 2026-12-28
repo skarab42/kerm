@@ -87,7 +87,7 @@ fn make_channel(id: u128, kind: &str, name: &str, display: &str) -> Channel {
 }
 
 pub(crate) fn setup_channel_info_state(viewer_roles: &str, channel_kind: &str) -> AppState {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = LoadStatus::Ready;
     state.focus = FocusPane::Messages;
     let ch_id = Uuid::from_u128(10);

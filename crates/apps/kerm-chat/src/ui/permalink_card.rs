@@ -255,7 +255,7 @@ mod tests {
         users: Vec<User>,
         post: Post,
     ) -> Result<AppState, serde_json::Error> {
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         state.theme = theme;
         let ch: Channel = serde_json::from_value(json!({
             "id": post.channel_id,
@@ -361,7 +361,7 @@ mod tests {
         )?;
 
         let state = setup_state_with_post(
-            Theme::from_preset(ThemePreset::Charm),
+            Theme::from_preset(ThemePreset::Kerm),
             vec![alice, bob],
             post,
         )?;
@@ -418,7 +418,7 @@ mod tests {
             }
         }))?;
 
-        let state = setup_state_with_post(Theme::from_preset(ThemePreset::Charm), vec![], post)?;
+        let state = setup_state_with_post(Theme::from_preset(ThemePreset::Kerm), vec![], post)?;
         let out = render_screen(&state, 100, 24)?;
         assert!(out.contains("deploy-bot"));
         assert!(out.contains("BOT"));
@@ -431,7 +431,7 @@ mod tests {
     #[test]
     fn truncates_multiline_quoted_body_to_three_lines_with_ellipsis()
     -> Result<(), serde_json::Error> {
-        let state = AppState::new(ThemePreset::Charm);
+        let state = AppState::new(ThemePreset::Kerm);
         let post: Post = serde_json::from_value(json!({
             "id": Uuid::from_u128(1),
             "channel_id": Uuid::from_u128(2),
@@ -481,7 +481,7 @@ mod tests {
     #[test]
     fn renders_deleted_and_file_only_quoted_posts_localized() -> Result<(), serde_json::Error> {
         let _locale = crate::i18n::TestLocaleGuard::set("en");
-        let state = AppState::new(ThemePreset::Charm);
+        let state = AppState::new(ThemePreset::Kerm);
         let deleted = quoted_post_embed(
             10,
             None,
@@ -512,7 +512,7 @@ mod tests {
     #[test]
     fn enforces_single_level_recursion_sanitizes_ansi_and_respects_no_color()
     -> Result<(), serde_json::Error> {
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         state.theme = Theme::monochrome();
         let level2 = quoted_post_embed(
             5,
@@ -607,7 +607,7 @@ mod tests {
         });
         let post = post_with_embeds(author.id, "see quote", &json!([embed]))?;
         let state =
-            setup_state_with_post(Theme::from_preset(ThemePreset::Charm), vec![author], post)?;
+            setup_state_with_post(Theme::from_preset(ThemePreset::Kerm), vec![author], post)?;
 
         let out = render_screen(&state, 80, 24)?;
         assert!(
@@ -625,7 +625,7 @@ mod tests {
     #[test]
     fn permalink_card_omits_gutter_glyphs_on_hard_wrapped_url_continuation()
     -> Result<(), serde_json::Error> {
-        let state = AppState::new(ThemePreset::Charm);
+        let state = AppState::new(ThemePreset::Kerm);
         let long_url = "https://example.com/very/long/quoted/path/exceeding/card/width/cleanly";
         let embed = quoted_post_embed(
             60,

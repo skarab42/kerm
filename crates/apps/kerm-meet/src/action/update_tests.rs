@@ -34,7 +34,7 @@ fn meet_release(version: &str) -> ReleaseInfo {
 }
 
 fn room_chat_state() -> AppState {
-    let mut state = AppState::new(ThemePreset::Charm, "Alice".to_owned(), Vec::new());
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.screen = Screen::Room;
     state.active_room = Some("standup".to_owned());
     state.connection = ConnectionState::Connected;

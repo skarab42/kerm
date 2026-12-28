@@ -82,7 +82,7 @@ mod tests {
 
     #[test]
     fn handle_logged_out_clears_session_and_sets_info_notice_on_success() {
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         let generation = state.workspace_generation;
         state.active_channel_id = Some(Uuid::from_u128(10));
 
@@ -114,7 +114,7 @@ mod tests {
 
     #[test]
     fn handle_logged_out_sets_error_when_clear_failed() {
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         let generation = state.workspace_generation;
 
         let _effects = handle_logged_out(
@@ -173,7 +173,7 @@ mod tests {
     -> Result<(), serde_json::Error> {
         // 1. Onboarding(EnvFile) -> Loaded updates auth_backend to Env; LoggedOut still defaults
         // onboarding to KeyringAuto so users migrating from .env get secure storage by default.
-        let mut state = AppState::onboarding(ThemePreset::Charm, "/tmp/.env".to_owned(), None);
+        let mut state = AppState::onboarding(ThemePreset::Kerm, "/tmp/.env".to_owned(), None);
         let mut env_ob = OnboardingState::new("/tmp/.env".to_owned(), None);
         env_ob.storage.mode = OnboardingSaveMode::EnvFile;
         state.screen = Screen::Onboarding(Box::new(env_ob));
@@ -197,7 +197,7 @@ mod tests {
         ));
 
         // 2. Onboarding(SessionOnly) with prior Keyring -> Loaded -> AuthFailed keeps KeyringStrict.
-        let mut state2 = AppState::onboarding(ThemePreset::Charm, "/tmp/.env".to_owned(), None);
+        let mut state2 = AppState::onboarding(ThemePreset::Kerm, "/tmp/.env".to_owned(), None);
         state2.auth_backend = AuthBackend::Keyring;
         let mut ob =
             OnboardingState::with_backend("/tmp/.env".to_owned(), AuthBackend::Keyring, None);

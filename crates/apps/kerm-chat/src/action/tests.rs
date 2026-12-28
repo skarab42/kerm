@@ -73,7 +73,7 @@ fn thread_composer_text(state: &AppState) -> Option<String> {
 }
 
 pub(super) fn seeded_chat_state() -> Result<(AppState, Uuid, Uuid, Uuid), serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let srv_a: Server = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440000","name":"acme","display_name":"Acme Corp","team_id":"550e8400-e29b-41d4-a716-446655440000"}"#,
     )?;
@@ -111,7 +111,7 @@ pub(super) fn seeded_chat_state() -> Result<(AppState, Uuid, Uuid, Uuid), serde_
 
 #[test]
 fn ctrl_c_requests_clean_quit() {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let effects = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
@@ -122,7 +122,7 @@ fn ctrl_c_requests_clean_quit() {
 
 #[test]
 fn tab_cycles_focus_across_composer_sidebar_and_messages() {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     assert_eq!(state.focus, FocusPane::Composer);
     reduce(
         &mut state,
@@ -143,8 +143,7 @@ fn tab_cycles_focus_across_composer_sidebar_and_messages() {
 
 #[test]
 fn onboarding_paste_and_enter_emits_connect_effect() -> Result<(), kerm_chat_api::ApiError> {
-    let mut state =
-        AppState::onboarding(ThemePreset::Charm, "/tmp/kerm-chat/.env".to_owned(), None);
+    let mut state = AppState::onboarding(ThemePreset::Kerm, "/tmp/kerm-chat/.env".to_owned(), None);
     reduce(
         &mut state,
         Action::Paste("  ik_test_token_123 \n".to_owned()),
@@ -168,7 +167,7 @@ fn onboarding_paste_and_enter_emits_connect_effect() -> Result<(), kerm_chat_api
 
 #[test]
 fn backtab_cycles_focus_in_reverse_and_esc_clears_composer() {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.composer.insert_str("draft text");
     reduce(
         &mut state,
@@ -219,7 +218,7 @@ fn onboarding_tab_switches_focus_and_arrows_cycle_storage_preserving_strict_keyr
 
     use crate::state::{OnboardingFocus as Focus, OnboardingSaveMode as Mode, OnboardingState};
 
-    let mut state = AppState::onboarding(ThemePreset::Charm, "/tmp/.env".to_owned(), None);
+    let mut state = AppState::onboarding(ThemePreset::Kerm, "/tmp/.env".to_owned(), None);
     state.screen = Screen::Onboarding(Box::new(OnboardingState::with_backend(
         "/tmp/.env".to_owned(),
         AuthBackend::Keyring,
@@ -269,7 +268,7 @@ fn onboarding_tab_switches_focus_and_arrows_cycle_storage_preserving_strict_keyr
 
 #[test]
 fn stale_post_list_and_stale_channel_error_are_ignored() {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch_a = Uuid::from_u128(1);
     let ch_b = Uuid::from_u128(2);
     state.active_channel_id = Some(ch_b);
@@ -314,7 +313,7 @@ fn stale_post_list_and_stale_channel_error_are_ignored() {
 #[test]
 fn sidebar_selection_survives_dm_reordering_on_channels_refreshed()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch1: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"D","display_name":"Alice","name":"dm1","last_post_at":100}"#,
     )?;
@@ -351,7 +350,7 @@ fn sidebar_selection_survives_dm_reordering_on_channels_refreshed()
 
 #[test]
 fn auth_failed_from_chat_emits_stop_realtime_and_rollback_clears_receipt() {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch = Uuid::from_u128(10);
     let post_id = Uuid::from_u128(20);
     state.last_viewed_post.insert(ch, post_id);
@@ -412,10 +411,10 @@ fn slash_commands_join_msg_me_theme_ws_clear_help_quit_and_escape()
         [Effect::Post(PostEffect::ExecuteCommand(p))] if p.command == "/unknowncmd"
     ));
 
-    let effects = type_and_enter(&mut state, "/theme tokyo");
-    assert_eq!(state.theme_name, "tokyo");
+    let effects = type_and_enter(&mut state, "/theme tokyo-night");
+    assert_eq!(state.theme_name, "tokyo-night");
     assert!(effects.contains(&Effect::Session(SessionEffect::SaveTheme(
-        "tokyo".to_owned()
+        "tokyo-night".to_owned()
     ))));
     assert!(
         effects
@@ -523,13 +522,13 @@ fn tab_autocompletes_slash_commands_and_cycles_arguments() -> Result<(), Box<dyn
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
     );
-    assert_eq!(state.composer.lines(), &["/theme charm"]);
+    assert_eq!(state.composer.lines(), &["/theme kerm"]);
 
     reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
     );
-    assert_eq!(state.composer.lines(), &["/theme tokyo"]);
+    assert_eq!(state.composer.lines(), &["/theme kerm-light"]);
 
     state.clear_composer();
     state.composer.insert_str("/join d");
@@ -1082,7 +1081,7 @@ fn mouse_click_focuses_panes_opens_sidebar_channel_and_dismisses_modal()
 
 #[test]
 fn ctrl_j_inserts_newline_as_cross_platform_fallback() {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.composer.insert_str("line 1");
     let effects = reduce(
         &mut state,
@@ -1100,7 +1099,7 @@ fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
     use ratatui::layout::Rect;
 
     let (mut state, _gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
-    assert_eq!(state.theme_name, "charm");
+    assert_eq!(state.theme_name, "kerm");
 
     // /theme without args opens modal (and saves command history)
     let effects = type_and_enter(&mut state, "/theme");
@@ -1111,21 +1110,21 @@ fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
     );
     assert!(matches!(state.overlay, Overlay::ThemePicker(_)));
 
-    // Tab cycles to Tokyo with immediate live preview
+    // Tab cycles to KermLight with immediate live preview
     reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
     );
-    assert_eq!(state.theme_name, "tokyo");
+    assert_eq!(state.theme_name, "kerm-light");
 
-    // Esc reverts back to Charm without emitting SaveTheme
+    // Esc reverts back to Kerm without emitting SaveTheme
     let effects = reduce(
         &mut state,
         Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
     );
     assert_eq!(effects, []);
     assert_eq!(state.overlay, Overlay::None);
-    assert_eq!(state.theme_name, "charm");
+    assert_eq!(state.theme_name, "kerm");
 
     // Reopen, click directly on Laurent (row index 2), applies & persists
     type_and_enter(&mut state, "/theme");
@@ -1159,10 +1158,10 @@ fn custom_theme_new_and_builtin_edit_validation_work() -> Result<(), Box<dyn std
     let _locale = crate::i18n::TestLocaleGuard::set("en");
     let (mut state, _, _, _) = seeded_chat_state()?;
 
-    assert_eq!(state.theme_name, "charm");
+    assert_eq!(state.theme_name, "kerm");
     for cmd in [
         "/theme edit",
-        "/theme edit charm",
+        "/theme edit kerm",
         "/theme new",
         "/theme new new",
     ] {
@@ -1186,7 +1185,7 @@ fn custom_theme_new_and_builtin_edit_validation_work() -> Result<(), Box<dyn std
         type_and_enter(&mut state, "/theme new gruvbox").contains(&Effect::Session(
             SessionEffect::CreateTheme {
                 name: "gruvbox".to_owned(),
-                source: kerm_tui::ThemePalette::from_preset(ThemePreset::Charm),
+                source: kerm_tui::ThemePalette::from_preset(ThemePreset::Kerm),
             }
         ))
     );
@@ -1252,7 +1251,7 @@ fn theme_new_created_outcome_registers_activates_and_persists()
     let tmp = tempfile::tempdir()?;
     let dir = tmp.path();
     let (mut state, _, _, _) = seeded_chat_state()?;
-    state.apply_theme_name("tokyo");
+    state.apply_theme_name("tokyo-night");
 
     let gruvbox_path = kerm_tui::create_theme_file(
         dir,
@@ -1276,7 +1275,7 @@ fn theme_new_created_outcome_registers_activates_and_persists()
     assert!(state.theme_registry.find("gruvbox").is_some());
     assert_eq!(
         state.theme.accent,
-        kerm_tui::Theme::from_preset(ThemePreset::Tokyo).accent
+        kerm_tui::Theme::from_preset(ThemePreset::TokyoNight).accent
     );
     assert_eq!(
         fx,
@@ -1308,7 +1307,7 @@ fn custom_theme_scrolled_picker_click_applies_entry() -> Result<(), Box<dyn std:
     state.layout.set(crate::state::LayoutRegions {
         overlay_modal: Rect::new(10, 4, 56, 10),
         overlay_list: Rect::new(12, 6, 52, 4),
-        overlay_list_offset: 4,
+        overlay_list_offset: ThemePreset::ALL.len(),
         ..crate::state::LayoutRegions::default()
     });
     let effects = reduce(
@@ -1608,7 +1607,7 @@ fn realtime_refresh_removes_deleted_posts_while_preserving_older_history()
 
 #[test]
 fn multiline_history_recall_preserves_draft_and_clamped_scroll_moves_immediately() {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.input_history.push("first".to_owned());
     state.input_history.push("line1\nline2".to_owned());
 
@@ -3486,7 +3485,7 @@ fn send_alt_del_and_guarded_chars(state: &mut AppState) {
 fn single_line_inputs_handle_alt_del_and_reject_alt_or_control_chars()
 -> Result<(), serde_json::Error> {
     let mut onboarding_state =
-        AppState::onboarding(ThemePreset::Charm, "/tmp/.env".to_owned(), None);
+        AppState::onboarding(ThemePreset::Kerm, "/tmp/.env".to_owned(), None);
     if let Screen::Onboarding(ob) = &mut onboarding_state.screen {
         ob.token_input = "alpha beta gamma".to_owned();
         ob.feedback = Some(kerm_chat_core::onboarding::OnboardingFeedback::Error(
@@ -5317,7 +5316,7 @@ fn workspace_drafts_restore_on_open_and_ignore_scheduled_or_deleted()
         deleted,
     ]))?;
 
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let generation = state.workspace_generation;
     let _ = reduce(
         &mut state,
@@ -8020,7 +8019,7 @@ fn sidebar_mouse_wheel_clamps_at_top_and_bottom_boundaries()
 fn seeded_paginated_channels_state(
     count: usize,
 ) -> Result<(AppState, Vec<Uuid>), serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.screen = Screen::Chat;
     state.load_status = crate::state::LoadStatus::Ready;
     state.focus = FocusPane::Sidebar;

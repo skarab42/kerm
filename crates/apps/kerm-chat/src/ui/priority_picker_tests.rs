@@ -18,7 +18,7 @@ use crate::{
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn sample_state() -> AppState {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.active_channel_id = Some(Uuid::from_u128(100));
     state
 }

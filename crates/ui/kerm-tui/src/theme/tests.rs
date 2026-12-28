@@ -16,20 +16,20 @@ use super::{
 
 #[test]
 fn nick_color_is_deterministic_across_calls() {
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     assert_eq!(theme.nick_color("alice"), theme.nick_color("alice"));
 }
 
 #[test]
 fn all_presets_construct_distinct_accents_and_adaptive_text() {
-    let charm = Theme::from_preset(ThemePreset::Charm);
-    let tokyo = Theme::from_preset(ThemePreset::Tokyo);
+    let kerm = Theme::from_preset(ThemePreset::Kerm);
+    let tokyo = Theme::from_preset(ThemePreset::TokyoNight);
     let laurent = Theme::from_preset(ThemePreset::Laurent);
-    let light = Theme::from_preset(ThemePreset::Light);
-    assert_ne!(charm.accent, tokyo.accent);
+    let light = Theme::from_preset(ThemePreset::KermLight);
+    assert_ne!(kerm.accent, tokyo.accent);
     assert_ne!(tokyo.accent, laurent.accent);
     assert_ne!(laurent.accent, light.accent);
-    assert_ne!(charm.accent, light.accent);
+    assert_ne!(kerm.accent, light.accent);
     for preset in ThemePreset::ALL {
         let palette = ThemePalette::from_preset(*preset);
         let theme = Theme::from_preset(*preset);
@@ -48,7 +48,7 @@ fn all_presets_construct_distinct_accents_and_adaptive_text() {
 
 #[test]
 fn monochrome_theme_uses_reset_colors_and_reversed_selection() {
-    let mono = Theme::resolve(ThemePreset::Charm, true);
+    let mono = Theme::resolve(ThemePreset::Kerm, true);
     assert!(mono.monochrome);
     assert_eq!(mono.surface_base, None);
     assert_eq!(mono.surface_panel, None);
@@ -75,10 +75,13 @@ fn missing_dir_loads_only_builtins() -> Result<(), io::Error> {
     let reg = ThemeRegistry::load_from_dir(&tmp.path().join("missing"));
     assert_eq!(reg.entries().len(), ThemePreset::ALL.len());
     assert_eq!(reg.custom_count(), 0);
-    assert_eq!(reg.available_names(), "charm, tokyo, laurent, light");
+    assert_eq!(reg.available_names(), ThemePreset::available_names());
     assert_eq!(
         reg.theme_names(),
-        vec!["charm", "tokyo", "laurent", "light"]
+        ThemePreset::ALL
+            .iter()
+            .map(|p| p.as_str())
+            .collect::<Vec<_>>()
     );
     Ok(())
 }
@@ -100,10 +103,9 @@ fn loads_custom_themes_with_color_formats_defaults_and_sorting() -> Result<(), i
 
     let reg = ThemeRegistry::load_from_dir(dir);
     assert_eq!(reg.custom_count(), 2);
-    assert_eq!(
-        reg.theme_names(),
-        vec!["charm", "tokyo", "laurent", "light", "alpha", "zebra"]
-    );
+    let mut expected_names: Vec<&str> = ThemePreset::ALL.iter().map(|p| p.as_str()).collect();
+    expected_names.extend(["alpha", "zebra"]);
+    assert_eq!(reg.theme_names(), expected_names);
 
     let Some(zebra) = reg.find("ZEBRA") else {
         return Err(io::Error::other("zebra theme should be loaded"));
@@ -115,16 +117,16 @@ fn loads_custom_themes_with_color_formats_defaults_and_sorting() -> Result<(), i
     assert_eq!(zebra.theme.border_inactive, Color::Indexed(141));
     assert_eq!(
         zebra.theme.text,
-        to_ratatui_color(ThemePalette::CHARM.surface_fg)
+        to_ratatui_color(ThemePalette::KERM.surface_fg)
     );
     assert_eq!(
         zebra.theme.badge_fg,
-        Theme::from_preset(ThemePreset::Charm).badge_fg
+        Theme::from_preset(ThemePreset::Kerm).badge_fg
     );
     assert_eq!(reg.active_source_theme("zebra"), zebra.theme);
     assert_eq!(
         reg.active_source_theme("unknown"),
-        Theme::from_preset(ThemePreset::Charm)
+        Theme::from_preset(ThemePreset::Kerm)
     );
 
     let Some(alpha) = reg.find("alpha") else {
@@ -135,7 +137,7 @@ fn loads_custom_themes_with_color_formats_defaults_and_sorting() -> Result<(), i
     assert_eq!(alpha.theme.nick_palette, [r, g, r, g, r, g]);
     assert_eq!(
         alpha.theme.divider,
-        Theme::from_preset(ThemePreset::Charm).divider
+        Theme::from_preset(ThemePreset::Kerm).divider
     );
 
     Ok(())
@@ -148,9 +150,7 @@ fn skips_malformed_invalid_color_and_reserved_themes_and_falls_back_bad_nick_pal
     let dir = tmp.path();
 
     // Reserved names must be skipped.
-    for reserved in [
-        "charm", "tokyo", "laurent", "light", "new", "edit", "reload",
-    ] {
+    for reserved in ["kerm", "kerm-light", "laurent", "new", "edit", "reload"] {
         fs::write(
             dir.join(format!("{reserved}.toml")),
             "accent = \"#123456\"\n",
@@ -172,10 +172,9 @@ fn skips_malformed_invalid_color_and_reserved_themes_and_falls_back_bad_nick_pal
 
     let reg = ThemeRegistry::load_from_dir(dir);
     assert_eq!(reg.custom_count(), 2);
-    assert_eq!(
-        reg.theme_names(),
-        vec!["charm", "tokyo", "laurent", "light", "badnick", "fallback"]
-    );
+    let mut expected_names: Vec<&str> = ThemePreset::ALL.iter().map(|p| p.as_str()).collect();
+    expected_names.extend(["badnick", "fallback"]);
+    assert_eq!(reg.theme_names(), expected_names);
 
     let Some(fallback) = reg.find("fallback") else {
         return Err(io::Error::other("fallback should load"));
@@ -183,7 +182,7 @@ fn skips_malformed_invalid_color_and_reserved_themes_and_falls_back_bad_nick_pal
     assert_eq!(fallback.theme.accent, Color::Rgb(0xab, 0xcd, 0xef));
     assert_eq!(
         fallback.theme.nick_palette,
-        Theme::from_preset(ThemePreset::Charm).nick_palette
+        Theme::from_preset(ThemePreset::Kerm).nick_palette
     );
 
     let Some(badnick) = reg.find("badnick") else {
@@ -191,20 +190,20 @@ fn skips_malformed_invalid_color_and_reserved_themes_and_falls_back_bad_nick_pal
     };
     assert_eq!(
         badnick.theme.nick_palette,
-        Theme::from_preset(ThemePreset::Charm).nick_palette
+        Theme::from_preset(ThemePreset::Kerm).nick_palette
     );
 
     // Built-ins were not shadowed.
     assert_eq!(
-        reg.find("charm").map(|e| e.theme.accent),
-        Some(Theme::from_preset(ThemePreset::Charm).accent)
+        reg.find("kerm").map(|e| e.theme.accent),
+        Some(Theme::from_preset(ThemePreset::Kerm).accent)
     );
 
     Ok(())
 }
 
 #[test]
-fn resolve_honors_no_color_and_falls_back_to_charm_when_unknown() -> Result<(), io::Error> {
+fn resolve_honors_no_color_and_falls_back_to_kerm_when_unknown() -> Result<(), io::Error> {
     let tmp = tempfile::tempdir()?;
     let dir = tmp.path();
     fs::write(dir.join("nord.toml"), "accent = \"#88c0d0\"\n")?;
@@ -220,8 +219,8 @@ fn resolve_honors_no_color_and_falls_back_to_charm_when_unknown() -> Result<(), 
     assert_eq!(mono_theme.accent, Color::Reset);
 
     let (fallback_name, fallback_theme) = reg.resolve("missing", false);
-    assert_eq!(fallback_name, "charm");
-    assert_eq!(fallback_theme, Theme::from_preset(ThemePreset::Charm));
+    assert_eq!(fallback_name, "kerm");
+    assert_eq!(fallback_theme, Theme::from_preset(ThemePreset::Kerm));
 
     Ok(())
 }
@@ -291,8 +290,8 @@ fn parses_theme_command_subcommands() {
         ThemeCommandArg::Edit(Some("my-theme"))
     );
     assert_eq!(
-        parse_theme_command_arg("tokyo"),
-        ThemeCommandArg::Select("tokyo")
+        parse_theme_command_arg("tokyo-night"),
+        ThemeCommandArg::Select("tokyo-night")
     );
 }
 
@@ -314,7 +313,8 @@ fn rejects_invalid_and_reserved_theme_names() -> Result<(), io::Error> {
         "bad|name",
         ".hidden",
         "has space",
-        "charm",
+        "kerm",
+        "kerm-light",
         "new",
         "edit",
         "reload",
@@ -325,7 +325,7 @@ fn rejects_invalid_and_reserved_theme_names() -> Result<(), io::Error> {
             "expected {bad:?} rejected"
         );
         assert_eq!(
-            create_theme_file(dir, bad, ThemePalette::from_preset(ThemePreset::Tokyo))
+            create_theme_file(dir, bad, ThemePalette::from_preset(ThemePreset::TokyoNight))
                 .err()
                 .map(|e| e.kind()),
             Some(io::ErrorKind::InvalidInput)
@@ -355,7 +355,7 @@ fn create_and_resolve_theme_files_clone_uncommented_and_round_trip() -> Result<(
     assert!(!dir.join("my-nord.toml").exists());
 
     // Creating from a built-in preset writes all tokens uncommented with no `base` key.
-    let tokyo_palette = ThemePalette::from_preset(ThemePreset::Tokyo);
+    let tokyo_palette = ThemePalette::from_preset(ThemePreset::TokyoNight);
     let tokyo = Theme::from_palette(tokyo_palette);
     let path = create_theme_file(dir, "My-Nord", tokyo_palette)?;
     assert_eq!(path, dir.join("my-nord.toml"));
@@ -372,7 +372,7 @@ fn create_and_resolve_theme_files_clone_uncommented_and_round_trip() -> Result<(
         create_theme_file(
             dir,
             "my-nord",
-            ThemePalette::from_preset(ThemePreset::Light)
+            ThemePalette::from_preset(ThemePreset::KermLight)
         )
         .err()
         .map(|e| e.kind()),
@@ -452,7 +452,7 @@ fn from_palette_maps_surfaces_normalizes_reset_and_resolves_text() {
         surface_input: Some(ThemeColor::rgb(0x20, 0x22, 0x30)),
         surface_elevated: Some(ThemeColor::Reset),
         text: ThemeColor::Reset,
-        ..ThemePalette::CHARM
+        ..ThemePalette::KERM
     };
     let theme = Theme::from_palette(transparent);
     assert_eq!(theme.surface_base, None);
@@ -473,7 +473,7 @@ fn from_palette_maps_surfaces_normalizes_reset_and_resolves_text() {
     let explicit_text = ThemePalette {
         surface_base: Some(ThemeColor::rgb(0x18, 0x18, 0x25)),
         text: ThemeColor::rgb(0xee, 0xdd, 0xcc),
-        ..ThemePalette::CHARM
+        ..ThemePalette::KERM
     };
     let explicit_theme = Theme::from_palette(explicit_text);
     assert_eq!(explicit_theme.text, Color::Rgb(0xee, 0xdd, 0xcc));

@@ -66,7 +66,7 @@ fn find_token_cells<'a>(buf: &'a Buffer, needle: &str) -> Option<Vec<&'a Cell>> 
 #[test]
 fn chat_message_highlights_tokens_in_color_theme_at_80x24() -> TestResult {
     let _guard = crate::i18n::TestLocaleGuard::set("en");
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let buf = render_post_buffer(theme, SAMPLE_BODY)?;
 
     let all_cells = find_token_cells(&buf, "@all").ok_or("missing @all")?;
@@ -102,7 +102,7 @@ fn chat_message_highlights_tokens_in_color_theme_at_80x24() -> TestResult {
 #[test]
 fn chat_message_skips_code_urls_and_strikethrough_at_80x24() -> TestResult {
     let _guard = crate::i18n::TestLocaleGuard::set("en");
-    let theme = Theme::from_preset(ThemePreset::Charm);
+    let theme = Theme::from_preset(ThemePreset::Kerm);
     let buf = render_post_buffer(theme, SAMPLE_BODY)?;
 
     for code_token in ["@bob", "@carol"] {

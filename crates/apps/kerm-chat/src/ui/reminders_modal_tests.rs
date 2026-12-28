@@ -26,7 +26,7 @@ fn render_text(state: &AppState, width: u16, height: u16) -> TestResult<String> 
 }
 
 fn populated_state() -> Result<AppState, serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch_id = Uuid::from_u128(10);
     let author_id = Uuid::from_u128(20);
     let channel: Channel = serde_json::from_value(json!({
@@ -74,7 +74,7 @@ fn populated_state() -> Result<AppState, serde_json::Error> {
 #[test]
 fn reminders_modal_renders_loading_empty_and_error_states_at_80x24_and_120x36() -> TestResult {
     let _locale = TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
 
     state.open_overlay(Overlay::RemindersModal(Box::new(
         RemindersModalState::loading(),
@@ -135,7 +135,7 @@ fn reminders_modal_renders_populated_rows_unavailable_post_and_deleting_spinner(
 #[test]
 fn reminders_modal_french_locale_fits_cleanly_at_80x24() -> TestResult {
     let _locale = TestLocaleGuard::set("fr");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.open_overlay(Overlay::RemindersModal(Box::new(RemindersModalState {
         loading: false,
         entries: vec![ReminderEntry {

@@ -60,7 +60,7 @@ pub(super) fn make_channel(id: u128, kind: ChannelType, name: &str, display_name
 }
 
 pub(super) fn setup_state() -> (AppState, Uuid, Uuid) {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let team_id = Uuid::from_u128(1);
     let me_id = Uuid::from_u128(10);
     let alice_id = Uuid::from_u128(11);

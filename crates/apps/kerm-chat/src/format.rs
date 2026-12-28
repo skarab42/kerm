@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn prepare_chat_markdown_renders_frontmatter_inline_lists_blockquotes_and_fences_cleanly() {
-        let theme = kerm_tui::Theme::from_preset(kerm_tui::ThemePreset::Charm);
+        let theme = kerm_tui::Theme::from_preset(kerm_tui::ThemePreset::Kerm);
         let fm = prepare_chat_markdown("---\nkey: value\n---");
         let rendered_fm: String = kerm_tui::render_markdown(&fm, &theme)
             .lines
@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn prepare_chat_markdown_blocks_numeric_and_named_entity_bypass_in_tui_render() {
-        let theme = kerm_tui::Theme::from_preset(kerm_tui::ThemePreset::Charm);
+        let theme = kerm_tui::Theme::from_preset(kerm_tui::ThemePreset::Kerm);
         let prepared =
             prepare_chat_markdown("ok &#x202e;spoof &#27;[31mred It&#39;s &#65; &ZeroWidthSpace;");
         let rendered = kerm_tui::render_markdown(&prepared, &theme);

@@ -788,7 +788,7 @@ fn common_global_multi_key_chord_dispatches_once_in_theme_picker_and_search() {
 
     // ThemePicker: pressing `g` once stays pending and does not move; second key completes.
     state.open_overlay(Overlay::ThemePicker(kerm_tui::ThemePickerState::open(
-        "charm",
+        "kerm",
         &state.theme_registry,
     )));
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));

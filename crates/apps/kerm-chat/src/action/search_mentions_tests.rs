@@ -21,7 +21,7 @@ use super::{Action, Effect, QueryEffect, SearchAction, reduce};
 use crate::state::{AppState, FocusPane, LoadStatus, Overlay, SearchTab};
 
 fn mentions_state() -> Result<(AppState, Uuid, Uuid), serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let team_id = Uuid::from_u128(202);
     let ch_ops = Uuid::from_u128(221);
     let alice_id = Uuid::from_u128(211);

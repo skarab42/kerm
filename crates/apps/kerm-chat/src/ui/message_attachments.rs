@@ -310,7 +310,7 @@ mod tests {
         assert_eq!(extract_embed_thumbnail(&post), None);
         assert!(!post_has_previewable(&post));
 
-        let state = AppState::new(ThemePreset::Charm);
+        let state = AppState::new(ThemePreset::Kerm);
         let gutter = Gutter {
             glyph: "  ▎ ",
             color: Color::White,

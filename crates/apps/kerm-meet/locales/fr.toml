@@ -69,6 +69,8 @@ pending_keys = "Touches : %{seq}…"
 
 [theme_picker]
 title = "Choisir un thème"
+dark = "sombre"
+light = "clair"
 current = "actuel"
 custom = "perso"
 preview = "Aperçu"

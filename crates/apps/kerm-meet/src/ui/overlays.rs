@@ -28,6 +28,8 @@ const MEET_NOTIFY_KEYS: NotifySettingsLabels<'static> = NotifySettingsLabels {
 
 const MEET_THEME_KEYS: ThemePickerLabels<'static> = ThemePickerLabels {
     title: "theme_picker.title",
+    dark: "theme_picker.dark",
+    light: "theme_picker.light",
     current: "theme_picker.current",
     custom: "theme_picker.custom",
     preview: "theme_picker.preview",

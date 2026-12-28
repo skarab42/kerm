@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn reaction_row_line_sanitizes_control_and_osc_escapes_in_shortcode() {
-        let theme = Theme::resolve(ThemePreset::Charm, false);
+        let theme = Theme::resolve(ThemePreset::Kerm, false);
         let item = ReactionCandidate {
             shortcode: "\x1b]52;c;ZGF0YQ==\x07evil".to_owned(),
             glyph: "✦".to_owned(),
@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn reaction_picker_renders_complete_right_border() -> Result<(), std::convert::Infallible> {
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         let picker = ReactionPickerState {
             post_id: Uuid::from_u128(1),
             query: String::new(),
@@ -174,7 +174,7 @@ mod tests {
         let expected_bg = state
             .theme
             .surface_elevated
-            .unwrap_or_else(|| unreachable!("Charm has surface_elevated"));
+            .unwrap_or_else(|| unreachable!("Kerm has surface_elevated"));
         for y in top_y..=bottom_y {
             assert_eq!(buf[(modal.x, y)].symbol(), "┃");
             assert_eq!(buf[(right_x, y)].bg, expected_bg);

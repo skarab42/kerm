@@ -301,7 +301,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let tmp = tempfile::tempdir()?;
         let paths = KermPaths::from_dir(tmp.path().to_path_buf(), false);
-        let initial = "[chat]\nworkspace = \"acme\"\n\n[ui]\ntheme = \"charm\"\nupdate_check = \"weekly\"\n\n[tui]\nkeymap = \"default\"\nmouse = false\n";
+        let initial = "[chat]\nworkspace = \"acme\"\n\n[ui]\ntheme = \"kerm\"\nupdate_check = \"weekly\"\n\n[tui]\nkeymap = \"default\"\nmouse = false\n";
         std::fs::write(paths.config_path(), initial)?;
 
         let store = TestConfigStore(paths.clone());
@@ -309,7 +309,7 @@ mod tests {
         let mut ui = UiPreferences::load_from_table(&initial_table);
         let mut tui = TuiPreferences::load_from_table(&initial_table);
         let cli = CommonCliArgs {
-            theme: Some("  Tokyo  ".to_owned()),
+            theme: Some("  Tokyo-Night  ".to_owned()),
             lang: Some("fr".to_owned()),
             keymap: Some("  Vim  ".to_owned()),
             ..empty_cli()
@@ -317,7 +317,7 @@ mod tests {
 
         apply_common_cli_overrides(&store, &cli, &mut ui, &mut tui);
 
-        assert_eq!(ui.theme, "tokyo");
+        assert_eq!(ui.theme, "tokyo-night");
         assert_eq!(ui.lang.as_deref(), Some("fr"));
         assert_eq!(ui.update_check, UpdateCheckFrequency::Weekly);
         assert_eq!(tui.keymap, "vim");

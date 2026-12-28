@@ -179,7 +179,7 @@ fn voice_card_sanitizes_ansi_and_respects_no_color_mode() -> TestResult {
         Some("Hello \x1b[31mred\x1b[0m\x07\nSecond line"),
         false,
     )?;
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.theme = Theme::monochrome();
     let mut rendered = RenderedLines::default();
     let gutter = Gutter {

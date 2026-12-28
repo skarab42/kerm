@@ -211,7 +211,7 @@ mod tests {
     ) -> Result<String, std::convert::Infallible> {
         let backend = TestBackend::new(width, 1);
         let mut terminal = Terminal::new(backend)?;
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         terminal.draw(|frame| {
             render_horizontal_divider_with_right_label(
                 frame,
@@ -253,7 +253,7 @@ mod tests {
         assert_eq!(spinner_glyph(SpinnerFrame::Animated(3)), "⠸");
         assert_eq!(spinner_glyph(SpinnerFrame::Static), STATIC_SPINNER_GLYPH);
 
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let render = |spinner: SpinnerFrame| -> Result<String, std::convert::Infallible> {
             let backend = TestBackend::new(30, 3);
             let mut terminal = Terminal::new(backend)?;
@@ -284,9 +284,9 @@ mod tests {
     #[test]
     fn header_and_composer_rules_suppress_redundant_lines_on_surface_themes()
     -> Result<(), std::convert::Infallible> {
-        let surface = Theme::from_preset(ThemePreset::Charm);
+        let surface = Theme::from_preset(ThemePreset::Kerm);
         let mono = Theme::monochrome();
-        let mut transparent = Theme::from_preset(ThemePreset::Charm);
+        let mut transparent = Theme::from_preset(ThemePreset::Kerm);
         transparent.surface_panel = None;
         transparent.surface_input = None;
         transparent.surface_elevated = None;
@@ -332,9 +332,9 @@ mod tests {
 
     #[test]
     fn modal_divider_suppresses_line_on_elevated_surface() -> Result<(), std::convert::Infallible> {
-        let surface = Theme::from_preset(ThemePreset::Charm);
+        let surface = Theme::from_preset(ThemePreset::Kerm);
         let mono = Theme::monochrome();
-        let mut transparent = Theme::from_preset(ThemePreset::Charm);
+        let mut transparent = Theme::from_preset(ThemePreset::Kerm);
         transparent.surface_elevated = None;
 
         assert_eq!(
@@ -352,9 +352,9 @@ mod tests {
 
     #[test]
     fn input_divider_suppresses_line_on_input_surface() -> Result<(), std::convert::Infallible> {
-        let surface = Theme::from_preset(ThemePreset::Charm);
+        let surface = Theme::from_preset(ThemePreset::Kerm);
         let mono = Theme::monochrome();
-        let mut transparent = Theme::from_preset(ThemePreset::Charm);
+        let mut transparent = Theme::from_preset(ThemePreset::Kerm);
         transparent.surface_input = None;
 
         assert_eq!(

@@ -13,11 +13,14 @@
   - Terminals smaller than `60×16` display a centered, localized resize notice instead of breaking layout or clipping modals.
   - A fixed 1-line transient slot above the composer divider holds typing and voice-recording indicators (combined with `·` when both are active, sanitized and width-truncated), while slash completions and error/info toasts render as anchored overlays (`Clear`)—preventing the message stream from jumping. When a modal overlay is open, active error/info toasts render above the modal anchored to the bottom edge so in-modal actions (`y`, `o`, `s`, and error notices) stay immediately visible.
 - **Semantic Theme System (zero hardcoded widget colors):**
-  - Built-in presets selectable via `--theme <name>` or interactive `/theme` modal (persisted in `config.toml`):
-    - `charm` *(default)*: Deep charcoal-indigo tonal surfaces with soft lavender, cyan, mint, and coral accents.
-    - `tokyo`: Tokyo Night-inspired palette (indigo, ice cyan, sage, rose).
-    - `laurent`: Warm vintage palette (warm cream/beige/taupe + burgundy and olive).
-    - `light`: High-contrast daylight palette tuned for light terminal backgrounds.
+  - Built-in presets selectable via `--theme <name>` or interactive `/theme` modal (persisted in `config.toml`, with dark/light polarity tags and 4-dot palette swatches) — **7 paired dark/light families (14 presets)** calibrated against `kerm-app::theme::contrast`:
+    - `kerm` *(default)* / `kerm-light`: Native `kerm` hardware slate & daylight paper with signature violet and brand accents.
+    - `laurent` / `laurent-light`: Warm vintage editorial palettes (espresso/cream & parchment linen + burgundy and olive).
+    - `mono` / `mono-light`: High-contrast Swiss editorial monochrome (charcoal & matte paper with restrained steel accent).
+    - `alpine` / `alpine-light`: Cool Swiss alpine palettes (alpine slate & glacial snow + frost blue, spruce green, amber).
+    - `catppuccin-mocha` / `catppuccin-latte`: Catppuccin dark & light palettes *(MIT — Catppuccin)*.
+    - `tokyo-night` / `tokyo-day`: Tokyo Night dark & light palettes *(MIT — Tokyo Night)*.
+    - `rose-pine` / `rose-pine-dawn`: Rosé Pine dark & light palettes *(MIT — Rosé Pine)*.
   - **`NO_COLOR` support:** Honors a non-empty `NO_COLOR` environment variable (`https://no-color.org/`) with a monochrome theme (`Color::Reset` + `REVERSED`/`BOLD`/`DIM` modifiers). `NO_COLOR` always takes precedence over both built-in and custom themes.
   - **`NO_MOTION` / `REDUCED_MOTION` accessibility mode:** Honors a present and non-empty `NO_MOTION` or `REDUCED_MOTION` environment variable (mirroring `NO_COLOR`) or `[ui] reduced_motion = true` in `config.toml`. Replaces animated Braille spinners with a static single-cell `⋯` fallback, suppresses decorative animation ticks (while keeping functional typing-expiry and search/member debounce timers active), pauses animated GIF/WebP previews on frame 0, and switches the terminal cursor to a steady non-blinking style.
   - **Custom `.toml` user themes (`<config_dir>/kerm/themes/<name>.toml`):**
@@ -245,7 +248,7 @@ All keyboard presets (`default`, `vim`, `vscode`), named custom keymaps (`<confi
 - **CLI flags (`clap`):**
   - *Override & persist into `config.toml`:*
     - `--workspace <subdomain>`: Pre-select initial workspace.
-    - `--theme <name>`: Select a built-in (`charm`, `tokyo`, `laurent`, `light`) or custom `.toml` theme from `<config_dir>/kerm/themes/` (default `charm`).
+    - `--theme <name>`: Select one of the 14 built-in presets (7 dark/light paired families, default `kerm`) or a custom `.toml` theme from `<config_dir>/kerm/themes/`.
     - `--keymap <name>`: Select built-in preset (`default`, `vim`, `vscode`) or custom keymap stem from `keymaps/` (default `default`).
     - `--lang <en|fr>`: Override auto-detected OS UI language (defaults to OS locale via `sys-locale`, fallback `en`).
   - *Session-only (not persisted):*

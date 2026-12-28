@@ -541,10 +541,10 @@ mod tests {
     -> Result<(), std::convert::Infallible> {
         use ratatui::style::Color;
 
-        let theme = Theme::from_preset(crate::ThemePreset::Charm);
+        let theme = Theme::from_preset(crate::ThemePreset::Kerm);
         let expected_bg = theme
             .surface_elevated
-            .unwrap_or_else(|| unreachable!("Charm has surface_elevated"));
+            .unwrap_or_else(|| unreachable!("Kerm has surface_elevated"));
         let mut textarea = TextArea::default();
         textarea.insert_str("/sh");
         let completions = vec![

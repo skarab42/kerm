@@ -45,7 +45,7 @@ fn make_post(
 #[test]
 fn wrapped_messages_keep_newest_tail_visible_and_strip_ansi_escapes()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"general\u001b[2J","name":"general"}"#,
     )?;
@@ -81,7 +81,7 @@ fn wrapped_messages_keep_newest_tail_visible_and_strip_ansi_escapes()
 fn error_toast_wraps_and_help_bar_is_pane_aware_on_80x24() -> Result<(), Box<dyn std::error::Error>>
 {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state.set_error("Network error: unable to reach kchat.infomaniak.com.".to_owned());
@@ -101,7 +101,7 @@ fn error_toast_wraps_and_help_bar_is_pane_aware_on_80x24() -> Result<(), Box<dyn
 fn help_and_quick_switcher_modals_render_cleanly_on_80x24() -> Result<(), Box<dyn std::error::Error>>
 {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
     )?;
@@ -123,13 +123,23 @@ fn help_and_quick_switcher_modals_render_cleanly_on_80x24() -> Result<(), Box<dy
     assert!(sw_out.contains("General"));
 
     state.overlay = Overlay::ThemePicker(crate::state::ThemePickerState::open(
-        "charm",
+        "kerm",
         &state.theme_registry,
     ));
     let theme_out = render_to_string(&state, 80, 24)?;
-    assert!(theme_out.contains("charm"));
-    assert!(theme_out.contains("tokyo"));
+    assert!(theme_out.contains("kerm"));
+    assert!(theme_out.contains("kerm-light"));
     assert!(theme_out.contains("laurent"));
+    assert!(theme_out.contains("(dark)"));
+    assert!(theme_out.contains("(light)"));
+
+    state.overlay = Overlay::ThemePicker(crate::state::ThemePickerState::open(
+        "catppuccin-mocha",
+        &state.theme_registry,
+    ));
+    let catppuccin_out = render_to_string(&state, 80, 24)?;
+    assert!(catppuccin_out.contains("catppuccin-mocha"));
+    assert!(catppuccin_out.contains("catppuccin-latte"));
 
     state.overlay = Overlay::StatusPicker(crate::state::StatusPickerState::open(None));
     let status_out = render_to_string(&state, 80, 24)?;
@@ -141,7 +151,7 @@ fn help_and_quick_switcher_modals_render_cleanly_on_80x24() -> Result<(), Box<dy
 
 #[test]
 fn messages_focus_highlights_header_rule() -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
     )?;
@@ -168,7 +178,7 @@ fn messages_focus_highlights_header_rule() -> Result<(), Box<dyn std::error::Err
 #[test]
 fn top_stream_divider_shows_loading_older_and_plan_limit_when_exhausted()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
     )?;
@@ -195,7 +205,7 @@ fn top_stream_divider_shows_loading_older_and_plan_limit_when_exhausted()
 #[test]
 fn composer_placeholder_and_slash_autocomplete_strip_escape_sequences()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"\u001b]52;c;ZGF0YQ==\u0007evil","name":"chan\u001b[2J"}"#,
     )?;
@@ -218,7 +228,7 @@ fn composer_placeholder_and_slash_autocomplete_strip_escape_sequences()
 
 #[test]
 fn help_modal_fits_all_commands_on_80x24_in_en_and_fr() -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state.overlay = Overlay::Help;
@@ -257,7 +267,7 @@ fn help_modal_fits_all_commands_on_80x24_in_en_and_fr() -> Result<(), Box<dyn st
 #[test]
 fn sidebar_and_quick_switcher_preserve_badges_on_long_names_and_root_counts()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"engineering-announcements-very-long","name":"eng","total_msg_count":10,"total_msg_count_root":5}"#,
     )?;
@@ -281,7 +291,7 @@ fn sidebar_and_quick_switcher_preserve_badges_on_long_names_and_root_counts()
 #[test]
 fn sidebar_and_switcher_ignore_thread_reply_only_unreads() -> Result<(), Box<dyn std::error::Error>>
 {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"Threads","name":"threads","total_msg_count":15,"total_msg_count_root":10}"#,
     )?;
@@ -324,7 +334,7 @@ fn sidebar_and_switcher_ignore_thread_reply_only_unreads() -> Result<(), Box<dyn
 #[test]
 fn connection_status_uses_distinct_glyph_and_localized_label_when_offline_or_reconnecting()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
 
@@ -345,7 +355,7 @@ fn connection_status_uses_distinct_glyph_and_localized_label_when_offline_or_rec
 
 #[test]
 fn inserting_missing_author_invalidates_render_cache() -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
     )?;
@@ -372,7 +382,7 @@ fn inserting_missing_author_invalidates_render_cache() -> Result<(), Box<dyn std
 
 #[test]
 fn small_terminal_shows_resize_notice_in_en_and_fr() -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
 
@@ -391,7 +401,7 @@ fn small_terminal_shows_resize_notice_in_en_and_fr() -> Result<(), Box<dyn std::
 #[test]
 fn transient_typing_banner_and_completions_never_shift_stream_height()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
 
@@ -420,7 +430,7 @@ fn transient_typing_banner_and_completions_never_shift_stream_height()
 #[test]
 fn scroll_badge_truncated_topic_and_help_cue_render_cleanly_on_80x24()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"general","name":"general","header":"Very long channel topic that should be cleanly truncated with an ellipsis on narrow widths"}"#,
     )?;
@@ -441,7 +451,7 @@ fn scroll_badge_truncated_topic_and_help_cue_render_cleanly_on_80x24()
 #[test]
 fn status_strip_prioritizes_connection_and_presence_on_long_names()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let server: kerm_chat_api::models::server::Server = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440010","team_id":"550e8400-e29b-41d4-a716-446655440000","display_name":"Super Long Enterprise Workspace Name","name":"super-long-ws"}"#,
     )?;
@@ -477,7 +487,7 @@ fn status_strip_prioritizes_connection_and_presence_on_long_names()
 #[test]
 fn sidebar_inserts_spacer_between_sections_and_supports_light_theme_picker()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Light);
+    let mut state = AppState::new(ThemePreset::KermLight);
     let public_ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
     )?;
@@ -494,18 +504,18 @@ fn sidebar_inserts_spacer_between_sections_and_supports_light_theme_picker()
     );
 
     state.overlay = Overlay::ThemePicker(crate::state::ThemePickerState::open(
-        "light",
+        "kerm-light",
         &state.theme_registry,
     ));
     let out = render_to_string(&state, 80, 24)?;
-    assert!(out.contains("light"));
+    assert!(out.contains("kerm-light"));
     Ok(())
 }
 
 #[test]
 fn composer_renders_ghost_text_and_workspace_picker_modal_renders_cleanly()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let server: kerm_chat_api::models::server::Server = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440010","team_id":"550e8400-e29b-41d4-a716-446655440000","display_name":"Acme Corp","name":"acme"}"#,
     )?;
@@ -527,7 +537,7 @@ fn composer_renders_ghost_text_and_workspace_picker_modal_renders_cleanly()
 #[test]
 fn post_renders_edited_tag_grouped_reactions_and_selection_bar()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
     )?;
@@ -566,7 +576,7 @@ fn post_renders_edited_tag_grouped_reactions_and_selection_bar()
 #[test]
 fn grouped_edited_post_keeps_edited_tag_without_layout_shift_or_header_artifacts()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"P","display_name":"Secret","name":"secret"}"#,
     )?;
@@ -620,7 +630,7 @@ fn grouped_edited_post_keeps_edited_tag_without_layout_shift_or_header_artifacts
 #[test]
 fn editing_banner_and_delete_confirm_modal_render_cleanly_on_80x24()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state.editing_post = Some(crate::state::EditingPost {
@@ -646,7 +656,7 @@ fn editing_banner_and_delete_confirm_modal_render_cleanly_on_80x24()
 #[test]
 fn reaction_picker_modal_renders_presets_and_filtered_emojis_on_80x24()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state.overlay = Overlay::ReactionPicker(crate::state::ReactionPickerState {
@@ -664,7 +674,7 @@ fn reaction_picker_modal_renders_presets_and_filtered_emojis_on_80x24()
 #[test]
 fn thread_panel_renders_split_on_wide_and_dedicated_on_narrow()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     let ch_id = Uuid::from_u128(10);
@@ -715,7 +725,7 @@ fn thread_panel_renders_split_on_wide_and_dedicated_on_narrow()
 #[test]
 fn wrapped_message_continuation_lines_preserve_left_gutter_bar()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     let ch_id = Uuid::from_u128(10);
@@ -748,7 +758,7 @@ fn wrapped_message_continuation_lines_preserve_left_gutter_bar()
 #[test]
 fn collapsed_sidebar_section_renders_chevron_count_and_unread_badge()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general","total_msg_count":10,"total_msg_count_root":10}"#,
     )?;
@@ -775,7 +785,7 @@ fn collapsed_sidebar_section_renders_chevron_count_and_unread_badge()
 #[test]
 fn custom_status_renders_in_status_strip_and_status_picker()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state.me = Some(serde_json::from_str(
@@ -803,7 +813,7 @@ fn custom_status_renders_in_status_strip_and_status_picker()
 #[test]
 fn pending_attachment_chip_renders_in_transient_slot_without_shifting_layout()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state
@@ -822,7 +832,7 @@ fn pending_attachment_chip_renders_in_transient_slot_without_shifting_layout()
 #[test]
 fn opengraph_embed_card_and_media_help_hints_render_on_selected_post()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     let ch_id = Uuid::from_u128(1);
@@ -854,7 +864,7 @@ fn opengraph_embed_card_and_media_help_hints_render_on_selected_post()
 #[test]
 fn media_preview_modal_and_custom_emoji_search_render_cleanly()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state
@@ -903,7 +913,7 @@ fn media_preview_modal_and_custom_emoji_search_render_cleanly()
 #[test]
 fn text_media_preview_preserves_newlines_and_strips_ansi() -> Result<(), Box<dyn std::error::Error>>
 {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = LoadStatus::Ready;
     state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
         request_id: 2,
@@ -940,7 +950,7 @@ fn help_modal_scrolls_on_small_terminal_and_workspace_picker_windows_overflow()
     // Holds the locale lock: help list heights are locale-dependent and parallel
     // locale-switching tests would otherwise race the two renders below.
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = LoadStatus::Ready;
     state.overlay = Overlay::Help;
 
@@ -972,7 +982,7 @@ fn help_modal_scrolls_on_small_terminal_and_workspace_picker_windows_overflow()
 #[test]
 fn narrow_thread_focus_skips_hidden_panes_and_theme_invalidates_thread_cache()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = LoadStatus::Ready;
     let ch_id = Uuid::from_u128(1);
     let root: Post = serde_json::from_value(serde_json::json!({
@@ -999,7 +1009,7 @@ fn narrow_thread_focus_skips_hidden_panes_and_theme_invalidates_thread_cache()
 
     // Theme change must bump thread.stream.posts_revision.
     let rev_before = state.thread.as_ref().map_or(0, |t| t.stream.posts_revision);
-    state.apply_theme_name("light");
+    state.apply_theme_name("kerm-light");
     let rev_after = state.thread.as_ref().map_or(0, |t| t.stream.posts_revision);
     assert!(rev_after > rev_before);
     Ok(())
@@ -1013,7 +1023,7 @@ fn narrow_resize_reconciles_stranded_composer_focus_to_thread_composer()
 
     use crate::action::{Action, Effect, PostEffect, reduce};
 
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = LoadStatus::Ready;
     let server: Server = serde_json::from_value(serde_json::json!({
         "id": Uuid::from_u128(1), "name": "acme", "display_name": "Acme",
@@ -1066,7 +1076,7 @@ fn narrow_resize_reconciles_hidden_list_panes_and_preserves_sidebar()
 
     use crate::action::{Action, reduce};
 
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = LoadStatus::Ready;
     let ch_id = Uuid::from_u128(11);
     let root = make_post(706, ch_id, "root thread post", 1_700_000_000_000)?;
@@ -1121,7 +1131,7 @@ fn narrow_resize_reconciles_hidden_list_panes_and_preserves_sidebar()
 fn thread_loading_older_invalidates_render_cache_and_shows_divider()
 -> Result<(), Box<dyn std::error::Error>> {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = LoadStatus::Ready;
     let ch_id = Uuid::from_u128(1);
     let root: Post = serde_json::from_value(serde_json::json!({
@@ -1205,7 +1215,7 @@ fn assert_thread_loading_older_rebuilds_once(
 
 #[test]
 fn narrow_thread_renders_error_banner_toast() -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = LoadStatus::Ready;
     let ch_id = Uuid::from_u128(1);
     let root = make_post(720, ch_id, "root post", 1_700_000_000_000)?;
@@ -1226,7 +1236,7 @@ fn narrow_thread_renders_error_banner_toast() -> Result<(), Box<dyn std::error::
 fn text_media_preview_clamps_scroll_after_page_down() -> Result<(), Box<dyn std::error::Error>> {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = LoadStatus::Ready;
     state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
         request_id: 3,
@@ -1299,7 +1309,7 @@ fn media_preview_gallery_counter_and_footer_hint_render() -> Result<(), Box<dyn 
     };
     let _guard = crate::i18n::TestLocaleGuard::set("en");
     for (w, h) in [(80, 24), (120, 36)] {
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         state.load_status = LoadStatus::Ready;
         state.overlay = gallery_preview_state(10, vec![item_a.clone(), item_b.clone()])?;
         let multi = render_to_string(&state, w, h)?;
@@ -1316,7 +1326,7 @@ fn media_preview_gallery_counter_and_footer_hint_render() -> Result<(), Box<dyn 
     }
 
     // Long (>80-char) title must truncate cleanly without ever dropping the `(1/2)` counter at 80×24.
-    let mut long_state = AppState::new(ThemePreset::Charm);
+    let mut long_state = AppState::new(ThemePreset::Kerm);
     long_state.load_status = LoadStatus::Ready;
     let mut overlay = gallery_preview_state(12, vec![item_a, item_b])?;
     if let Overlay::MediaPreview(ref mut preview) = overlay {
@@ -1359,7 +1369,7 @@ fn media_preview_footer_shows_copy_hint_only_for_text_previews()
 
     let _guard = crate::i18n::TestLocaleGuard::set("en");
     for (w, h) in [(80, 24), (120, 36)] {
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         state.load_status = LoadStatus::Ready;
         state.overlay = Overlay::MediaPreview(Box::new(MediaPreviewState {
             request_id: 20,
@@ -1405,7 +1415,7 @@ fn media_preview_footer_fits_wide_text_gallery_without_clipping_esc()
     for (locale, copy_lbl, close_lbl) in [("en", "Copy", "Close"), ("fr", "Copier", "Fermer")] {
         let _guard = crate::i18n::TestLocaleGuard::set(locale);
         for (w, h) in [(80, 24), (120, 36)] {
-            let mut state = AppState::new(ThemePreset::Charm);
+            let mut state = AppState::new(ThemePreset::Kerm);
             state.load_status = LoadStatus::Ready;
             state.overlay = Overlay::MediaPreview(Box::new(MediaPreviewState {
                 request_id: 21,
@@ -1510,7 +1520,7 @@ fn post_items_picker_renders_mixed_items_and_permalinks() -> Result<(), Box<dyn 
     let _guard = crate::i18n::TestLocaleGuard::set("en");
     let fixtures = sample_picker_fixtures()?;
     for (w, h) in [(80, 24), (120, 36)] {
-        let mut state = AppState::new(ThemePreset::Charm);
+        let mut state = AppState::new(ThemePreset::Kerm);
         state.load_status = LoadStatus::Ready;
         state.users.insert(fixtures.bob.id, fixtures.bob.clone());
         state.overlay = Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
@@ -1556,7 +1566,7 @@ fn post_items_picker_renders_embed_and_unloaded_post_id_targets()
     })];
     items.push(fixtures.permalinks[0].clone());
 
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = LoadStatus::Ready;
     state.users.insert(fixtures.bob.id, fixtures.bob);
     state.overlay = Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
@@ -1591,7 +1601,7 @@ fn post_items_picker_middle_truncates_same_domain_urls_distinctly_at_80x24()
         })
         .collect();
 
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = LoadStatus::Ready;
     state.overlay = Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
         action: PostItemAction::Open,
@@ -1656,8 +1666,8 @@ fn thread_composer_unhighlights_prompt_when_modal_overlay_is_open()
     use kerm_tui::Theme;
     use ratatui::style::{Color, Modifier};
 
-    let mut state = AppState::new(ThemePreset::Charm);
-    state.theme = Theme::from_preset(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
+    state.theme = Theme::from_preset(ThemePreset::Kerm);
     state.load_status = LoadStatus::Ready;
     let ch_id = Uuid::from_u128(1);
     let root = make_post(730, ch_id, "root post", 1_700_000_000_000)?;
@@ -1741,7 +1751,7 @@ fn sample_webhook_post(ch_id: Uuid) -> Result<Post, serde_json::Error> {
 #[test]
 fn webhook_post_with_props_attachments_renders_attachment_content()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"alerts","name":"alerts"}"#,
@@ -1778,7 +1788,7 @@ fn webhook_post_with_props_attachments_renders_attachment_content()
 }
 
 fn setup_channel_with_alice() -> Result<(AppState, Uuid, Uuid), serde_json::Error> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"alerts","name":"alerts"}"#,
@@ -3155,7 +3165,7 @@ fn markdown_post_uses_theme_tokens_and_omits_gutter_on_hard_wrapped_url_continua
 #[test]
 fn help_modal_and_help_bar_render_direct_focus_and_write_hints_at_80x24_and_120x36()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = LoadStatus::Ready;
 
     // Sidebar and Messages help bars show the write hint and never clip `/?` on 80x24 or 120x36.
@@ -3195,7 +3205,7 @@ fn setup_osc8_state(
     message: &str,
     osc8_hyperlinks: bool,
 ) -> Result<AppState, Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.osc8_hyperlinks = osc8_hyperlinks;
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"general","name":"general"}"#,
@@ -3430,7 +3440,7 @@ fn osc8_banner_toast_prunes_occluded_hyperlinks_without_affecting_thread_pane()
 fn server_slash_commands_completion_and_ephemeral_toast_render_on_80x24()
 -> Result<(), Box<dyn std::error::Error>> {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
     )?;
@@ -3471,7 +3481,7 @@ fn server_slash_commands_completion_and_ephemeral_toast_render_on_80x24()
 fn thread_slash_completion_strip_and_ghost_render_on_narrow_and_wide_without_layout_shift()
 -> Result<(), Box<dyn std::error::Error>> {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"General","name":"general"}"#,
     )?;
@@ -3522,7 +3532,7 @@ fn thread_slash_completion_strip_and_ghost_render_on_narrow_and_wide_without_lay
 fn thread_typing_renders_in_open_thread_and_stays_isolated_from_main_composer()
 -> Result<(), Box<dyn std::error::Error>> {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     let ch: Channel = serde_json::from_str(
         r#"{"id":"550e8400-e29b-41d4-a716-446655440001","team_id":"550e8400-e29b-41d4-a716-446655440000","type":"O","display_name":"general","name":"general"}"#,
@@ -3579,7 +3589,7 @@ fn thread_typing_renders_in_open_thread_and_stays_isolated_from_main_composer()
 fn sidebar_show_more_renders_cleanly_at_80x24_and_highlights_when_focused()
 -> Result<(), Box<dyn std::error::Error>> {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     for i in 1_u128..=20 {
@@ -3621,7 +3631,7 @@ fn seeded_media_preview_state(
     use kerm_chat_api::models::server::Server;
 
     let team_id = Uuid::from_u128(1);
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.servers = vec![serde_json::from_value::<Server>(serde_json::json!({
         "id": Uuid::from_u128(2),
@@ -3673,7 +3683,7 @@ fn media_preview_subtitle_shows_truncated_notice_when_text_is_truncated()
     use rust_i18n::t;
 
     let _guard = crate::i18n::TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = LoadStatus::Ready;
     state.overlay = Overlay::MediaPreview(Box::new(crate::state::MediaPreviewState {
         request_id: 22,
@@ -3846,7 +3856,7 @@ fn overlay_banner_preserves_modal_geometry_and_avoids_image_overlap()
 fn overlay_banner_leaves_no_stray_workspace_remnants_behind_small_modal()
 -> Result<(), Box<dyn std::error::Error>> {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state.overlay = Overlay::DeleteConfirm(crate::state::DeleteConfirmState {
@@ -3894,7 +3904,7 @@ fn build_numbered_channel_and_member(
 }
 
 fn setup_contextual_sidebar_state() -> Result<AppState, Box<dyn std::error::Error>> {
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.graphics_protocol = kerm_tui::GraphicsProtocol::Halfblocks;
     state.load_status = LoadStatus::Ready;
     state.focus = FocusPane::Sidebar;
@@ -4128,7 +4138,7 @@ fn sidebar_contextual_help_bar_fits_80x24_in_en_and_fr_without_clipping()
 fn reduced_motion_renders_static_spinner_glyph_during_loading()
 -> Result<(), Box<dyn std::error::Error>> {
     let _guard = crate::i18n::TestLocaleGuard::set("en");
-    let mut state = AppState::new(ThemePreset::Charm);
+    let mut state = AppState::new(ThemePreset::Kerm);
     state.reduced_motion = true;
     state.load_status = LoadStatus::LoadingWorkspace;
     let out = render_to_string(&state, 100, 26)?;

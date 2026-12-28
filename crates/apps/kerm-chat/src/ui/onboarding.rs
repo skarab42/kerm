@@ -286,7 +286,7 @@ mod tests {
     fn renders_onboarding_card_without_clipping_long_paths_or_errors()
     -> Result<(), std::convert::Infallible> {
         let _locale = TestLocaleGuard::set("fr");
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let state = OnboardingState::new(
             r"C:\Users\skara\AppData\Roaming\kerm\config\.env".to_owned(),
             Some("Token refusé (HTTP 401) : token invalide ou révoqué.".to_owned()),
@@ -309,7 +309,7 @@ mod tests {
         let _locale = TestLocaleGuard::set("en");
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend)?;
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let state = OnboardingState::with_notice(
             r"C:\Users\skara\AppData\Roaming\kerm\config\.env".to_owned(),
             kerm_core::AuthBackend::Keyring,
@@ -344,7 +344,7 @@ mod tests {
     fn renders_all_onboarding_storage_modes_clearly_at_80x24()
     -> Result<(), std::convert::Infallible> {
         let _locale = TestLocaleGuard::set("en");
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let env_path = "/home/alice/.config/kerm/.env";
 
         let cases = [
@@ -394,7 +394,7 @@ mod tests {
     fn renders_long_env_path_in_radio_group_with_single_ellipsis_at_80x24()
     -> Result<(), std::convert::Infallible> {
         let _locale = TestLocaleGuard::set("en");
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let long_path = "/Users/example-developer/Library/Application Support/very/deep/nested/kerm/config/.env";
         let state = OnboardingState::new(long_path.to_owned(), None);
         let rendered = render_onboarding_text(&state, &theme)?;
@@ -414,7 +414,7 @@ mod tests {
     fn renders_distinct_focus_between_token_input_and_storage_radio_group()
     -> Result<(), std::convert::Infallible> {
         let _locale = TestLocaleGuard::set("en");
-        let theme = Theme::from_preset(ThemePreset::Charm);
+        let theme = Theme::from_preset(ThemePreset::Kerm);
         let mut state = OnboardingState::new("/home/alice/.config/kerm/.env".to_owned(), None);
 
         // TokenInput focused: header shows Tab in muted style.
