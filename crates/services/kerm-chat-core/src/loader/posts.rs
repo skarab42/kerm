@@ -1,6 +1,7 @@
 //! Asynchronous kChat API loaders for channel posts, reactions, and read receipts.
 
 mod ack;
+mod actions;
 mod forward;
 
 use std::{collections::HashSet, hash::BuildHasher};
@@ -20,6 +21,7 @@ use uuid::Uuid;
 
 pub use self::{
     ack::{acknowledge_post, unacknowledge_post},
+    actions::{mark_post_unread, move_thread, pin_post, unpin_post},
     forward::{ForwardPostDestination, ForwardedPostOutcome, forward_post},
 };
 use super::{LoadError, errors::call_api, log_and_format_error, resolve_missing_authors};
@@ -230,60 +232,6 @@ pub async fn mark_channel_viewed(
         .map_err(|err| log_and_format_error("view_channel", &err))?;
     info!(%channel_id, "channel marked viewed");
     Ok(())
-}
-
-/// Marks the channel containing `post_id` as unread starting from `post_id`
-/// (`POST /api/v4/users/:userId/posts/:postId/set_unread`).
-///
-/// # Errors
-///
-/// Returns [`LoadError`] if the kChat API request fails.
-pub async fn mark_post_unread(
-    api: &ChatClient,
-    subdomain: &Subdomain,
-    user_id: Uuid,
-    post_id: Uuid,
-) -> Result<(), LoadError> {
-    call_api(
-        "mark_post_unread",
-        api.mark_post_unread(subdomain, user_id, post_id),
-    )
-    .await
-    .map(|()| info!(%post_id, "post marked unread"))
-}
-
-async fn set_post_pinned(
-    api: &ChatClient,
-    subdomain: &Subdomain,
-    post_id: Uuid,
-    pinned: bool,
-) -> Result<(), LoadError> {
-    if pinned {
-        call_api("pin_post", api.pin_post(subdomain, post_id)).await?;
-        info!(%post_id, "post pinned");
-    } else {
-        call_api("unpin_post", api.unpin_post(subdomain, post_id)).await?;
-        info!(%post_id, "post unpinned");
-    }
-    Ok(())
-}
-
-/// Pins `post_id` in its channel (`POST /api/v4/posts/:postId/pin`).
-///
-/// # Errors
-///
-/// Returns [`LoadError`] if the kChat API request fails.
-pub async fn pin_post(api: &ChatClient, sub: &Subdomain, post_id: Uuid) -> Result<(), LoadError> {
-    set_post_pinned(api, sub, post_id, true).await
-}
-
-/// Unpins `post_id` from its channel (`POST /api/v4/posts/:postId/unpin`).
-///
-/// # Errors
-///
-/// Returns [`LoadError`] if the kChat API request fails.
-pub async fn unpin_post(api: &ChatClient, sub: &Subdomain, post_id: Uuid) -> Result<(), LoadError> {
-    set_post_pinned(api, sub, post_id, false).await
 }
 
 /// Fetches pinned posts for `channel_id` (`GET /api/v4/channels/:channelId/pinned`)

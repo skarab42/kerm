@@ -14,6 +14,7 @@ pub mod lookup;
 pub mod markdown;
 pub mod messages;
 pub mod model;
+pub mod move_thread;
 pub mod notify;
 pub mod onboarding;
 pub mod permalink;
