@@ -287,7 +287,7 @@ Infomaniak kChat is a Mattermost frontend fork (React/Redux WebApp + `Client4` +
 kChat provides **two settings interfaces**: the quick **`RhsSettings` `[kChat]`** drawer (Display, Notifications, Shortcuts) and the full **`UserSettingsModal`** (Notifications, Display, Sidebar, Advanced, Plugins + Profile & Security, with *Admin Mode*).
 
 - **Display (`display_settings` & `theme`):**
-  - **Themes:** kChat presets (`ik` Light, `onyx` Dark, `auto`) + **Custom Theme** (24 color keys + JSON import/export). — ✅ Shipped (4 built-in + custom `.toml` themes + `NO_COLOR`)
+  - **Themes:** kChat presets (`ik` Light, `onyx` Dark, `auto`) + **Custom Theme** (24 color keys + JSON import/export). — ✅ Shipped (14 built-in dark/light + custom `.toml` themes + `NO_COLOR`)
   - Message density (`clean` / `compact` + `colorize_usernames`), image previews (`collapse_previews`), link previews (`link_previews`), one-click reactions (`one_click_reactions_enabled`), channel width (`full` / `centered`), 12h/24h clock (`use_military_time`), teammate name format (`username` / `nickname_full_name` / `full_name`), availability on posts (`availability_status_on_posts`), share last active (`show_last_active`), automatic/manual IANA timezone, CRT toggle (`collapsed_reply_threads`), click-to-reply (`click_to_reply`). — 📋 P3
   - **13 Official Locales:** `en`, `fr`, `it`, `es`, `de`, `pt`, `sv`, `pl`, `nl`, `el`, `no`, `da`, `fi`. — 🟡 Partial (`en`/`fr` ✅; additional locales 📋 P3)
 - **Sidebar (`sidebar_settings`):** Separate `UNREADS` section (`show_unread_section` — ✅ Shipped via `u` / `/unreads [on|off]`), visible DM/GM cap (`limit_visible_dms_gms` — 📋 P3).
