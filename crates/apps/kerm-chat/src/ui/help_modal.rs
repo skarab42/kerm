@@ -218,6 +218,7 @@ fn help_message_key_parts(km: &ChatKeymap) -> [Option<String>; 2] {
 
 fn help_post_extra_keys(km: &ChatKeymap) -> Option<String> {
     join_slash(&[
+        km.messages.primary_key(ChatMessagesAction::ForwardPost),
         km.messages.primary_key(ChatMessagesAction::JumpPermalink),
         km.messages.primary_key(ChatMessagesAction::MarkUnread),
         km.messages.primary_key(ChatMessagesAction::CopyPermalink),

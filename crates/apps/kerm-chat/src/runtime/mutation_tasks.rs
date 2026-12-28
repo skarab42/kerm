@@ -9,8 +9,8 @@ use kerm_chat_api::{
 };
 use kerm_chat_core::loader::{
     LoadError, add_reaction, classify_api_error, clear_my_custom_status, delete_post, edit_post,
-    mark_post_unread, remove_reaction, set_my_custom_status, update_channel_notify_props,
-    update_my_status,
+    forward_post, mark_post_unread, remove_reaction, set_my_custom_status,
+    update_channel_notify_props, update_my_status,
 };
 use kerm_tui::sanitize_terminal_text;
 use uuid::Uuid;
@@ -19,7 +19,8 @@ use super::{RuntimeContext, load_error_to_action_with, unauthorized_action};
 use crate::action::{
     Action, PostAction, WorkspaceAction,
     params::{
-        ChannelNotifyPropsParams, ExecuteCommandParams, MarkPostUnreadParams, ReactionParams,
+        ChannelNotifyPropsParams, ExecuteCommandParams, ForwardPostParams, MarkPostUnreadParams,
+        ReactionParams,
     },
 };
 
@@ -117,6 +118,37 @@ pub(super) fn spawn_delete_post(
             })
         },
     );
+}
+
+pub(super) fn spawn_forward_post(ctx: &RuntimeContext, params: ForwardPostParams) {
+    ctx.spawn_api_action(move |api, env| async move {
+        Some(execute_forward_post(&api, &env, params).await)
+    });
+}
+
+async fn execute_forward_post(
+    api: &ChatClient,
+    env_display: &str,
+    params: ForwardPostParams,
+) -> Action {
+    match forward_post(api, &params.subdomain, params.destination, params.message).await {
+        Ok(outcome) => Action::Post(PostAction::Forwarded {
+            generation: params.generation,
+            request_id: params.request_id,
+            target_label: params.target_label,
+            outcome: Box::new(outcome),
+        }),
+        Err(err) => {
+            if let Some(auth) = unauthorized_action(&err, env_display, params.generation) {
+                return auth;
+            }
+            Action::Post(PostAction::ForwardFailed {
+                generation: params.generation,
+                request_id: params.request_id,
+                message: crate::i18n::format_load_error(&err),
+            })
+        }
+    }
 }
 
 pub(super) fn spawn_add_reaction(ctx: &RuntimeContext, params: ReactionParams) {

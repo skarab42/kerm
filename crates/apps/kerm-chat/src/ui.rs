@@ -38,6 +38,9 @@ mod drafts_view_tests;
 #[cfg(test)]
 mod ephemeral_tests;
 mod footer;
+mod forward_modal;
+#[cfg(test)]
+mod forward_modal_tests;
 mod help_bar;
 mod help_modal;
 #[cfg(test)]

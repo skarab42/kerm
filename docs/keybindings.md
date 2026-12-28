@@ -227,6 +227,7 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_dow
 | `acknowledge_post` | `a` | `a` | `a` | Acknowledge or unacknowledge (within 5 min) the selected post (opens Acknowledgements modal on own post) |
 | `view_acknowledgements` | `A` | `A` | `A` | Open the Acknowledgements detail modal for the selected post |
 | `remind` | `m` | `m` | `m` | Open reminder picker for selected message |
+| `forward_post` | `F` | `F` | `F` | Forward selected message to another channel or DM |
 | `mark_unread` | `U` | `U` | `U` | Mark active channel or open thread unread starting from selected message |
 | `copy_permalink` | `K` | `K` | `K` | Copy canonical kChat permalink URL (`/pl/<uuid>`) of selected message |
 | `copy_post_id` | `I` | `I` | `I` | Copy UUID of selected message to clipboard |

@@ -79,6 +79,7 @@ pub(crate) enum Overlay {
     ScheduleModal(Box<super::ScheduleModalState>),
     RemindPicker(Box<super::RemindPickerState>),
     RemindersModal(Box<super::RemindersModalState>),
+    ForwardPost(Box<super::ForwardPostModalState>),
     PinnedPosts(Box<super::PinnedModalState>),
     AckDetails(AckDetailsModalState),
     PriorityPicker(super::PriorityPickerState),
@@ -157,17 +158,21 @@ impl super::AppState {
     /// resetting transient scroll state and syncing composer focus.
     pub(crate) fn take_overlay(&mut self) -> Overlay {
         let previous = std::mem::take(&mut self.overlay);
-        if matches!(previous, Overlay::Help) {
-            self.help_scroll = 0;
-        }
-        if matches!(previous, Overlay::DmPicker(_)) {
-            self.next_dm_search_request_id();
-        }
-        if matches!(previous, Overlay::BrowseChannels(_)) {
-            self.next_browse_channels_gen();
-        }
-        if matches!(previous, Overlay::QuickSwitcher(_)) {
-            self.next_switcher_channels_gen();
+        match &previous {
+            Overlay::Help => self.help_scroll = 0,
+            Overlay::DmPicker(_) => {
+                self.next_dm_search_request_id();
+            }
+            Overlay::BrowseChannels(_) => {
+                self.next_browse_channels_gen();
+            }
+            Overlay::QuickSwitcher(_) => {
+                self.next_switcher_channels_gen();
+            }
+            Overlay::ForwardPost(_) => {
+                self.next_forward_post_request_id();
+            }
+            _ => {}
         }
         self.keymap.reset_pending();
         self.sync_composer_focus();

@@ -125,6 +125,7 @@ const MESSAGES_SHARED: &[(ChatMessagesAction, &[&str])] = &[
     (ChatMessagesAction::AcknowledgePost, &["a"]),
     (ChatMessagesAction::ViewAcknowledgements, &["A"]),
     (ChatMessagesAction::Remind, &["m"]),
+    (ChatMessagesAction::ForwardPost, &["F"]),
     (ChatMessagesAction::MarkUnread, &["U"]),
     (ChatMessagesAction::CopyPermalink, &["K"]),
     (ChatMessagesAction::CopyPostId, &["I"]),

@@ -16,6 +16,7 @@ use crate::{
 
 pub(super) fn message_drop_priority(km: &crate::keymap::ChatKeymap) -> Vec<String> {
     [
+        ChatMessagesAction::ForwardPost,
         ChatMessagesAction::CopyPermalink,
         ChatMessagesAction::MarkUnread,
         ChatMessagesAction::Remind,
@@ -105,6 +106,7 @@ fn push_message_action_keys(
         (ChatMessagesAction::Bookmark, "help.bookmark"),
         (ChatMessagesAction::PinPost, "help.pin"),
         (ChatMessagesAction::Remind, "help.remind"),
+        (ChatMessagesAction::ForwardPost, "help.forward"),
         (ChatMessagesAction::MarkUnread, "help.unread"),
         (ChatMessagesAction::CopyPermalink, "help.copy_link"),
     ] {
