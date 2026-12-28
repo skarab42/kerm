@@ -2,6 +2,7 @@
 
 pub mod file;
 pub mod format;
+mod input;
 pub mod lifecycle;
 pub mod preset;
 pub mod registry;

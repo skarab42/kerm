@@ -1,11 +1,11 @@
 //! Keyboard, paste, and confirm handlers for [`Overlay::CreateChannel`] and
 //! [`Overlay::ChannelEdit`].
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_core::channel_lifecycle::{
     ChannelValidationError, CreateChannelDraft, build_create_channel_request,
     build_patch_channel_request,
 };
+use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 use rust_i18n::t;
 
 use super::{convert_gm::confirm_convert_gm, emit_patch_channel};
@@ -26,7 +26,7 @@ pub(in crate::action) fn handle_create_channel_key(
         return Vec::new();
     }
     match (key.code, key.modifiers) {
-        (KeyCode::Tab, KeyModifiers::NONE) => {
+        (KeyCode::Tab, Modifiers::NONE) => {
             if let Overlay::CreateChannel(modal) = &mut state.overlay {
                 modal.focus = modal.focus.next();
             }
@@ -58,7 +58,7 @@ pub(in crate::action) fn handle_create_channel_key(
             (key.code, key.modifiers),
             (
                 KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right,
-                KeyModifiers::NONE
+                Modifiers::NONE
             )
         ) {
             modal.toggle_kind();

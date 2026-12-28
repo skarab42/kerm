@@ -5,9 +5,9 @@ mod presets;
 #[cfg(test)]
 mod tests;
 
-use crossterm::event::KeyEvent;
 use kerm_tui::{
     CommonKeymap, DispatchOutcome, Keymap, KeymapFile, KeymapPreset, define_scaffold_sections,
+    event::KeyEvent,
 };
 
 pub(crate) use self::actions::{

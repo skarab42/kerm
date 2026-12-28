@@ -2,7 +2,7 @@
 
 ## Overview
 
-Ratatui is a Rust TUI framework built on immediate-mode rendering. It gives maximum control and performance. Crossterm handles the terminal backend.
+Ratatui is a Rust TUI framework built on immediate-mode rendering. It gives maximum control and performance. Termina (`ratatui-termina`) handles the terminal backend.
 
 **Best for:** High-performance tools, long-running monitors, system utilities where Rust is already the language.
 
@@ -17,7 +17,7 @@ App State → handle_events() → update state → draw(state, frame) → diff �
 ```
 
 - **App State** — Struct holding all application state
-- **handle_events** — Reads crossterm events, maps to actions
+- **handle_events** — Reads termina events, maps to actions
 - **update** — Applies action to state (pure logic)
 - **draw** — Renders state to frame (pure rendering)
 - **Terminal** — Ratatui handles efficient diffing to the actual terminal
@@ -62,7 +62,7 @@ In `kerm`, never hand-roll raw-mode setup/teardown or `poll(100ms)` loops. Use `
 
 ```rust
 // Runtime sketch (see crates/ui/kerm-tui/src/terminal.rs and crates/apps/kerm-chat/src/runtime.rs)
-use crossterm::event::{Event, EventStream, KeyEventKind};
+use kerm_tui::event::{Event, EventStream, KeyEventKind};
 use futures_util::StreamExt;
 use kerm_tui::TerminalSession;
 
@@ -134,7 +134,7 @@ Also coalesce mouse wheel bursts per frame (e.g., cap at 6 steps/frame as in `ke
 
 ```rust
 // app.rs
-use crossterm::event::KeyEvent;
+use kerm_tui::event::KeyEvent;
 
 pub struct App {
     pub should_quit: bool,
@@ -314,7 +314,7 @@ fn draw_status_bar(f: &mut Frame, area: Rect, app: &App, theme: &Theme) {
 
 ## Async Events
 
-Never call blocking `crossterm::event::poll(...)` inside an `async fn`—it stalls the Tokio worker thread and burns CPU at idle. Always use `crossterm::event::EventStream` (with the `event-stream` feature) multiplexed with `tokio::select!` against app/network channels, and offload blocking work (e.g., OS clipboard, file I/O) to `tokio::task::spawn_blocking`.
+Never call blocking `EventReader::poll(...)` with a non-zero timeout inside an `async fn`—it stalls the Tokio worker thread and burns CPU at idle. Always use `kerm_tui::event::EventStream` (`termina` with `event-stream`) multiplexed with `tokio::select!` against app/network channels, and offload blocking work (e.g., OS clipboard, file I/O) to `tokio::task::spawn_blocking`.
 
 ---
 
@@ -378,7 +378,7 @@ pub fn draw_data_table<'a>(
 
 ```rust
 // keybind.rs
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 
 pub enum Action {
     Up,
@@ -443,7 +443,7 @@ impl Action {
 
 In `kerm`, always declare minimal explicit features in workspace `Cargo.toml` (never `tokio --features full`):
 
-- **Core TUI**: `ratatui` 0.30, `crossterm` 0.29 (`features = ["event-stream"]`), `kerm-tui`.
+- **Core TUI**: `ratatui` 0.30 (`termina` backend), `termina` 0.3 (`features = ["event-stream"]`), `kerm-tui`.
 - **Async**: `tokio` with explicit features only (`fs`, `macros`, `net`, `rt`, `rt-multi-thread`, `sync`, `time`).
 - **Optional**: `ratatui-textarea`, `tui-markdown`, `unicode-segmentation`, `unicode-width`.
 - **Dev / Gates**: `cargo fmt`, `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`, `cargo xtask check`, `cargo nextest run --workspace --locked`, `cargo deny check`.

@@ -1,8 +1,10 @@
 //! Unit tests for the TEA reducer (`action`).
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{channel::Channel, server::Server, user::User};
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use uuid::Uuid;
 
 use super::{
@@ -18,7 +20,7 @@ fn type_and_enter(state: &mut AppState, text: &str) -> Vec<Effect> {
     state.composer.insert_str(text);
     reduce(
         state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     )
 }
 
@@ -114,7 +116,7 @@ fn ctrl_c_requests_clean_quit() {
     let mut state = AppState::new(ThemePreset::Kerm);
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('c'), Modifiers::CONTROL)),
     );
     assert!(state.should_quit);
     assert_eq!(effects, []);
@@ -126,17 +128,17 @@ fn tab_cycles_focus_across_composer_sidebar_and_messages() {
     assert_eq!(state.focus, FocusPane::Composer);
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Tab, Modifiers::NONE)),
     );
     assert_eq!(state.focus, FocusPane::Sidebar);
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Tab, Modifiers::NONE)),
     );
     assert_eq!(state.focus, FocusPane::Messages);
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Tab, Modifiers::NONE)),
     );
     assert_eq!(state.focus, FocusPane::Composer);
 }
@@ -150,7 +152,7 @@ fn onboarding_paste_and_enter_emits_connect_effect() -> Result<(), kerm_chat_api
     );
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     let expected_token = kerm_chat_api::BearerToken::parse("ik_test_token_123")?;
     assert_eq!(
@@ -171,23 +173,23 @@ fn backtab_cycles_focus_in_reverse_and_esc_clears_composer() {
     state.composer.insert_str("draft text");
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert_eq!(state.composer.lines(), &[""]);
 
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT)),
+        Action::Key(KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT)),
     );
     assert_eq!(state.focus, FocusPane::Messages);
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT)),
+        Action::Key(KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT)),
     );
     assert_eq!(state.focus, FocusPane::Sidebar);
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT)),
+        Action::Key(KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT)),
     );
     assert_eq!(state.focus, FocusPane::Composer);
 }
@@ -229,7 +231,7 @@ fn onboarding_tab_switches_focus_and_arrows_cycle_storage_preserving_strict_keyr
         Screen::Chat => None,
     };
     let send =
-        |s: &mut AppState, code| reduce(s, Action::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+        |s: &mut AppState, code| reduce(s, Action::Key(KeyEvent::new(code, Modifiers::NONE)));
 
     assert_eq!(
         snap(&state),
@@ -431,7 +433,7 @@ fn slash_commands_join_msg_me_theme_ws_clear_help_quit_and_escape()
     assert_eq!(state.overlay, Overlay::Help);
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
 
@@ -447,19 +449,19 @@ fn quick_switcher_filters_and_jumps_to_channel() -> Result<(), Box<dyn std::erro
 
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('k'), Modifiers::CONTROL)),
     );
     assert!(matches!(state.overlay, Overlay::QuickSwitcher(_)));
 
     for ch in "dev".chars() {
         reduce(
             &mut state,
-            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE)),
         );
     }
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.focus, FocusPane::Composer);
@@ -481,25 +483,25 @@ fn composer_up_down_recalls_command_history_and_restores_draft()
 
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Up, Modifiers::NONE)),
     );
     assert_eq!(state.composer.lines(), &["/clear"]);
 
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Up, Modifiers::NONE)),
     );
     assert_eq!(state.composer.lines(), &["/theme tokyo"]);
 
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::NONE)),
     );
     assert_eq!(state.composer.lines(), &["/clear"]);
 
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::NONE)),
     );
     assert_eq!(state.composer.lines(), &["/"]);
     Ok(())
@@ -513,20 +515,20 @@ fn tab_autocompletes_slash_commands_and_cycles_arguments() -> Result<(), Box<dyn
     state.composer.insert_str("/th");
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Tab, Modifiers::NONE)),
     );
     assert_eq!(state.composer.lines(), &["/theme "]);
     assert_eq!(state.focus, FocusPane::Composer);
 
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Tab, Modifiers::NONE)),
     );
     assert_eq!(state.composer.lines(), &["/theme kerm"]);
 
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Tab, Modifiers::NONE)),
     );
     assert_eq!(state.composer.lines(), &["/theme kerm-light"]);
 
@@ -534,7 +536,7 @@ fn tab_autocompletes_slash_commands_and_cycles_arguments() -> Result<(), Box<dyn
     state.composer.insert_str("/join d");
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Tab, Modifiers::NONE)),
     );
     assert_eq!(state.composer.lines(), &["/join devops"]);
     Ok(())
@@ -598,7 +600,7 @@ fn upward_scroll_prefetches_older_posts_preserves_scroll_and_handles_end()
     state.stream.last_max_scroll.set(20);
     state.stream.scroll_from_bottom.set(10);
 
-    let page_up = KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE);
+    let page_up = KeyEvent::new(KeyCode::PageUp, Modifiers::NONE);
     let effects = reduce(&mut state, Action::Key(page_up));
     let older_req = state.older_posts_request_id;
     assert_eq!(state.pagination, PaginationState::Loading);
@@ -1016,7 +1018,7 @@ fn deleted_posts_refreshed_prunes_and_closes_cross_channel_open_thread()
 #[test]
 fn mouse_click_focuses_panes_opens_sidebar_channel_and_dismisses_modal()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use kerm_tui::event::{MouseButton, MouseEvent, MouseEventKind};
     use ratatui::layout::Rect;
 
     let (mut state, _gen_id, dev_id, _dm_id) = seeded_chat_state()?;
@@ -1037,7 +1039,7 @@ fn mouse_click_focuses_panes_opens_sidebar_channel_and_dismisses_modal()
             kind: MouseEventKind::Down(MouseButton::Left),
             column: col,
             row,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         })
     };
 
@@ -1057,7 +1059,7 @@ fn mouse_click_focuses_panes_opens_sidebar_channel_and_dismisses_modal()
             kind: MouseEventKind::ScrollUp,
             column: 35,
             row: 5,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(state.focus, FocusPane::Composer);
@@ -1085,7 +1087,7 @@ fn ctrl_j_inserts_newline_as_cross_platform_fallback() {
     state.composer.insert_str("line 1");
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('j'), Modifiers::CONTROL)),
     );
     assert_eq!(effects, []);
     state.composer.insert_str("line 2");
@@ -1095,7 +1097,7 @@ fn ctrl_j_inserts_newline_as_cross_platform_fallback() {
 #[test]
 fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use kerm_tui::event::{MouseButton, MouseEvent, MouseEventKind};
     use ratatui::layout::Rect;
 
     let (mut state, _gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
@@ -1113,14 +1115,14 @@ fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
     // Tab cycles to KermLight with immediate live preview
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Tab, Modifiers::NONE)),
     );
     assert_eq!(state.theme_name, "kerm-light");
 
     // Esc reverts back to Kerm without emitting SaveTheme
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert_eq!(effects, []);
     assert_eq!(state.overlay, Overlay::None);
@@ -1139,7 +1141,7 @@ fn theme_picker_previews_live_reverts_on_cancel_and_persists_on_apply()
             kind: MouseEventKind::Down(MouseButton::Left),
             column: 20,
             row: 10,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(state.overlay, Overlay::None);
@@ -1293,7 +1295,7 @@ fn theme_new_created_outcome_registers_activates_and_persists()
 
 #[test]
 fn custom_theme_scrolled_picker_click_applies_entry() -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use kerm_tui::event::{MouseButton, MouseEvent, MouseEventKind};
     use ratatui::layout::Rect;
 
     let tmp = tempfile::tempdir()?;
@@ -1316,7 +1318,7 @@ fn custom_theme_scrolled_picker_click_applies_entry() -> Result<(), Box<dyn std:
             kind: MouseEventKind::Down(MouseButton::Left),
             column: 15,
             row: 7,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(state.overlay, Overlay::None);
@@ -1372,11 +1374,11 @@ fn status_command_and_picker_emit_update_status_and_apply_response()
     assert!(matches!(state.overlay, Overlay::StatusPicker(_)));
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Tab, Modifiers::NONE)),
     );
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
     assert!(matches!(
@@ -1611,8 +1613,8 @@ fn multiline_history_recall_preserves_draft_and_clamped_scroll_moves_immediately
     state.input_history.push("first".to_owned());
     state.input_history.push("line1\nline2".to_owned());
 
-    let up = KeyEvent::new(KeyCode::Up, KeyModifiers::NONE);
-    let down = KeyEvent::new(KeyCode::Down, KeyModifiers::NONE);
+    let up = KeyEvent::new(KeyCode::Up, Modifiers::NONE);
+    let down = KeyEvent::new(KeyCode::Down, Modifiers::NONE);
 
     reduce(&mut state, Action::Key(up));
     assert_eq!(state.composer.lines(), &["line1", "line2"]);
@@ -1629,7 +1631,7 @@ fn multiline_history_recall_preserves_draft_and_clamped_scroll_moves_immediately
     state.stream.last_max_scroll.set(30);
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::PageDown, Modifiers::NONE)),
     );
     assert_eq!(state.stream.scroll_from_bottom.get(), 20);
 
@@ -1637,7 +1639,7 @@ fn multiline_history_recall_preserves_draft_and_clamped_scroll_moves_immediately
     state.focus = FocusPane::Sidebar;
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('q'), Modifiers::NONE)),
     );
     assert!(!state.should_quit);
 }
@@ -1716,7 +1718,7 @@ fn typing_suppression_and_read_receipt_gating_work_as_expected()
         r#"{"id":"550e8400-e29b-41d4-a716-446655440099","user_id":42,"username":"me","email":"me@example.com"}"#,
     )?);
 
-    let key = |c| Action::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    let key = |c| Action::Key(KeyEvent::new(KeyCode::Char(c), Modifiers::NONE));
     assert_eq!(reduce(&mut state, key('/')), Vec::new());
     state.clear_composer();
     assert!(
@@ -1752,14 +1754,14 @@ fn workspace_picker_and_ghost_completion_keys_work() -> Result<(), Box<dyn std::
     state.replace_composer_text("/th");
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Right, Modifiers::NONE)),
     );
     assert_eq!(state.composer.lines(), &["/theme "]);
 
     // Esc dismisses completion strip without clearing composer text; second Esc clears it
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert_eq!(
         state.completion_visibility,
@@ -1768,7 +1770,7 @@ fn workspace_picker_and_ghost_completion_keys_work() -> Result<(), Box<dyn std::
     assert_eq!(state.composer.lines(), &["/theme "]);
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert_eq!(state.composer.lines(), &[""]);
 
@@ -1777,11 +1779,11 @@ fn workspace_picker_and_ghost_completion_keys_work() -> Result<(), Box<dyn std::
     assert!(matches!(state.overlay, Overlay::WorkspacePicker(_)));
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Tab, Modifiers::NONE)),
     );
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
     assert!(effects.iter().any(
@@ -1812,22 +1814,22 @@ fn messages_pane_selects_posts_and_scrolls_full_page() -> Result<(), Box<dyn std
     state.focus = FocusPane::Messages;
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Up, Modifiers::NONE)),
     );
     assert_eq!(state.stream.selected_post_id, Some(p2));
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Up, Modifiers::NONE)),
     );
     assert_eq!(state.stream.selected_post_id, Some(p1));
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::NONE)),
     );
     assert_eq!(state.stream.selected_post_id, Some(p2));
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert_eq!(state.stream.selected_post_id, None);
 
@@ -1839,7 +1841,7 @@ fn messages_pane_selects_posts_and_scrolls_full_page() -> Result<(), Box<dyn std
     });
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::PageUp, Modifiers::NONE)),
     );
     assert_eq!(state.stream.scroll_from_bottom.get(), 14);
     Ok(())
@@ -1863,7 +1865,7 @@ fn edit_own_post_via_ctrl_e_and_guard_non_owners() -> Result<(), Box<dyn std::er
     state.stream.selected_post_id = Some(other.id);
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), Modifiers::NONE)),
     );
     assert!(state.editing_post.is_none());
     assert!(matches!(
@@ -1875,13 +1877,13 @@ fn edit_own_post_via_ctrl_e_and_guard_non_owners() -> Result<(), Box<dyn std::er
     state.focus = FocusPane::Composer;
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), Modifiers::CONTROL)),
     );
     assert_eq!(state.editing_post.map(|e| e.post_id), Some(own.id));
     state.replace_composer_text("revised text");
     let fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(matches!(
         fx.as_slice(),
@@ -1905,12 +1907,12 @@ fn delete_own_post_opens_confirmation_modal_and_removes_post()
     state.stream.selected_post_id = Some(own.id);
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('d'), Modifiers::NONE)),
     );
     assert!(matches!(state.overlay, Overlay::DeleteConfirm(_)));
     let fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(
         matches!(fx.as_slice(), [Effect::Post(PostEffect::DeletePost { post_id, .. })] if *post_id == own.id)
@@ -1929,17 +1931,17 @@ fn delete_own_post_opens_confirmation_modal_and_removes_post()
 fn open_and_submit_reaction(state: &mut AppState, query: &str) -> Vec<Effect> {
     reduce(
         state,
-        Action::Key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('r'), Modifiers::NONE)),
     );
     for ch in query.chars() {
         reduce(
             state,
-            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE)),
         );
     }
     reduce(
         state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     )
 }
 
@@ -2020,7 +2022,7 @@ fn thread_open_and_load_marks_read_and_focuses_composer() -> Result<(), Box<dyn 
 
     let open_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(state.focus, FocusPane::ThreadComposer);
     let req_id = open_fx
@@ -2072,12 +2074,12 @@ fn thread_reply_realtime_refresh_and_esc_close() -> Result<(), Box<dyn std::erro
     for ch in "hello thread".chars() {
         reduce(
             &mut state,
-            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE)),
         );
     }
     let send_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(matches!(
         send_fx.as_slice(),
@@ -2108,7 +2110,7 @@ fn thread_reply_realtime_refresh_and_esc_close() -> Result<(), Box<dyn std::erro
 
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert!(state.thread.is_none());
     assert_eq!(state.focus, FocusPane::Messages);
@@ -2136,11 +2138,11 @@ fn thread_messages_support_edit_delete_react_and_unread_sidebar_open()
     state.focus = FocusPane::ThreadMessages;
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Up, Modifiers::NONE)),
     );
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), Modifiers::NONE)),
     );
     assert!(
         state
@@ -2150,7 +2152,7 @@ fn thread_messages_support_edit_delete_react_and_unread_sidebar_open()
     assert_eq!(state.focus, FocusPane::ThreadComposer);
     let edit_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(matches!(
         edit_fx.as_slice(),
@@ -2172,13 +2174,13 @@ fn sidebar_section_folding_hides_rows_persists_and_auto_expands_on_jump()
 
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('h'), Modifiers::NONE)),
     );
     assert_eq!(state.selected_section_id(), Some("channels"));
 
     let collapse_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(matches!(
         collapse_fx.as_slice(),
@@ -2257,17 +2259,17 @@ fn jump_into_collapsed_section_emits_update_category_effect()
     );
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('k'), Modifiers::CONTROL)),
     );
     for ch in "dev".chars() {
         reduce(
             &mut state,
-            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE)),
         );
     }
     let switcher_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_expanded(&state, &switcher_fx);
     Ok(())
@@ -2315,7 +2317,7 @@ fn custom_status_commands_and_status_picker_clear_emit_expected_effects()
     type_and_enter(&mut state, "/status");
     let modal_clear = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('x'), Modifiers::NONE)),
     );
     assert!(matches!(
         modal_clear.as_slice(),
@@ -2366,7 +2368,7 @@ fn drag_and_drop_and_empty_submit_emit_send_with_attachments()
 
     let send_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(send_fx.iter().any(|fx| matches!(
         fx,
@@ -2394,7 +2396,7 @@ fn attach_clipboard_and_ctrl_v_queue_and_clear_png() -> Result<(), Box<dyn std::
     );
     let ctrl_v_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('v'), Modifiers::CONTROL)),
     );
     assert_eq!(
         ctrl_v_fx,
@@ -2418,7 +2420,7 @@ fn attach_clipboard_and_ctrl_v_queue_and_clear_png() -> Result<(), Box<dyn std::
     state.clear_banner();
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert_eq!(state.pending_attachments.len(), 0);
     Ok(())
@@ -2445,7 +2447,7 @@ fn open_and_save_keys_on_selected_post_emit_download_and_open_url_effects()
 
     let open_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('o'), Modifiers::NONE)),
     );
     assert!(matches!(
         open_fx.as_slice(),
@@ -2455,7 +2457,7 @@ fn open_and_save_keys_on_selected_post_emit_download_and_open_url_effects()
 
     let save_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('s'), Modifiers::NONE)),
     );
     assert!(matches!(
         save_fx.as_slice(),
@@ -2465,7 +2467,7 @@ fn open_and_save_keys_on_selected_post_emit_download_and_open_url_effects()
     state.stream.selected_post_id = Some(link_post.id);
     let url_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('o'), Modifiers::NONE)),
     );
     assert_eq!(
         url_fx,
@@ -2510,7 +2512,7 @@ fn media_preview_key_loads_animates_gif_on_frame_advance_and_closes_on_esc()
 
     let fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('v'), Modifiers::NONE)),
     );
     let req_id = state.preview_request_id;
     assert!(matches!(
@@ -2545,7 +2547,7 @@ fn media_preview_key_loads_animates_gif_on_frame_advance_and_closes_on_esc()
 
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
     Ok(())
@@ -2574,7 +2576,7 @@ fn embed_preview_uses_localized_fallback_title() -> Result<(), Box<dyn std::erro
 
     let fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('v'), Modifiers::NONE)),
     );
     assert!(matches!(
         fx.as_slice(),
@@ -2629,7 +2631,7 @@ fn media_preview_gallery_steps_wraps_and_fences_stale_loads()
     let mut state = seed_gallery_preview_state()?;
     let fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('v'), Modifiers::NONE)),
     );
     let first_req = state.preview_request_id;
     assert_load_attachment(&fx, first_req, "f-img", false);
@@ -2641,7 +2643,7 @@ fn media_preview_gallery_steps_wraps_and_fences_stale_loads()
 
     let fx_next = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Right, Modifiers::NONE)),
     );
     let second_req = state.preview_request_id;
     assert_ne!(second_req, first_req);
@@ -2661,7 +2663,7 @@ fn media_preview_gallery_steps_wraps_and_fences_stale_loads()
 
     let fx_prev = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Left, Modifiers::NONE)),
     );
     assert_load_attachment(&fx_prev, state.preview_request_id, "f-img", false);
     assert!(matches!(
@@ -2672,7 +2674,7 @@ fn media_preview_gallery_steps_wraps_and_fences_stale_loads()
     // Explicit wrap-around from index 0 -> Left -> last index (1).
     let fx_wrap = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Left, Modifiers::NONE)),
     );
     assert_load_attachment(&fx_wrap, state.preview_request_id, "f-md", true);
     assert!(matches!(
@@ -2688,15 +2690,15 @@ fn media_preview_gallery_open_and_save_target_active_item() -> Result<(), Box<dy
     let mut state = seed_gallery_preview_state()?;
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('v'), Modifiers::NONE)),
     );
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Right, Modifiers::NONE)),
     );
     let fx_open = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('o'), Modifiers::NONE)),
     );
     assert!(matches!(
         fx_open.as_slice(),
@@ -2705,7 +2707,7 @@ fn media_preview_gallery_open_and_save_target_active_item() -> Result<(), Box<dy
     ));
     let fx_save = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('s'), Modifiers::NONE)),
     );
     assert!(matches!(
         fx_save.as_slice(),
@@ -2754,7 +2756,7 @@ fn media_preview_copy_emits_clipboard_effect_and_handles_empty_text()
 
     let fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('y'), Modifiers::NONE)),
     );
     assert!(matches!(
         fx.as_slice(),
@@ -2769,7 +2771,7 @@ fn media_preview_copy_emits_clipboard_effect_and_handles_empty_text()
     open_text_media_preview(&mut state, "empty.txt", "")?;
     let fx_empty = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('y'), Modifiers::NONE)),
     );
     assert_eq!(fx_empty, Vec::new());
     assert!(matches!(state.overlay, Overlay::MediaPreview(_)));
@@ -2800,7 +2802,7 @@ fn media_preview_copy_ignores_non_text_states_and_respects_custom_keymap()
         }
         let fx_noop = reduce(
             &mut state,
-            Action::Key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Char('y'), Modifiers::NONE)),
         );
         assert_eq!(fx_noop, Vec::new());
         assert!(state.banner.is_none());
@@ -2815,13 +2817,13 @@ fn media_preview_copy_ignores_non_text_states_and_respects_custom_keymap()
     assert_eq!(
         reduce(
             &mut state,
-            Action::Key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Char('y'), Modifiers::NONE)),
         ),
         Vec::new()
     );
     let fx_custom = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('c'), Modifiers::NONE)),
     );
     assert!(matches!(
         fx_custom.as_slice(),
@@ -2866,7 +2868,7 @@ fn main_composer_enter_preserves_thread_edit_and_channel_switch_clears_edit()
     state.stream.selected_post_id = Some(Uuid::from_u128(888));
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::ALT)),
     );
     assert_eq!(state.active_channel_id, Some(dm_id));
     assert!(state.editing_post.is_none());
@@ -3071,7 +3073,7 @@ fn thread_older_pagination_not_deadlocked_by_concurrent_refresh_failure()
 
     state.focus = FocusPane::ThreadMessages;
     let rev_before = state.thread.as_ref().map_or(0, |t| t.stream.posts_revision);
-    let key = KeyEvent::new(KeyCode::Up, KeyModifiers::NONE);
+    let key = KeyEvent::new(KeyCode::Up, Modifiers::NONE);
     let older_req =
         find_thread_load_req(&reduce(&mut state, Action::Key(key)), true).ok_or("older")?;
     assert!(state.thread.as_ref().map_or(0, |t| t.stream.posts_revision) > rev_before);
@@ -3171,7 +3173,7 @@ fn esc_in_thread_panes_dismisses_banner_before_closing_or_clearing()
     state.set_error("Reply failed".to_owned());
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert!(state.banner.is_none());
     assert!(state.thread.is_some());
@@ -3184,7 +3186,7 @@ fn esc_in_thread_panes_dismisses_banner_before_closing_or_clearing()
     state.set_error("Reply failed again".to_owned());
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert!(state.banner.is_none());
     assert!(state.thread.is_some());
@@ -3259,7 +3261,7 @@ fn make_older_page(
 #[test]
 fn older_posts_prepend_keeps_viewport_pinned_and_is_idempotent()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{MouseEvent, MouseEventKind};
+    use kerm_tui::event::{MouseEvent, MouseEventKind};
 
     let (mut state, gen_id, _dev_id, _dm_id) = seeded_chat_state()?;
 
@@ -3289,7 +3291,7 @@ fn older_posts_prepend_keeps_viewport_pinned_and_is_idempotent()
                     kind: MouseEventKind::ScrollUp,
                     column: 40,
                     row: 10,
-                    modifiers: KeyModifiers::NONE,
+                    modifiers: Modifiers::NONE,
                 }),
             );
             if !effects.is_empty() {
@@ -3383,14 +3385,14 @@ fn main_composer_alt_and_ctrl_backspace_delete_previous_word() -> Result<(), ser
 
     let fx_alt = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Backspace, Modifiers::ALT)),
     );
     assert_eq!(fx_alt, Vec::new());
     assert_eq!(state.composer.lines(), &["hello world "]);
 
     let fx_ctrl = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Backspace, Modifiers::CONTROL)),
     );
     assert_eq!(fx_ctrl, Vec::new());
     assert_eq!(state.composer.lines(), &["hello "]);
@@ -3398,7 +3400,7 @@ fn main_composer_alt_and_ctrl_backspace_delete_previous_word() -> Result<(), ser
     // Plain Backspace still deletes a single character.
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Backspace, Modifiers::NONE)),
     );
     assert_eq!(state.composer.lines(), &["hello"]);
     Ok(())
@@ -3417,7 +3419,7 @@ fn thread_composer_alt_and_ctrl_backspace_delete_previous_word()
 
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Backspace, Modifiers::ALT)),
     );
     assert_eq!(
         state.thread.as_deref().map(|t| t.composer.lines().to_vec()),
@@ -3426,7 +3428,7 @@ fn thread_composer_alt_and_ctrl_backspace_delete_previous_word()
 
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Backspace, Modifiers::CONTROL)),
     );
     assert_eq!(
         state.thread.as_deref().map(|t| t.composer.lines().to_vec()),
@@ -3440,17 +3442,17 @@ fn quick_switcher_alt_and_ctrl_backspace_delete_previous_word() -> Result<(), se
     let (mut state, ..) = seeded_chat_state()?;
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('k'), Modifiers::CONTROL)),
     );
     for ch in "dev ops".chars() {
         reduce(
             &mut state,
-            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE)),
         );
     }
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Backspace, Modifiers::ALT)),
     );
     let query = match &state.overlay {
         Overlay::QuickSwitcher(sw) => sw.query.as_str(),
@@ -3460,7 +3462,7 @@ fn quick_switcher_alt_and_ctrl_backspace_delete_previous_word() -> Result<(), se
 
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Backspace, Modifiers::CONTROL)),
     );
     let query = match &state.overlay {
         Overlay::QuickSwitcher(sw) => sw.query.as_str(),
@@ -3472,10 +3474,10 @@ fn quick_switcher_alt_and_ctrl_backspace_delete_previous_word() -> Result<(), se
 
 fn send_alt_del_and_guarded_chars(state: &mut AppState) {
     for key in [
-        KeyEvent::new(KeyCode::Char('\x7f'), KeyModifiers::ALT),
-        KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT),
-        KeyEvent::new(KeyCode::Char('x'), KeyModifiers::ALT),
-        KeyEvent::new(KeyCode::Char('\x01'), KeyModifiers::NONE),
+        KeyEvent::new(KeyCode::Char('\x7f'), Modifiers::ALT),
+        KeyEvent::new(KeyCode::Backspace, Modifiers::ALT),
+        KeyEvent::new(KeyCode::Char('x'), Modifiers::ALT),
+        KeyEvent::new(KeyCode::Char('\x01'), Modifiers::NONE),
     ] {
         reduce(state, Action::Key(key));
     }
@@ -3564,7 +3566,7 @@ fn thread_scroll_down_clamps_and_shares_page_step() -> Result<(), Box<dyn std::e
     state.focus = FocusPane::Messages;
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::PageUp, Modifiers::NONE)),
     );
     assert_eq!(state.stream.scroll_from_bottom.get(), 10);
 
@@ -3575,7 +3577,7 @@ fn thread_scroll_down_clamps_and_shares_page_step() -> Result<(), Box<dyn std::e
     state.focus = FocusPane::ThreadMessages;
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::PageUp, Modifiers::NONE)),
     );
     assert_eq!(thread_scroll(&state), Some(10));
     Ok(())
@@ -3744,7 +3746,7 @@ fn upsert_post_soft_deleted_reply_and_root_remove_cleanly() -> Result<(), Box<dy
 #[test]
 fn reaction_picker_click_below_last_row_keeps_modal_open() -> Result<(), Box<dyn std::error::Error>>
 {
-    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use kerm_tui::event::{MouseButton, MouseEvent, MouseEventKind};
     use ratatui::layout::Rect;
 
     let (mut state, ..) = seeded_chat_state()?;
@@ -3775,7 +3777,7 @@ fn reaction_picker_click_below_last_row_keeps_modal_open() -> Result<(), Box<dyn
             kind: MouseEventKind::Down(MouseButton::Left),
             column: 15,
             row: empty_row,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(effects, []);
@@ -3787,7 +3789,7 @@ fn reaction_picker_click_below_last_row_keeps_modal_open() -> Result<(), Box<dyn
             kind: MouseEventKind::Down(MouseButton::Left),
             column: 15,
             row: 7,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(state.overlay, Overlay::None);
@@ -3810,7 +3812,7 @@ fn ctrl_u_clears_composer_and_resets_history_without_emitting_typing()
 
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('u'), Modifiers::CONTROL)),
     );
     assert_eq!(effects, []);
     assert_eq!(state.composer.lines(), &[""]);
@@ -3847,7 +3849,7 @@ fn thread_composer_page_keys_use_viewport_step_and_prefetch_older_posts()
 
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::PageUp, Modifiers::NONE)),
     );
     let thread = state.thread.as_deref().ok_or("missing thread")?;
     assert_eq!(thread.stream.scroll_from_bottom.get(), 18);
@@ -3863,7 +3865,7 @@ fn thread_composer_page_keys_use_viewport_step_and_prefetch_older_posts()
 
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::PageDown, Modifiers::NONE)),
     );
     assert_eq!(effects, []);
     assert_eq!(
@@ -3878,7 +3880,7 @@ fn thread_composer_page_keys_use_viewport_step_and_prefetch_older_posts()
 
 #[test]
 fn help_modal_mouse_dismissal_resets_help_scroll() -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use kerm_tui::event::{MouseButton, MouseEvent, MouseEventKind};
     use ratatui::layout::Rect;
 
     let (mut state, ..) = seeded_chat_state()?;
@@ -3892,7 +3894,7 @@ fn help_modal_mouse_dismissal_resets_help_scroll() -> Result<(), Box<dyn std::er
             kind: MouseEventKind::Down(MouseButton::Left),
             column: col,
             row,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         })
     };
 
@@ -3932,7 +3934,7 @@ fn switching_channel_while_editing_post_clears_composer() -> Result<(), Box<dyn 
     // Enter edit mode on own post in Channel A.
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), Modifiers::CONTROL)),
     );
     assert_eq!(state.editing_post.map(|e| e.post_id), Some(own.id));
     assert_eq!(state.composer.lines(), ["channel A edit body"]);
@@ -3940,7 +3942,7 @@ fn switching_channel_while_editing_post_clears_composer() -> Result<(), Box<dyn 
     // Switch to Channel B (Alt+Down) cancels edit mode and clears the edited post body.
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::ALT)),
     );
     assert_eq!(state.active_channel_id, Some(dm_id));
     assert!(state.editing_post.is_none());
@@ -3950,14 +3952,14 @@ fn switching_channel_while_editing_post_clears_composer() -> Result<(), Box<dyn 
     state.composer.insert_str("unsent draft");
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Up, Modifiers::ALT)),
     );
     assert_eq!(state.active_channel_id, Some(gen_id));
     assert_eq!(state.composer.lines(), [""]);
     assert_eq!(state.draft_message(dm_id, None), Some("unsent draft"));
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::ALT)),
     );
     assert_eq!(state.active_channel_id, Some(dm_id));
     assert_eq!(state.composer.lines(), ["unsent draft"]);
@@ -3982,7 +3984,7 @@ fn stale_thread_clipboard_image_read_is_dropped_without_channel_fallback()
 
     let thread_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('v'), Modifiers::CONTROL)),
     );
     let thread_target = ClipboardTarget {
         generation: state.workspace_generation,
@@ -4081,7 +4083,7 @@ struct PermalinkTarget {
 fn press_g(state: &mut AppState) -> Vec<Effect> {
     reduce(
         state,
-        Action::Key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('g'), Modifiers::NONE)),
     )
 }
 
@@ -4163,7 +4165,7 @@ fn jump_to_permalink_case_1_same_channel_is_instant_with_zero_effects()
 
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('g'), Modifiers::NONE)),
     );
     assert_eq!(effects, Vec::new());
     assert_eq!(state.active_channel_id, Some(gen_id));
@@ -4511,7 +4513,7 @@ fn detached_around_window_guards_realtime_and_end_reloads_latest()
     state.focus = FocusPane::Messages;
     let end_effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::End, Modifiers::NONE)),
     );
     assert_eq!(state.newer_pagination, PaginationState::Exhausted);
     assert!(end_effects.iter().any(|e| matches!(
@@ -4532,7 +4534,7 @@ fn detached_around_window_prefetches_newer_and_handles_failure()
 
     let down_effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::PageDown, Modifiers::NONE)),
     );
     let newer_req = down_effects
         .iter()
@@ -4612,7 +4614,7 @@ fn end_from_detached_window_replaces_buffer_with_live_tail_and_fences_older()
 
     let end_effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::End, Modifiers::NONE)),
     );
     assert!(state.stream.buffer.posts.is_empty());
     assert_ne!(state.older_posts_request_id, prev_older_req);
@@ -4727,7 +4729,7 @@ fn sending_message_while_detached_reloads_live_tail_and_shows_sent_post()
 
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(!state.is_detached_from_live_tail());
     assert!(effects.iter().any(|e| matches!(
@@ -4823,7 +4825,7 @@ fn around_jump_covering_live_tail_defers_read_receipt_until_scroll_to_bottom()
 
     let end_effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::End, Modifiers::NONE)),
     );
     assert!(end_effects.iter().any(|e| matches!(
         e,
@@ -4894,7 +4896,7 @@ fn yank_copies_selected_post_in_messages_and_thread_with_attachment_fallback()
     let press_y = |s: &mut AppState| {
         reduce(
             s,
-            Action::Key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Char('y'), Modifiers::NONE)),
         )
     };
 
@@ -5174,7 +5176,7 @@ fn toggling_muted_section_updates_visibility_without_emitting_save_collapsed_sec
 
     let fx_expand = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(
         state.muted_visibility,
@@ -5184,7 +5186,7 @@ fn toggling_muted_section_updates_visibility_without_emitting_save_collapsed_sec
 
     let fx_collapse = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Left, Modifiers::NONE)),
     );
     assert_eq!(
         state.muted_visibility,
@@ -5352,7 +5354,7 @@ fn channel_drafts_autosave_and_clear_on_ctrl_u() -> Result<(), Box<dyn std::erro
 
     let fx_switch = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::ALT)),
     );
     assert_eq!(state.active_channel_id, Some(dm_id));
     assert_eq!(state.composer.lines().join("\n"), "");
@@ -5368,13 +5370,13 @@ fn channel_drafts_autosave_and_clear_on_ctrl_u() -> Result<(), Box<dyn std::erro
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Up, Modifiers::ALT)),
     );
     assert_eq!(state.composer.lines().join("\n"), "unsent general note");
 
     let fx_clear = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('u'), Modifiers::CONTROL)),
     );
     assert!(state.draft_message(gen_id, None).is_none());
     assert!(fx_clear.iter().any(|e| matches!(
@@ -5440,11 +5442,11 @@ fn edit_mode_never_overwrites_or_deletes_saved_draft() -> Result<(), Box<dyn std
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), Modifiers::CONTROL)),
     );
     let fx_switch = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::ALT)),
     );
     assert!(!fx_switch.iter().any(|e| matches!(
         e,
@@ -5472,7 +5474,7 @@ fn thread_drafts_autosave_on_close_restore_and_clear_on_send()
 
     let fx_close = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('t'), Modifiers::NONE)),
     );
     assert!(state.thread.is_none());
     assert_eq!(
@@ -5492,7 +5494,7 @@ fn thread_drafts_autosave_on_close_restore_and_clear_on_send()
     );
     let fx_send = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(
         !fx_send
@@ -5524,7 +5526,7 @@ fn sidebar_draft_enter_opens_and_d_deletes_and_clears_active_composer()
     select_draft_in_drafts_view(&mut state, rand_id, Some(root_id)).ok_or("thread draft row")?;
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(state.active_channel_id, Some(rand_id));
     assert_eq!(state.focus, FocusPane::ThreadComposer);
@@ -5539,7 +5541,7 @@ fn sidebar_draft_enter_opens_and_d_deletes_and_clears_active_composer()
     select_draft_in_drafts_view(&mut state, gen_id, None).ok_or("channel draft row")?;
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(state.active_channel_id, Some(gen_id));
     assert_eq!(state.focus, FocusPane::Composer);
@@ -5548,7 +5550,7 @@ fn sidebar_draft_enter_opens_and_d_deletes_and_clears_active_composer()
     select_draft_in_drafts_view(&mut state, gen_id, None).ok_or("channel draft row 2")?;
     let fx_del = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('d'), Modifiers::NONE)),
     );
     assert!(!state.has_channel_draft(gen_id));
     assert_eq!(state.composer.lines().join("\n"), "");
@@ -5580,16 +5582,16 @@ fn exiting_or_submitting_channel_edit_restores_saved_draft()
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), Modifiers::CONTROL)),
     );
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert_eq!(state.composer.lines().join("\n"), "keep my channel draft");
     let fx_switch = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::ALT)),
     );
     assert!(
         !fx_switch
@@ -5603,16 +5605,16 @@ fn exiting_or_submitting_channel_edit_restores_saved_draft()
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Up, Modifiers::ALT)),
     );
     state.stream.buffer.posts = vec![own_post];
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), Modifiers::CONTROL)),
     );
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(state.composer.lines().join("\n"), "keep my channel draft");
     Ok(())
@@ -5635,11 +5637,11 @@ fn exiting_thread_edit_restores_saved_thread_draft() -> Result<(), Box<dyn std::
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), Modifiers::NONE)),
     );
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert_eq!(
         state
@@ -5651,7 +5653,7 @@ fn exiting_thread_edit_restores_saved_thread_draft() -> Result<(), Box<dyn std::
     state.focus = FocusPane::ThreadMessages;
     let fx_close = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('t'), Modifiers::NONE)),
     );
     assert!(
         !fx_close
@@ -5680,21 +5682,21 @@ fn consecutive_sidebar_draft_deletions_stay_in_drafts_section_until_empty()
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('d'), Modifiers::NONE)),
     );
     assert_eq!(state.drafts.len(), 2);
     assert!(state.selected_drafts_view_draft().is_some());
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('d'), Modifiers::NONE)),
     );
     assert_eq!(state.drafts.len(), 1);
     assert!(state.selected_drafts_view_draft().is_some());
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('d'), Modifiers::NONE)),
     );
     assert!(state.drafts.is_empty());
     assert!(state.selected_drafts_view_draft().is_none());
@@ -5789,7 +5791,7 @@ fn ctrl_c_and_quit_command_flush_active_drafts() -> Result<(), Box<dyn std::erro
     state.replace_composer_text("unsaved channel on ctrl+c");
     let fx_ctrl_c = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('c'), Modifiers::CONTROL)),
     );
     assert!(state.should_quit);
     assert!(fx_ctrl_c.iter().any(|e| matches!(
@@ -5832,7 +5834,7 @@ fn entering_channel_edit_flushes_unsaved_text_and_restores_on_exit()
 
     let fx_enter = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), Modifiers::CONTROL)),
     );
     assert!(fx_enter.iter().any(|e| matches!(
         e,
@@ -5841,7 +5843,7 @@ fn entering_channel_edit_flushes_unsaved_text_and_restores_on_exit()
     )));
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert_eq!(
         state.composer.lines().join("\n"),
@@ -5871,7 +5873,7 @@ fn entering_thread_edit_flushes_unsaved_reply_and_restores_on_exit()
 
     let fx_thread = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), Modifiers::NONE)),
     );
     assert!(fx_thread.iter().any(|e| matches!(
         e,
@@ -5880,7 +5882,7 @@ fn entering_thread_edit_flushes_unsaved_reply_and_restores_on_exit()
     )));
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     let restored = state
         .thread
@@ -5900,7 +5902,7 @@ fn opening_draft_for_unavailable_channel_shows_error_without_mutating_active_cha
     select_draft_in_drafts_view(&mut state, missing_ch, None).ok_or("orphan draft row")?;
     let fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
 
     assert_eq!(fx, Vec::new());
@@ -5960,7 +5962,7 @@ fn sidebar_m_keybinding_toggles_channel_and_custom_category_and_ignores_other_ro
     state.selected_row = gen_row;
     let fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('m'), Modifiers::NONE)),
     );
     let exp = kerm_chat_api::UpdateChannelNotifyPropsRequest::for_mute(gen_id, me_id, true);
     assert!(fx.iter().any(
@@ -5976,7 +5978,7 @@ fn sidebar_m_keybinding_toggles_channel_and_custom_category_and_ignores_other_ro
     state.selected_row = cat_row;
     let fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('m'), Modifiers::NONE)),
     );
     assert!(fx.iter().any(|e| matches!(
         e,
@@ -5993,7 +5995,7 @@ fn sidebar_m_keybinding_toggles_channel_and_custom_category_and_ignores_other_ro
     state.selected_row = fav_row;
     let fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('m'), Modifiers::NONE)),
     );
     assert_eq!(fx, Vec::new());
     Ok(())
@@ -6138,7 +6140,7 @@ fn muting_custom_category_keeps_header_visible_and_m_unmutes_it()
     state.selected_row = header_idx;
     let fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('m'), Modifiers::NONE)),
     );
     assert!(fx.iter().any(|e| matches!(
         e,
@@ -6174,7 +6176,7 @@ fn server_collapsed_category_renders_collapsed_and_rolls_back_on_put_failure()
 
     let fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char(' '), Modifiers::NONE)),
     );
     assert!(!state.categories[0].collapsed && has_gen(&state));
     assert!(matches!(
@@ -6407,7 +6409,7 @@ fn text_only_thread_reply_blocks_duplicate_send_and_retries_after_failure()
     let press_enter = |s: &mut AppState| {
         reduce(
             s,
-            Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
         )
     };
 
@@ -6507,7 +6509,7 @@ fn in_flight_and_failed_channel_send_preserves_draft_across_flush_and_switch()
     // Submit channel message: while in flight, flushing drafts must not delete it.
     let send_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(
         send_fx
@@ -6535,7 +6537,7 @@ fn in_flight_and_failed_channel_send_preserves_draft_across_flush_and_switch()
     );
     let switch_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::ALT)),
     );
     assert!(
         !switch_fx
@@ -6592,7 +6594,7 @@ fn newer_channel_and_thread_drafts_survive_earlier_in_flight_send_completion()
 -> Result<(), Box<dyn std::error::Error>> {
     let (mut state, gen_id, ..) = seeded_chat_state()?;
     let root = make_thread_post(940, gen_id, None, "root", 1_000)?;
-    let enter = || Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    let enter = || Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE));
     let policy = || DraftClearPolicy::IfUnchanged(Some("first".to_owned()));
     let no_delete = |fx: &[Effect]| {
         !fx.iter()
@@ -6654,7 +6656,7 @@ fn reply_sent_during_thread_edit_preserves_edit_composer_text()
     state.replace_thread_composer_text("ok");
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
 
     // Enter thread edit mode on own root post whose body also equals "ok".
@@ -6667,7 +6669,7 @@ fn reply_sent_during_thread_edit_preserves_edit_composer_text()
         .selected_post_id = Some(own_root.id);
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), Modifiers::NONE)),
     );
     assert!(state.editing_post.is_some_and(|e| e.in_thread));
 
@@ -6700,7 +6702,7 @@ fn recall_composer_history(state: &mut AppState) -> Vec<String> {
         let before = state.composer.lines().join("\n");
         let _ = reduce(
             state,
-            Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Up, Modifiers::NONE)),
         );
         let after = state.composer.lines().join("\n");
         if after == before {
@@ -6743,7 +6745,7 @@ fn switching_accounts_in_app_isolates_composer_input_history()
     let _ = reduce(&mut state, Action::Paste("ik_account_b_token".to_owned()));
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     let gen_b = state.workspace_generation;
     let _ = reduce(
@@ -6765,7 +6767,7 @@ fn switching_accounts_in_app_isolates_composer_input_history()
     let _ = type_and_enter(&mut state, "/status away");
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Up, Modifiers::NONE)),
     );
     assert_eq!(state.composer.lines(), &["/status away"]);
     Ok(())
@@ -7225,7 +7227,7 @@ fn open_thread_and_capture_req(state: &mut AppState, root_id: Uuid) -> Result<u6
     state.stream.selected_post_id = Some(root_id);
     let fx = reduce(
         state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     fx.iter()
         .find_map(|e| match e {
@@ -7275,7 +7277,7 @@ fn late_initial_thread_load_after_close_keeps_thread_unread()
     let req_id = open_thread_and_capture_req(&mut state, root.id)?;
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert!(state.thread.is_none());
 
@@ -7319,7 +7321,7 @@ fn stale_thread_load_request_id_keeps_reopened_thread_unread_until_active_respon
     let req1 = open_thread_and_capture_req(&mut state, root.id)?;
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     let req2 = open_thread_and_capture_req(&mut state, root.id)?;
     assert_ne!(req1, req2);
@@ -7415,7 +7417,7 @@ fn submit_plain_thread_reply(
     state.replace_thread_composer_text(text);
     reduce(
         state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     )
     .into_iter()
     .find_map(|e| match e {
@@ -7560,7 +7562,7 @@ fn late_reply_from_prior_generation_preserves_new_in_flight_submission()
     state.replace_thread_composer_text("second");
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
 
     // Deliver late reply 1 from G1: it must appear once without clearing G3's submission.
@@ -7621,7 +7623,7 @@ fn leave_command_is_blocked_inside_reply_thread_but_allowed_in_channel()
     state.focus = FocusPane::ThreadComposer;
     let thread_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(
         thread_fx.is_empty(),
@@ -7731,7 +7733,7 @@ fn thread_composer_emits_throttled_thread_scoped_typing_and_skips_slash_commands
     let press = |s: &mut AppState, ch| {
         reduce(
             s,
-            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE)),
         )
     };
     let has_typing = |fx: &[Effect], expected_parent: Option<Uuid>| {
@@ -7784,7 +7786,7 @@ fn thread_composer_edit_last_post_enters_edit_mode_skipping_ephemeral_and_other_
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('e'), Modifiers::CONTROL)),
     );
     assert_eq!(
         state.editing_post,
@@ -7820,7 +7822,7 @@ fn thread_composer_history_prev_and_next_recall_sent_replies_and_restore_draft()
         }
         let fx = reduce(
             s,
-            Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
         );
         assert!(matches!(
             &fx[..],
@@ -7835,7 +7837,7 @@ fn thread_composer_history_prev_and_next_recall_sent_replies_and_restore_draft()
     send_reply(&mut state, "second reply");
 
     let step = |s: &mut AppState, code: KeyCode| -> String {
-        reduce(s, Action::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+        reduce(s, Action::Key(KeyEvent::new(code, Modifiers::NONE)));
         s.thread
             .as_deref()
             .map_or_default(|t| t.composer.lines().join("\n"))
@@ -7868,7 +7870,7 @@ fn thread_composer_slash_me_records_command_once_without_pushing_italic_body()
     }
     let fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(matches!(
         &fx[..],
@@ -7877,7 +7879,7 @@ fn thread_composer_slash_me_records_command_once_without_pushing_italic_body()
     ));
 
     let step = |s: &mut AppState, code: KeyCode| -> String {
-        reduce(s, Action::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+        reduce(s, Action::Key(KeyEvent::new(code, Modifiers::NONE)));
         s.thread
             .as_deref()
             .map_or_default(|t| t.composer.lines().join("\n"))
@@ -7912,14 +7914,14 @@ fn sidebar_navigation_clamps_at_top_and_bottom_boundaries() -> Result<(), Box<dy
     state.selected_row = 0;
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Up, Modifiers::NONE)),
     );
     assert_eq!(state.selected_row, 0);
 
     state.selected_row = last;
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::NONE)),
     );
     assert_eq!(state.selected_row, last);
     Ok(())
@@ -7981,7 +7983,7 @@ fn sidebar_channel_stepping_clamps_and_handles_non_channel_rows()
 #[test]
 fn sidebar_mouse_wheel_clamps_at_top_and_bottom_boundaries()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{MouseEvent, MouseEventKind};
+    use kerm_tui::event::{MouseEvent, MouseEventKind};
     use ratatui::layout::Rect;
 
     let (mut state, ..) = seeded_chat_state()?;
@@ -7997,7 +7999,7 @@ fn sidebar_mouse_wheel_clamps_at_top_and_bottom_boundaries()
             kind,
             column: 5,
             row: 5,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         })
     };
 
@@ -8065,7 +8067,7 @@ fn sidebar_show_more_expands_on_enter_and_space_and_resets_on_collapse()
     // Enter expands by +20 (to 35), remaining = 10, focuses 16th channel (ids[15]).
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(effects.len(), 0);
     assert_eq!(state.selected_channel_id(), Some(ids[15]));
@@ -8079,7 +8081,7 @@ fn sidebar_show_more_expands_on_enter_and_space_and_resets_on_collapse()
     state.selected_row = show_more_pos;
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char(' '), Modifiers::NONE)),
     );
     assert_eq!(effects.len(), 0);
     assert_eq!(state.selected_channel_id(), Some(ids[35]));
@@ -8106,7 +8108,7 @@ fn sidebar_show_more_expands_on_enter_and_space_and_resets_on_collapse()
 #[test]
 fn sidebar_show_more_left_click_expands_and_focuses_first_revealed()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use kerm_tui::event::{MouseButton, MouseEvent, MouseEventKind};
     use ratatui::layout::Rect;
 
     let (mut state, ids) = seeded_paginated_channels_state(45)?;
@@ -8127,7 +8129,7 @@ fn sidebar_show_more_left_click_expands_and_focuses_first_revealed()
         kind: MouseEventKind::Down(MouseButton::Left),
         column: 4,
         row: 2 + u16::try_from(visual_row)?,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     });
     reduce(&mut state, click);
     assert_eq!(state.focus, FocusPane::Sidebar);
@@ -8238,7 +8240,7 @@ fn sidebar_show_more_advances_past_contiguous_unread_channels()
 
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(effects.len(), 0);
     assert!(

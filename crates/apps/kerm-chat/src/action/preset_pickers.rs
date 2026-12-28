@@ -1,7 +1,6 @@
 //! Theme and keymap preset picker modal keyboard and selection handlers.
 
-use crossterm::event::KeyEvent;
-use kerm_tui::{CommonGlobalAction, DispatchOutcome};
+use kerm_tui::{CommonGlobalAction, DispatchOutcome, event::KeyEvent};
 
 use super::{Effect, keymap_cmd::apply_keymap_name_cmd, status_cmd::apply_theme_name_cmd};
 use crate::state::{AppState, Overlay};

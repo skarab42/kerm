@@ -1,8 +1,10 @@
 //! Mouse click and wheel handlers for modal overlays (pickers, search, help, update modals).
 
-use crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
 use kerm_chat_api::{ReminderPreset, models::user::PresenceState};
-use kerm_tui::hit_list_row;
+use kerm_tui::{
+    event::{Modifiers, MouseButton, MouseEventKind},
+    hit_list_row,
+};
 use ratatui::layout::{Position, Rect};
 
 use super::overlay_chrome::{
@@ -48,11 +50,11 @@ use crate::{
 pub(super) fn handle_overlay_mouse(
     state: &mut AppState,
     kind: MouseEventKind,
-    modifiers: KeyModifiers,
+    modifiers: Modifiers,
     pos: Position,
 ) -> Vec<Effect> {
     let regions = state.layout.get();
-    let shift = modifiers.contains(KeyModifiers::SHIFT);
+    let shift = modifiers.contains(Modifiers::SHIFT);
     match kind {
         MouseEventKind::Down(MouseButton::Left) => {
             if !regions.overlay_modal.contains(pos) || regions.modal_cancel_btn.contains(pos) {

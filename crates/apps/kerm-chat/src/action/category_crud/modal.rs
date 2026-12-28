@@ -1,7 +1,7 @@
 //! Modal keyboard, paste, and confirmation handlers for custom sidebar category CRUD.
 
-use crossterm::event::KeyEvent;
 use kerm_chat_core::sidebar::{apply_confirmed_category_delete, validate_category_name};
+use kerm_tui::event::KeyEvent;
 use rust_i18n::t;
 
 use super::{

@@ -1,7 +1,6 @@
 //! Sidebar keyboard navigation, section folding, mute/notification shortcuts, and channel activation.
 
-use crossterm::event::KeyEvent;
-use kerm_tui::DispatchOutcome;
+use kerm_tui::{DispatchOutcome, event::KeyEvent};
 
 use super::{
     Effect,

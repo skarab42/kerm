@@ -1,4 +1,13 @@
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use termina::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, Modifiers};
+
+const fn key_release(code: KeyCode, modifiers: Modifiers) -> KeyEvent {
+    KeyEvent {
+        code,
+        modifiers,
+        kind: KeyEventKind::Release,
+        state: KeyEventState::NONE,
+    }
+}
 use ratatui::style::Style;
 use ratatui_textarea::{CursorMove, TextArea};
 
@@ -153,7 +162,7 @@ fn apply_composer_fallback_key_handles_edit_and_ghost_acceptance() {
     assert!(apply_composer_fallback_key(
         &mut ctx,
         &completions,
-        KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE),
+        KeyEvent::new(KeyCode::Char('/'), Modifiers::NONE),
     ));
     assert_eq!(ctx.textarea.lines(), &["/"]);
     assert_eq!(*ctx.visibility, CompletionVisibility::Visible);
@@ -163,7 +172,7 @@ fn apply_composer_fallback_key_handles_edit_and_ghost_acceptance() {
     assert!(!apply_composer_fallback_key(
         &mut ctx,
         &completions,
-        KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
+        KeyEvent::new(KeyCode::Right, Modifiers::NONE),
     ));
     assert_eq!(ctx.textarea.lines(), &["/theme "]);
 }
@@ -175,19 +184,19 @@ fn alt_and_ctrl_backspace_delete_previous_word() {
 
     assert!(apply_composer_key(
         &mut ta,
-        KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT)
+        KeyEvent::new(KeyCode::Backspace, Modifiers::ALT)
     ));
     assert_eq!(ta.lines(), &["alpha beta "]);
 
     assert!(apply_composer_key(
         &mut ta,
-        KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL)
+        KeyEvent::new(KeyCode::Backspace, Modifiers::CONTROL)
     ));
     assert_eq!(ta.lines(), &["alpha "]);
 
     assert!(apply_composer_key(
         &mut ta,
-        KeyEvent::new(KeyCode::Char('\x7f'), KeyModifiers::ALT)
+        KeyEvent::new(KeyCode::Char('\x7f'), Modifiers::ALT)
     ));
     assert_eq!(ta.lines(), &[""]);
 }
@@ -200,13 +209,13 @@ fn alt_and_ctrl_delete_remove_next_word() {
 
     assert!(apply_composer_key(
         &mut ta,
-        KeyEvent::new(KeyCode::Delete, KeyModifiers::ALT)
+        KeyEvent::new(KeyCode::Delete, Modifiers::ALT)
     ));
     assert_eq!(ta.lines(), &[" two three"]);
 
     assert!(apply_composer_key(
         &mut ta,
-        KeyEvent::new(KeyCode::Delete, KeyModifiers::CONTROL)
+        KeyEvent::new(KeyCode::Delete, Modifiers::CONTROL)
     ));
     assert_eq!(ta.lines(), &[" three"]);
 }
@@ -218,19 +227,19 @@ fn plain_backspace_and_ctrl_h_delete_single_char_and_release_is_ignored() {
 
     assert!(!apply_composer_key(
         &mut ta,
-        KeyEvent::new_with_kind(KeyCode::Backspace, KeyModifiers::ALT, KeyEventKind::Release)
+        key_release(KeyCode::Backspace, Modifiers::ALT)
     ));
     assert_eq!(ta.lines(), &["hello"]);
 
     assert!(apply_composer_key(
         &mut ta,
-        KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE)
+        KeyEvent::new(KeyCode::Backspace, Modifiers::NONE)
     ));
     assert_eq!(ta.lines(), &["hell"]);
 
     assert!(apply_composer_key(
         &mut ta,
-        KeyEvent::new(KeyCode::Char('h'), KeyModifiers::CONTROL)
+        KeyEvent::new(KeyCode::Char('h'), Modifiers::CONTROL)
     ));
     assert_eq!(ta.lines(), &["hel"]);
 }
@@ -240,20 +249,20 @@ fn line_key_edits_chars_backspace_word_delete_and_ctrl_u() {
     let mut buf = "hello world  ".to_owned();
     assert!(apply_line_key(
         &mut buf,
-        KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT)
+        KeyEvent::new(KeyCode::Backspace, Modifiers::ALT)
     ));
     assert_eq!(buf, "hello ");
 
     assert!(apply_line_key(
         &mut buf,
-        KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE)
+        KeyEvent::new(KeyCode::Backspace, Modifiers::NONE)
     ));
     assert_eq!(buf, "hello");
 
     buf.push_str("-test");
     assert!(apply_line_key(
         &mut buf,
-        KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL)
+        KeyEvent::new(KeyCode::Backspace, Modifiers::CONTROL)
     ));
     assert_eq!(buf, "hello-");
 
@@ -263,23 +272,23 @@ fn line_key_edits_chars_backspace_word_delete_and_ctrl_u() {
     buf.push_str(" again");
     assert!(apply_line_key(
         &mut buf,
-        KeyEvent::new(KeyCode::Char('\x7f'), KeyModifiers::ALT)
+        KeyEvent::new(KeyCode::Char('\x7f'), Modifiers::ALT)
     ));
     assert_eq!(buf, "hello ");
 
     assert!(apply_line_key(
         &mut buf,
-        KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE)
+        KeyEvent::new(KeyCode::Char('a'), Modifiers::NONE)
     ));
     assert!(apply_line_key(
         &mut buf,
-        KeyEvent::new(KeyCode::Char('B'), KeyModifiers::SHIFT)
+        KeyEvent::new(KeyCode::Char('B'), Modifiers::SHIFT)
     ));
     assert_eq!(buf, "hello aB");
 
     assert!(apply_line_key(
         &mut buf,
-        KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL)
+        KeyEvent::new(KeyCode::Char('u'), Modifiers::CONTROL)
     ));
     assert_eq!(buf, "");
 }
@@ -289,22 +298,14 @@ fn line_key_rejects_modified_control_and_release_events() {
     let mut buf = "keep".to_owned();
 
     for key in [
-        KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT),
-        KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL),
-        KeyEvent::new(KeyCode::Char('\n'), KeyModifiers::NONE),
-        KeyEvent::new(KeyCode::Char('\x07'), KeyModifiers::NONE),
-        KeyEvent::new_with_kind(KeyCode::Backspace, KeyModifiers::ALT, KeyEventKind::Release),
-        KeyEvent::new_with_kind(
-            KeyCode::Char('x'),
-            KeyModifiers::NONE,
-            KeyEventKind::Release,
-        ),
-        KeyEvent::new_with_kind(
-            KeyCode::Char('u'),
-            KeyModifiers::CONTROL,
-            KeyEventKind::Release,
-        ),
-        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+        KeyEvent::new(KeyCode::Char('a'), Modifiers::ALT),
+        KeyEvent::new(KeyCode::Char('a'), Modifiers::CONTROL),
+        KeyEvent::new(KeyCode::Char('\n'), Modifiers::NONE),
+        KeyEvent::new(KeyCode::Char('\x07'), Modifiers::NONE),
+        key_release(KeyCode::Backspace, Modifiers::ALT),
+        key_release(KeyCode::Char('x'), Modifiers::NONE),
+        key_release(KeyCode::Char('u'), Modifiers::CONTROL),
+        KeyEvent::new(KeyCode::Enter, Modifiers::NONE),
     ] {
         assert!(!apply_line_key(&mut buf, key), "expected rejected: {key:?}");
     }

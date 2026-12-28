@@ -2,11 +2,11 @@
 
 use std::collections::HashSet;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_core::{
     loader::{LoadError, LoadedReminders},
     permalink::resolve_post_jump_target,
 };
+use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -122,8 +122,8 @@ pub(super) fn handle_reminder_deleted(
 /// Handles keyboard input inside `Overlay::RemindersModal`.
 pub(super) fn handle_reminders_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     match (key.code, key.modifiers) {
-        (KeyCode::Char('o'), KeyModifiers::NONE) => return open_selected_reminder(state),
-        (KeyCode::Char('d') | KeyCode::Delete, KeyModifiers::NONE) => {
+        (KeyCode::Char('o'), Modifiers::NONE) => return open_selected_reminder(state),
+        (KeyCode::Char('d') | KeyCode::Delete, Modifiers::NONE) => {
             return delete_selected_reminder(state);
         }
         _ => {}

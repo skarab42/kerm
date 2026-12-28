@@ -1,12 +1,11 @@
 //! Interactive sidebar Move/Reorder mode actions backed by [`SidebarMoveSession`].
 
-use crossterm::event::KeyEvent;
 use kerm_chat_core::sidebar::{
     SidebarMoveCommit, SidebarMoveSession, SidebarMoveTarget, SidebarMoveVisibility,
     category_matches_section_id, parent_section_id_for_row, visible_sidebar_category_ids,
     visible_sidebar_channel_ids,
 };
-use kerm_tui::{CommonNavAction, DispatchOutcome};
+use kerm_tui::{CommonNavAction, DispatchOutcome, event::KeyEvent};
 
 use super::{
     Effect, PostEffect,

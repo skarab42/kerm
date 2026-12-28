@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crossterm::event::{KeyCode, KeyModifiers};
+use kerm_tui::event::{KeyCode, Modifiers};
 use serde_json::json;
 use tokio::time::timeout;
 
@@ -21,7 +21,7 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const WAIT: Duration = Duration::from_secs(3);
 
 fn press_pin(h: &mut Harness) {
-    h.press_messages_key(KeyCode::Char('P'), KeyModifiers::SHIFT);
+    h.press_messages_key(KeyCode::Char('P'), Modifiers::SHIFT);
 }
 
 async fn drain_pin_succeeded(h: &mut Harness, expected_reqs: &[u64]) -> TestResult {
@@ -152,7 +152,7 @@ async fn load_pinned_posts_waits_for_in_flight_pin_write_barrier() -> TestResult
     let pin_req = next_request(&h.listener).await?;
     assert!(pin_req.line.starts_with(&pin_path), "got: {}", pin_req.line);
 
-    h.press_messages_key(KeyCode::Char('p'), KeyModifiers::ALT);
+    h.press_messages_key(KeyCode::Char('p'), Modifiers::ALT);
     assert_no_next_request(
         &h.listener,
         "GET /pinned reached HTTP before in-flight pin write completed",

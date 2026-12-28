@@ -1,10 +1,9 @@
 //! `/update` command, interactive update modal, and post-update "What's new" reducer handlers.
 
-use crossterm::event::KeyEvent;
 use kerm_core::UpdateCheckFrequency;
 use kerm_tui::{
     CommonGlobalAction, DispatchOutcome, UpdateModalOutcome, UpdateModalState,
-    WhatsNewModalOutcome, WhatsNewModalState, begin_update_modal_install,
+    WhatsNewModalOutcome, WhatsNewModalState, begin_update_modal_install, event::KeyEvent,
 };
 use rust_i18n::t;
 

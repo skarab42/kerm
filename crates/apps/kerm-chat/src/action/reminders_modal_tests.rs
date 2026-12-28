@@ -2,13 +2,15 @@
 
 use std::collections::HashSet;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::{channel::Channel, post::Post, server::Server, user::User};
 use kerm_chat_core::{
     loader::{LoadError, LoadErrorKind, LoadErrorReason, LoadedReminders},
     reminders::ReminderEntry,
 };
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use ratatui::layout::Rect;
 use serde_json::json;
 use uuid::Uuid;
@@ -26,13 +28,13 @@ use crate::{
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn press(state: &mut AppState, code: KeyCode) -> Vec<Effect> {
-    reduce(state, Action::Key(KeyEvent::new(code, KeyModifiers::NONE)))
+    reduce(state, Action::Key(KeyEvent::new(code, Modifiers::NONE)))
 }
 
 fn press_ctrl(state: &mut AppState, ch: char) -> Vec<Effect> {
     reduce(
         state,
-        Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL)),
     )
 }
 
@@ -378,7 +380,7 @@ fn mouse_wheel_row_click_and_outside_click_work() -> TestResult {
             kind,
             column,
             row,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         })
     };
     reduce(&mut state, mouse(MouseEventKind::ScrollDown, 10, 5));

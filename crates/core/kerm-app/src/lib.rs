@@ -1,6 +1,6 @@
 //! UI-agnostic application utilities shared across `kerm` applications.
 //!
-//! Strictly locale-agnostic and free of CLI (`clap`) and terminal (`ratatui`/`crossterm`)
+//! Strictly locale-agnostic and free of CLI (`clap`) and terminal (`ratatui`/`termina`)
 //! dependencies.
 
 pub mod brand;

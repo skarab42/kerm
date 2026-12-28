@@ -1,12 +1,12 @@
 //! Reducer, command, and sidebar action tests for converting a group message into a
 //! private channel (`/channel convert [name]` and `Overlay::ConvertGm`).
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::{
     channel::{Channel, ChannelType},
     user::CurrentUser,
 };
 use kerm_chat_core::sidebar::SidebarMenuAction;
+use kerm_tui::event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Rect;
 use uuid::Uuid;
 
@@ -20,7 +20,7 @@ use crate::{
 };
 
 fn key(code: KeyCode) -> Action {
-    Action::Key(KeyEvent::new(code, KeyModifiers::NONE))
+    Action::Key(KeyEvent::new(code, Modifiers::NONE))
 }
 
 fn run_command(state: &mut AppState, cmd: &str) -> Vec<Effect> {
@@ -108,7 +108,7 @@ fn channel_convert_opens_modal_validates_and_submits_with_esc_guard() {
     ));
 
     // Esc does NOT dismiss while submitting.
-    assert_eq!(reduce(&mut state, key(KeyCode::Esc)), []);
+    assert_eq!(reduce(&mut state, key(KeyCode::Escape)), []);
     assert!(matches!(state.overlay, Overlay::ConvertGm(_)));
 }
 
@@ -323,7 +323,7 @@ fn mouse_click_outside_and_cancel_btn_do_not_dismiss_submitting_convert_gm_modal
             kind: MouseEventKind::Down(MouseButton::Left),
             column: col,
             row,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         })
     };
 

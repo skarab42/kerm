@@ -2,7 +2,6 @@
 
 use std::collections::HashSet;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::{
     FileSearchResults,
     models::{
@@ -25,7 +24,10 @@ use kerm_chat_rt::{
     EVENT_CHANNEL_GROUP_ADDED, EVENT_CHANNEL_GROUP_REMOVED, EVENT_CHANNEL_MEMBER_UPDATED,
     EVENT_CHANNEL_UPDATED, EventScope, RealtimeEvent,
 };
-use kerm_tui::{DispatchOutcome, KeymapPreset, ThemePreset};
+use kerm_tui::{
+    DispatchOutcome, KeymapPreset, ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -42,15 +44,15 @@ use crate::{
 };
 
 fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 fn ctrl_alt(ch: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL | KeyModifiers::ALT)
+    KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL | Modifiers::ALT)
 }
 
 fn alt(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::ALT)
+    KeyEvent::new(code, Modifiers::ALT)
 }
 
 pub(crate) fn make_test_user(id: u128, username: &str, nickname: &str) -> User {
@@ -360,7 +362,7 @@ fn members_filter_esc_layered_dismiss_and_pagination_work() {
         &state.overlay,
         Overlay::ChannelInfo(m) if m.filter_focused && m.filter_query == "bo"
     ));
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Esc)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
     assert!(matches!(
         &state.overlay,
         Overlay::ChannelInfo(m) if !m.filter_focused && m.filter_query.is_empty()
@@ -396,7 +398,7 @@ fn members_filter_esc_layered_dismiss_and_pagination_work() {
         }
     }
     assert!(page_loaded);
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Esc)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
     assert_eq!(state.overlay, Overlay::None);
 }
 
@@ -676,17 +678,17 @@ fn shifted_slash_and_plus_work_on_members_tab() {
     let (mut state, _, _) = open_members_ready();
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::SHIFT)),
+        Action::Key(KeyEvent::new(KeyCode::Char('/'), Modifiers::SHIFT)),
     );
     assert!(matches!(
         &state.overlay,
         Overlay::ChannelInfo(m) if m.filter_focused
     ));
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Esc)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
 
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('+'), KeyModifiers::SHIFT)),
+        Action::Key(KeyEvent::new(KeyCode::Char('+'), Modifiers::SHIFT)),
     );
     assert!(matches!(
         &state.overlay,
@@ -784,7 +786,7 @@ fn mouse_click_switches_tabs_and_closes_outside_modal() -> Result<(), std::conve
             kind: MouseEventKind::Down(MouseButton::Left),
             column,
             row,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         })
     };
     let mut state = setup_channel_info_state("system_user", "O");
@@ -1070,7 +1072,7 @@ fn files_tab_actions_preview_open_save_and_jump_to_post() {
     load_tab(&mut state);
     let open = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('o'), Modifiers::CONTROL)),
     );
     assert!(open.iter().any(|e| matches!(
         e,
@@ -1085,7 +1087,7 @@ fn files_tab_actions_preview_open_save_and_jump_to_post() {
 
     let jump = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('g'), Modifiers::CONTROL)),
     );
     assert_eq!(state.overlay, Overlay::None);
     assert!(jump.iter().any(|e| matches!(
@@ -1130,7 +1132,7 @@ fn preview_mode_info_tab_guards_membership_quick_actions_and_allows_copy_link()
             kind: MouseEventKind::Down(MouseButton::Left),
             column,
             row,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         })
     };
     let row0_effects = reduce(&mut state, click(list_rect.x + 2, list_rect.y));
@@ -1166,7 +1168,7 @@ fn preview_mode_members_tab_blocks_add_role_and_remove_actions() {
 
     for ev in [
         key(KeyCode::Char('a')),
-        KeyEvent::new(KeyCode::Char('+'), KeyModifiers::SHIFT),
+        KeyEvent::new(KeyCode::Char('+'), Modifiers::SHIFT),
         key(KeyCode::Char('r')),
         key(KeyCode::Char('d')),
         key(KeyCode::Delete),
@@ -1191,7 +1193,7 @@ fn custom_global_dismiss_backs_out_and_closes_channel_info_layers() {
     let (mut state, _, _) = open_members_ready();
     let custom_file = kerm_tui::KeymapFile::parse_toml("[common.global]\ndismiss = [\"Ctrl+Q\"]\n");
     state.keymap = ChatKeymap::load(KeymapPreset::Default, &custom_file);
-    let dismiss = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL);
+    let dismiss = KeyEvent::new(KeyCode::Char('q'), Modifiers::CONTROL);
 
     if let Overlay::ChannelInfo(modal) = &mut state.overlay {
         modal.pending_confirm = Some(ChannelInfoConfirm::RemoveMember {

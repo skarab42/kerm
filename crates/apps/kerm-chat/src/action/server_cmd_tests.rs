@@ -2,7 +2,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{
     channel::Channel,
     command::{CommandResponse, CommandResponseType},
@@ -14,7 +13,10 @@ use kerm_chat_core::{
     command::ServerCommand,
     loader::{ChannelsRefreshSnapshot, UnreadThreadsTotals},
 };
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -28,7 +30,7 @@ fn type_and_enter(state: &mut AppState, text: &str) -> Vec<Effect> {
     state.composer.insert_str(text);
     reduce(
         state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     )
 }
 

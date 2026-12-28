@@ -1,10 +1,9 @@
 //! Room composer keyboard handling: slash completion, history recall, editing, and commands.
 
-use crossterm::event::KeyEvent;
 use kerm_meet_rt::MeetCommand;
 use kerm_tui::{
     CommonComposerAction, CompletionVisibility, ComposerContext, ComposerStyle, DispatchOutcome,
-    SlashInput, parse_slash_input,
+    SlashInput, event::KeyEvent, parse_slash_input,
 };
 use rust_i18n::t;
 

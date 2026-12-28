@@ -139,7 +139,7 @@ fn threads_view_loading_state_shows_single_spinner_without_header_duplicate()
 #[test]
 fn odd_height_threads_list_trailing_blank_row_click_is_noop()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    use kerm_tui::event::{Modifiers, MouseButton, MouseEvent, MouseEventKind};
 
     let mut state = seeded_threads_ui_state()?;
     let ch_id = state.channels[0].id;
@@ -179,7 +179,7 @@ fn odd_height_threads_list_trailing_blank_row_click_is_noop()
             kind: MouseEventKind::Down(MouseButton::Left),
             column: list.x + 1,
             row: list.y + list.height,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(fx.len(), 0);

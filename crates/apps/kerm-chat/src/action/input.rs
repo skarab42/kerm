@@ -1,11 +1,10 @@
 //! Keyboard and bracketed-paste input handlers across onboarding, overlays, and chat panes.
 
-use crossterm::event::KeyEvent;
 use kerm_chat_core::{
     attachments::parse_dropped_file_path,
     sidebar::{find_adjacent_unread_channel, muted_custom_category_channel_ids},
 };
-use kerm_tui::{CommonGlobalAction, DispatchOutcome};
+use kerm_tui::{CommonGlobalAction, DispatchOutcome, event::KeyEvent};
 
 pub(super) use super::messages_input::maybe_prefetch_older_posts;
 use super::{

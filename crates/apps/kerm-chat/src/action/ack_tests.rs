@@ -1,6 +1,5 @@
 //! Reducer, modal, and real-time tests for post acknowledgements and persistent notifications.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::{
     channel::Channel,
     post::{Post, PostAcknowledgement, PostMetadata, PostPriority, PostPriorityLevel},
@@ -15,7 +14,10 @@ use kerm_chat_rt::{
     EVENT_PERSISTENT_NOTIFICATION_TRIGGERED, EVENT_POST_ACKNOWLEDGEMENT_ADDED,
     EVENT_POST_ACKNOWLEDGEMENT_REMOVED, EventScope, RealtimeEvent,
 };
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use ratatui::layout::Rect;
 use serde_json::json;
 use uuid::Uuid;
@@ -30,16 +32,16 @@ fn mouse(kind: MouseEventKind, column: u16, row: u16) -> Action {
         kind,
         column,
         row,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     })
 }
 
 fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 fn shift(ch: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(ch), KeyModifiers::SHIFT)
+    KeyEvent::new(KeyCode::Char(ch), Modifiers::SHIFT)
 }
 
 fn seeded_state() -> (AppState, Uuid, Uuid, Uuid) {

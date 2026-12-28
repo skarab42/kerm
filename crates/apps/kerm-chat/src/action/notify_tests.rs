@@ -171,14 +171,14 @@ fn unfocused_channel_load_defers_read_receipt_until_focus_gained() {
 
 #[test]
 fn key_input_while_unfocused_recovers_focus_and_flushes_read_receipt() {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 
     let post_id = Uuid::from_u128(901);
     let (mut state, pub_ch_id) = setup_unfocused_single_post(post_id, "ping");
 
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('a'), Modifiers::NONE)),
     );
     assert!(state.terminal_focused);
     assert_marks_channel_viewed(&effects, pub_ch_id, post_id);
@@ -462,7 +462,7 @@ fn realtime_thread_reply_in_inactive_channel_does_not_mark_channel_unread() {
 
 #[test]
 fn slash_notify_command_and_autocomplete_work() {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 
     use crate::command::{
         CompletionContext, DomainSlashCommand, ParsedInput, SlashCommand, complete_slash,
@@ -492,7 +492,7 @@ fn slash_notify_command_and_autocomplete_work() {
     state.composer.insert_str("/notify mentions");
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(state.notifications.mode, NotifyMode::Mentions);
     assert!(effects.iter().any(|e| matches!(
@@ -503,7 +503,7 @@ fn slash_notify_command_and_autocomplete_work() {
     state.composer.insert_str("/notify test");
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(effects.iter().any(|e| matches!(
         e,
@@ -513,7 +513,7 @@ fn slash_notify_command_and_autocomplete_work() {
 
 #[test]
 fn notify_settings_modal_handles_keyboard() {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 
     use crate::state::{NotifySettingsState, Overlay};
 
@@ -521,7 +521,7 @@ fn notify_settings_modal_handles_keyboard() {
     state.composer.insert_str("/notify");
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(
         state.overlay,
@@ -530,11 +530,11 @@ fn notify_settings_modal_handles_keyboard() {
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::NONE)),
     );
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char(' '), Modifiers::NONE)),
     );
     assert_eq!(state.notifications.mode, NotifyMode::All);
     assert!(effects.iter().any(|e| matches!(
@@ -544,7 +544,7 @@ fn notify_settings_modal_handles_keyboard() {
 
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('t'), Modifiers::NONE)),
     );
     assert!(
         effects
@@ -555,7 +555,7 @@ fn notify_settings_modal_handles_keyboard() {
 
 #[test]
 fn notify_settings_modal_handles_mouse() {
-    use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    use kerm_tui::event::{Modifiers, MouseButton, MouseEvent, MouseEventKind};
     use ratatui::{Terminal, backend::TestBackend};
 
     use crate::{
@@ -580,7 +580,7 @@ fn notify_settings_modal_handles_mouse() {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: regions.overlay_list.x + 4,
             row: regions.overlay_list.y + 7,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert!(state.notifications.bell);
@@ -596,7 +596,7 @@ fn notify_settings_modal_handles_mouse() {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: esc.x,
             row: esc.y,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(state.overlay, Overlay::None);

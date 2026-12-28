@@ -2,10 +2,12 @@
 
 use std::{collections::HashSet, time::Duration};
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::{Url, models::post::Post};
 use kerm_chat_core::config::UserConfig;
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::{net::TcpListener, sync::mpsc, time::timeout};
@@ -141,14 +143,14 @@ impl Harness {
         })
     }
 
-    pub(super) fn press_messages_key(&mut self, code: KeyCode, modifiers: KeyModifiers) {
+    pub(super) fn press_messages_key(&mut self, code: KeyCode, modifiers: Modifiers) {
         self.state.focus = FocusPane::Messages;
         let effects = reduce(&mut self.state, Action::Key(KeyEvent::new(code, modifiers)));
         dispatch_effects(None, &mut self.ctx, &self.state, effects);
     }
 
     fn press_bookmark(&mut self) {
-        self.press_messages_key(KeyCode::Char('b'), KeyModifiers::NONE);
+        self.press_messages_key(KeyCode::Char('b'), Modifiers::NONE);
     }
 
     async fn drain_bookmark_succeeded(&mut self, expected_reqs: &[u64]) -> TestResult {
@@ -185,7 +187,7 @@ impl Harness {
         self.state.composer.insert_str("/saved");
         let effects = reduce(
             &mut self.state,
-            Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
         );
         dispatch_effects(None, &mut self.ctx, &self.state, effects);
 
@@ -354,7 +356,7 @@ async fn saved_reload_waits_for_inflight_bookmark_toggle() -> TestResult {
     h.state.composer.insert_str("/saved");
     let effects = reduce(
         &mut h.state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     dispatch_effects(None, &mut h.ctx, &h.state, effects);
     assert_no_next_request(

@@ -1,7 +1,6 @@
 //! Deterministic TEA reducer tests for post pin/unpin (`P`, `/pin`), rollback fencing,
 //! keymap preset coverage, and realtime `post_edited` `is_pinned` updates.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{
     channel::Channel,
     post::{EPHEMERAL_POST_TYPE, Post},
@@ -9,7 +8,10 @@ use kerm_chat_api::models::{
     user::CurrentUser,
 };
 use kerm_chat_rt::{EventScope, RealtimeEvent};
-use kerm_tui::{KeymapPreset, ThemePreset};
+use kerm_tui::{
+    KeymapPreset, ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use rust_i18n::t;
 use serde_json::json;
 use uuid::Uuid;
@@ -64,7 +66,7 @@ fn open_thread_with_posts(state: &mut AppState, ch_id: Uuid, root: &Post, replie
 fn press_shift_p(state: &mut AppState) -> Vec<Effect> {
     reduce(
         state,
-        Action::Key(KeyEvent::new(KeyCode::Char('P'), KeyModifiers::SHIFT)),
+        Action::Key(KeyEvent::new(KeyCode::Char('P'), Modifiers::SHIFT)),
     )
 }
 
@@ -80,7 +82,7 @@ fn submit_slash_pin(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
     }
     reduce(
         state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     )
 }
 

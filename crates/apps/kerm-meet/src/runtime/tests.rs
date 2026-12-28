@@ -398,7 +398,7 @@ async fn assert_chat_send_failed_and_restored(
 #[tokio::test]
 async fn send_chat_without_active_or_open_session_reports_error_and_restores_composer_for_retry()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
     use rust_i18n::t;
 
     let (_dir, mut state, mut ctx, mut rx) = default_runtime_session().await?;
@@ -411,7 +411,7 @@ async fn send_chat_without_active_or_open_session_reports_error_and_restores_com
         reason = t!("error.message_send_disconnected")
     )
     .into_owned();
-    let enter = || Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    let enter = || Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE));
     let expected_effect = vec![Effect::SendMeetCommand(MeetCommand::SendChat(
         "retry me".to_owned(),
     ))];
@@ -446,6 +446,10 @@ async fn send_chat_without_active_or_open_session_reports_error_and_restores_com
     .await
 }
 
+#[expect(
+    clippy::future_not_send,
+    reason = "termina 0.3 EventStream filter lacks + Send + Sync; TUI loop runs on main thread"
+)]
 async fn assert_clean_spinner_restart(
     rx: &mut mpsc::Receiver<Action>,
     events: &mut super::UiEventStream,
@@ -687,8 +691,8 @@ fn minimal_voice_config(state: &AppState) -> kerm_meet_media::VoiceSessionConfig
 #[tokio::test]
 async fn solo_camera_toggle_emits_camera_status_and_does_not_hang_without_active_voice()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use kerm_meet_media::CameraDeviceStatus;
+    use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 
     let (_dir, mut state, mut ctx, mut rx) = default_runtime_session().await?;
     let _generation = state.begin_room_join("solo-cam".to_owned());
@@ -696,7 +700,7 @@ async fn solo_camera_toggle_emits_camera_status_and_does_not_hang_without_active
     state.room_focus = crate::state::RoomFocus::Controls;
     assert!(ctx.active_voice.is_none() && ctx.local_preview.is_none());
 
-    let toggle_cam = || Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE));
+    let toggle_cam = || Action::Key(KeyEvent::new(KeyCode::Char('v'), Modifiers::NONE));
     let on_fx = reduce(&mut state, toggle_cam());
     assert!(!state.local_media.video_muted);
     dispatch_effects(&mut ctx, on_fx).await;

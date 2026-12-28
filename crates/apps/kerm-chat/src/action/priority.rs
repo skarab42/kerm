@@ -1,9 +1,11 @@
 //! Composer message priority picker (`Alt+m`) and `/priority` slash-command handlers.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::post::PostPriorityLevel;
 use kerm_chat_core::messages::{ComposerPriority, PriorityParseError, parse_priority_command_arg};
-use kerm_tui::{CommonNavAction, DispatchOutcome};
+use kerm_tui::{
+    CommonNavAction, DispatchOutcome,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use rust_i18n::t;
 
 use super::{Effect, composer_submit::ComposerTarget, drafts::sync_channel_draft};
@@ -67,7 +69,7 @@ pub(super) fn cmd_priority(
 pub(super) fn handle_priority_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     let bare = !key
         .modifiers
-        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        .intersects(Modifiers::CONTROL | Modifiers::ALT);
     if bare && handle_bare_priority_key(state, key.code) {
         return Vec::new();
     }

@@ -24,7 +24,7 @@ kerm/
 └── crates/
     ├── core/                       # 100% headless, UI-agnostic, locale-agnostic foundation
     │   ├── kerm-core/              # Auth, SecretStore, OS paths, atomic TOML helpers, HTTP/rustls policy, kMeet handoff, self-updater
-    │   └── kerm-app/               # UI-agnostic app utilities shared across all kerm apps (zero clap/ratatui/crossterm; see headless-core.md)
+    │   └── kerm-app/               # UI-agnostic app utilities shared across all kerm apps (zero clap/ratatui/termina; see headless-core.md)
     ├── services/                   # Pure domain clients & headless engines (0 UI, 0 i18n)
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
     │   ├── kerm-chat-core/         # Headless chat domain core (config, loaders, models, completion, sync/fencing; see headless-core.md)
@@ -32,7 +32,7 @@ kerm/
     │   ├── kerm-meet-rt/           # Pure-Rust XMPP-over-WebSocket (RFC 7395), MUC & Jingle signaling, plus `meet_api`
     │   └── kerm-meet-media/        # Pure-Rust WebRTC (str0m), TURN (turns TCP:443), Colibri SCTP, Opus 48 kHz, VP8, cpal audio & nokhwa webcam
     ├── ui/                         # Shared presentation toolkits (locale-agnostic, 0 services/*)
-    │   └── kerm-tui/               # Terminal & CLI primitives (`clap`, Ratatui widgets, Crossterm/keymaps, OSC/graphics, VT100 FrameFixes); re-exports kerm-app
+    │   └── kerm-tui/               # Terminal & CLI primitives (`clap`, Ratatui widgets, Termina/keymaps, OSC/graphics, VT100 FrameFixes); re-exports kerm-app
     └── apps/                       # Dedicated app binaries (lib.rs + thin main.rs + locales/{en,fr}.toml)
         ├── kerm-chat/              # Team-chat TUI (TEA loop, widgets, keymap, i18n)
         └── kerm-meet/              # Live conferencing TUI (Lobby, Participants, VU meters, /audio, /camera, /notify, Video Stage + Local Preview, Room Chat)
@@ -49,7 +49,7 @@ crates/apps/kerm-chat (binary + lib)
  └── kerm-chat-rt     (Pusher v7 WebSocket with jittered backoff, Wake probe & graceful close; depends on kerm-core, kerm-chat-api)
 ```
 
-- `crates/core/*` (`kerm-core`, `kerm-app`) and `crates/services/*` are 100% headless and locale-agnostic: zero awareness of CLI parsing (`clap`), UI toolkits (`ratatui`, `crossterm`), or `rust-i18n`. `kerm-core` has zero internal dependencies, and `services/*` may depend only on `core/*` and same-domain `services/*`.
+- `crates/core/*` (`kerm-core`, `kerm-app`) and `crates/services/*` are 100% headless and locale-agnostic: zero awareness of CLI parsing (`clap`), UI toolkits (`ratatui`, `termina`), or `rust-i18n`. `kerm-core` has zero internal dependencies, and `services/*` may depend only on `core/*` and same-domain `services/*`.
 - `crates/ui/*` (starting with `kerm-tui`, cleanly extensible to future UI toolkits or frontends) isolates shared, locale-agnostic presentation primitives depending only on `core/*` and `ui/*` (zero `services/*`, zero `rust-i18n`).
 - `crates/apps/*` assemble `core/*`, `services/*`, and `ui/*`, owning their own `locales/{en,fr}.toml` and parity tests. Each app exposes its entrypoint from `lib.rs` (via `app.rs`) with a thin `main.rs`, allowing clean integration testing and future composition into a unified multi-service launcher if desired.
 - `tools/*` (`Layer::DevTool`, `version = "0.0.0"`, `publish = false`, `dist = false`) host non-released developer tools and mock servers (`kerm-chat-mock`, `kerm-meet-mock`). They may depend on `core/*`, `services/*`, and `ui/*`, but no product crate or `xtask` may depend on `tools/*` (and dev tools do not depend on each other).
@@ -94,7 +94,7 @@ Token resolution for any service `<svc>` (e.g. `chat`, `meet`) follows strict pr
 Each TUI follows **The Elm Architecture (TEA)** over `tokio`:
 
 1. **Event Loop (single UI task):** Receives `Action` values from a bounded `tokio::sync::mpsc` channel:
-   - Terminal keyboard, mouse, paste, focus (`FocusGained`/`FocusLost`), and resize events (`crossterm::event::EventStream`).
+   - Terminal keyboard, mouse, paste, focus (`FocusIn`/`FocusOut`), theme change (DEC Mode 2031), and resize events (`kerm_tui::event::EventStream` backed by `termina`).
    - Completed HTTP responses, fenced by generation and request IDs (including per-key optimistic request fencing/rollback via `kerm-chat-core::sync::InFlightTracker`).
    - Live real-time events (when applicable, e.g. `kerm-chat-rt`).
    - Periodic tick (`150ms`) gated by `state.needs_tick()` (zero idle wakeups).
@@ -126,7 +126,7 @@ To add a new service `<svc>` (e.g. `drive`, `mail`, `cal`):
 
 | Responsibility | Crate | Notes |
 | --- | --- | --- |
-| TUI framework & backend | `ratatui` + `crossterm` | Cross-platform (Windows, Linux, macOS). |
+| TUI framework & backend | `ratatui` + `termina` (`ratatui-termina`) | Cross-platform (Windows, Linux, macOS), typed CSI/OSC & Mode 2031. |
 | Keybinding dispatch & chords | `keybinds` | Multi-key chord matching and key-sequence parsing powering `kerm-tui::keymap`. |
 | Clipboard text copy | `arboard` + OSC 52 | Environment-aware `kerm-tui::clipboard` routing: native OS clipboard (`arboard` w/ Wayland data-control) locally with OSC 52 fallback, or direct OSC 52 (`tmux` passthrough) over SSH. |
 | Terminal & OS notifications | `notify-rust` + OSC 99/777/9/0 | Hybrid `kerm-tui::notify` engine (OSC 99/777/9 w/ `tmux` passthrough, native OS via `notify-rust` on a dedicated thread, `BEL`, and `OSC 0` tab title). |

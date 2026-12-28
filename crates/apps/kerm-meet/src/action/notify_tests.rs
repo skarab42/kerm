@@ -1,8 +1,10 @@
 use std::time::{Duration, Instant};
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_meet_rt::{MediaFlags, MeetEvent, Participant, RoomMessage};
-use kerm_tui::{BannerKind, NotifyCapabilities, NotifySettingsState, ThemePreset};
+use kerm_tui::{
+    BannerKind, NotifyCapabilities, NotifySettingsState, ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use ratatui::{Terminal, backend::TestBackend};
 
 use super::{Action, Effect, events::handle_meet_event_at, notify::sync_window_title, reduce};
@@ -14,7 +16,7 @@ use crate::{
 };
 
 const fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 fn room_state(mode: MeetNotifyMode) -> (AppState, Instant) {
@@ -435,7 +437,7 @@ fn notify_modal_mouse_toggles_scrolls_and_closes() {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: regions.notify_list.x + 4,
             row: regions.notify_list.y + 7,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert!(state.notifications.bell);
@@ -455,7 +457,7 @@ fn notify_modal_mouse_toggles_scrolls_and_closes() {
             kind: MouseEventKind::ScrollDown,
             column: regions.notify_list.x + 4,
             row: regions.notify_list.y + 7,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(
@@ -468,7 +470,7 @@ fn notify_modal_mouse_toggles_scrolls_and_closes() {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: regions.modal_cancel_btn.x,
             row: regions.modal_cancel_btn.y,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(state.overlay, Overlay::None);

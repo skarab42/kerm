@@ -1,11 +1,13 @@
 //! Deterministic TEA reducer, mouse, and 80×24 UI tests for `Alt+Esc` mark-all-read.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::{
     channel::{Channel, ChannelMember},
     server::Server,
 };
-use kerm_tui::{BannerKind, KeymapFile, ThemePreset};
+use kerm_tui::{
+    BannerKind, KeymapFile, ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use ratatui::{Terminal, backend::TestBackend, buffer::Cell};
 use serde_json::json;
 use uuid::Uuid;
@@ -18,7 +20,7 @@ use crate::{
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-fn send_key(state: &mut AppState, code: KeyCode, modifiers: KeyModifiers) -> Vec<Effect> {
+fn send_key(state: &mut AppState, code: KeyCode, modifiers: Modifiers) -> Vec<Effect> {
     reduce(state, Action::Key(KeyEvent::new(code, modifiers)))
 }
 
@@ -27,7 +29,7 @@ fn left_click(state: &mut AppState, column: u16, row: u16) -> Vec<Effect> {
         kind: MouseEventKind::Down(MouseButton::Left),
         column,
         row,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     };
     reduce(state, Action::Mouse(ev))
 }
@@ -109,7 +111,7 @@ fn alt_esc_when_everything_read_shows_quiet_info_banner_without_modal() -> TestR
     let _guard = crate::i18n::TestLocaleGuard::set("en");
     let mut state = seeded_state(0, 0)?;
 
-    let effects = send_key(&mut state, KeyCode::Esc, KeyModifiers::ALT);
+    let effects = send_key(&mut state, KeyCode::Escape, Modifiers::ALT);
     assert_eq!(effects, Vec::new());
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(
@@ -131,7 +133,7 @@ fn alt_esc_collects_unread_channels_and_threads_and_handles_confirm_cancel_keys(
     let mut state = seeded_state(2, 3)?;
     let expected_ids = vec![Uuid::from_u128(200), Uuid::from_u128(201)];
 
-    let effects = send_key(&mut state, KeyCode::Esc, KeyModifiers::ALT);
+    let effects = send_key(&mut state, KeyCode::Escape, Modifiers::ALT);
     assert_eq!(effects, Vec::new());
     assert_eq!(
         state.overlay,
@@ -142,7 +144,7 @@ fn alt_esc_collects_unread_channels_and_threads_and_handles_confirm_cancel_keys(
     );
 
     for cancel_key in [
-        KeyCode::Esc,
+        KeyCode::Escape,
         KeyCode::Char('q'),
         KeyCode::Char('n'),
         KeyCode::Char('N'),
@@ -151,7 +153,7 @@ fn alt_esc_collects_unread_channels_and_threads_and_handles_confirm_cancel_keys(
             channel_ids: expected_ids.clone(),
             include_threads: true,
         }));
-        let effects = send_key(&mut state, cancel_key, KeyModifiers::NONE);
+        let effects = send_key(&mut state, cancel_key, Modifiers::NONE);
         assert_eq!(effects, Vec::new());
         assert_eq!(state.overlay, Overlay::None);
     }
@@ -161,7 +163,7 @@ fn alt_esc_collects_unread_channels_and_threads_and_handles_confirm_cancel_keys(
             channel_ids: expected_ids.clone(),
             include_threads: true,
         }));
-        let effects = send_key(&mut state, confirm_key, KeyModifiers::NONE);
+        let effects = send_key(&mut state, confirm_key, Modifiers::NONE);
         assert_eq!(state.overlay, Overlay::None);
         assert!(effects.iter().any(|e| matches!(
             e,
@@ -179,7 +181,7 @@ fn alt_esc_opens_modal_for_threads_only_when_no_unread_channels() -> TestResult 
     let mut state = seeded_state(0, 0)?;
     state.threads_view.inbox.unread_threads_mentions = 2;
 
-    let effects = send_key(&mut state, KeyCode::Esc, KeyModifiers::ALT);
+    let effects = send_key(&mut state, KeyCode::Escape, Modifiers::ALT);
     assert_eq!(effects, Vec::new());
     assert_eq!(
         state.overlay,
@@ -195,7 +197,7 @@ fn alt_esc_opens_modal_for_threads_only_when_no_unread_channels() -> TestResult 
 fn mouse_clicks_confirm_cancel_and_outside_modal_work_at_80x24() -> TestResult {
     let _guard = crate::i18n::TestLocaleGuard::set("en");
     let mut state = seeded_state(1, 0)?;
-    let _ = send_key(&mut state, KeyCode::Esc, KeyModifiers::ALT);
+    let _ = send_key(&mut state, KeyCode::Escape, Modifiers::ALT);
     assert!(matches!(state.overlay, Overlay::MarkAllReadConfirm(_)));
 
     let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
@@ -205,7 +207,7 @@ fn mouse_clicks_confirm_cancel_and_outside_modal_work_at_80x24() -> TestResult {
     assert_eq!(left_click(&mut state, 0, 0), Vec::new());
     assert_eq!(state.overlay, Overlay::None);
 
-    let _ = send_key(&mut state, KeyCode::Esc, KeyModifiers::ALT);
+    let _ = send_key(&mut state, KeyCode::Escape, Modifiers::ALT);
     let _ = terminal.draw(|frame| ui::draw(frame, &state))?;
     let cancel_btn = state.layout.get().modal_cancel_btn;
     assert_eq!(
@@ -214,7 +216,7 @@ fn mouse_clicks_confirm_cancel_and_outside_modal_work_at_80x24() -> TestResult {
     );
     assert_eq!(state.overlay, Overlay::None);
 
-    let _ = send_key(&mut state, KeyCode::Esc, KeyModifiers::ALT);
+    let _ = send_key(&mut state, KeyCode::Escape, Modifiers::ALT);
     let _ = terminal.draw(|frame| ui::draw(frame, &state))?;
     let confirm_btn = state.layout.get().modal_confirm_btn;
     assert!(

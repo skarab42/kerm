@@ -2,7 +2,6 @@
 
 use std::time::Instant;
 
-use crossterm::event::KeyEvent;
 use kerm_chat_api::{
     ChannelNotifyProps,
     models::{channel::ChannelMember, post::Post},
@@ -17,7 +16,7 @@ use kerm_chat_core::{
         should_notify_incoming_post, should_notify_persistent_notification,
     },
 };
-use kerm_tui::NotifySettingsOutcome;
+use kerm_tui::{NotifySettingsOutcome, event::KeyEvent};
 use rust_i18n::t;
 
 use super::{Effect, SessionEffect};

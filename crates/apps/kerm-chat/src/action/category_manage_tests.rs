@@ -1,7 +1,6 @@
 //! Unit and reducer tests for Slice 2 sidebar category management: Favorite toggle,
 //! `Move to…` modal (keyboard + mouse), category reorder, `/fav`, and `/category move`.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::{
     Subdomain,
     models::{
@@ -12,7 +11,10 @@ use kerm_chat_api::{
     },
 };
 use kerm_chat_core::sidebar::{SECTION_FAVORITES, SECTION_MUTED, SECTION_UNREADS};
-use kerm_tui::{BannerKind, KeymapPreset, ThemePreset};
+use kerm_tui::{
+    BannerKind, KeymapPreset, ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use ratatui::{Terminal, backend::TestBackend};
 use serde_json::json;
 use uuid::Uuid;
@@ -28,11 +30,11 @@ use crate::{
 };
 
 pub(super) fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 fn shift_key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::SHIFT)
+    KeyEvent::new(code, Modifiers::SHIFT)
 }
 
 pub(super) fn sample_channel(id: u128, kind: &str, name: &str) -> Channel {
@@ -310,7 +312,7 @@ fn move_channel_modal_mouse_wheel_click_row_and_outside_close()
         kind: MouseEventKind::ScrollUp,
         column: regions.overlay_list.x,
         row: regions.overlay_list.y,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     };
     let _ = reduce(&mut state, Action::Mouse(wheel_up));
     assert!(matches!(&state.overlay, Overlay::MoveChannel(m) if m.selected == 1));
@@ -319,7 +321,7 @@ fn move_channel_modal_mouse_wheel_click_row_and_outside_close()
         kind: MouseEventKind::Down(MouseButton::Left),
         column: 0,
         row: 0,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     };
     let _ = reduce(&mut state, Action::Mouse(click_outside));
     assert_eq!(state.overlay, Overlay::None);
@@ -331,7 +333,7 @@ fn move_channel_modal_mouse_wheel_click_row_and_outside_close()
         kind: MouseEventKind::Down(MouseButton::Left),
         column: regions.overlay_list.x + 1,
         row: regions.overlay_list.y,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     };
     let effects = reduce(&mut state, Action::Mouse(click_fav));
     assert_eq!(state.overlay, Overlay::None);

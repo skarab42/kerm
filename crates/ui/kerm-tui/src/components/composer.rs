@@ -1,6 +1,5 @@
 //! Frameless multi-line composer (`┃ ❯ ` + `ratatui-textarea`) shared across `kerm` TUIs.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -9,9 +8,11 @@ use ratatui::{
     widgets::Paragraph,
 };
 use ratatui_textarea::{CursorMove, TextArea};
+use termina::event::{KeyCode, KeyEvent, KeyEventKind, Modifiers};
 
 mod line_edit;
 
+use line_edit::key_event_to_textarea_input;
 pub use line_edit::{apply_composer_paste, apply_line_key, apply_line_paste};
 
 use super::completion::accept_ghost_completion;
@@ -220,7 +221,7 @@ pub fn apply_composer_fallback_key(
     key: KeyEvent,
 ) -> bool {
     if key.code == KeyCode::Right
-        && key.modifiers == KeyModifiers::NONE
+        && key.modifiers == Modifiers::NONE
         && try_accept_ghost_completion(
             ctx.textarea,
             ctx.history,
@@ -246,7 +247,7 @@ pub fn apply_composer_key(textarea: &mut TextArea<'_>, key: KeyEvent) -> bool {
         return false;
     }
     let has_word_mod =
-        key.modifiers.contains(KeyModifiers::ALT) || key.modifiers.contains(KeyModifiers::CONTROL);
+        key.modifiers.contains(Modifiers::ALT) || key.modifiers.contains(Modifiers::CONTROL);
     if has_word_mod {
         match key.code {
             KeyCode::Backspace | KeyCode::Char('\x7f') => return textarea.delete_word(),
@@ -254,7 +255,7 @@ pub fn apply_composer_key(textarea: &mut TextArea<'_>, key: KeyEvent) -> bool {
             _ => {}
         }
     }
-    textarea.input(key)
+    textarea.input(key_event_to_textarea_input(key))
 }
 
 /// Computes the vertical height (in rows) for [`render_open_composer`]:

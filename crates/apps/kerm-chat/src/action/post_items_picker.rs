@@ -1,7 +1,6 @@
 //! Shared simple-list picker dispatch and multi-item post picker handlers (`o`, `s`, `g`).
 
-use crossterm::event::KeyEvent;
-use kerm_tui::{CommonGlobalAction, DispatchOutcome, handle_list_picker_key};
+use kerm_tui::{CommonGlobalAction, DispatchOutcome, event::KeyEvent, handle_list_picker_key};
 
 use super::{
     Effect,

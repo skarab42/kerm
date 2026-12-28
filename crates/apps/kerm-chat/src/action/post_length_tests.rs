@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{server::Server, user::CurrentUser};
+use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 use uuid::Uuid;
 
 use super::{Action, Effect, PostEffect, reduce};
@@ -41,7 +41,7 @@ fn assert_blocked_with_error(state: &AppState, effects: &[Effect]) {
 fn press_enter(state: &mut AppState) -> Vec<Effect> {
     reduce(
         state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     )
 }
 
@@ -127,7 +127,7 @@ fn oversized_scheduled_post_modal_slash_and_edit_are_blocked_and_preserve_text()
     state.replace_composer_text("0123456789x");
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Char('s'), Modifiers::ALT)),
     );
     assert_blocked_with_error(&state, &effects);
     assert!(matches!(state.overlay, Overlay::None));

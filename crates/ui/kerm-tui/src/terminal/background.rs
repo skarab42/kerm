@@ -10,17 +10,26 @@ use std::{
 };
 
 use ratatui::style::Color;
-
-/// `OSC 111` escape sequence restoring the terminal's default background color.
-pub(super) const RESET_BACKGROUND_SEQ: &str = "\x1b]111\x1b\\";
+use termina::{
+    escape::osc::{DynamicColorNumber, Osc},
+    style::RgbColor,
+};
 
 static ACTIVE_BACKGROUND_RGB: Mutex<Option<(u8, u8, u8)>> = Mutex::new(None);
 
 /// Encodes an RGB color into an `OSC 11` terminal background color sequence
-/// (`\x1b]11;rgb:rr/gg/bb\x1b\\`).
+/// (`\x1b]11;rgb:rrrr/gggg/bbbb\x1b\\`).
 #[must_use]
 pub fn encode_osc11_background(r: u8, g: u8, b: u8) -> String {
-    format!("\x1b]11;rgb:{r:02x}/{g:02x}/{b:02x}\x1b\\")
+    Osc::ChangeDynamicColors(
+        DynamicColorNumber::TextBackgroundColor,
+        vec![RgbColor::new(r, g, b).into()],
+    )
+    .to_string()
+}
+
+fn reset_background_seq() -> String {
+    Osc::ResetDynamicColor(DynamicColorNumber::TextBackgroundColor).to_string()
 }
 
 /// Synchronizes the terminal's native background color with `color` (`theme.surface_base`).
@@ -70,7 +79,8 @@ fn reset_terminal_background_with(
         return;
     }
     drop(guard);
-    if let Err(err) = emit(RESET_BACKGROUND_SEQ) {
+    let seq = reset_background_seq();
+    if let Err(err) = emit(&seq) {
         tracing::warn!(error = %err, "failed to reset OSC 111 terminal background");
     }
 }
@@ -88,7 +98,7 @@ mod tests {
     use ratatui::style::Color;
 
     use super::{
-        RESET_BACKGROUND_SEQ, encode_osc11_background, reset_terminal_background_with,
+        encode_osc11_background, reset_background_seq, reset_terminal_background_with,
         sync_terminal_background_with,
     };
 
@@ -96,12 +106,13 @@ mod tests {
     fn encode_osc11_formats_lowercase_hex_rgb() {
         assert_eq!(
             encode_osc11_background(0x14, 0x13, 0x1d),
-            "\x1b]11;rgb:14/13/1d\x1b\\"
+            "\x1b]11;rgb:1414/1313/1d1d\x1b\\"
         );
         assert_eq!(
             encode_osc11_background(0x00, 0x0a, 0xff),
-            "\x1b]11;rgb:00/0a/ff\x1b\\"
+            "\x1b]11;rgb:0000/0a0a/ffff\x1b\\"
         );
+        assert_eq!(reset_background_seq(), "\x1b]111\x1b\\");
     }
 
     #[test]
@@ -122,39 +133,30 @@ mod tests {
                 .clone()
         };
 
+        let dark = "\x1b]11;rgb:1414/1313/1d1d\x1b\\";
+        let light = "\x1b]11;rgb:f7f7/f6f6/f2f2\x1b\\";
+        let reset = "\x1b]111\x1b\\";
+
         // First RGB emits OSC 11 once; identical repeated call is a no-op.
         sync_terminal_background_with(Some(Color::Rgb(0x14, 0x13, 0x1d)), &cache, record);
         sync_terminal_background_with(Some(Color::Rgb(0x14, 0x13, 0x1d)), &cache, record);
-        assert_eq!(snapshot(), vec!["\x1b]11;rgb:14/13/1d\x1b\\"]);
+        assert_eq!(snapshot(), vec![dark]);
 
         // Switching to a different RGB emits the new OSC 11.
         sync_terminal_background_with(Some(Color::Rgb(0xf7, 0xf6, 0xf2)), &cache, record);
-        assert_eq!(
-            snapshot(),
-            vec!["\x1b]11;rgb:14/13/1d\x1b\\", "\x1b]11;rgb:f7/f6/f2\x1b\\"]
-        );
+        assert_eq!(snapshot(), vec![dark, light]);
 
         // Switching to None (transparent / NO_COLOR) emits OSC 111 once; repeated None is a no-op.
         sync_terminal_background_with(None, &cache, record);
         sync_terminal_background_with(None, &cache, record);
         assert_eq!(snapshot().len(), 3);
-        assert_eq!(snapshot()[2], RESET_BACKGROUND_SEQ);
+        assert_eq!(snapshot()[2], reset);
 
         // Reset when active emits OSC 111 and clears cache so resume re-emits the same RGB.
         sync_terminal_background_with(Some(Color::Rgb(0x14, 0x13, 0x1d)), &cache, record);
         reset_terminal_background_with(&cache, record);
         reset_terminal_background_with(&cache, record);
         sync_terminal_background_with(Some(Color::Rgb(0x14, 0x13, 0x1d)), &cache, record);
-        assert_eq!(
-            snapshot(),
-            vec![
-                "\x1b]11;rgb:14/13/1d\x1b\\",
-                "\x1b]11;rgb:f7/f6/f2\x1b\\",
-                RESET_BACKGROUND_SEQ,
-                "\x1b]11;rgb:14/13/1d\x1b\\",
-                RESET_BACKGROUND_SEQ,
-                "\x1b]11;rgb:14/13/1d\x1b\\",
-            ]
-        );
+        assert_eq!(snapshot(), vec![dark, light, reset, dark, reset, dark]);
     }
 }

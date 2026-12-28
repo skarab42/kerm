@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use kerm_chat_api::{
     PostPageCursor, PostSearchResults,
     models::{
@@ -12,22 +11,25 @@ use kerm_chat_api::{
         user::{CurrentUser, User},
     },
 };
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseEvent, MouseEventKind},
+};
 use uuid::Uuid;
 
 use super::{Action, Effect, PostEffect, QueryEffect, SearchAction, reduce};
 use crate::state::{AppState, FocusPane, LoadStatus, Overlay, SearchTab};
 
 fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 fn ctrl(ch: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL)
+    KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL)
 }
 
 fn backtab() -> KeyEvent {
-    KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT)
+    KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT)
 }
 
 fn make_post(id: u128, channel_id: Uuid, user_id: Uuid, message: &str) -> Post {
@@ -123,7 +125,7 @@ fn ctrl_f_and_slash_search_and_saved_open_modal_and_emit_queries()
     assert!(!state.needs_tick());
 
     // Esc closes overlay
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Esc)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
     assert_eq!(state.overlay, Overlay::None);
 
     // /search deploy submits immediately and activates spinner tick
@@ -765,7 +767,7 @@ fn search_input_supports_cursor_editing_delete_and_cursor_paste()
 #[test]
 fn multiline_search_command_flattens_query_and_loading_blocks_overlay_click()
 -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use kerm_tui::event::{MouseButton, MouseEvent, MouseEventKind};
     use ratatui::layout::Rect;
 
     let (mut state, _ch_gen, ch_ops, alice_id) = seeded_state()?;
@@ -795,7 +797,7 @@ fn multiline_search_command_flattens_query_and_loading_blocks_overlay_click()
         kind: MouseEventKind::Down(MouseButton::Left),
         column: 8,
         row: 7,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     };
     assert_eq!(reduce(&mut state, Action::Mouse(click)), Vec::new());
     assert!(matches!(&state.overlay, Overlay::Search(m) if m.loading));
@@ -1118,7 +1120,7 @@ fn search_pagination_guards_non_es_duplicate_page_even_with_next_flags()
         kind: MouseEventKind::ScrollUp,
         column: 10,
         row: 10,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     };
     let req1 = match reduce(&mut state, Action::Mouse(scroll_up)).as_slice() {
         [Effect::Query(QueryEffect::SearchPosts(p))] if p.page == 1 => p.request_id,

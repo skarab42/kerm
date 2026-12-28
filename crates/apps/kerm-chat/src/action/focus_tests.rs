@@ -1,9 +1,11 @@
 //! Reducer tests for direct pane focus (`Alt+1`..`Alt+5`) and contextual composer focus (`i`).
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{channel::Channel, post::Post, server::Server, user::CurrentUser};
 use kerm_chat_rt::ConnectionState;
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -13,11 +15,11 @@ use crate::state::{
 };
 
 fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 fn alt(ch: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(ch), KeyModifiers::ALT)
+    KeyEvent::new(KeyCode::Char(ch), Modifiers::ALT)
 }
 
 fn seeded_state_with_channel() -> (AppState, Uuid, Post) {

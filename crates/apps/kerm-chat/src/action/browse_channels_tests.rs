@@ -1,7 +1,6 @@
 //! State and reducer tests for `/browse`, Public Channel Preview Mode, and Quick Switcher
 //! unjoined public channel auto-join.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::models::{
     channel::{Channel, ChannelType},
     post::Post,
@@ -9,7 +8,10 @@ use kerm_chat_api::models::{
     user::CurrentUser,
 };
 use kerm_chat_core::channel_lifecycle::BrowseChannelFilter;
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use ratatui::layout::Rect;
 use uuid::Uuid;
 
@@ -22,11 +24,11 @@ use crate::state::{
 };
 
 fn key(code: KeyCode) -> Action {
-    Action::Key(KeyEvent::new(code, KeyModifiers::NONE))
+    Action::Key(KeyEvent::new(code, Modifiers::NONE))
 }
 
 fn ctrl(c: char) -> Action {
-    Action::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL))
+    Action::Key(KeyEvent::new(KeyCode::Char(c), Modifiers::CONTROL))
 }
 
 pub(crate) fn fixture_channel(
@@ -204,7 +206,7 @@ fn preview_escape_restores_previous_joined_channel() {
     let (mut state, general, _unjoined) = seeded_preview_state();
     state.focus = FocusPane::Composer;
 
-    let effects = reduce(&mut state, key(KeyCode::Esc));
+    let effects = reduce(&mut state, key(KeyCode::Escape));
     assert!(!state.is_previewing_channel());
     assert_eq!(state.active_channel_id, Some(general.id));
     assert!(effects.iter().any(|e| matches!(
@@ -326,7 +328,7 @@ fn dismissing_switcher_and_browse_cancels_inflight_searches() {
     let (mut state, _general, _unjoined) = seeded_browse_state();
 
     reduce(&mut state, ctrl('k'));
-    let esc_effects = reduce(&mut state, key(KeyCode::Esc));
+    let esc_effects = reduce(&mut state, key(KeyCode::Escape));
     assert_eq!(state.overlay, Overlay::None);
     assert!(matches!(
         &esc_effects[..],
@@ -342,7 +344,7 @@ fn dismissing_switcher_and_browse_cancels_inflight_searches() {
         kind: MouseEventKind::Down(MouseButton::Left),
         column: 0,
         row: 0,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     });
     let click_effects = reduce(&mut state, outside_click);
     assert_eq!(state.overlay, Overlay::None);
@@ -567,7 +569,7 @@ fn enter_preview_clears_composer_and_does_not_leak_draft_to_previewed_channel() 
     super::channel_preview::enter_channel_preview(&mut state, unjoined.clone());
     assert_eq!(state.composer.lines().join(""), "");
 
-    let esc_effects = reduce(&mut state, key(KeyCode::Esc));
+    let esc_effects = reduce(&mut state, key(KeyCode::Escape));
     assert_eq!(state.active_channel_id, Some(general.id));
     assert_eq!(state.composer.lines().join(""), "general draft");
     assert!(!esc_effects.iter().any(

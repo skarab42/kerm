@@ -2,10 +2,10 @@
 
 use std::path::PathBuf;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_meet_rt::{ConnectionState, RoomMessage};
 use kerm_tui::{
     BannerKind, CommonComposerAction, DispatchOutcome, KeymapFile, KeymapPreset, ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
 };
 use ratatui::{Terminal, backend::TestBackend};
 
@@ -17,11 +17,11 @@ use crate::{
 };
 
 fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 fn ctrl(c: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+    KeyEvent::new(KeyCode::Char(c), Modifiers::CONTROL)
 }
 
 fn connected_room_state() -> AppState {
@@ -81,7 +81,7 @@ fn presets_preserve_meet_controls_without_h_or_l_collisions() {
     }
     let mut vscode = MeetKeymap::from_preset(KeymapPreset::Vscode);
     assert_eq!(
-        vscode.controls.dispatch(key(KeyCode::F(1))),
+        vscode.controls.dispatch(key(KeyCode::Function(1))),
         DispatchOutcome::Matched(MeetControlsAction::OpenHelp),
     );
 }
@@ -105,7 +105,7 @@ fn vim_preset_inherits_gg_chord_and_half_page_scrolls_into_controls() {
         DispatchOutcome::Pending("g".to_owned()),
     );
     assert_eq!(
-        vim.controls.dispatch(key(KeyCode::Esc)),
+        vim.controls.dispatch(key(KeyCode::Escape)),
         DispatchOutcome::Unmatched,
     );
     assert_eq!(vim.pending_prefix(), None);
@@ -149,7 +149,7 @@ fn three_layer_cascade_inherits_common_nav_and_applies_meet_overrides_and_unbind
     assert_eq!(km.global.dispatch(ctrl('t')), DispatchOutcome::Unmatched);
     assert_eq!(
         km.global
-            .dispatch(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::ALT)),
+            .dispatch(KeyEvent::new(KeyCode::Char('t'), Modifiers::ALT)),
         DispatchOutcome::Matched(MeetGlobalAction::OpenThemePicker),
     );
     assert_eq!(
@@ -167,7 +167,7 @@ fn three_layer_cascade_inherits_common_nav_and_applies_meet_overrides_and_unbind
     );
     assert_eq!(
         km.composer
-            .dispatch(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL)),
+            .dispatch(KeyEvent::new(KeyCode::Enter, Modifiers::CONTROL)),
         DispatchOutcome::Matched(CommonComposerAction::Send),
     );
     assert_eq!(
@@ -206,7 +206,7 @@ fn slash_keymap_picker_and_mouse_click_switch_preset() {
         kind: MouseEventKind::Down(MouseButton::Left),
         column: list.x.saturating_add(1),
         row: list.y.saturating_add(2),
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     };
     let effects = reduce(&mut state, Action::Mouse(click));
     assert_eq!(state.overlay, Overlay::None);
@@ -470,7 +470,7 @@ fn reducer_routes_vim_gg_chord_esc_cancel_and_renders_pending_and_dynamic_help()
 
     state.set_info_banner("Keep me".to_owned());
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Esc)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
     assert_eq!(state.keymap.pending_prefix(), None);
     assert_eq!(state.banner.as_deref(), Some("Keep me"));
 
@@ -498,7 +498,7 @@ fn normalized_redraw_and_lobby_actions_respect_keymap_overrides() {
         vec!["alpha".to_owned(), "beta".to_owned()],
     );
     assert_eq!(
-        reduce(&mut state, Action::Key(key(KeyCode::F(5)))),
+        reduce(&mut state, Action::Key(key(KeyCode::Function(5)))),
         vec![Effect::Redraw]
     );
     assert_eq!(
@@ -510,11 +510,11 @@ fn normalized_redraw_and_lobby_actions_respect_keymap_overrides() {
         "[common.global]\nredraw = \"F6\"\n[meet.lobby]\nrandom_room = \"Ctrl+R\"\n",
     ));
     assert_eq!(
-        reduce(&mut state, Action::Key(key(KeyCode::F(5)))),
+        reduce(&mut state, Action::Key(key(KeyCode::Function(5)))),
         Vec::new()
     );
     assert_eq!(
-        reduce(&mut state, Action::Key(key(KeyCode::F(6)))),
+        reduce(&mut state, Action::Key(key(KeyCode::Function(6)))),
         vec![Effect::Redraw]
     );
 
@@ -633,7 +633,7 @@ fn lobby_dismiss_clears_pending_lobby_chord_so_next_key_types_literally() {
     let _ = reduce(&mut state, Action::Key(ctrl('x')));
     assert_eq!(state.keymap.pending_prefix().as_deref(), Some("Ctrl+X"));
 
-    let _ = reduce(&mut state, Action::Key(key(KeyCode::Esc)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
     assert_eq!(state.keymap.pending_prefix(), None);
 
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('r'))));

@@ -2,9 +2,11 @@
 
 mod mutations;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{post::Post, thread::ThreadSummary};
-use kerm_tui::{CommonNavAction, DispatchOutcome};
+use kerm_tui::{
+    CommonNavAction, DispatchOutcome,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use rust_i18n::t;
 
 use self::mutations::{
@@ -141,7 +143,7 @@ pub(super) fn handle_threads_list_key(state: &mut AppState, key: KeyEvent) -> Ve
         DispatchOutcome::Unmatched if was_pending => return Vec::new(),
         DispatchOutcome::Unmatched => {}
     }
-    if key.modifiers.contains(KeyModifiers::CONTROL) || key.modifiers.contains(KeyModifiers::ALT) {
+    if key.modifiers.contains(Modifiers::CONTROL) || key.modifiers.contains(Modifiers::ALT) {
         return Vec::new();
     }
     match key.code {

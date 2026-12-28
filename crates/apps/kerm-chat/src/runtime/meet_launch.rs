@@ -1,11 +1,10 @@
 //! TUI suspend/resume handoff and browser fallback for `kerm-meet`.
 
-use crossterm::event::EventStream;
 use kerm_chat_core::{
     attachments::open_target_in_os,
     loader::{clean_https_browser_url, find_kerm_meet_binary, spawn_kerm_meet_blocking},
 };
-use kerm_tui::TerminalSession;
+use kerm_tui::{TerminalSession, event::EventStream};
 use rust_i18n::t;
 use tracing::warn;
 
@@ -31,6 +30,10 @@ pub(super) fn extract_meet_launch(
 }
 
 /// Clears any active HD preview and runs [`run_meet_launch_or_fallback`] from the main loop.
+#[expect(
+    clippy::future_not_send,
+    reason = "termina 0.3 EventStream filter lacks + Send + Sync; TUI loop runs on main thread"
+)]
 pub(super) async fn launch_from_loop(
     session: &mut TerminalSession,
     events: &mut Option<EventStream>,
@@ -45,6 +48,10 @@ pub(super) async fn launch_from_loop(
 
 /// Suspends the TUI (dropping `EventStream` first so stdin is never stolen), spawns `kerm-meet`,
 /// resumes the TUI, or falls back to opening the clean `https://` URL in the system browser.
+#[expect(
+    clippy::future_not_send,
+    reason = "termina 0.3 EventStream filter lacks + Send + Sync; TUI loop runs on main thread"
+)]
 pub(super) async fn run_meet_launch_or_fallback(
     session: &mut TerminalSession,
     events: &mut Option<EventStream>,
@@ -65,12 +72,12 @@ pub(super) async fn run_meet_launch_or_fallback(
         });
     };
 
-    // Drop crossterm's EventStream BEFORE suspending and spawning kerm-meet so the parent
+    // Drop termina's EventStream BEFORE suspending and spawning kerm-meet so the parent
     // never steals stdin keys from the child TUI.
     *events = None;
     if let Err(err) = session.suspend() {
         warn!(error = %err, "failed to suspend terminal before launching kerm-meet");
-        *events = Some(EventStream::new());
+        *events = Some(session.event_stream());
         return Action::Meet(MeetAction::Exited {
             error: Some(t!("meet.launch_failed", detail = err.to_string()).into_owned()),
         });
@@ -86,7 +93,7 @@ pub(super) async fn run_meet_launch_or_fallback(
     if let Err(err) = session.resume() {
         warn!(error = %err, "failed to resume terminal after kerm-meet exited");
     }
-    *events = Some(EventStream::new());
+    *events = Some(session.event_stream());
 
     Action::Meet(MeetAction::Exited {
         error: spawn_result

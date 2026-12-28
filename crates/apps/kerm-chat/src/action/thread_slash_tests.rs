@@ -1,6 +1,5 @@
 //! TEA unit tests for thread composer slash autocomplete, key interactions, and command dispatch.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{
     channel::{Channel, ChannelMarkUnread},
     post::Post,
@@ -9,7 +8,10 @@ use kerm_chat_api::models::{
     user::CurrentUser,
 };
 use kerm_chat_core::{attachments::PendingAttachment, command::ServerCommand};
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use uuid::Uuid;
 
 use super::{
@@ -22,7 +24,7 @@ use crate::state::{
 };
 
 fn key(code: KeyCode) -> Action {
-    Action::Key(KeyEvent::new(code, KeyModifiers::NONE))
+    Action::Key(KeyEvent::new(code, Modifiers::NONE))
 }
 
 fn type_in_thread(state: &mut AppState, text: &str) {
@@ -144,7 +146,7 @@ fn thread_slash_tab_backtab_right_ghost_and_esc_dismiss() -> Result<(), Box<dyn 
     assert_eq!(thread_text(&state), first);
 
     // Esc dismisses completions without clearing buffer or closing thread
-    let _ = reduce(&mut state, key(KeyCode::Esc));
+    let _ = reduce(&mut state, key(KeyCode::Escape));
     assert!(state.thread.is_some());
     assert_eq!(
         state.thread.as_deref().map(|t| t.completion_visibility),

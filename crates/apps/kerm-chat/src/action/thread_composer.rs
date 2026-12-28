@@ -1,10 +1,9 @@
 //! Thread composer keyboard, paste, and reply/edit submission handlers.
 
-use crossterm::event::KeyEvent;
 use kerm_chat_core::attachments::{PendingAttachment, parse_dropped_file_path};
 use kerm_tui::{
     CommonNavAction, CompletionVisibility, ComposerContext, ComposerStyle, DispatchOutcome,
-    is_bare_printable_char,
+    event::KeyEvent, is_bare_printable_char,
 };
 use rust_i18n::t;
 use uuid::Uuid;

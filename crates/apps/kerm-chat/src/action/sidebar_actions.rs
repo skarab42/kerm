@@ -1,12 +1,14 @@
 //! Contextual sidebar Actions modal lifecycle, keyboard navigation, and direct dispatch (`a`).
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::user::CurrentUser;
 use kerm_chat_core::{
     channel_lifecycle::ChannelEditField,
     sidebar::{SidebarMenuAction, available_sidebar_actions, resolve_sidebar_row_context},
 };
-use kerm_tui::{CommonGlobalAction, DispatchOutcome};
+use kerm_tui::{
+    CommonGlobalAction, DispatchOutcome,
+    event::{KeyCode, KeyEvent, Modifiers},
+};
 use uuid::Uuid;
 
 use super::{
@@ -79,7 +81,7 @@ pub(super) fn handle_sidebar_actions_key(
     key: KeyEvent,
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
-    if key.modifiers == KeyModifiers::NONE {
+    if key.modifiers == Modifiers::NONE {
         match key.code {
             KeyCode::Home => {
                 if let Overlay::SidebarActions(modal) = &mut state.overlay {

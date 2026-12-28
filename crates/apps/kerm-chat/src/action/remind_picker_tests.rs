@@ -1,12 +1,14 @@
 //! Reducer tests for `Overlay::RemindPicker` (`m` on channel/thread posts).
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use kerm_chat_api::{
     ReminderPreset, ReminderTarget,
     models::{post::Post, server::Server, user::User},
 };
 use kerm_chat_core::loader::{LoadError, LoadErrorKind, LoadErrorReason};
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use ratatui::layout::Rect;
 use serde_json::json;
 use uuid::Uuid;
@@ -23,11 +25,11 @@ use crate::{
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, KeyModifiers::NONE)
+    KeyEvent::new(code, Modifiers::NONE)
 }
 
 fn ctrl(ch: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL)
+    KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL)
 }
 
 fn make_post(
@@ -393,7 +395,7 @@ fn mouse_click_preset_scroll_and_outside_dismiss() -> TestResult {
             kind: MouseEventKind::ScrollDown,
             column: 10,
             row: 8,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert!(matches!(
@@ -407,7 +409,7 @@ fn mouse_click_preset_scroll_and_outside_dismiss() -> TestResult {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: 10,
             row: 10,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert!(matches!(
@@ -425,7 +427,7 @@ fn mouse_click_preset_scroll_and_outside_dismiss() -> TestResult {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: 0,
             row: 0,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(state.overlay, Overlay::None);

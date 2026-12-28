@@ -1,8 +1,10 @@
 //! Unit tests for the `kerm-meet` TEA reducer (fencing, overlays, controls, and slash commands).
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind};
 use kerm_meet_rt::{ConnectionState, MeetCommand, MeetEvent};
-use kerm_tui::ThemePreset;
+use kerm_tui::{
+    ThemePreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseEvent, MouseEventKind},
+};
 
 use super::{Action, Effect, reduce};
 use crate::state::{AppState, Overlay, RoomFocus, Screen, VideoStageSource};
@@ -13,7 +15,7 @@ fn stale_generation_meet_events_are_ignored() {
     state.room_input = "standup-dev".to_owned();
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     let gen1 = state.session_generation;
     let vgen1 = state.voice_generation;
@@ -39,13 +41,13 @@ fn theme_picker_previews_live_and_reverts_on_esc() {
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::NONE)),
     );
     assert_eq!(state.theme_name, "kerm-light");
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.theme_name, "kerm");
@@ -59,7 +61,7 @@ fn room_controls_toggle_mic_and_hand() {
 
     let e1 = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('m'), Modifiers::NONE)),
     );
     assert_eq!(
         e1,
@@ -79,20 +81,20 @@ fn composer_slash_autocomplete_ghost_text_and_esc_dismiss_work() {
     for ch in "/th".chars() {
         let _ = reduce(
             &mut state,
-            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE)),
         );
     }
     // `→` accepts inline ghost completion `/theme `
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Right, Modifiers::NONE)),
     );
     assert_eq!(state.composer_text(), "/theme ");
 
     // `Tab` cycles theme preset arguments without losing focus
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Tab, Modifiers::NONE)),
     );
     assert_eq!(state.room_focus, RoomFocus::Chat);
     assert_eq!(state.composer_text(), "/theme kerm");
@@ -100,7 +102,7 @@ fn composer_slash_autocomplete_ghost_text_and_esc_dismiss_work() {
     // `Esc` dismisses the completion strip first, then clears the composer on second `Esc`
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert_eq!(
         state.completion_visibility,
@@ -109,7 +111,7 @@ fn composer_slash_autocomplete_ghost_text_and_esc_dismiss_work() {
     assert_eq!(state.composer_text(), "/theme kerm");
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert_eq!(state.composer_text(), "");
 }
@@ -123,12 +125,12 @@ fn composer_history_recall_and_ctrl_t_in_room_work() {
     for ch in "hello room".chars() {
         let _ = reduce(
             &mut state,
-            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE)),
         );
     }
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(
         effects,
@@ -139,13 +141,13 @@ fn composer_history_recall_and_ctrl_t_in_room_work() {
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Up, Modifiers::NONE)),
     );
     assert_eq!(state.composer_text(), "hello room");
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Char('t'), Modifiers::CONTROL)),
     );
     assert!(matches!(state.overlay, Overlay::ThemePicker(_)));
 }
@@ -161,7 +163,7 @@ fn page_up_clamps_chat_scroll_offset_to_zero_when_unscrollable() {
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::PageUp, Modifiers::NONE)),
     );
     assert_eq!(state.chat_scroll_offset, 0);
     assert_eq!(state.unread_below, 0);
@@ -181,7 +183,7 @@ fn mouse_wheel_routes_to_help_overlay_without_scrolling_room_chat() {
         kind: MouseEventKind::ScrollDown,
         column: 40,
         row: 12,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     };
     let _ = reduce(&mut state, Action::Mouse(wheel_down));
 
@@ -230,7 +232,7 @@ fn voice_events_respect_voice_generation_and_no_mic_guard() {
 
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('m'), Modifiers::NONE)),
     );
     assert_eq!(effects.len(), 0);
     assert!(state.local_media.audio_muted);
@@ -291,7 +293,7 @@ fn audio_picker_opens_navigates_and_persists_selection() {
 
     let eff = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('a'), Modifiers::NONE)),
     );
     assert_eq!(
         eff,
@@ -312,11 +314,11 @@ fn audio_picker_opens_navigates_and_persists_selection() {
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::NONE)),
     );
     let applied = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.preferred_input.as_deref(), Some("USB Mic"));
@@ -425,7 +427,7 @@ fn audio_devices_loaded_ignored_on_stale_generation_or_lobby() {
     state.room_input = "standup-dev".to_owned();
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     let gen1 = state.session_generation;
     state.reset_room();
@@ -462,7 +464,7 @@ fn audio_devices_loaded_does_not_overwrite_theme_picker() {
     state.open_theme_picker();
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::NONE)),
     );
     assert_eq!(state.theme_name, "kerm-light");
 
@@ -478,7 +480,7 @@ fn audio_devices_loaded_does_not_overwrite_theme_picker() {
     // Esc still reverts to the original theme preserved by ThemePicker.
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.theme_name, "kerm");
@@ -494,12 +496,12 @@ fn audio_devices_loaded_opens_picker_on_matching_room_session() {
     for ch in "/audio".chars() {
         let _ = reduce(
             &mut state,
-            Action::Key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Char(ch), Modifiers::NONE)),
         );
     }
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(effects, vec![Effect::LoadAudioDevices { generation: 5 }]);
 
@@ -562,7 +564,7 @@ fn video_frame_and_speaker_pinning_emit_colibri_constraints() {
 
     let pin_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('n'), Modifiers::NONE)),
     );
     assert_eq!(
         state.pinned_video_source,
@@ -583,7 +585,7 @@ fn video_toggle_and_slash_command_pause_and_resume_video() {
     let mut state = sample_video_room_state();
     let off_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('w'), Modifiers::NONE)),
     );
     assert!(!state.video_enabled);
     assert_eq!(state.active_video_source(), None);
@@ -598,7 +600,7 @@ fn video_toggle_and_slash_command_pause_and_resume_video() {
     state.replace_composer_text("/video on");
     let on_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(state.video_enabled);
     assert_eq!(
@@ -686,7 +688,7 @@ fn local_camera_toggle_slash_cam_and_preview_lifecycle() {
 
     let on_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('v'), Modifiers::NONE)),
     );
     assert!(!state.local_media.video_muted);
     assert_eq!(
@@ -727,7 +729,7 @@ fn local_camera_toggle_slash_cam_and_preview_lifecycle() {
     state.replace_composer_text("/cam off");
     let off_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(state.local_media.video_muted && state.local_video_frame.is_none());
     assert_eq!(state.pinned_video_source, None);
@@ -765,7 +767,7 @@ fn unavailable_camera_reverts_mute_and_blocks_re_enabling() {
 
     let blocked = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('v'), Modifiers::NONE)),
     );
     assert_eq!(blocked, Vec::new());
     assert!(state.local_media.video_muted);
@@ -795,7 +797,7 @@ fn camera_picker_loads_fences_selects_and_cancels() {
     state.screen = Screen::Room;
     state.room_focus = RoomFocus::Controls;
     state.session_generation = 7;
-    let key = |code| Action::Key(KeyEvent::new(code, KeyModifiers::NONE));
+    let key = |code| Action::Key(KeyEvent::new(code, Modifiers::NONE));
 
     assert_eq!(
         reduce(&mut state, key(KeyCode::Char('c'))),
@@ -820,7 +822,7 @@ fn camera_picker_loads_fences_selects_and_cancels() {
     let _ = reduce(&mut state, load(cams.clone()));
     assert!(matches!(state.overlay, Overlay::CameraPicker(_)));
     let _ = reduce(&mut state, key(KeyCode::Down));
-    assert_eq!(reduce(&mut state, key(KeyCode::Esc)), Vec::new());
+    assert_eq!(reduce(&mut state, key(KeyCode::Escape)), Vec::new());
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.preferred_camera, None);
 
@@ -863,7 +865,7 @@ fn camera_picker_select_resets_unavailable_status_and_allows_unmute() {
     );
     let apply_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.camera_status, CameraDeviceStatus::Idle);
@@ -878,7 +880,7 @@ fn camera_picker_select_resets_unavailable_status_and_allows_unmute() {
 
     let unmute_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('v'), Modifiers::NONE)),
     );
     assert!(!state.local_media.video_muted);
     assert_eq!(
@@ -917,7 +919,7 @@ fn camera_devices_loaded_ignored_on_lobby_or_active_overlay() {
     state.open_theme_picker();
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Down, Modifiers::NONE)),
     );
     assert_eq!(state.theme_name, "kerm-light");
 
@@ -933,7 +935,7 @@ fn camera_devices_loaded_ignored_on_lobby_or_active_overlay() {
     // Esc still reverts the ThemePicker preview to the original preset.
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.theme_name, "kerm");
@@ -964,7 +966,7 @@ fn empty_camera_picker_enter_preserves_preference_and_status() {
 
     let fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.preferred_camera.as_deref(), Some("USB HD Cam"));
@@ -1269,9 +1271,9 @@ fn local_preview_remains_visible_when_remote_video_is_paused() {
 
 #[test]
 fn pinning_local_preview_while_remote_video_paused_does_not_resume_remote_video() {
-    use crossterm::event::MouseButton;
     use kerm_meet_media::{VideoConstraints, VoiceCommand, VoiceState};
     use kerm_meet_rt::{MediaFlags, Participant};
+    use kerm_tui::event::MouseButton;
     use ratatui::layout::Rect;
 
     let mut state = sample_video_room_state();
@@ -1297,7 +1299,7 @@ fn pinning_local_preview_while_remote_video_paused_does_not_resume_remote_video(
             kind: MouseEventKind::Down(MouseButton::Left),
             column: 4,
             row: 4 + row,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         })
     };
 
@@ -1331,9 +1333,9 @@ fn pinning_local_preview_while_remote_video_paused_does_not_resume_remote_video(
 
 #[test]
 fn sidebar_self_click_pins_only_when_local_camera_unmuted() {
-    use crossterm::event::MouseButton;
     use kerm_meet_media::{VideoConstraints, VoiceCommand};
     use kerm_meet_rt::{MediaFlags, Participant};
+    use kerm_tui::event::MouseButton;
     use ratatui::layout::Rect;
 
     let mut state = sample_video_room_state();
@@ -1359,7 +1361,7 @@ fn sidebar_self_click_pins_only_when_local_camera_unmuted() {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: 4,
             row: 4,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         })
     };
 
@@ -1395,19 +1397,19 @@ fn room_composer_alt_and_ctrl_backspace_delete_previous_word() {
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Backspace, Modifiers::ALT)),
     );
     assert_eq!(state.composer_text(), "hello meet ");
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Backspace, Modifiers::CONTROL)),
     );
     assert_eq!(state.composer_text(), "hello ");
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Backspace, Modifiers::NONE)),
     );
     assert_eq!(state.composer_text(), "hello");
 }
@@ -1420,13 +1422,13 @@ fn lobby_input_alt_and_ctrl_backspace_delete_previous_word() {
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Backspace, Modifiers::ALT)),
     );
     assert_eq!(state.nick_input, "Alice ");
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::CONTROL)),
+        Action::Key(KeyEvent::new(KeyCode::Backspace, Modifiers::CONTROL)),
     );
     assert_eq!(state.nick_input, "");
 }
@@ -1443,17 +1445,17 @@ fn lobby_input_handles_alt_del_and_rejects_alt_or_control_chars() {
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('\x7f'), KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Char('\x7f'), Modifiers::ALT)),
     );
     assert_eq!(state.nick_input, "Alice Marie ");
 
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::ALT)),
+        Action::Key(KeyEvent::new(KeyCode::Char('x'), Modifiers::ALT)),
     );
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('\x01'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('\x01'), Modifiers::NONE)),
     );
     assert_eq!(state.nick_input, "Alice Marie ");
 }
@@ -1607,7 +1609,7 @@ fn mouse_wheel_moves_theme_audio_and_camera_picker_selection() {
             kind,
             column: 40,
             row: 12,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         })
     };
 
@@ -1639,7 +1641,7 @@ fn mouse_wheel_moves_theme_audio_and_camera_picker_selection() {
 fn device_pickers_support_ctrl_n_ctrl_p_and_q_cancel() {
     use crate::state::{AudioPickerSection, AudioPickerState, CameraPickerState};
 
-    let press = |state: &mut AppState, code: KeyCode, mods: KeyModifiers| {
+    let press = |state: &mut AppState, code: KeyCode, mods: Modifiers| {
         let _ = reduce(state, Action::Key(KeyEvent::new(code, mods)));
     };
     let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
@@ -1647,23 +1649,23 @@ fn device_pickers_support_ctrl_n_ctrl_p_and_q_cancel() {
 
     state.overlay =
         Overlay::AudioPicker(AudioPickerState::open(sample_audio_devices(), None, None));
-    press(&mut state, KeyCode::Char('n'), KeyModifiers::CONTROL);
+    press(&mut state, KeyCode::Char('n'), Modifiers::CONTROL);
     assert!(matches!(&state.overlay, Overlay::AudioPicker(p) if p.input_selected == 1));
-    press(&mut state, KeyCode::Char('p'), KeyModifiers::CONTROL);
+    press(&mut state, KeyCode::Char('p'), Modifiers::CONTROL);
     assert!(matches!(&state.overlay, Overlay::AudioPicker(p) if p.input_selected == 0));
-    press(&mut state, KeyCode::Tab, KeyModifiers::NONE);
+    press(&mut state, KeyCode::Tab, Modifiers::NONE);
     assert!(
         matches!(&state.overlay, Overlay::AudioPicker(p) if p.section == AudioPickerSection::Output)
     );
-    press(&mut state, KeyCode::Char('q'), KeyModifiers::NONE);
+    press(&mut state, KeyCode::Char('q'), Modifiers::NONE);
     assert_eq!(state.overlay, Overlay::None);
 
     state.overlay = Overlay::CameraPicker(CameraPickerState::open(sample_camera_devices(), None));
-    press(&mut state, KeyCode::Char('n'), KeyModifiers::CONTROL);
+    press(&mut state, KeyCode::Char('n'), Modifiers::CONTROL);
     assert!(matches!(&state.overlay, Overlay::CameraPicker(p) if p.selected == 1));
-    press(&mut state, KeyCode::Char('p'), KeyModifiers::CONTROL);
+    press(&mut state, KeyCode::Char('p'), Modifiers::CONTROL);
     assert!(matches!(&state.overlay, Overlay::CameraPicker(p) if p.selected == 0));
-    press(&mut state, KeyCode::Char('q'), KeyModifiers::NONE);
+    press(&mut state, KeyCode::Char('q'), Modifiers::NONE);
     assert_eq!(state.overlay, Overlay::None);
 }
 
@@ -1674,7 +1676,7 @@ fn slash_commands_match_case_insensitively_and_report_bare_slash_and_toggle_usag
         state.replace_composer_text(input);
         reduce(
             state,
-            Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
         )
     };
 
@@ -1749,7 +1751,7 @@ fn failed_and_aborted_joins_do_not_record_recent_rooms() {
     // Starting a join emits only Connect — never RecordRecentRoom.
     let connect_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(matches!(connect_fx.as_slice(), [Effect::Connect { .. }]));
     assert_eq!(state.recent_rooms, Vec::<String>::new());
@@ -1772,7 +1774,7 @@ fn failed_and_aborted_joins_do_not_record_recent_rooms() {
     let aborted_gen = state.session_generation;
     let leave_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('l'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('l'), Modifiers::NONE)),
     );
     assert_eq!(
         leave_fx,
@@ -1804,7 +1806,7 @@ fn joined_room_updates_recent_rooms_and_emits_record_recent_room() {
 
     let connect_fx = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert!(matches!(connect_fx.as_slice(), [Effect::Connect { .. }]));
 
@@ -1850,7 +1852,7 @@ fn audio_picker_confirm_on_empty_device_lists_preserves_preferences_and_stays_op
 
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(effects, Vec::new());
     assert!(matches!(state.overlay, Overlay::AudioPicker(_)));
@@ -1859,7 +1861,7 @@ fn audio_picker_confirm_on_empty_device_lists_preserves_preferences_and_stays_op
 
     let esc_effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Escape, Modifiers::NONE)),
     );
     assert_eq!(esc_effects, Vec::new());
     assert_eq!(state.overlay, Overlay::None);
@@ -1892,7 +1894,7 @@ fn audio_picker_confirm_with_empty_inputs_preserves_saved_input_preference() {
     );
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.preferred_input.as_deref(), Some("USB Mic"));
@@ -1937,7 +1939,7 @@ fn audio_picker_confirm_with_empty_outputs_preserves_saved_output_preference() {
     );
     let effects = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
     );
     assert_eq!(state.overlay, Overlay::None);
     assert_eq!(state.preferred_input.as_deref(), Some("Studio Mic"));
@@ -2003,7 +2005,7 @@ fn mid_call_audio_degradation_mutes_and_surfaces_banner() {
     assert_eq!(state.banner, Some(t!("error.audio_lost").into_owned()));
 
     state.banner = None;
-    let m_key = Action::Key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE));
+    let m_key = Action::Key(KeyEvent::new(KeyCode::Char('m'), Modifiers::NONE));
     assert_eq!(reduce(&mut state, m_key), Vec::new());
     assert!(state.local_media.audio_muted);
     assert_eq!(state.banner, Some(t!("error.audio_lost").into_owned()));
@@ -2017,7 +2019,7 @@ fn message_send_failed_restores_empty_composer_without_clobbering_new_input() {
     let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.begin_room_join("standup-dev".to_owned());
     state.room_focus = RoomFocus::Chat;
-    let enter = || Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    let enter = || Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE));
     let fail = |body: Option<&str>, reason: &str| MeetEvent::MessageSendFailed {
         body: body.map(str::to_owned),
         reason: reason.to_owned(),
@@ -2070,7 +2072,7 @@ fn message_send_failed_sanitizes_body_and_reescapes_leading_slash_for_retry() {
     let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
     state.begin_room_join("standup-dev".to_owned());
     state.room_focus = RoomFocus::Chat;
-    let enter = || Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    let enter = || Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE));
 
     // 1. ANSI/OSC escape sequences and C0/C1 controls in echoed body are stripped on restore.
     assert_eq!(
@@ -2128,7 +2130,7 @@ fn custom_theme_new_and_builtin_edit_validation_work() {
         state.replace_composer_text(input);
         reduce(
             state,
-            Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
         )
     };
 
@@ -2178,7 +2180,7 @@ fn custom_theme_commands_reload_and_edit_work() -> Result<(), Box<dyn std::error
         state.replace_composer_text(input);
         reduce(
             state,
-            Action::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+            Action::Key(KeyEvent::new(KeyCode::Enter, Modifiers::NONE)),
         )
     };
     let tmp = tempfile::tempdir()?;
@@ -2253,7 +2255,7 @@ fn theme_new_created_outcome_registers_activates_and_persists()
 
 #[test]
 fn custom_theme_scrolled_picker_click_applies_entry() -> Result<(), Box<dyn std::error::Error>> {
-    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use kerm_tui::event::{MouseButton, MouseEvent, MouseEventKind};
     use ratatui::layout::Rect;
 
     let tmp = tempfile::tempdir()?;
@@ -2277,7 +2279,7 @@ fn custom_theme_scrolled_picker_click_applies_entry() -> Result<(), Box<dyn std:
             kind: MouseEventKind::Down(MouseButton::Left),
             column: 15,
             row: 7,
-            modifiers: KeyModifiers::NONE,
+            modifiers: Modifiers::NONE,
         }),
     );
     assert_eq!(state.overlay, Overlay::None);
@@ -2409,7 +2411,7 @@ fn profile_auto_nick_prefills_unmodified_lobby_and_never_overwrites_user_input()
     state.lobby_field = crate::state::LobbyField::Nick;
     let _ = reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('!'), KeyModifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Char('!'), Modifiers::NONE)),
     );
     assert!(state.launch.nick_edited);
     assert_eq!(state.nick_input, "Alice Martin!");
@@ -2424,10 +2426,10 @@ fn profile_auto_nick_prefills_unmodified_lobby_and_never_overwrites_user_input()
 
 fn left_click_action(column: u16, row: u16) -> Action {
     Action::Mouse(MouseEvent {
-        kind: MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        kind: MouseEventKind::Down(kerm_tui::event::MouseButton::Left),
         column,
         row,
-        modifiers: KeyModifiers::NONE,
+        modifiers: Modifiers::NONE,
     })
 }
 

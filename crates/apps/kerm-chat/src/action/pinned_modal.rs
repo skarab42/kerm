@@ -1,9 +1,9 @@
 //! Channel Pinned Posts modal overlay (`/pins`, `/pinned`, `Alt+p`): open, async load/error
 //! results, jump-to-post, unpin with rollback refresh, and keyboard/mouse navigation.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_api::models::{post::PostList, user::User};
 use kerm_chat_core::lookup::ordered_pinned_posts;
+use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -177,9 +177,9 @@ fn find_cached_post(
 /// Handles keyboard input inside `Overlay::PinnedPosts`.
 pub(super) fn handle_pinned_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     match (key.code, key.modifiers) {
-        (KeyCode::Char('g'), KeyModifiers::NONE) => return jump_to_selected_pinned_post(state),
-        (KeyCode::Char('P'), KeyModifiers::NONE | KeyModifiers::SHIFT)
-        | (KeyCode::Char('d') | KeyCode::Delete, KeyModifiers::NONE) => {
+        (KeyCode::Char('g'), Modifiers::NONE) => return jump_to_selected_pinned_post(state),
+        (KeyCode::Char('P'), Modifiers::NONE | Modifiers::SHIFT)
+        | (KeyCode::Char('d') | KeyCode::Delete, Modifiers::NONE) => {
             return unpin_selected_pinned_post(state);
         }
         _ => {}

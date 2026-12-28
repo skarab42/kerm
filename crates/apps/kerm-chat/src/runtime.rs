@@ -48,12 +48,13 @@ mod transfer_tasks;
 use std::io::stdout;
 
 use color_eyre::Result;
-use crossterm::event::{EventStream, MouseEventKind};
 use futures_util::StreamExt;
 use kerm_chat_core::config::{ConfigStore, UserConfig};
 use kerm_tui::{
     KeymapRegistry, TerminalEvent, TerminalSession, ThemeRegistry, TuiPreferences,
-    drain_wheel_burst, poll_ready_terminal_event, wheel_scroll_direction,
+    drain_wheel_burst,
+    event::{EventStream, MouseEventKind},
+    wheel_scroll_direction,
 };
 use tokio::sync::mpsc;
 use tracing::info;
@@ -89,6 +90,10 @@ enum LoopEvent {
 }
 
 /// Runs the interactive TUI event loop (starting on onboarding if no valid token is available).
+#[expect(
+    clippy::future_not_send,
+    reason = "termina 0.3 EventStream filter lacks + Send + Sync; TUI loop runs on main thread"
+)]
 pub(crate) async fn run(
     store: ConfigStore,
     (user_config, tui_prefs): (UserConfig, TuiPreferences),
@@ -113,13 +118,17 @@ pub(crate) async fn run(
     run_loop(&mut session, state, ctx, rx).await
 }
 
+#[expect(
+    clippy::future_not_send,
+    reason = "termina 0.3 EventStream filter lacks + Send + Sync; TUI loop runs on main thread"
+)]
 async fn run_loop(
     session: &mut TerminalSession,
     mut state: AppState,
     mut ctx: RuntimeContext,
     mut rx: mpsc::Receiver<Action>,
 ) -> Result<()> {
-    let mut events = Some(EventStream::new());
+    let mut events = Some(session.event_stream());
     let mut tick = UiTickTimer::with_period(kerm_tui::UI_TICK_INTERVAL);
     let (mut needs_redraw, mut force_full_repaint) = (true, false);
     let mut preview = PreviewLoop::default();
@@ -143,7 +152,7 @@ async fn run_loop(
         } else {
             let interval = tick.sync(state.needs_tick());
             preview.frame_timer.sync(state.animated_preview_frame());
-            let ev_stream = events.get_or_insert_with(EventStream::new);
+            let ev_stream = events.get_or_insert_with(|| session.event_stream());
             next_ui_event(&mut rx, ev_stream, interval, &mut state, &mut preview).await
         };
         let (next_pending, next_full, next_draw) = apply_loop_event(
@@ -168,6 +177,10 @@ async fn run_loop(
     Ok(())
 }
 
+#[expect(
+    clippy::future_not_send,
+    reason = "termina 0.3 EventStream filter lacks + Send + Sync; TUI loop runs on main thread"
+)]
 async fn apply_loop_event(
     session: &mut TerminalSession,
     events: &mut Option<EventStream>,
@@ -255,7 +268,9 @@ fn handle_action(
         _ => None,
     };
     let mut effects = reduce(state, action);
-    let pending = coalesce_wheel_burst(state, &mut effects, direction, poll_ready_terminal_event);
+    let pending = coalesce_wheel_burst(state, &mut effects, direction, || {
+        session.poll_ready_event()
+    });
     let redraw = effects
         .iter()
         .any(|e| matches!(e, Effect::Session(crate::action::SessionEffect::Redraw)));
@@ -285,6 +300,10 @@ struct PreviewLoop {
     frame_timer: PreviewFrameTimer,
 }
 
+#[expect(
+    clippy::future_not_send,
+    reason = "termina 0.3 EventStream filter lacks + Send + Sync; TUI loop runs on main thread"
+)]
 async fn next_ui_event(
     rx: &mut mpsc::Receiver<Action>,
     events: &mut EventStream,
@@ -309,7 +328,7 @@ async fn next_ui_event(
 
 #[cfg(test)]
 fn map_terminal_event(
-    maybe_event: Option<std::io::Result<crossterm::event::Event>>,
+    maybe_event: Option<std::io::Result<kerm_tui::event::Event>>,
     state: &mut AppState,
 ) -> LoopEvent {
     terminal_event_to_loop(kerm_tui::map_terminal_event(maybe_event), state)
@@ -322,6 +341,10 @@ fn terminal_event_to_loop(event: TerminalEvent, state: &mut AppState) -> LoopEve
         TerminalEvent::Paste(text) => LoopEvent::Action(Action::Paste(text)),
         TerminalEvent::FocusGained => LoopEvent::Action(Action::FocusChanged(true)),
         TerminalEvent::FocusLost => LoopEvent::Action(Action::FocusChanged(false)),
+        TerminalEvent::ColorSchemeChanged(mode) => {
+            tracing::debug!(?mode, "terminal reported color scheme change");
+            LoopEvent::Ignore
+        }
         TerminalEvent::Redraw => LoopEvent::Redraw,
         TerminalEvent::Quit => {
             state.should_quit = true;

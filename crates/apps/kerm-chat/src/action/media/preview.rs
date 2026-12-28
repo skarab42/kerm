@@ -1,7 +1,6 @@
 //! Keyboard, gallery, and vertical/horizontal scroll handlers for the `MediaPreview` overlay.
 
-use crossterm::event::KeyEvent;
-use kerm_tui::{CommonNavAction, DispatchOutcome};
+use kerm_tui::{CommonNavAction, DispatchOutcome, event::KeyEvent};
 use rust_i18n::t;
 
 use super::{build_preview_item_spec, trigger_preview_open};

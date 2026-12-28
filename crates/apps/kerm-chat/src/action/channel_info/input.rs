@@ -1,9 +1,9 @@
 //! Keyboard and paste routing for [`Overlay::ChannelInfo`].
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use kerm_chat_core::channel_info::ChannelInfoTab;
 use kerm_tui::{
     CommonGlobalAction, CommonNavAction, DispatchOutcome, ListPickerAction,
+    event::{KeyCode, KeyEvent, Modifiers},
     handle_filterable_picker_key,
 };
 
@@ -108,12 +108,12 @@ fn handle_tab_switch_key(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effe
         Cycle(bool),
     }
     let switch = match (key.code, key.modifiers) {
-        (KeyCode::Tab | KeyCode::Right, KeyModifiers::NONE) => TabSwitch::Cycle(true),
-        (KeyCode::BackTab | KeyCode::Left, KeyModifiers::NONE)
-        | (KeyCode::BackTab, KeyModifiers::SHIFT) => TabSwitch::Cycle(false),
-        (KeyCode::Char('1'), KeyModifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Info),
-        (KeyCode::Char('2'), KeyModifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Members),
-        (KeyCode::Char('3'), KeyModifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Files),
+        (KeyCode::Tab | KeyCode::Right, Modifiers::NONE) => TabSwitch::Cycle(true),
+        (KeyCode::BackTab | KeyCode::Left, Modifiers::NONE)
+        | (KeyCode::BackTab, Modifiers::SHIFT) => TabSwitch::Cycle(false),
+        (KeyCode::Char('1'), Modifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Info),
+        (KeyCode::Char('2'), Modifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Members),
+        (KeyCode::Char('3'), Modifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Files),
         _ => return None,
     };
     if let Overlay::ChannelInfo(modal) = &mut state.overlay {
@@ -126,32 +126,32 @@ fn handle_tab_switch_key(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effe
 }
 
 fn handle_files_tab_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Esc {
+    if key.code == KeyCode::Escape {
         state.dismiss_overlay();
         return Vec::new();
     }
-    if key.modifiers == KeyModifiers::ALT {
+    if key.modifiers == Modifiers::ALT {
         match key.code {
             KeyCode::Left => return cycle_channel_file_filter(state, false),
             KeyCode::Right => return cycle_channel_file_filter(state, true),
             _ => {}
         }
     }
-    if key.modifiers == KeyModifiers::CONTROL {
+    if key.modifiers == Modifiers::CONTROL {
         match key.code {
             KeyCode::Char('o' | 'O') => return open_selected_channel_file(state),
             KeyCode::Char('g' | 'G') => return jump_to_selected_channel_file_post(state),
             _ => {}
         }
     }
-    if key.modifiers == KeyModifiers::NONE && matches!(key.code, KeyCode::Char('s')) {
+    if key.modifiers == Modifiers::NONE && matches!(key.code, KeyCode::Char('s')) {
         return save_selected_channel_file(state);
     }
     dispatch_tab_nav(state, key, preview_selected_channel_file)
 }
 
 fn handle_info_tab_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Esc {
+    if key.code == KeyCode::Escape {
         state.dismiss_overlay();
         return Vec::new();
     }
@@ -165,7 +165,7 @@ fn handle_info_tab_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 }
 
 fn handle_members_tab_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Esc {
+    if key.code == KeyCode::Escape {
         let cleared_filter = if let Overlay::ChannelInfo(modal) = &mut state.overlay
             && !modal.filter_query.is_empty()
         {
@@ -183,7 +183,7 @@ fn handle_members_tab_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 
     let no_ctrl_alt = !key
         .modifiers
-        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        .intersects(Modifiers::CONTROL | Modifiers::ALT);
     if no_ctrl_alt {
         match key.code {
             KeyCode::Char('/') => {
@@ -196,7 +196,7 @@ fn handle_members_tab_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
             _ => {}
         }
     }
-    if key.modifiers == KeyModifiers::NONE {
+    if key.modifiers == Modifiers::NONE {
         match key.code {
             KeyCode::Char('a') => return open_add_member_mode(state),
             KeyCode::Char('r') => return trigger_toggle_selected_admin(state),
@@ -234,7 +234,7 @@ fn dispatch_tab_nav(
 }
 
 fn handle_filter_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Esc {
+    if key.code == KeyCode::Escape {
         if let Overlay::ChannelInfo(modal) = &mut state.overlay {
             modal.filter_focused = false;
             if !modal.filter_query.is_empty() {

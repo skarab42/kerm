@@ -1,7 +1,10 @@
 //! Mouse click and scroll hit-testing using recorded [`crate::state::LayoutRegions`].
 
-use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
-use kerm_tui::{NamedPickerRegistry, hit_list_row, notify_item_at_row, scroll_help_modal};
+use kerm_tui::{
+    NamedPickerRegistry,
+    event::{MouseButton, MouseEvent, MouseEventKind},
+    hit_list_row, notify_item_at_row, scroll_help_modal,
+};
 use ratatui::layout::{Position, Rect};
 
 use super::{Effect, lobby::try_join_room, notify, overlays, video};
