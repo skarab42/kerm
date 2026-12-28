@@ -9,6 +9,7 @@ use crate::{
         ack::{acknowledge_selected_post, view_acknowledgements_selected_post},
         channel_preview::{guard_preview_mutation, is_preview_blocked_message_action},
         drafts::close_thread_with_draft_sync,
+        edit_history::open_edit_history_for_selected_post,
         focus::focus_pane,
         forward_modal::open_forward_modal_for_selected_post,
         jump::jump_to_selected_permalink,
@@ -126,6 +127,7 @@ fn handle_thread_post_action(state: &mut AppState, action: ChatMessagesAction) -
             Vec::new()
         }
         ChatMessagesAction::Edit => begin_edit_selected_post(state, true),
+        ChatMessagesAction::EditHistory => open_edit_history_for_selected_post(state, true),
         ChatMessagesAction::JumpPermalink => jump_to_selected_permalink(state, true),
         ChatMessagesAction::Copy => copy_selected_post_text(state, true),
         ChatMessagesAction::CopyPermalink => copy_selected_post_permalink(state, true),

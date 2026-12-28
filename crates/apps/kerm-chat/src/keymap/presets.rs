@@ -119,6 +119,7 @@ pub(super) fn build_sidebar_defaults(preset: KeymapPreset) -> Keymap<ChatSidebar
 
 const MESSAGES_SHARED: &[(ChatMessagesAction, &[&str])] = &[
     (ChatMessagesAction::OpenThread, &["t"]),
+    (ChatMessagesAction::EditHistory, &["E"]),
     (ChatMessagesAction::React, &["r"]),
     (ChatMessagesAction::Bookmark, &["b"]),
     (ChatMessagesAction::PinPost, &["P"]),

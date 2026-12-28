@@ -203,6 +203,7 @@ fn help_message_key_parts(km: &ChatKeymap) -> [Option<String>; 2] {
         ]),
         join_slash(&[
             km.messages.primary_key(ChatMessagesAction::Edit),
+            km.messages.primary_key(ChatMessagesAction::EditHistory),
             km.messages.primary_key(ChatMessagesAction::Delete),
             km.messages.primary_key(ChatMessagesAction::React),
             km.messages.primary_key(ChatMessagesAction::Copy),

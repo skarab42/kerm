@@ -210,6 +210,7 @@ pub(crate) enum QueryEffect {
     SearchMentions(params::SearchPostsParams),
     LoadFlaggedPosts(params::FlaggedPostsParams),
     LoadPinnedPosts(params::LoadPinnedPostsParams),
+    LoadPostEditHistory(params::LoadPostEditHistoryParams),
     LoadReminders(params::LoadRemindersParams),
     ListTeamUsers {
         generation: u64,
@@ -295,6 +296,7 @@ pub(crate) enum PostEffect {
     DeleteReminder(params::DeleteReminderParams),
     ForwardPost(params::ForwardPostParams),
     MoveThread(params::MoveThreadParams),
+    RestorePostVersion(params::RestorePostVersionParams),
     ExecuteCommand(params::ExecuteCommandParams),
 }
 

@@ -35,6 +35,9 @@ mod dm_picker_tests;
 mod drafts_view;
 #[cfg(test)]
 mod drafts_view_tests;
+mod edit_history_modal;
+#[cfg(test)]
+mod edit_history_modal_tests;
 #[cfg(test)]
 mod ephemeral_tests;
 mod footer;

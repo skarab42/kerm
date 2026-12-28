@@ -22,6 +22,7 @@ use super::{
     config_effects::dispatch_preference_or_notify_effect,
     dm_tasks::{cancel_mention_search, spawn_dm_effect, spawn_mention_search},
     draft_tasks::DraftWrite,
+    edit_history_tasks::{spawn_load_post_edit_history, spawn_restore_post_version},
     mark_all_read_task::{spawn_mark_all_read, spawn_mark_channels_read},
     meet_tasks::spawn_meet_effect,
     move_thread_tasks::spawn_move_thread,
@@ -209,6 +210,7 @@ fn dispatch_query_effect(
         | QueryEffect::SearchMentions(_)
         | QueryEffect::LoadFlaggedPosts(_)) => spawn_search_effect(ctx, other, known_users),
         QueryEffect::LoadPinnedPosts(p) => spawn_load_pinned_posts(ctx, p, known_users),
+        QueryEffect::LoadPostEditHistory(p) => spawn_load_post_edit_history(ctx, p),
         QueryEffect::LoadReminders(p) => spawn_reminder_task(ctx, ReminderTask::Load(p)),
         other => dispatch_aux_query_effect(ctx, other),
     }
@@ -315,6 +317,7 @@ fn dispatch_post_misc(ctx: &RuntimeContext, effect: PostEffect) {
         } => spawn_delete_post(ctx, generation, subdomain, channel_id, post_id),
         PostEffect::ForwardPost(params) => spawn_forward_post(ctx, params),
         PostEffect::MoveThread(params) => spawn_move_thread(ctx, params),
+        PostEffect::RestorePostVersion(params) => spawn_restore_post_version(ctx, params),
         PostEffect::ExecuteCommand(params) => spawn_execute_command(ctx, params),
         PostEffect::MarkChannelViewed {
             generation,

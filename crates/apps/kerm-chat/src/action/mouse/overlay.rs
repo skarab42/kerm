@@ -27,6 +27,7 @@ use crate::{
         },
         channel_notify::{click_channel_notify_row, move_channel_notify},
         dm::{click_dm_picker_row, move_dm_picker_selection},
+        edit_history::{scroll_edit_history_preview, update_edit_history_if_ready},
         forward_modal::{
             click_forward_modal_target, forward_modal_target_len, move_forward_modal_target,
         },
@@ -104,8 +105,8 @@ pub(super) fn handle_overlay_mouse(
             scroll_media_preview_x(state, HORIZONTAL_SCROLL_STEP);
             Vec::new()
         }
-        MouseEventKind::ScrollUp => scroll_overlay(state, -1),
-        MouseEventKind::ScrollDown => scroll_overlay(state, 1),
+        MouseEventKind::ScrollUp => scroll_overlay(state, -1, pos),
+        MouseEventKind::ScrollDown => scroll_overlay(state, 1, pos),
         _ => Vec::new(),
     }
 }
@@ -128,7 +129,7 @@ fn confirm_overlay_modal_button(state: &mut AppState) -> Vec<Effect> {
     }
 }
 
-fn scroll_overlay(state: &mut AppState, dir: isize) -> Vec<Effect> {
+fn scroll_overlay(state: &mut AppState, dir: isize, pos: Position) -> Vec<Effect> {
     match state.overlay {
         Overlay::QuickSwitcher(_) => move_switcher_selection(state, dir),
         Overlay::BrowseChannels(_) => move_browse_channels_selection(state, dir),
@@ -152,6 +153,7 @@ fn scroll_overlay(state: &mut AppState, dir: isize) -> Vec<Effect> {
         Overlay::RemindPicker(_) => scroll_remind_picker(state, dir),
         Overlay::ForwardPost(_) => move_forward_modal_target(state, dir),
         Overlay::MoveThread(_) => move_move_thread_modal_target(state, dir),
+        Overlay::EditHistory(_) => scroll_edit_history_overlay(state, dir, pos),
         Overlay::RemindersModal(ref mut modal) if !modal.loading => modal.move_selection(dir),
         Overlay::PinnedPosts(ref mut modal) if !modal.loading => modal.move_selection(dir),
         Overlay::AckDetails(_) => move_ack_details_selection(state, dir),
@@ -159,22 +161,36 @@ fn scroll_overlay(state: &mut AppState, dir: isize) -> Vec<Effect> {
         Overlay::ChannelInfo(_) => {
             return crate::action::channel_info::scroll_channel_info(state, dir);
         }
+        _ => scroll_document_overlay(state, dir),
+    }
+    Vec::new()
+}
+
+fn scroll_edit_history_overlay(state: &mut AppState, dir: isize, pos: Position) {
+    let regions = state.layout.get();
+    if regions.overlay_preview.contains(pos) {
+        let max_scroll = usize::from(regions.overlay_max_scroll);
+        scroll_edit_history_preview(state, if dir < 0 { -3 } else { 3 }, max_scroll);
+    } else {
+        update_edit_history_if_ready(state, |m| m.move_selection(dir));
+    }
+}
+
+fn scroll_document_overlay(state: &mut AppState, dir: isize) {
+    let max_scroll = state.layout.get().overlay_max_scroll;
+    match state.overlay {
         Overlay::MediaPreview(_) => scroll_media_preview(state, if dir < 0 { -3 } else { 3 }),
         Overlay::Help => {
-            let max_scroll = state.layout.get().overlay_max_scroll;
             state.help_scroll = kerm_tui::scroll_help_modal(state.help_scroll, max_scroll, dir < 0);
         }
         Overlay::Update(ref mut modal) => {
-            let max_scroll = state.layout.get().overlay_max_scroll;
             modal.scroll_by(if dir < 0 { -3 } else { 3 }, max_scroll);
         }
         Overlay::WhatsNew(ref mut modal) => {
-            let max_scroll = state.layout.get().overlay_max_scroll;
             modal.scroll_by(if dir < 0 { -3 } else { 3 }, max_scroll);
         }
         _ => {}
     }
-    Vec::new()
 }
 
 fn overlay_list_len(state: &AppState) -> Option<usize> {
@@ -206,27 +222,11 @@ fn overlay_list_len(state: &AppState) -> Option<usize> {
         Overlay::RemindPicker(_) => Some(ReminderPreset::ALL.len()),
         Overlay::ForwardPost(_) => Some(forward_modal_target_len(state)),
         Overlay::MoveThread(_) => Some(move_thread_modal_target_len(state)),
+        Overlay::EditHistory(modal) => (!modal.is_busy()).then_some(modal.revisions.len()),
         Overlay::RemindersModal(modal) => (!modal.loading).then_some(modal.entries.len()),
         Overlay::PinnedPosts(modal) => (!modal.loading).then_some(modal.posts.len()),
         Overlay::PriorityPicker(_) => Some(crate::state::PriorityPickerState::ROW_COUNT),
-        Overlay::Help
-        | Overlay::DeleteConfirm(_)
-        | Overlay::MarkAllReadConfirm(_)
-        | Overlay::BroadcastConfirm(_)
-        | Overlay::CategoryInput(_)
-        | Overlay::CreateChannel(_)
-        | Overlay::ChannelEdit(_)
-        | Overlay::ConvertGm(_)
-        | Overlay::ChannelArchiveConfirm(_)
-        | Overlay::ChannelPrivacyConfirm(_)
-        | Overlay::CategoryDeleteConfirm(_)
-        | Overlay::CategoryMarkReadConfirm(_)
-        | Overlay::ChannelInfo(_)
-        | Overlay::AckDetails(_)
-        | Overlay::MediaPreview(_)
-        | Overlay::Update(_)
-        | Overlay::WhatsNew(_)
-        | Overlay::None => None,
+        _ => None,
     }
 }
 
@@ -322,6 +322,10 @@ fn activate_secondary_overlay_row(state: &mut AppState, idx: usize) -> Vec<Effec
             Vec::new()
         }
         Overlay::MoveThread(_) => click_move_thread_modal_target(state, idx),
+        Overlay::EditHistory(_) => {
+            update_edit_history_if_ready(state, |m| m.select_index(idx));
+            Vec::new()
+        }
         _ => Vec::new(),
     }
 }

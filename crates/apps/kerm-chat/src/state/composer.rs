@@ -69,6 +69,7 @@ impl AppState {
             Overlay::RemindPicker(modal) => modal.submitting,
             Overlay::ForwardPost(modal) => modal.submitting,
             Overlay::MoveThread(modal) => modal.submitting,
+            Overlay::EditHistory(modal) => modal.is_busy(),
             Overlay::RemindersModal(modal) => modal.is_busy(),
             Overlay::PinnedPosts(modal) => modal.loading,
             Overlay::ChannelInfo(modal) => modal.is_busy(),

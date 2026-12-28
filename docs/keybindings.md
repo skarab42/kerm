@@ -219,6 +219,7 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_dow
 | `open_thread` | `t` | `t` | `t` | Open thread for selected message (or close active thread) |
 | `jump_permalink` | `g` | `g f` | `g` | Jump in-app to a same-workspace permalink embed (opens picker when 2+ exist) |
 | `edit` | `e` | `e` | `F2`, `e` | Edit selected own message in the composer |
+| `edit_history` | `E` | `E` | `E` | Open the Post Edit History modal for the selected edited message |
 | `delete` | `d` | `d` | `Delete`, `d` | Delete selected own message (with confirmation modal) |
 | `react` | `r` | `r` | `r` | Open filterable emoji reaction picker for selected message |
 | `copy` | `y` | `y` | `Ctrl+Shift+C`, `y` | Copy selected message text (or attachment summary) to clipboard (OS clipboard locally with OSC 52 fallback; OSC 52 over SSH) |

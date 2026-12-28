@@ -44,6 +44,9 @@ mod drafts;
 mod drafts_view;
 #[cfg(test)]
 mod drafts_view_tests;
+mod edit_history;
+#[cfg(test)]
+mod edit_history_tests;
 mod effects;
 #[cfg(test)]
 mod ephemeral_tests;
@@ -157,6 +160,7 @@ pub(crate) use self::{
     },
     channel_manage::ChannelLifecycleAction,
     drafts::{DraftClearPolicy, DraftDeleteFailure, flush_active_drafts},
+    edit_history::can_restore_selected_revision,
     effects::{Effect, MediaEffect, PostEffect, QueryEffect, SessionEffect, StatusEffect},
     meet::{MeetAction, MeetEffect, MeetLaunchRequest},
     mention_search::MentionSearchAction,

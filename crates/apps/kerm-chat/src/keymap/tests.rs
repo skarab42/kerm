@@ -1804,3 +1804,25 @@ fn open_mentions_is_bound_to_ctrl_shift_m_across_all_presets() {
         );
     }
 }
+
+#[test]
+fn edit_history_is_bound_to_shift_e_across_all_presets() {
+    let shift_e = KeyEvent::new(KeyCode::Char('E'), Modifiers::SHIFT);
+    for preset in [
+        KeymapPreset::Default,
+        KeymapPreset::Vim,
+        KeymapPreset::Vscode,
+    ] {
+        let mut km = ChatKeymap::from_preset(preset);
+        assert_eq!(
+            km.messages.dispatch(shift_e),
+            DispatchOutcome::Matched(ChatMessagesAction::EditHistory)
+        );
+        assert_eq!(
+            km.messages
+                .primary_key(ChatMessagesAction::EditHistory)
+                .as_deref(),
+            Some("E")
+        );
+    }
+}

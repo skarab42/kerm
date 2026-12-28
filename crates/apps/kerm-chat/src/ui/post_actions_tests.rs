@@ -104,19 +104,19 @@ fn help_modal_shows_mark_unread_permalink_and_post_id_at_80x24() -> TestResult {
     for (locale, msg_label, extra_label) in [
         (
             "en",
-            "Thread·Edit/Del/React/Copy/Save/Pin/Rem/Ack",
+            "Thr·Edit/Hist/Del/Rct/Cpy/Sav/Pin/Rem/Ack",
             "Fwd/Mv/Jmp/Unr/Lnk/ID/V·DM·?",
         ),
         (
             "fr",
-            "Thread·Édit/Supp/Réag/Cop/Sauv/Ép/Rap/Ack",
+            "Fil·Éd/Hist/Sup/Rct/Cop/Sv/Ép/Rap/Ack",
             "Tf/Dp/Alr/NL/Lien/ID/V·DM·?",
         ),
     ] {
         let _guard = crate::i18n::TestLocaleGuard::set(locale);
         let out = render_to_string(&state, 80, 24)?;
         assert!(
-            out.contains("e/d/r/y/b/P/m") && out.contains(msg_label),
+            out.contains("e/E/d/r/y/b/P/m") && out.contains(msg_label),
             "missing primary message actions row in /help modal ({locale}):\n{out}"
         );
         assert!(

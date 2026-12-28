@@ -81,6 +81,7 @@ pub(crate) enum Overlay {
     RemindersModal(Box<super::RemindersModalState>),
     ForwardPost(Box<super::ForwardPostModalState>),
     MoveThread(Box<super::MoveThreadModalState>),
+    EditHistory(Box<super::EditHistoryModalState>),
     PinnedPosts(Box<super::PinnedModalState>),
     AckDetails(AckDetailsModalState),
     PriorityPicker(super::PriorityPickerState),
@@ -175,6 +176,9 @@ impl super::AppState {
             }
             Overlay::MoveThread(_) => {
                 self.next_move_thread_request_id();
+            }
+            Overlay::EditHistory(_) => {
+                self.next_edit_history_request_id();
             }
             _ => {}
         }

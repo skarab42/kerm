@@ -156,3 +156,33 @@ pub(crate) struct MoveThreadParams {
     /// Formatted destination display label (`#channel` or `🔒 channel`).
     pub(crate) target_label: String,
 }
+
+/// Parameters for loading a post's edit history (`GET /api/v4/posts/:postId/edit_history`).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct LoadPostEditHistoryParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Modal request fencing ID.
+    pub(crate) request_id: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Target post ID whose edit history is fetched.
+    pub(crate) post_id: Uuid,
+}
+
+/// Parameters for restoring a post to a previous version (`POST /api/v4/posts/:postId/restore/:versionId`).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct RestorePostVersionParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Modal request fencing ID.
+    pub(crate) request_id: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Target post ID being restored.
+    pub(crate) post_id: Uuid,
+    /// Historical revision UUID to restore.
+    pub(crate) version_id: Uuid,
+    /// Chronological 1-based version number for confirmation toast display.
+    pub(crate) version_number: usize,
+}
