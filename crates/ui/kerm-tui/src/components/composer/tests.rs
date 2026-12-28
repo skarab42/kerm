@@ -481,7 +481,7 @@ fn render_open_composer_paints_surface_input_and_focus_bar() -> Result<(), std::
     let theme = Theme::from_preset(ThemePreset::Kerm);
     let expected_bg = theme
         .surface_input
-        .unwrap_or_else(|| unreachable!("Charm has surface_input"));
+        .unwrap_or_else(|| unreachable!("Kerm has surface_input"));
     let mut ta = new_composer_textarea(ComposerStyle::new(&theme, "Write", true));
     ta.insert_str("hello\nworld");
 

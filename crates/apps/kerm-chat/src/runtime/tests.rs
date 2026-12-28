@@ -608,12 +608,12 @@ fn collect_chat_line_tails_preserves_rendered_header_and_messages_inside_draw()
     })?;
 
     let rect = state.layout.get().messages;
-    // Surface-painted Charm header row emits BCE EL tail past `# General` with surface_input bg.
-    let charm_header_tail = tails.iter().find(|t| t.y == rect.y);
+    // Surface-painted Kerm header row emits BCE EL tail past `# General` with surface_input bg.
+    let kerm_header_tail = tails.iter().find(|t| t.y == rect.y);
     assert!(
-        charm_header_tail
+        kerm_header_tail
             .is_some_and(|t| t.x > rect.x + 8 && Some(t.bg) == state.theme.surface_input),
-        "Charm header tail must start past '# General' with surface_input bg, got {charm_header_tail:?} (rect.x={})",
+        "Kerm header tail must start past '# General' with surface_input bg, got {kerm_header_tail:?} (rect.x={})",
         rect.x
     );
 

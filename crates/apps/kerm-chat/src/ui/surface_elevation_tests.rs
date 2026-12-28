@@ -65,16 +65,16 @@ fn main_workspace_and_quick_switcher_paint_tonal_surfaces_at_80x24() -> TestResu
     let theme = Theme::from_preset(ThemePreset::Kerm);
     let base_bg = theme
         .surface_base
-        .unwrap_or_else(|| unreachable!("Charm defines surface_base"));
+        .unwrap_or_else(|| unreachable!("Kerm defines surface_base"));
     let panel_bg = theme
         .surface_panel
-        .unwrap_or_else(|| unreachable!("Charm defines surface_panel"));
+        .unwrap_or_else(|| unreachable!("Kerm defines surface_panel"));
     let input_bg = theme
         .surface_input
-        .unwrap_or_else(|| unreachable!("Charm defines surface_input"));
+        .unwrap_or_else(|| unreachable!("Kerm defines surface_input"));
     let elevated_bg = theme
         .surface_elevated
-        .unwrap_or_else(|| unreachable!("Charm defines surface_elevated"));
+        .unwrap_or_else(|| unreachable!("Kerm defines surface_elevated"));
 
     let mut state = ready_chat_state(theme)?;
     let buf = draw_buffer(&state, 80, 24)?;
@@ -160,18 +160,18 @@ fn assert_quick_switcher_surfaces(
     Ok(())
 }
 
-fn charm_ready_state_with_input_bg() -> TestResult<(AppState, Color)> {
+fn kerm_ready_state_with_input_bg() -> TestResult<(AppState, Color)> {
     let theme = Theme::from_preset(ThemePreset::Kerm);
     let input_bg = theme
         .surface_input
-        .unwrap_or_else(|| unreachable!("Charm defines surface_input"));
+        .unwrap_or_else(|| unreachable!("Kerm defines surface_input"));
     Ok((ready_chat_state(theme)?, input_bg))
 }
 
 #[test]
 fn search_schedule_and_remind_modal_inputs_paint_surface_input_and_accent_bar() -> TestResult {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let (mut state, input_bg) = charm_ready_state_with_input_bg()?;
+    let (mut state, input_bg) = kerm_ready_state_with_input_bg()?;
 
     // Search modal input row: top_pad (0) + title (1) + pad (2) + tabs (3) + spacer (4) + input (5).
     state.overlay = Overlay::Search(Box::new(SearchModalState::open_search(
@@ -230,7 +230,7 @@ fn search_schedule_and_remind_modal_inputs_paint_surface_input_and_accent_bar() 
 #[test]
 fn channel_info_members_filter_bar_paints_surface_input_and_focus_bar_at_80x24() -> TestResult {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
-    let (mut state, input_bg) = charm_ready_state_with_input_bg()?;
+    let (mut state, input_bg) = kerm_ready_state_with_input_bg()?;
     let ch_id = state.channels[0].id;
 
     for (focused, expected_bar) in [(false, "▎"), (true, "┃")] {
@@ -257,10 +257,10 @@ fn onboarding_paints_surface_base_and_frameless_surface_input_at_80x24() -> Test
     let theme = Theme::from_preset(ThemePreset::Kerm);
     let base_bg = theme
         .surface_base
-        .unwrap_or_else(|| unreachable!("Charm defines surface_base"));
+        .unwrap_or_else(|| unreachable!("Kerm defines surface_base"));
     let input_bg = theme
         .surface_input
-        .unwrap_or_else(|| unreachable!("Charm defines surface_input"));
+        .unwrap_or_else(|| unreachable!("Kerm defines surface_input"));
 
     let mut state = AppState::new(ThemePreset::Kerm);
     state.screen = Screen::Onboarding(Box::new(OnboardingState::new(
@@ -322,20 +322,20 @@ fn thread_split_pane_and_files_search_spacer_align_with_tonal_surfaces() -> Test
     let theme = Theme::from_preset(ThemePreset::Kerm);
     let panel_bg = theme
         .surface_panel
-        .unwrap_or_else(|| unreachable!("Charm defines surface_panel"));
+        .unwrap_or_else(|| unreachable!("Kerm defines surface_panel"));
     let input_bg = theme
         .surface_input
-        .unwrap_or_else(|| unreachable!("Charm defines surface_input"));
+        .unwrap_or_else(|| unreachable!("Kerm defines surface_input"));
     let elevated_bg = theme
         .surface_elevated
-        .unwrap_or_else(|| unreachable!("Charm defines surface_elevated"));
+        .unwrap_or_else(|| unreachable!("Kerm defines surface_elevated"));
 
     // Wide split thread pane at 120x36: 3-row aligned headers on distinct surfaces:
     // Sidebar (surface_panel) | Main header (surface_input) | Thread header (surface_elevated)
     // and streams below on surface_panel / surface_base / surface_panel with zero seam columns.
     let base_bg = theme
         .surface_base
-        .unwrap_or_else(|| unreachable!("Charm defines surface_base"));
+        .unwrap_or_else(|| unreachable!("Kerm defines surface_base"));
     let mut state = ready_chat_state(theme)?;
     let ch_id = state.channels[0].id;
     let root = state.stream.buffer.posts[0].clone();

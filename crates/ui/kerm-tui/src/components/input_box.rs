@@ -180,7 +180,7 @@ mod tests {
         let theme = Theme::from_preset(ThemePreset::Kerm);
         let expected_input_bg = theme
             .surface_input
-            .unwrap_or_else(|| unreachable!("Charm has surface_input"));
+            .unwrap_or_else(|| unreachable!("Kerm has surface_input"));
         let mut terminal = Terminal::new(TestBackend::new(30, 3))?;
         terminal.draw(|f| {
             let area = Rect::new(0, 0, 30, 3);

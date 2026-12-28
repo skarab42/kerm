@@ -497,7 +497,7 @@ fn recognized_languages_and_aliases_emit_rgb_fg_without_bg_on_dark_and_light_the
         ("yaml", "service: kerm\nretries: 3\nenabled: true"),
         ("js", "const total = items.filter(x => x > 0).length;"),
         ("ts", "export const answer: number = 42;"),
-        ("toml", "[ui]\ntheme = \"charm\"\nmouse = true"),
+        ("toml", "[ui]\ntheme = \"kerm\"\nmouse = true"),
     ];
     for theme in [
         Theme::from_preset(ThemePreset::Kerm),

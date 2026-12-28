@@ -256,11 +256,11 @@ mod tests {
 
     #[test]
     fn header_height_adapts_to_surface_and_terminal_height() {
-        let charm = Theme::from_preset(ThemePreset::Kerm);
-        assert_eq!(header_height(24, &charm), 1);
-        assert_eq!(header_height(25, &charm), 1);
-        assert_eq!(header_height(26, &charm), 3);
-        assert_eq!(header_height(36, &charm), 3);
+        let kerm = Theme::from_preset(ThemePreset::Kerm);
+        assert_eq!(header_height(24, &kerm), 1);
+        assert_eq!(header_height(25, &kerm), 1);
+        assert_eq!(header_height(26, &kerm), 3);
+        assert_eq!(header_height(36, &kerm), 3);
 
         let mono = Theme::monochrome();
         assert_eq!(header_height(24, &mono), 2);
@@ -278,10 +278,10 @@ mod tests {
         let theme = Theme::from_preset(ThemePreset::Kerm);
         let base_bg = theme
             .surface_base
-            .unwrap_or_else(|| unreachable!("Charm has surface_base"));
+            .unwrap_or_else(|| unreachable!("Kerm has surface_base"));
         let panel_bg = theme
             .surface_panel
-            .unwrap_or_else(|| unreachable!("Charm has surface_panel"));
+            .unwrap_or_else(|| unreachable!("Kerm has surface_panel"));
         assert_ne!(base_bg, panel_bg);
 
         let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
@@ -408,7 +408,7 @@ mod tests {
         let theme = Theme::from_preset(ThemePreset::Kerm);
         let base_bg = theme
             .surface_base
-            .unwrap_or_else(|| unreachable!("Charm has surface_base"));
+            .unwrap_or_else(|| unreachable!("Kerm has surface_base"));
         let mut terminal = Terminal::new(TestBackend::new(40, 10))?;
         terminal.draw(|f| {
             render_too_small(f, f.area(), "Too small", "Resize terminal", &theme);

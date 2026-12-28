@@ -91,7 +91,7 @@ mod tests {
         let theme = Theme::from_preset(ThemePreset::Kerm);
         let expected_bg = theme
             .surface_elevated
-            .unwrap_or_else(|| unreachable!("Charm has surface_elevated"));
+            .unwrap_or_else(|| unreachable!("Kerm has surface_elevated"));
         let mut term = Terminal::new(TestBackend::new(50, 8))?;
         let mut painted = None;
         term.draw(|frame| {

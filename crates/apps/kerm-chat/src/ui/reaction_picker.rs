@@ -174,7 +174,7 @@ mod tests {
         let expected_bg = state
             .theme
             .surface_elevated
-            .unwrap_or_else(|| unreachable!("Charm has surface_elevated"));
+            .unwrap_or_else(|| unreachable!("Kerm has surface_elevated"));
         for y in top_y..=bottom_y {
             assert_eq!(buf[(modal.x, y)].symbol(), "┃");
             assert_eq!(buf[(right_x, y)].bg, expected_bg);

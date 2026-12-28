@@ -165,7 +165,7 @@ mod tests {
     #[test]
     fn filters_history_by_typed_prefix_and_restores_draft() {
         let mut history = InputHistory::from_entries(vec![
-            "/theme charm".to_owned(),
+            "/theme kerm".to_owned(),
             "hello world".to_owned(),
             "/theme tokyo".to_owned(),
         ]);
@@ -173,9 +173,9 @@ mod tests {
         assert_eq!(history.older("/th"), Some("/theme tokyo".to_owned()));
         assert_eq!(
             history.older("/theme tokyo"),
-            Some("/theme charm".to_owned())
+            Some("/theme kerm".to_owned())
         );
-        assert_eq!(history.older("/theme charm"), None);
+        assert_eq!(history.older("/theme kerm"), None);
         assert_eq!(history.newer(), Some("/theme tokyo".to_owned()));
         assert_eq!(history.newer(), Some("/th".to_owned()));
     }
@@ -183,24 +183,24 @@ mod tests {
     #[test]
     fn persistable_commands_excludes_messages_and_deduplicates() {
         let history = InputHistory::from_entries(vec![
-            "/theme charm".to_owned(),
+            "/theme kerm".to_owned(),
             "plain message".to_owned(),
             "//escaped".to_owned(),
             "/cmd\nline2".to_owned(),
             "/cmd\rline2".to_owned(),
             "/help".to_owned(),
-            "/theme charm".to_owned(),
+            "/theme kerm".to_owned(),
         ]);
         assert_eq!(
             history.persistable_commands(),
-            vec!["/help".to_owned(), "/theme charm".to_owned()]
+            vec!["/help".to_owned(), "/theme kerm".to_owned()]
         );
     }
 
     #[test]
     fn retain_filters_entries_and_resets_browsing() {
         let mut history = InputHistory::from_entries(vec![
-            "/theme charm".to_owned(),
+            "/theme kerm".to_owned(),
             "secret message".to_owned(),
             "/me secret action".to_owned(),
             "/status away".to_owned(),
@@ -211,7 +211,7 @@ mod tests {
         history.retain(|entry| entry.starts_with("/theme") || entry.starts_with("/status"));
         assert!(!history.is_browsing());
         assert_eq!(history.older(""), Some("/status away".to_owned()));
-        assert_eq!(history.older(""), Some("/theme charm".to_owned()));
+        assert_eq!(history.older(""), Some("/theme kerm".to_owned()));
         assert_eq!(history.older(""), None);
     }
 

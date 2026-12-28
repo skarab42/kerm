@@ -22,14 +22,14 @@ fn nick_color_is_deterministic_across_calls() {
 
 #[test]
 fn all_presets_construct_distinct_accents_and_adaptive_text() {
-    let charm = Theme::from_preset(ThemePreset::Kerm);
+    let kerm = Theme::from_preset(ThemePreset::Kerm);
     let tokyo = Theme::from_preset(ThemePreset::TokyoNight);
     let laurent = Theme::from_preset(ThemePreset::Laurent);
     let light = Theme::from_preset(ThemePreset::KermLight);
-    assert_ne!(charm.accent, tokyo.accent);
+    assert_ne!(kerm.accent, tokyo.accent);
     assert_ne!(tokyo.accent, laurent.accent);
     assert_ne!(laurent.accent, light.accent);
-    assert_ne!(charm.accent, light.accent);
+    assert_ne!(kerm.accent, light.accent);
     for preset in ThemePreset::ALL {
         let palette = ThemePalette::from_preset(*preset);
         let theme = Theme::from_preset(*preset);
