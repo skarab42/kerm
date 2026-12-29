@@ -639,3 +639,104 @@ fn lobby_dismiss_clears_pending_lobby_chord_so_next_key_types_literally() {
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('r'))));
     assert_eq!(state.room_input, "r");
 }
+
+#[test]
+fn lossless_shifted_overrides_stay_distinct_and_display_in_help() {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let file = KeymapFile::parse_toml(
+        "[meet.global]\nopen_theme_picker = \"Ctrl+Shift+1\"\n\
+         [meet.controls]\ntoggle_mic = \"Shift+Alt+7\"\n\
+         toggle_camera = \"Alt+Shift+/\"\nleave_room = \"Shift+Alt+X\"\n",
+    );
+    let mut km = MeetKeymap::load(KeymapPreset::Default, &file);
+    let alt_shift = |ch| KeyEvent::new(KeyCode::Char(ch), Modifiers::ALT | Modifiers::SHIFT);
+    let alt_plain = |ch| KeyEvent::new(KeyCode::Char(ch), Modifiers::ALT);
+    let ctrl_shift_1 = KeyEvent::new(KeyCode::Char('1'), Modifiers::CONTROL | Modifiers::SHIFT);
+
+    assert_eq!(
+        km.global.dispatch(ctrl_shift_1),
+        DispatchOutcome::Matched(MeetGlobalAction::OpenThemePicker)
+    );
+    assert_eq!(km.global.dispatch(ctrl('1')), DispatchOutcome::Unmatched);
+    assert_eq!(
+        km.global
+            .primary_key(MeetGlobalAction::OpenThemePicker)
+            .as_deref(),
+        Some("Ctrl+Shift+1")
+    );
+
+    let cases = [
+        (MeetControlsAction::ToggleMic, '7', '7', "Alt+Shift+7"),
+        (MeetControlsAction::ToggleCamera, '/', '/', "Alt+Shift+/"),
+        (MeetControlsAction::LeaveRoom, 'X', 'x', "Alt+Shift+X"),
+    ];
+    for (action, shifted, plain, label) in cases {
+        assert_eq!(
+            km.controls.dispatch(alt_shift(shifted)),
+            DispatchOutcome::Matched(action)
+        );
+        assert_eq!(
+            km.controls.dispatch(alt_plain(plain)),
+            DispatchOutcome::Unmatched
+        );
+        assert_eq!(km.controls.primary_key(action).as_deref(), Some(label));
+    }
+
+    let mut state = connected_room_state();
+    state.reload_keymap_file(&file);
+    state.overlay = Overlay::Help { scroll: 0 };
+    let help_frame = render_to_string(&state, 100, 24);
+    for expected in ["Ctrl+Shift+1", "Alt+Shift+7", "Alt+Shift+/", "Alt+Shift+X"] {
+        assert!(
+            help_frame.contains(expected),
+            "expected `{expected}` in /help modal:\n{help_frame}"
+        );
+    }
+}
+
+#[test]
+fn lossless_shifted_overrides_roundtrip_through_toml_scaffold() {
+    let source = KeymapFile::parse_toml(
+        "[meet.global]\nopen_theme_picker = \"Ctrl+Shift+1\"\n\
+         [meet.controls]\ntoggle_mic = \"Shift+Alt+7\"\n\
+         toggle_camera = \"Alt+Shift+/\"\nleave_room = \"Shift+Alt+X\"\n",
+    );
+    let sections = MeetKeymap::scaffold_sections(KeymapPreset::Default);
+    let scaffold = kerm_tui::render_keymap_scaffold(
+        "shifted",
+        KeymapPreset::Default,
+        Some(&source),
+        &sections,
+    );
+    let reparsed = KeymapFile::parse_toml(&scaffold);
+    let mut km = MeetKeymap::load(KeymapPreset::Default, &reparsed);
+
+    assert_eq!(
+        km.global.toml_keys(MeetGlobalAction::OpenThemePicker),
+        vec!["Ctrl+Shift+1".to_owned()]
+    );
+    assert_eq!(
+        km.controls.toml_keys(MeetControlsAction::ToggleMic),
+        vec!["Alt+Shift+7".to_owned()]
+    );
+    assert_eq!(
+        km.controls.toml_keys(MeetControlsAction::ToggleCamera),
+        vec!["Alt+Shift+/".to_owned()]
+    );
+    assert_eq!(
+        km.controls.toml_keys(MeetControlsAction::LeaveRoom),
+        vec!["Alt+Shift+X".to_owned()]
+    );
+    assert_eq!(
+        km.controls.dispatch(KeyEvent::new(
+            KeyCode::Char('7'),
+            Modifiers::ALT | Modifiers::SHIFT
+        )),
+        DispatchOutcome::Matched(MeetControlsAction::ToggleMic)
+    );
+    assert_eq!(
+        km.controls
+            .dispatch(KeyEvent::new(KeyCode::Char('7'), Modifiers::ALT)),
+        DispatchOutcome::Unmatched
+    );
+}
