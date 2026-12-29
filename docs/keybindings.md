@@ -69,7 +69,7 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 
 ### Key Notation Guide
 
-- **Modifiers:** `Ctrl+K`, `Shift+Enter`, `Alt+Up`, `Ctrl+Shift+C` (`Ctrl+<UPPER>` ASCII letters are normalized so `"Ctrl+C"` matches standard terminal events; `BackTab` is normalized to `Shift+Tab`). `kerm` progressively enables the Kitty Keyboard Protocol (`DISAMBIGUATE_ESCAPE_CODES`) on supporting terminals so `Shift+Enter` and modified shortcuts work without extra terminal configuration, while keeping `Alt+Enter` and `Ctrl+J` fallbacks on legacy terminals. On macOS, configure your terminal to send `Option` as `Meta`/`Esc+` for `Alt+*` shortcuts (or rebind them in a custom keymap).
+- **Modifiers:** `Ctrl+K`, `Shift+Enter`, `Alt+Up`, `Ctrl+Shift+C`, `Alt+Shift+7`, `Ctrl+Shift+1`, `Shift+Space`. `Shift` is preserved losslessly across letters, digits, symbols, and `Space` when combined with `Ctrl`, `Alt`, or `Super` (so `Alt+Shift+7` stays distinct from `Alt+7`, and `Ctrl+Shift+1` stays distinct from `Ctrl+1`). `Ctrl+<UPPER>` ASCII letters are normalized so `"Ctrl+C"` matches standard terminal events; `Alt+<UPPER>` (e.g. `Alt+K`) is equivalent to `Alt+Shift+<UPPER>` (`Alt+Shift+K`); `BackTab` is normalized to `Shift+Tab`; and canonical formatting orders modifiers as `Ctrl+Alt+Super+Shift+<Key>`. `kerm` progressively enables the Kitty Keyboard Protocol (`DISAMBIGUATE_ESCAPE_CODES`) on supporting terminals so `Shift+Enter` and modified shortcuts work without extra terminal configuration, while keeping `Alt+Enter` and `Ctrl+J` fallbacks on legacy terminals. On macOS, configure your terminal to send `Option` as `Meta`/`Esc+` for `Alt+*` shortcuts (or rebind them in a custom keymap).
 - **Terminal & OS compatibility:** Some legacy terminals encode `Ctrl+/` as `Ctrl+_` (use `F1` or `?` in non-composer panes as built-in fallbacks), and some window managers or terminals intercept `Alt+Esc` (window cycling on Windows/KDE/GNOME) or `Ctrl+Shift+K` (terminal clear-scrollback). Any shortcut can be rebound via `/keymap new <name>`.
 - **Named keys:** `Enter`, `Esc`, `Tab`, `Shift+Tab`, `Space`, `Backspace`, `Delete`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp`, `PageDown`, `F1`–`F12`.
 - **Characters:** Single printable characters like `"j"`, `"G"`, `"/"`, `"?"`, `"{"`, `"}"`.
@@ -146,8 +146,8 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 | `toggle_help` | `Ctrl+/`, `F1` | `Ctrl+/`, `F1` | `F1`, `Ctrl+/` | Toggle the keybindings & commands help modal |
 | `prev_channel` | `Alt+Up` | `Alt+k`, `Alt+Up` | `Alt+Up` | Switch to previous channel in sidebar |
 | `next_channel` | `Alt+Down` | `Alt+j`, `Alt+Down` | `Alt+Down` | Switch to next channel in sidebar |
-| `prev_unread_channel` | `Alt+Shift+Up` | `Alt+K`, `Alt+Shift+Up` | `Alt+Shift+Up` | Switch to previous unread channel in sidebar |
-| `next_unread_channel` | `Alt+Shift+Down` | `Alt+J`, `Alt+Shift+Down` | `Alt+Shift+Down` | Switch to next unread channel in sidebar |
+| `prev_unread_channel` | `Alt+Shift+Up` | `Alt+Shift+K`, `Alt+Shift+Up` | `Alt+Shift+Up` | Switch to previous unread channel in sidebar |
+| `next_unread_channel` | `Alt+Shift+Down` | `Alt+Shift+J`, `Alt+Shift+Down` | `Alt+Shift+Down` | Switch to next unread channel in sidebar |
 | `toggle_unread_filter` | `Ctrl+Shift+U` | `Ctrl+Shift+U` | `Ctrl+Shift+U` | Toggle the unread-only sidebar channel filter |
 | `mark_all_read` | `Alt+Esc` | `Alt+Esc` | `Alt+Esc` | Mark all unread channels and threads as read (with confirmation) |
 | `focus_sidebar` | `Alt+1` | `Alt+1` | `Alt+1` | Directly focus the channel sidebar pane |
@@ -255,13 +255,13 @@ Inherits all `[common.composer]` actions (`send`, `newline`, `clear_input`, `his
 | `format_italic` | `Ctrl+I` | `Ctrl+I` | `Ctrl+I` | Format selection or cursor as italic (`*text*`) |
 | `format_link` | `Ctrl+Alt+K` | `Ctrl+Alt+K` | `Ctrl+Alt+K` | Insert or wrap a Markdown link (`[text](url)`) |
 | `format_code` | `Ctrl+Alt+C` | `Ctrl+Alt+C` | `Ctrl+Alt+C` | Format selection or cursor as inline or fenced code |
-| `format_strikethrough` | `Shift+Alt+X` | `Shift+Alt+X` | `Shift+Alt+X` | Format selection or cursor as strikethrough (`~~text~~`) |
-| `format_ordered_list` | `Shift+Alt+7` | `Shift+Alt+7` | `Shift+Alt+7` | Toggle ordered list prefix (`1. `, `2. `, …) |
-| `format_unordered_list` | `Shift+Alt+8` | `Shift+Alt+8` | `Shift+Alt+8` | Toggle unordered list prefix (`- `) |
-| `format_blockquote` | `Shift+Alt+9` | `Shift+Alt+9` | `Shift+Alt+9` | Toggle blockquote prefix (`> `) |
+| `format_strikethrough` | `Alt+Shift+X` | `Alt+Shift+X` | `Alt+Shift+X` | Format selection or cursor as strikethrough (`~~text~~`) |
+| `format_ordered_list` | `Alt+Shift+7` | `Alt+Shift+7` | `Alt+Shift+7` | Toggle ordered list prefix (`1. `, `2. `, …) |
+| `format_unordered_list` | `Alt+Shift+8` | `Alt+Shift+8` | `Alt+Shift+8` | Toggle unordered list prefix (`- `) |
+| `format_blockquote` | `Alt+Shift+9` | `Alt+Shift+9` | `Alt+Shift+9` | Toggle blockquote prefix (`> `) |
 | `toggle_markdown_preview` | `Ctrl+Alt+P` | `Ctrl+Alt+P` | `Ctrl+Alt+P` | Toggle docked live Markdown preview above the active composer |
 
-*(Inline completion in composers: `Tab` / `Shift+Tab` cycles `/command`, `@mention`, and `:emoji:` suggestions; `Right` at end of line accepts inline ghost text. Terminal compatibility: `Ctrl+I` is distinct from `Tab` on terminals supporting the Kitty Keyboard Protocol, whereas legacy terminals send `Tab`; `Shift+Alt+7`/`8`/`9` currently normalize to `Alt+7`/`8`/`9` in the keymap engine until [#337](https://github.com/skarab42/kerm/issues/337) lands — any formatting or preview shortcut can be rebound via `/keymap new <name>`.)*
+*(Inline completion in composers: `Tab` / `Shift+Tab` cycles `/command`, `@mention`, and `:emoji:` suggestions; `Right` at end of line accepts inline ghost text. Terminal compatibility: `Ctrl+I` is distinct from `Tab` on terminals supporting the Kitty Keyboard Protocol, whereas legacy terminals send `Tab`; any formatting or preview shortcut can be rebound via `/keymap new <name>`.)*
 
 #### `[chat.modals]`
 

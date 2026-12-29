@@ -66,7 +66,7 @@ Mechanically enforced by `xtask/` (`cargo xtask check` / `cargo xtask boundaries
 | `brand` (`BrandIcon` 7×7 pixel matrices & serial codes) | `kerm-app::brand` | Pure pixel data; Ratatui rendering stays in `kerm-tui::components::brand`. |
 | `update` (`UpdatePhase`, `format_update_badge`, `apply_update_event`, `apply_update_check_outcome`, `apply_update_install_outcome`, `format_cli_update_line`, `run_cli_update_printed`) | `kerm-app::update` | UI-agnostic update state machine (no scroll) and non-interactive `--update` CLI status formatting/printing; `kerm-tui::components::update_modal` wraps `UpdatePhase` with TUI scroll/rendering. |
 | `presets` (`ThemePreset` (`ALL`, `is_light`, `counterpart`, `with_light`, `parse_name`, `available_names`), `join_preset_names`, `parse_preset_name`, `wrap_index`, `clamp_index`) | `kerm-app::presets` | 7 paired dark/light built-in theme families (14 presets, default `kerm`); `KeymapPreset` (with `clap::ValueEnum`) lives in `kerm-tui::keymap::preset`. |
-| `cli`, `config` (`[tui]`), `terminal`, `graphics`, `keymap` (`keybinds`/`termina`), `components/*`, `text_wrap`, Ratatui `theme` adapter | **Stays in `kerm-tui`** | Terminal & CLI primitives. |
+| `cli`, `config` (`[tui]`), `terminal`, `graphics`, `keymap` (`termina`), `components/*`, `text_wrap`, Ratatui `theme` adapter | **Stays in `kerm-tui`** | Terminal & CLI primitives. |
 
 > **Compatibility:** `kerm-tui` re-exports moved symbols from `kerm-app` so `kerm-meet` compiles with zero churn.
 

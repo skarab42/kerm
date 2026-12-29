@@ -5,7 +5,7 @@ use termina::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, Modifiers};
 use super::{
     CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction, CommonNavAction,
     DispatchOutcome, Keymap, KeymapCommandArg, KeymapFile, KeymapFileOutcome, KeymapPreset,
-    KeymapRegistry, KeymapScaffoldEntry, KeymapScaffoldSection, KeymapTargetError,
+    KeymapRegistry, KeymapScaffoldEntry, KeymapScaffoldSection, KeymapTargetError, ParseKeyError,
     create_keymap_file, format_key_seq, format_key_seq_toml, normalize_custom_keymap_name,
     parse_key_seq, parse_keymap_command_arg, render_keymap_scaffold, resolve_keymap_custom_target,
     update_keymap_file,
@@ -86,7 +86,7 @@ fn semantic_actions_roundtrip_as_str_and_from_str() {
 
 #[test]
 fn compact_keycap_formatting_covers_arrows_modifiers_chords_and_special_keys()
--> Result<(), keybinds::Error> {
+-> Result<(), ParseKeyError> {
     let cases = [
         ("Enter", "↵"),
         ("Shift+Enter", "Shift+↵"),
@@ -385,8 +385,7 @@ quick_switcher = "Ctrl+P"
 }
 
 #[test]
-fn format_key_seq_toml_roundtrips_special_keys_modifiers_and_chords() -> Result<(), keybinds::Error>
-{
+fn format_key_seq_toml_roundtrips_special_keys_modifiers_and_chords() -> Result<(), ParseKeyError> {
     let cases = [
         ("Enter", "Enter"),
         ("Shift+Enter", "Shift+Enter"),
@@ -705,17 +704,26 @@ fn updated_banner_includes_both_existing_and_new_sections_when_over_four_actions
 }
 
 #[test]
-fn formatting_shortcut_specs_parse_and_roundtrip_toml() -> Result<(), keybinds::Error> {
+fn formatting_shortcut_specs_parse_and_roundtrip_toml() -> Result<(), ParseKeyError> {
     let specs = [
         ("Ctrl+B", "Ctrl+B"),
         ("Ctrl+I", "Ctrl+I"),
         ("Ctrl+Alt+K", "Ctrl+Alt+K"),
         ("Ctrl+Alt+C", "Ctrl+Alt+C"),
-        ("Shift+Alt+X", "Alt+X"),
-        ("Shift+Alt+7", "Alt+7"),
-        ("Shift+Alt+8", "Alt+8"),
-        ("Shift+Alt+9", "Alt+9"),
+        ("Shift+Alt+X", "Alt+Shift+X"),
+        ("Shift+Alt+7", "Alt+Shift+7"),
+        ("Shift+Alt+8", "Alt+Shift+8"),
+        ("Shift+Alt+9", "Alt+Shift+9"),
         ("Ctrl+Alt+P", "Ctrl+Alt+P"),
+        ("Alt+K", "Alt+Shift+K"),
+        ("Alt+k", "Alt+k"),
+        ("Ctrl+Shift+1", "Ctrl+Shift+1"),
+        ("Shift+Space", "Shift+Space"),
+        ("Ctrl+Space", "Ctrl+Space"),
+        ("+", "+"),
+        ("Ctrl++", "Ctrl++"),
+        ("Alt++", "Alt++"),
+        ("Alt+Shift++", "Alt+Shift++"),
     ];
     for (raw, expected_toml) in specs {
         let seq = parse_key_seq(raw)?;
@@ -725,6 +733,8 @@ fn formatting_shortcut_specs_parse_and_roundtrip_toml() -> Result<(), keybinds::
     }
     assert_eq!(parse_key_seq("Alt+Shift+X")?, parse_key_seq("Shift+Alt+X")?);
     assert_eq!(parse_key_seq("Alt+Shift+x")?, parse_key_seq("Shift+Alt+X")?);
+    assert_eq!(parse_key_seq("Shift+g")?, parse_key_seq("G")?);
+    assert_eq!(parse_key_seq("Shift+G")?, parse_key_seq("G")?);
     Ok(())
 }
 
@@ -740,6 +750,7 @@ fn formatting_shortcut_specs_dispatch_cleanly() {
         (7, &["Shift+Alt+8"]),
         (8, &["Shift+Alt+9"]),
         (9, &["Ctrl+Alt+P"]),
+        (10, &["Alt+7"]),
     ]);
     let ca = Modifiers::CONTROL | Modifiers::ALT;
     let as_mod = Modifiers::ALT | Modifiers::SHIFT;
@@ -755,6 +766,7 @@ fn formatting_shortcut_specs_dispatch_cleanly() {
         (ev('8', as_mod), 7),
         (ev('9', as_mod), 8),
         (ev('p', ca), 9),
+        (ev('7', Modifiers::ALT), 10),
     ] {
         assert_eq!(map.dispatch(event), DispatchOutcome::Matched(expected));
     }
@@ -762,4 +774,65 @@ fn formatting_shortcut_specs_dispatch_cleanly() {
         map.dispatch(ev('x', Modifiers::ALT)),
         DispatchOutcome::Unmatched
     );
+    assert_eq!(
+        map.dispatch(ev('8', Modifiers::ALT)),
+        DispatchOutcome::Unmatched
+    );
+}
+
+#[test]
+fn lossless_shift_digits_plus_and_space_dispatch_cleanly() {
+    let mut map: Keymap<u8> = Keymap::from_defaults(&[
+        (1, &["Ctrl+1"]),
+        (2, &["Ctrl+Shift+1"]),
+        (3, &["+"]),
+        (4, &["Ctrl++"]),
+        (5, &["Shift+Space"]),
+        (6, &["Ctrl+Space"]),
+    ]);
+    let cs = Modifiers::CONTROL | Modifiers::SHIFT;
+    let ev = |ch, m| KeyEvent::new(KeyCode::Char(ch), m);
+    for (event, expected) in [
+        (ev('1', Modifiers::CONTROL), 1),
+        (ev('1', cs), 2),
+        (ev('+', Modifiers::NONE), 3),
+        (ev('+', Modifiers::SHIFT), 3),
+        (ev('+', Modifiers::CONTROL), 4),
+        (ev(' ', Modifiers::SHIFT), 5),
+        (ev(' ', Modifiers::CONTROL), 6),
+    ] {
+        assert_eq!(map.dispatch(event), DispatchOutcome::Matched(expected));
+    }
+}
+
+#[test]
+fn parse_key_seq_rejects_invalid_specs_and_mismatched_chord_clears_pending() {
+    for invalid in [
+        "",
+        "   ",
+        "Ctrl+",
+        "++",
+        "Ctrl+++",
+        "+a",
+        "NotAMod+a",
+        "Ctrl+NotAKey",
+        "F0",
+        "F36",
+    ] {
+        assert!(
+            parse_key_seq(invalid).is_err(),
+            "expected error for {invalid:?}"
+        );
+    }
+
+    let mut vim = CommonKeymap::from_preset(KeymapPreset::Vim);
+    assert_eq!(
+        vim.nav.dispatch(key(KeyCode::Char('g'))),
+        DispatchOutcome::Pending("g".to_owned())
+    );
+    assert_eq!(
+        vim.nav.dispatch(key(KeyCode::Char('x'))),
+        DispatchOutcome::Unmatched
+    );
+    assert!(!vim.nav.is_pending());
 }

@@ -1187,7 +1187,7 @@ fn slice1_presets_bind_unread_channel_navigation_cleanly() {
     let alt_shift = |code| KeyEvent::new(code, Modifiers::ALT | Modifiers::SHIFT);
     for (preset, prev_key) in [
         (KeymapPreset::Default, "Alt+Shift+↑"),
-        (KeymapPreset::Vim, "Alt+K"),
+        (KeymapPreset::Vim, "Alt+Shift+K"),
         (KeymapPreset::Vscode, "Alt+Shift+↑"),
     ] {
         let mut km = ChatKeymap::from_preset(preset);
@@ -1382,8 +1382,8 @@ fn help_modal_renders_new_slice1_shortcuts_dynamically_at_80x24()
     let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
     let vim_text = buffer_text(&terminal);
     assert!(
-        vim_text.contains("Alt+K/J") && vim_text.contains("Ctrl+Shift+K"),
-        "expected vim Alt+K/J and Ctrl+Shift+K in /help modal:\n{vim_text}"
+        vim_text.contains("Alt+Shift+K/J") && vim_text.contains("Ctrl+Shift+K"),
+        "expected vim Alt+Shift+K/J and Ctrl+Shift+K in /help modal:\n{vim_text}"
     );
 
     state.apply_keymap(KeymapPreset::Vscode);
@@ -1877,4 +1877,83 @@ fn composer_markdown_format_actions_are_bound_across_all_presets() {
             );
         }
     }
+}
+
+#[test]
+fn lossless_alt_shift_formatting_and_focus_bindings_stay_distinct() {
+    use ChatComposerAction as C;
+    use ChatGlobalAction as G;
+    let alt_shift = |ch| KeyEvent::new(KeyCode::Char(ch), Modifiers::ALT | Modifiers::SHIFT);
+
+    let formatting = [
+        (C::FormatStrikethrough, 'X', 'x', "Alt+Shift+X"),
+        (C::FormatOrderedList, '7', '7', "Alt+Shift+7"),
+        (C::FormatUnorderedList, '8', '8', "Alt+Shift+8"),
+        (C::FormatBlockquote, '9', '9', "Alt+Shift+9"),
+    ];
+    let focus = [
+        (G::FocusSidebar, '1'),
+        (G::FocusMessages, '2'),
+        (G::FocusComposer, '3'),
+        (G::FocusThreadMessages, '4'),
+        (G::FocusThreadComposer, '5'),
+    ];
+
+    for &preset in KeymapPreset::ALL {
+        let mut km = ChatKeymap::from_preset(preset);
+        for (action, shifted_ch, plain_ch, label) in formatting {
+            assert_eq!(
+                km.composer.dispatch(alt_shift(shifted_ch)),
+                DispatchOutcome::Matched(action)
+            );
+            assert_eq!(
+                km.composer.dispatch(alt(KeyCode::Char(plain_ch))),
+                DispatchOutcome::Unmatched
+            );
+            assert_eq!(km.composer.primary_key(action).as_deref(), Some(label));
+            assert_eq!(km.composer.toml_keys(action), vec![label.to_owned()]);
+        }
+        for (action, digit) in focus {
+            assert_eq!(
+                km.global.dispatch(alt(KeyCode::Char(digit))),
+                DispatchOutcome::Matched(action)
+            );
+            assert_eq!(
+                km.global.dispatch(alt_shift(digit)),
+                DispatchOutcome::Unmatched
+            );
+        }
+    }
+}
+
+#[test]
+fn custom_ctrl_shift_digit_override_stays_distinct_from_ctrl_digit() {
+    let file = KeymapFile::parse_toml(
+        "[chat.global]\nquick_switcher = \"Ctrl+Shift+1\"\nsearch = \"Ctrl+1\"\n",
+    );
+    let mut km = ChatKeymap::load(KeymapPreset::Default, &file);
+
+    let ctrl_shift_1 = KeyEvent::new(KeyCode::Char('1'), Modifiers::CONTROL | Modifiers::SHIFT);
+    assert_eq!(
+        km.global.dispatch(ctrl_shift_1),
+        DispatchOutcome::Matched(ChatGlobalAction::QuickSwitcher)
+    );
+    assert_eq!(
+        km.global.dispatch(ctrl('1')),
+        DispatchOutcome::Matched(ChatGlobalAction::Search)
+    );
+    assert_eq!(
+        km.global
+            .primary_key(ChatGlobalAction::QuickSwitcher)
+            .as_deref(),
+        Some("Ctrl+Shift+1")
+    );
+    assert_eq!(
+        km.global.toml_keys(ChatGlobalAction::QuickSwitcher),
+        vec!["Ctrl+Shift+1".to_owned()]
+    );
+    assert_eq!(
+        km.global.primary_key(ChatGlobalAction::Search).as_deref(),
+        Some("Ctrl+1")
+    );
 }
