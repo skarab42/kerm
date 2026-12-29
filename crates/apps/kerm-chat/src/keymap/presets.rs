@@ -8,7 +8,8 @@ use kerm_tui::{
 };
 
 use super::{
-    ChatComposerAction, ChatDraftsAction, ChatGlobalAction, ChatMessagesAction, ChatModalAction,
+    ChatChannelInfoAction, ChatComposerAction, ChatDraftsAction, ChatEditHistoryAction,
+    ChatGlobalAction, ChatMessagesAction, ChatModalAction, ChatPinnedAction, ChatRemindersAction,
     ChatSidebarAction, ChatThreadsAction,
 };
 
@@ -221,13 +222,47 @@ pub(super) fn build_composer_defaults(preset: KeymapPreset) -> Keymap<ChatCompos
     Keymap::from_defaults(&entries)
 }
 
-pub(super) const fn chat_modals_defaults() -> &'static [(ChatModalAction, &'static [&'static str])]
-{
-    &[
-        (ChatModalAction::ClearCustomStatus, &["x", "Delete"]),
-        (ChatModalAction::UnsavePost, &["Ctrl+D"]),
-    ]
+pub(super) const CHAT_MODALS_DEFAULTS: &[(ChatModalAction, &[&str])] = &[
+    (ChatModalAction::ClearCustomStatus, &["x", "Delete"]),
+    (ChatModalAction::UnsavePost, &["Ctrl+D"]),
+    (ChatModalAction::ToggleHideJoined, &["Ctrl+H"]),
+    (ChatModalAction::FileOpen, &["Ctrl+O"]),
+    (ChatModalAction::FileJumpToPost, &["Ctrl+G"]),
+    (ChatModalAction::AckToggle, &["a"]),
+];
+
+pub(super) const fn chat_pinned_defaults(
+    preset: KeymapPreset,
+) -> &'static [(ChatPinnedAction, &'static [&'static str])] {
+    match preset {
+        KeymapPreset::Default => &[
+            (ChatPinnedAction::Jump, &["g"]),
+            (ChatPinnedAction::Unpin, &["P", "d", "Delete"]),
+        ],
+        KeymapPreset::Vim => &[
+            (ChatPinnedAction::Jump, &[]),
+            (ChatPinnedAction::Unpin, &["P", "d", "Delete"]),
+        ],
+    }
 }
+
+pub(super) const CHAT_REMINDERS_DEFAULTS: &[(ChatRemindersAction, &[&str])] = &[
+    (ChatRemindersAction::Open, &["o"]),
+    (ChatRemindersAction::Delete, &["d", "Delete"]),
+];
+
+pub(super) const CHAT_CHANNEL_INFO_DEFAULTS: &[(ChatChannelInfoAction, &[&str])] = &[
+    (ChatChannelInfoAction::FileSave, &["s"]),
+    (ChatChannelInfoAction::MembersFilter, &["/"]),
+    (ChatChannelInfoAction::MembersAdd, &["a", "+"]),
+    (ChatChannelInfoAction::MembersToggleAdmin, &["r"]),
+    (ChatChannelInfoAction::MembersRemove, &["d", "Delete"]),
+];
+
+pub(super) const CHAT_EDIT_HISTORY_DEFAULTS: &[(ChatEditHistoryAction, &[&str])] = &[
+    (ChatEditHistoryAction::ToggleDiff, &["d", "D"]),
+    (ChatEditHistoryAction::Restore, &["r", "R"]),
+];
 
 fn inherit_defaults<S: Copy, D>(
     source: &'static [(S, &'static [&'static str])],

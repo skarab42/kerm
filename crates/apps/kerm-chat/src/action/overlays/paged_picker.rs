@@ -2,7 +2,8 @@
 //! list pickers (`BrowseChannels`, `MoveThread`) and shared selection stepping.
 
 use kerm_tui::{
-    CommonComposerAction, CommonNavAction, DispatchOutcome, LayerMatch, event::KeyEvent,
+    CommonComposerAction, CommonModalAction, CommonNavAction, DispatchOutcome, KeyInput, Keymap,
+    LayerMatch, event::KeyEvent,
 };
 
 use crate::state::{AppState, Overlay};
@@ -22,6 +23,13 @@ pub(in crate::action) enum PagedPickerOutcome {
     Handled,
 }
 
+/// Outcome of dispatching an extra modal layer alongside a paged filterable picker in one pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::action) enum PagedPickerOr<E> {
+    Extra(E),
+    Picker(PagedPickerOutcome),
+}
+
 /// Dispatches `[common.composer]`, `[common.nav]`, and single-line query editing in a single pass
 /// (never double-dispatching either keymap on the same [`KeyEvent`]).
 pub(in crate::action) fn dispatch_paged_filterable_picker_key(
@@ -29,45 +37,75 @@ pub(in crate::action) fn dispatch_paged_filterable_picker_key(
     query: &mut String,
     key: KeyEvent,
 ) -> PagedPickerOutcome {
-    enum PagedKey {
-        Composer(CommonComposerAction),
-        Nav(CommonNavAction),
+    match dispatch_paged_filterable_picker_key_with(common, query, key, |_, _| {
+        LayerMatch::<()>::None
+    }) {
+        PagedPickerOr::Picker(outcome) => outcome,
+        PagedPickerOr::Extra(()) => PagedPickerOutcome::Handled,
     }
+}
 
+enum PagedKey<E> {
+    Extra(E),
+    Composer(CommonComposerAction),
+    Nav(CommonNavAction),
+}
+
+/// Dispatches a higher-priority modal layer (`probe_extra`) together with `[common.composer]`,
+/// `[common.nav]`, and single-line query editing in a single atomic [`kerm_tui::ChordState`] pass.
+pub(in crate::action) fn dispatch_paged_filterable_picker_key_with<E: Copy>(
+    common: &mut kerm_tui::CommonKeymap,
+    query: &mut String,
+    key: KeyEvent,
+    mut probe_extra: impl FnMut(&Keymap<CommonModalAction>, &[KeyInput]) -> LayerMatch<E>,
+) -> PagedPickerOr<E> {
     if common.chord.is_pending() || !kerm_tui::is_bare_printable_char(key) {
         let allow_clear = !query.is_empty();
+        let modal = &common.modal;
+        let composer = &common.composer;
+        let nav = &common.nav;
         match common.chord.dispatch_layers(key, |seq| {
-            let composer = if allow_clear {
-                common
-                    .composer
-                    .probe_filtered(seq, |a| matches!(a, CommonComposerAction::ClearInput))
-                    .map(PagedKey::Composer)
-            } else {
-                LayerMatch::None
-            };
-            composer.or_else(|| common.nav.probe(seq).map(PagedKey::Nav))
+            probe_extra(modal, seq)
+                .map(PagedKey::Extra)
+                .or_else(|| {
+                    if allow_clear {
+                        composer
+                            .probe_filtered(seq, |a| matches!(a, CommonComposerAction::ClearInput))
+                            .map(PagedKey::Composer)
+                    } else {
+                        LayerMatch::None
+                    }
+                })
+                .or_else(|| {
+                    nav.probe_filtered(seq, |a| map_paged_picker_nav(*a).is_some())
+                        .map(PagedKey::Nav)
+                })
         }) {
+            DispatchOutcome::Matched(PagedKey::Extra(action)) => {
+                return PagedPickerOr::Extra(action);
+            }
             DispatchOutcome::Matched(PagedKey::Composer(CommonComposerAction::ClearInput)) => {
                 query.clear();
-                return PagedPickerOutcome::QueryChanged;
+                return PagedPickerOr::Picker(PagedPickerOutcome::QueryChanged);
             }
             DispatchOutcome::Matched(PagedKey::Nav(action)) => {
                 if let Some(outcome) = map_paged_picker_nav(action) {
-                    return outcome;
+                    return PagedPickerOr::Picker(outcome);
                 }
             }
             DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => {
-                return PagedPickerOutcome::Handled;
+                return PagedPickerOr::Picker(PagedPickerOutcome::Handled);
             }
             DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {}
         }
     }
     let before = query.clone();
-    if kerm_tui::apply_line_key(query, key) && *query != before {
+    let outcome = if kerm_tui::apply_line_key(query, key) && *query != before {
         PagedPickerOutcome::QueryChanged
     } else {
         PagedPickerOutcome::Handled
-    }
+    };
+    PagedPickerOr::Picker(outcome)
 }
 
 const fn map_paged_picker_nav(action: CommonNavAction) -> Option<PagedPickerOutcome> {

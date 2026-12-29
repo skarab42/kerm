@@ -642,6 +642,66 @@ fn slash_keymap_reload_and_select_custom_flow() -> Result<(), std::io::Error> {
     Ok(())
 }
 
+fn assert_table_eq<A: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug>(
+    all: &[A],
+    actual: &kerm_tui::Keymap<A>,
+    expected: &kerm_tui::Keymap<A>,
+) {
+    for &a in all {
+        assert_eq!(actual.toml_keys(a), expected.toml_keys(a));
+    }
+}
+
+fn assert_all_chat_tables_match(actual: &ChatKeymap, expected: &ChatKeymap) {
+    assert_table_eq(ChatGlobalAction::ALL, &actual.global, &expected.global);
+    assert_table_eq(ChatSidebarAction::ALL, &actual.sidebar, &expected.sidebar);
+    assert_table_eq(
+        ChatMessagesAction::ALL,
+        &actual.messages,
+        &expected.messages,
+    );
+    assert_table_eq(
+        super::ChatThreadsAction::ALL,
+        &actual.threads,
+        &expected.threads,
+    );
+    assert_table_eq(
+        super::ChatDraftsAction::ALL,
+        &actual.drafts,
+        &expected.drafts,
+    );
+    assert_table_eq(
+        ChatComposerAction::ALL,
+        &actual.composer,
+        &expected.composer,
+    );
+    assert_table_eq(
+        super::ChatModalAction::ALL,
+        &actual.modals,
+        &expected.modals,
+    );
+    assert_table_eq(
+        super::ChatPinnedAction::ALL,
+        &actual.pinned,
+        &expected.pinned,
+    );
+    assert_table_eq(
+        super::ChatRemindersAction::ALL,
+        &actual.reminders,
+        &expected.reminders,
+    );
+    assert_table_eq(
+        super::ChatChannelInfoAction::ALL,
+        &actual.channel_info,
+        &expected.channel_info,
+    );
+    assert_table_eq(
+        super::ChatEditHistoryAction::ALL,
+        &actual.edit_history,
+        &expected.edit_history,
+    );
+}
+
 #[test]
 fn chat_keymap_scaffold_is_exhaustive_and_roundtrips_all_presets() {
     for &preset in KeymapPreset::ALL {
@@ -668,28 +728,7 @@ fn chat_keymap_scaffold_is_exhaustive_and_roundtrips_all_presets() {
         let active_file = KeymapFile::parse_toml(&uncommented);
         let expected = ChatKeymap::from_preset(preset);
         let actual = ChatKeymap::load(preset, &active_file);
-
-        for &a in ChatGlobalAction::ALL {
-            assert_eq!(actual.global.toml_keys(a), expected.global.toml_keys(a));
-        }
-        for &a in ChatSidebarAction::ALL {
-            assert_eq!(actual.sidebar.toml_keys(a), expected.sidebar.toml_keys(a));
-        }
-        for &a in ChatMessagesAction::ALL {
-            assert_eq!(actual.messages.toml_keys(a), expected.messages.toml_keys(a));
-        }
-        for &a in super::ChatThreadsAction::ALL {
-            assert_eq!(actual.threads.toml_keys(a), expected.threads.toml_keys(a));
-        }
-        for &a in super::ChatDraftsAction::ALL {
-            assert_eq!(actual.drafts.toml_keys(a), expected.drafts.toml_keys(a));
-        }
-        for &a in ChatComposerAction::ALL {
-            assert_eq!(actual.composer.toml_keys(a), expected.composer.toml_keys(a));
-        }
-        for &a in super::ChatModalAction::ALL {
-            assert_eq!(actual.modals.toml_keys(a), expected.modals.toml_keys(a));
-        }
+        assert_all_chat_tables_match(&actual, &expected);
     }
 }
 
@@ -2621,4 +2660,283 @@ fn saved_tab_unrelated_modal_chord_does_not_hijack_clear_input() {
         &state.overlay,
         Overlay::Search(m) if m.query().is_empty()
     ));
+}
+
+#[test]
+fn slice6_modal_tables_have_zero_conflict_evictions_across_presets() {
+    use kerm_tui::CommonModalAction;
+
+    use super::{
+        ChatChannelInfoAction, ChatEditHistoryAction, ChatModalAction, ChatPinnedAction,
+        ChatRemindersAction,
+    };
+
+    for &preset in KeymapPreset::ALL {
+        let km = ChatKeymap::from_preset(preset);
+        for &a in CommonModalAction::ALL {
+            assert!(
+                !km.common.modal.toml_keys(a).is_empty(),
+                "evicted common.modal.{a:?} in {preset:?}"
+            );
+        }
+        for &a in ChatModalAction::ALL {
+            assert!(
+                !km.modals.toml_keys(a).is_empty(),
+                "evicted chat.modals.{a:?} in {preset:?}"
+            );
+        }
+        assert!(
+            !km.pinned.toml_keys(ChatPinnedAction::Unpin).is_empty(),
+            "evicted chat.pinned.Unpin in {preset:?}"
+        );
+        assert_eq!(
+            km.pinned.toml_keys(ChatPinnedAction::Jump).is_empty(),
+            preset == KeymapPreset::Vim
+        );
+        for &a in ChatRemindersAction::ALL {
+            assert!(
+                !km.reminders.toml_keys(a).is_empty(),
+                "evicted chat.reminders.{a:?} in {preset:?}"
+            );
+        }
+        for &a in ChatChannelInfoAction::ALL {
+            assert!(
+                !km.channel_info.toml_keys(a).is_empty(),
+                "evicted chat.channel_info.{a:?} in {preset:?}"
+            );
+        }
+        for &a in ChatEditHistoryAction::ALL {
+            assert!(
+                !km.edit_history.toml_keys(a).is_empty(),
+                "evicted chat.edit_history.{a:?} in {preset:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn slice6_custom_overrides_drive_browse_modal() {
+    let mut state = AppState::new(ThemePreset::default());
+    state.reload_keymap(&KeymapFile::parse_toml(
+        "[common.modal]\nfilter_prev = \"F7\"\nfilter_next = \"F8\"\n\
+         [chat.modals]\ntoggle_hide_joined = \"F9\"\n",
+    ));
+    state.open_overlay(Overlay::BrowseChannels(Box::new(
+        crate::state::BrowseChannelsModalState {
+            query: String::new(),
+            filter: kerm_chat_core::channel_lifecycle::BrowseChannelFilter::All,
+            hide_joined: false,
+            channels: Vec::new(),
+            loading: false,
+            error: None,
+            selected: 0,
+            search_gen: 0,
+        },
+    )));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Function(8))));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::BrowseChannels(m)
+            if m.filter == kerm_chat_core::channel_lifecycle::BrowseChannelFilter::Public
+    ));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Function(7))));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::BrowseChannels(m)
+            if m.filter == kerm_chat_core::channel_lifecycle::BrowseChannelFilter::All
+    ));
+    let _ = reduce(&mut state, Action::Key(ctrl('h')));
+    assert!(matches!(&state.overlay, Overlay::BrowseChannels(m) if !m.hide_joined));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Function(9))));
+    assert!(matches!(&state.overlay, Overlay::BrowseChannels(m) if m.hide_joined));
+}
+
+#[test]
+fn slice6_custom_overrides_drive_search_modal() {
+    let mut state = AppState::new(ThemePreset::default());
+    state.reload_keymap(&KeymapFile::parse_toml(
+        "[common.modal]\nfilter_next = \"F8\"\ntab_2 = \"F2\"\ntab_4 = \"F4\"\n",
+    ));
+    let modal = crate::state::SearchModalState::open_search("", &state.theme);
+    state.open_overlay(Overlay::Search(Box::new(modal)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Function(2))));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::Search(m) if m.tab == crate::state::SearchTab::Files
+    ));
+    let before_filter = match &state.overlay {
+        Overlay::Search(m) => m.file_search.filter,
+        _ => unreachable!(),
+    };
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Function(8))));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::Search(m) if m.file_search.filter != before_filter
+    ));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Function(4))));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::Search(m) if m.tab == crate::state::SearchTab::Saved
+    ));
+}
+
+#[test]
+fn slice6_custom_overrides_drive_channel_info_modal() {
+    let mut state = AppState::new(ThemePreset::default());
+    state.reload_keymap(&KeymapFile::parse_toml(
+        "[common.modal]\ntab_2 = \"F2\"\n\
+         [chat.channel_info]\nmembers_filter = \"f\"\n",
+    ));
+    state.open_overlay(Overlay::ChannelInfo(Box::new(
+        crate::state::ChannelInfoModalState::open(
+            Uuid::from_u128(1),
+            kerm_chat_core::channel_info::ChannelInfoTab::Info,
+        ),
+    )));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Function(2))));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelInfo(m)
+            if m.active_tab == kerm_chat_core::channel_info::ChannelInfoTab::Members
+    ));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('/'))));
+    assert!(matches!(&state.overlay, Overlay::ChannelInfo(m) if !m.filter_focused));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('f'))));
+    assert!(matches!(&state.overlay, Overlay::ChannelInfo(m) if m.filter_focused));
+}
+
+#[test]
+fn slice6_custom_overrides_drive_edit_history_pinned_and_reminders() {
+    let mut state = AppState::new(ThemePreset::default());
+    let ch_id = Uuid::from_u128(1);
+    let post = make_post(10, ch_id, "body", 1_000);
+    state.active_channel_id = Some(ch_id);
+    state.stream.buffer.posts = vec![post.clone()];
+    state.reload_keymap(&KeymapFile::parse_toml(
+        "[chat.edit_history]\ntoggle_diff = \"t\"\n\
+         [chat.pinned]\njump = \"z\"\n\
+         [chat.reminders]\nopen = \"z\"\n",
+    ));
+
+    let mut eh = crate::state::EditHistoryModalState::loading(1, post.id, ch_id);
+    eh.loading = false;
+    let initial_mode = eh.preview_mode;
+    state.open_overlay(Overlay::EditHistory(Box::new(eh)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('d'))));
+    assert!(matches!(&state.overlay, Overlay::EditHistory(m) if m.preview_mode == initial_mode));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('t'))));
+    assert!(matches!(&state.overlay, Overlay::EditHistory(m) if m.preview_mode != initial_mode));
+
+    let mut pinned = crate::state::PinnedModalState::loading(ch_id, "#general".into(), 1);
+    pinned.loading = false;
+    pinned.posts = vec![post.clone()];
+    state.open_overlay(Overlay::PinnedPosts(Box::new(pinned)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert!(matches!(state.overlay, Overlay::PinnedPosts(_)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('z'))));
+    assert_eq!(state.overlay, Overlay::None);
+
+    let mut rem = crate::state::RemindersModalState::loading();
+    rem.loading = false;
+    rem.entries = vec![kerm_chat_core::reminders::ReminderEntry {
+        id: Uuid::from_u128(50),
+        post_id: post.id,
+        planned_at_ms: Some(9_000),
+        planned_at_raw: "2026-01-01T00:00:00Z".to_owned(),
+        post: Some(post),
+    }];
+    state.open_overlay(Overlay::RemindersModal(Box::new(rem)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('o'))));
+    assert!(matches!(state.overlay, Overlay::RemindersModal(_)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('z'))));
+    assert_eq!(state.overlay, Overlay::None);
+}
+
+#[test]
+fn slice6_custom_overrides_drive_ack_and_dm_picker() {
+    let mut state = AppState::new(ThemePreset::default());
+    let ch_id = Uuid::from_u128(1);
+    let post = make_post(10, ch_id, "body", 1_000);
+    state.active_channel_id = Some(ch_id);
+    state.stream.buffer.posts = vec![post.clone()];
+    state.reload_keymap(&KeymapFile::parse_toml(
+        "[common.global]\nfocus_next = \"F6\"\n[chat.modals]\nack_toggle = \"z\"\n",
+    ));
+
+    state.me = Some(
+        serde_json::from_value(json!({ "id": Uuid::from_u128(7), "user_id": 7, "username": "me" }))
+            .unwrap_or_else(|e| unreachable!("{e}")),
+    );
+    state.banner = None;
+    state.open_overlay(Overlay::AckDetails(crate::state::AckDetailsModalState {
+        post_id: post.id,
+        selected: 0,
+    }));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('a'))));
+    assert!(state.banner.is_none());
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('z'))));
+    assert!(state.banner.is_some());
+
+    let peer: kerm_chat_api::models::user::User = serde_json::from_value(
+        json!({ "id": Uuid::from_u128(88), "user_id": 88, "username": "alice" }),
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    state.users.insert(peer.id, peer.clone());
+    state.open_overlay(Overlay::DmPicker(Box::new(crate::state::DmPickerState {
+        query: String::new(),
+        results: vec![peer],
+        group_results: Vec::new(),
+        selected: 0,
+        loading: false,
+        group_loading: false,
+        request_id: 1,
+        pending_message: None,
+        selected_peers: Vec::new(),
+        limit_notice: None,
+    })));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    assert!(matches!(&state.overlay, Overlay::DmPicker(p) if p.selected_peers.is_empty()));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Function(6))));
+    assert!(matches!(&state.overlay, Overlay::DmPicker(p) if p.selected_peers.len() == 1));
+}
+
+#[test]
+fn slice6_vim_gg_chord_works_in_pinned_and_does_not_hijack_channel_info() {
+    let mut state = AppState::new(ThemePreset::default());
+    state.apply_keymap(KeymapPreset::Vim);
+    let ch = make_channel(1, "general");
+    let ch_id = ch.id;
+    state.channels = vec![ch];
+    state.active_channel_id = Some(ch_id);
+
+    // PinnedPosts under Vim: `g` starts `g g` chord without closing modal; second `g` jumps to top.
+    let mut pinned = crate::state::PinnedModalState::loading(ch_id, "#general".into(), 1);
+    pinned.loading = false;
+    pinned.posts = vec![
+        make_post(10, ch_id, "first", 1_000),
+        make_post(11, ch_id, "second", 2_000),
+    ];
+    pinned.selected = 1;
+    state.open_overlay(Overlay::PinnedPosts(Box::new(pinned)));
+
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+    assert!(matches!(&state.overlay, Overlay::PinnedPosts(m) if m.selected == 1));
+
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert!(matches!(&state.overlay, Overlay::PinnedPosts(m) if m.selected == 0));
+
+    // ChannelInfo under Vim: `JumpTop` (`g g`) is filtered out, so `g` does not enter pending
+    // state and `j` immediately advances selection.
+    state.open_overlay(Overlay::ChannelInfo(Box::new(
+        crate::state::ChannelInfoModalState::open(
+            ch_id,
+            kerm_chat_core::channel_info::ChannelInfoTab::Info,
+        ),
+    )));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix(), None);
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('j'))));
+    assert!(matches!(&state.overlay, Overlay::ChannelInfo(m) if m.info_selected == 1));
 }

@@ -11,13 +11,16 @@ use kerm_tui::{
 };
 
 pub(crate) use self::actions::{
-    ChatComposerAction, ChatDraftsAction, ChatGlobalAction, ChatMessagesAction, ChatModalAction,
+    ChatChannelInfoAction, ChatComposerAction, ChatDraftsAction, ChatEditHistoryAction,
+    ChatGlobalAction, ChatMessagesAction, ChatModalAction, ChatPinnedAction, ChatRemindersAction,
     ChatSidebarAction, ChatThreadsAction,
 };
 use self::presets::{
-    build_composer_defaults, build_drafts_defaults, build_global_defaults, build_messages_defaults,
-    build_sidebar_defaults, build_threads_defaults, chat_modals_defaults, common_to_chat_composer,
-    map_overrides, nav_to_drafts, nav_to_messages, nav_to_sidebar, nav_to_threads,
+    CHAT_CHANNEL_INFO_DEFAULTS, CHAT_EDIT_HISTORY_DEFAULTS, CHAT_MODALS_DEFAULTS,
+    CHAT_REMINDERS_DEFAULTS, build_composer_defaults, build_drafts_defaults, build_global_defaults,
+    build_messages_defaults, build_sidebar_defaults, build_threads_defaults, chat_pinned_defaults,
+    common_to_chat_composer, map_overrides, nav_to_drafts, nav_to_messages, nav_to_sidebar,
+    nav_to_threads,
 };
 
 /// Resolved keybinding tables for `kerm-chat` across all 3 cascade layers:
@@ -35,6 +38,10 @@ pub(crate) struct ChatKeymap {
     pub(crate) drafts: Keymap<ChatDraftsAction>,
     pub(crate) composer: Keymap<ChatComposerAction>,
     pub(crate) modals: Keymap<ChatModalAction>,
+    pub(crate) pinned: Keymap<ChatPinnedAction>,
+    pub(crate) reminders: Keymap<ChatRemindersAction>,
+    pub(crate) channel_info: Keymap<ChatChannelInfoAction>,
+    pub(crate) edit_history: Keymap<ChatEditHistoryAction>,
 }
 
 impl Default for ChatKeymap {
@@ -96,12 +103,11 @@ impl ChatKeymap {
                 file,
                 ("composer", ChatComposerAction::parse_name),
             ),
-            modals: load_section(
-                Keymap::from_defaults(chat_modals_defaults()),
-                file,
-                "modals",
-                ChatModalAction::parse_name,
-            ),
+            modals: load_defaults(CHAT_MODALS_DEFAULTS, file, "modals"),
+            pinned: load_defaults(chat_pinned_defaults(preset), file, "pinned"),
+            reminders: load_defaults(CHAT_REMINDERS_DEFAULTS, file, "reminders"),
+            channel_info: load_defaults(CHAT_CHANNEL_INFO_DEFAULTS, file, "channel_info"),
+            edit_history: load_defaults(CHAT_EDIT_HISTORY_DEFAULTS, file, "edit_history"),
         }
     }
 
@@ -143,6 +149,10 @@ impl ChatKeymap {
                 composer
             ),
             ("modals", None, modals),
+            ("pinned", None, pinned),
+            ("reminders", None, reminders),
+            ("channel_info", None, channel_info),
+            ("edit_history", None, edit_history),
         ]
     );
 
@@ -184,6 +194,16 @@ impl ChatKeymap {
     pub(crate) fn reset_pending(&mut self) {
         self.common.reset_pending();
     }
+}
+
+fn load_defaults<A: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug + std::str::FromStr>(
+    defaults: &[(A, &[&str])],
+    file: &KeymapFile,
+    section: &str,
+) -> Keymap<A> {
+    load_section(Keymap::from_defaults(defaults), file, section, |raw| {
+        raw.parse().ok()
+    })
 }
 
 fn load_section<A: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug>(

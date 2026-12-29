@@ -1303,9 +1303,12 @@ fn channel_info_tabs_and_inline_confirm_respect_custom_common_bindings() {
 #[test]
 fn channel_info_members_tab_aborted_vim_chord_does_not_trigger_role_toggle() {
     let (mut state, _, _) = open_members_ready();
-    state.apply_keymap(KeymapPreset::Vim);
+    state.keymap = ChatKeymap::load(
+        KeymapPreset::Vim,
+        &kerm_tui::KeymapFile::parse_toml("[common.nav]\nmove_down = \"g j\"\n"),
+    );
 
-    // `g` starts a pending `[common.nav]` chord (`g g`).
+    // `g` starts a pending handled `[common.nav]` chord (`g j`).
     let fx_g = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
     assert_eq!(fx_g, Vec::new());
     assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));

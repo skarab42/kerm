@@ -3,9 +3,7 @@
 use kerm_chat_api::models::channel::{Channel, ChannelType};
 use kerm_chat_core::channel_lifecycle::{BrowseChannelFilter, channel_display_name};
 use kerm_tui::{
-    CommonGlobalAction, DispatchOutcome,
-    event::{KeyCode, KeyEvent, Modifiers},
-    wrap_index,
+    CommonGlobalAction, CommonModalAction, DispatchOutcome, event::KeyEvent, wrap_index,
 };
 use rust_i18n::t;
 use uuid::Uuid;
@@ -13,11 +11,14 @@ use uuid::Uuid;
 use super::{
     Effect, QueryEffect, SessionEffect,
     channel_preview::enter_channel_preview,
-    overlays::{PagedPickerOutcome, dispatch_paged_filterable_picker_key},
+    overlays::{PagedPickerOr, PagedPickerOutcome, dispatch_paged_filterable_picker_key_with},
     params::BrowseChannelsParams,
     workspace::open_channel_by_id,
 };
-use crate::state::{AppState, BrowseChannelsModalState, FocusPane, Overlay};
+use crate::{
+    keymap::ChatModalAction,
+    state::{AppState, BrowseChannelsModalState, FocusPane, Overlay},
+};
 
 /// Dismisses the active overlay and cancels any in-flight debounced browse/switcher search.
 ///
@@ -66,21 +67,73 @@ pub(super) fn open_browse_channels_with(
     dispatch_browse_search(state, false)
 }
 
+#[derive(Clone, Copy)]
+enum BrowseExtra {
+    CommonModal(CommonModalAction),
+    ChatModal(ChatModalAction),
+}
+
+fn probe_browse_extra(
+    common_modal: &kerm_tui::Keymap<CommonModalAction>,
+    modals: &kerm_tui::Keymap<ChatModalAction>,
+    seq: &[kerm_tui::KeyInput],
+) -> kerm_tui::LayerMatch<BrowseExtra> {
+    use CommonModalAction::{FilterNext, FilterPrev};
+    common_modal
+        .probe_filtered(seq, |a| matches!(a, FilterPrev | FilterNext))
+        .map(BrowseExtra::CommonModal)
+        .or_else(|| {
+            modals
+                .probe_filtered(seq, |a| matches!(a, ChatModalAction::ToggleHideJoined))
+                .map(BrowseExtra::ChatModal)
+        })
+}
+
 /// Handles keyboard input while [`Overlay::BrowseChannels`] is open.
 pub(super) fn handle_browse_channels_key(
     state: &mut AppState,
     key: KeyEvent,
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
-    if let Some(effects) = handle_browse_shortcut(state, key, common_outcome) {
-        return effects;
+    match common_outcome {
+        DispatchOutcome::Matched(CommonGlobalAction::FocusNext) => {
+            return cycle_browse_filter(state, true);
+        }
+        DispatchOutcome::Matched(CommonGlobalAction::FocusPrev) => {
+            return cycle_browse_filter(state, false);
+        }
+        _ => {}
     }
+
     let outcome = {
+        let modals = &state.keymap.modals;
         let Overlay::BrowseChannels(modal) = &mut state.overlay else {
             return Vec::new();
         };
-        dispatch_paged_filterable_picker_key(&mut state.keymap.common, &mut modal.query, key)
+        dispatch_paged_filterable_picker_key_with(
+            &mut state.keymap.common,
+            &mut modal.query,
+            key,
+            |common_modal, seq| probe_browse_extra(common_modal, modals, seq),
+        )
     };
+    match outcome {
+        PagedPickerOr::Extra(BrowseExtra::CommonModal(CommonModalAction::FilterNext)) => {
+            cycle_browse_filter(state, true)
+        }
+        PagedPickerOr::Extra(BrowseExtra::CommonModal(CommonModalAction::FilterPrev)) => {
+            cycle_browse_filter(state, false)
+        }
+        PagedPickerOr::Extra(BrowseExtra::ChatModal(ChatModalAction::ToggleHideJoined)) => {
+            toggle_browse_channels_hide_joined(state);
+            Vec::new()
+        }
+        PagedPickerOr::Extra(_) => Vec::new(),
+        PagedPickerOr::Picker(picker) => apply_browse_picker_outcome(state, picker),
+    }
+}
+
+fn apply_browse_picker_outcome(state: &mut AppState, outcome: PagedPickerOutcome) -> Vec<Effect> {
     match outcome {
         PagedPickerOutcome::Cancel => {
             state.dismiss_overlay();
@@ -116,39 +169,14 @@ pub(super) fn handle_browse_channels_key(
     }
 }
 
-fn handle_browse_shortcut(
-    state: &mut AppState,
-    key: KeyEvent,
-    common_outcome: &DispatchOutcome<CommonGlobalAction>,
-) -> Option<Vec<Effect>> {
-    match common_outcome {
-        DispatchOutcome::Matched(CommonGlobalAction::FocusNext) => {
-            return cycle_browse_filter(state, true);
-        }
-        DispatchOutcome::Matched(CommonGlobalAction::FocusPrev) => {
-            return cycle_browse_filter(state, false);
-        }
-        _ => {}
-    }
-    match (key.code, key.modifiers) {
-        (KeyCode::Right, Modifiers::ALT) => cycle_browse_filter(state, true),
-        (KeyCode::Left, Modifiers::ALT) => cycle_browse_filter(state, false),
-        (KeyCode::Char('h' | 'H'), Modifiers::CONTROL) => {
-            toggle_browse_channels_hide_joined(state);
-            Some(Vec::new())
-        }
-        _ => None,
-    }
-}
-
-fn cycle_browse_filter(state: &mut AppState, forward: bool) -> Option<Vec<Effect>> {
+fn cycle_browse_filter(state: &mut AppState, forward: bool) -> Vec<Effect> {
     let next = match &state.overlay {
         Overlay::BrowseChannels(m) if forward => m.filter.next(),
         Overlay::BrowseChannels(m) => m.filter.prev(),
-        _ => return None,
+        _ => return Vec::new(),
     };
     state.keymap.reset_pending();
-    Some(set_browse_channels_filter(state, next))
+    set_browse_channels_filter(state, next)
 }
 
 /// Handles browse query change after typing or pasting into [`Overlay::BrowseChannels`].

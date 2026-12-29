@@ -6,14 +6,12 @@ use kerm_chat_core::{
     loader::{LoadError, LoadedReminders},
     permalink::resolve_post_jump_target,
 };
-use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
     Effect, PostEffect, QueryEffect,
     jump::apply_resolved_jump_target,
-    overlays::try_apply_list_modal_nav,
     params::{DeleteReminderParams, LoadRemindersParams},
 };
 use crate::state::{AppState, Overlay, RemindersModalState};
@@ -117,18 +115,6 @@ pub(super) fn handle_reminder_deleted(
         }
     }
     Vec::new()
-}
-
-/// Handles keyboard input inside `Overlay::RemindersModal`.
-pub(super) fn handle_reminders_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if let Some(effects) = try_apply_list_modal_nav(state, key, open_selected_reminder) {
-        return effects;
-    }
-    match (key.code, key.modifiers) {
-        (KeyCode::Char('o'), Modifiers::NONE) => open_selected_reminder(state),
-        (KeyCode::Char('d') | KeyCode::Delete, Modifiers::NONE) => delete_selected_reminder(state),
-        _ => Vec::new(),
-    }
 }
 
 /// Jumps to the currently selected reminder's post, closing the modal first.

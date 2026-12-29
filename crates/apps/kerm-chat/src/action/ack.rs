@@ -2,15 +2,18 @@
 
 use kerm_chat_api::models::post::PostAcknowledgement;
 use kerm_chat_core::messages::{AckActionState, resolve_ack_action};
-use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
+use kerm_tui::{DispatchOutcome, TwoLayerAction, event::KeyEvent};
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
     Effect, PostEffect, QueryEffect, channel_preview::guard_preview_mutation,
-    overlays::try_apply_list_modal_nav, params::SetPostAcknowledgementParams,
+    overlays::apply_list_modal_nav, params::SetPostAcknowledgementParams,
 };
-use crate::state::{AckDetailsModalState, AppState, Overlay};
+use crate::{
+    keymap::ChatModalAction,
+    state::{AckDetailsModalState, AppState, Overlay},
+};
 
 /// Acknowledges or unacknowledges the selected post in `Messages` or `ThreadMessages`.
 pub(super) fn acknowledge_selected_post(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
@@ -185,23 +188,27 @@ pub(super) fn handle_ack_details_modal_key(state: &mut AppState, key: KeyEvent) 
         return Vec::new();
     };
     let post_id = modal.post_id;
-    if let Some(effects) = try_apply_list_modal_nav(state, key, |_| Vec::new()) {
-        return effects;
-    }
-    if matches!(
-        (key.code, key.modifiers),
-        (KeyCode::Char('a'), Modifiers::NONE)
+    match state.keymap.common.chord.dispatch_pair_probe(
+        &state.keymap.modals,
+        &state.keymap.common.nav,
+        key,
+        |m, seq| m.probe_filtered(seq, |a| matches!(a, ChatModalAction::AckToggle)),
     ) {
-        if state
-            .find_post_by_id(post_id)
-            .is_some_and(|p| state.is_channel_previewed(p.channel_id))
-            && guard_preview_mutation(state)
-        {
-            return Vec::new();
+        DispatchOutcome::Matched(TwoLayerAction::First(ChatModalAction::AckToggle)) => {
+            if state
+                .find_post_by_id(post_id)
+                .is_some_and(|p| state.is_channel_previewed(p.channel_id))
+                && guard_preview_mutation(state)
+            {
+                return Vec::new();
+            }
+            acknowledge_post_by_id(state, post_id)
         }
-        return acknowledge_post_by_id(state, post_id);
+        DispatchOutcome::Matched(TwoLayerAction::Second(nav)) => {
+            apply_list_modal_nav(state, nav, |_| Vec::new())
+        }
+        _ => Vec::new(),
     }
-    Vec::new()
 }
 
 /// Moves the selection cursor inside `Overlay::AckDetails` by `delta`, clamped to list bounds.

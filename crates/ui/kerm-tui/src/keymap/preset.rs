@@ -129,6 +129,12 @@ const COMMON_MODAL_DEFAULTS: &[(CommonModalAction, &[&str])] = &[
     (CommonModalAction::TestNotification, &["t", "T"]),
     (CommonModalAction::ConfirmYes, &["y", "Y"]),
     (CommonModalAction::ConfirmNo, &["n", "N"]),
+    (CommonModalAction::FilterPrev, &["Alt+Left"]),
+    (CommonModalAction::FilterNext, &["Alt+Right"]),
+    (CommonModalAction::Tab1, &["Alt+1"]),
+    (CommonModalAction::Tab2, &["Alt+2"]),
+    (CommonModalAction::Tab3, &["Alt+3"]),
+    (CommonModalAction::Tab4, &["Alt+4"]),
 ];
 
 /// Returns the default `[common.modal]` bindings for `preset`.

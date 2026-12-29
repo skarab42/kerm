@@ -75,6 +75,12 @@ fn semantic_actions_roundtrip_as_str_and_from_str() {
         CommonModalAction::TestNotification,
         CommonModalAction::ConfirmYes,
         CommonModalAction::ConfirmNo,
+        CommonModalAction::FilterPrev,
+        CommonModalAction::FilterNext,
+        CommonModalAction::Tab1,
+        CommonModalAction::Tab2,
+        CommonModalAction::Tab3,
+        CommonModalAction::Tab4,
     ] {
         assert_eq!(CommonModalAction::from_str(action.as_str()), Ok(action));
     }

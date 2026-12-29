@@ -13,74 +13,70 @@ use crate::{
 /// Page step for `PageUp` / `PageDown` inside non-filterable list modals.
 const LIST_MODAL_PAGE_STEP: isize = 8;
 
-/// Common navigation outcome for non-filterable list modals (`/reminders`, `/pins`, `AckDetails`,
-/// `SidebarActions`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ListModalNav {
-    Dismiss,
-    Move(isize),
-    First,
-    Last,
-    Confirm,
-    Pending,
-    Unhandled,
+/// Applies a matched [`CommonNavAction`] to a non-filterable list modal (`PinnedPosts`,
+/// `RemindersModal`, `SidebarActions`, `AckDetails`).
+pub(in crate::action) fn apply_list_modal_nav(
+    state: &mut AppState,
+    nav: CommonNavAction,
+    on_confirm: PickerConfirmFn,
+) -> Vec<Effect> {
+    match nav {
+        CommonNavAction::MoveUp => apply_list_modal_move(state, -1),
+        CommonNavAction::MoveDown => apply_list_modal_move(state, 1),
+        CommonNavAction::PageUp => apply_list_modal_move(state, -LIST_MODAL_PAGE_STEP),
+        CommonNavAction::PageDown => apply_list_modal_move(state, LIST_MODAL_PAGE_STEP),
+        CommonNavAction::HalfPageUp => apply_list_modal_move(state, -(LIST_MODAL_PAGE_STEP / 2)),
+        CommonNavAction::HalfPageDown => apply_list_modal_move(state, LIST_MODAL_PAGE_STEP / 2),
+        CommonNavAction::JumpTop => apply_list_modal_boundary(state, true),
+        CommonNavAction::JumpBottom => apply_list_modal_boundary(state, false),
+        CommonNavAction::Confirm => return on_confirm(state),
+        CommonNavAction::Cancel => state.dismiss_overlay(),
+        CommonNavAction::MoveLeft | CommonNavAction::MoveRight => {}
+    }
+    Vec::new()
 }
 
-/// Maps `[common.nav]` bindings into a [`ListModalNav`].
-fn dispatch_list_modal_nav(common: &mut kerm_tui::CommonKeymap, key: KeyEvent) -> ListModalNav {
-    match common.chord.dispatch_one(&common.nav, key) {
-        DispatchOutcome::Matched(CommonNavAction::MoveUp) => ListModalNav::Move(-1),
-        DispatchOutcome::Matched(CommonNavAction::MoveDown) => ListModalNav::Move(1),
-        DispatchOutcome::Matched(CommonNavAction::PageUp) => {
-            ListModalNav::Move(-LIST_MODAL_PAGE_STEP)
+/// Dispatches a modal-local [`kerm_tui::Keymap`] paired with `[common.nav]` in one atomic pass
+/// for non-filterable list modals (`PinnedPosts`, `RemindersModal`).
+pub(in crate::action) fn dispatch_list_modal_pair<
+    A: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug,
+>(
+    state: &mut AppState,
+    key: KeyEvent,
+    table: impl FnOnce(&crate::keymap::ChatKeymap) -> &kerm_tui::Keymap<A>,
+    on_local: impl FnOnce(&mut AppState, A) -> Vec<Effect>,
+    on_confirm: PickerConfirmFn,
+) -> Vec<Effect> {
+    let mut chord = std::mem::take(&mut state.keymap.common.chord);
+    let outcome = chord.dispatch_pair(table(&state.keymap), &state.keymap.common.nav, key);
+    state.keymap.common.chord = chord;
+    match outcome {
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::First(action)) => {
+            on_local(state, action)
         }
-        DispatchOutcome::Matched(CommonNavAction::PageDown) => {
-            ListModalNav::Move(LIST_MODAL_PAGE_STEP)
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(nav)) => {
+            apply_list_modal_nav(state, nav, on_confirm)
         }
-        DispatchOutcome::Matched(CommonNavAction::HalfPageUp) => {
-            ListModalNav::Move(-(LIST_MODAL_PAGE_STEP / 2))
-        }
-        DispatchOutcome::Matched(CommonNavAction::HalfPageDown) => {
-            ListModalNav::Move(LIST_MODAL_PAGE_STEP / 2)
-        }
-        DispatchOutcome::Matched(CommonNavAction::JumpTop) => ListModalNav::First,
-        DispatchOutcome::Matched(CommonNavAction::JumpBottom) => ListModalNav::Last,
-        DispatchOutcome::Matched(CommonNavAction::Confirm) => ListModalNav::Confirm,
-        DispatchOutcome::Matched(CommonNavAction::Cancel) => ListModalNav::Dismiss,
-        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => ListModalNav::Pending,
-        DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => ListModalNav::Unhandled,
+        _ => Vec::new(),
     }
 }
 
-/// Applies `[common.nav]` dispatch for non-filterable list modals (`PinnedPosts`,
-/// `RemindersModal`, `SidebarActions`, `AckDetails`), returning `Some(effects)` when handled
-/// (including pending/aborted multi-key chords) or `None` when `key` was unmatched and may fall
-/// through to local shortcuts.
+/// Applies `[common.nav]` dispatch for non-filterable list modals without extra modal bindings
+/// (`SidebarActions`), returning `Some(effects)` when handled (including pending/aborted chords).
 pub(in crate::action) fn try_apply_list_modal_nav(
     state: &mut AppState,
     key: KeyEvent,
     on_confirm: PickerConfirmFn,
 ) -> Option<Vec<Effect>> {
-    match dispatch_list_modal_nav(&mut state.keymap.common, key) {
-        ListModalNav::Dismiss => {
-            state.dismiss_overlay();
-            Some(Vec::new())
-        }
-        ListModalNav::Move(delta) => {
-            apply_list_modal_move(state, delta);
-            Some(Vec::new())
-        }
-        ListModalNav::First => {
-            apply_list_modal_boundary(state, true);
-            Some(Vec::new())
-        }
-        ListModalNav::Last => {
-            apply_list_modal_boundary(state, false);
-            Some(Vec::new())
-        }
-        ListModalNav::Confirm => Some(on_confirm(state)),
-        ListModalNav::Pending => Some(Vec::new()),
-        ListModalNav::Unhandled => None,
+    match state
+        .keymap
+        .common
+        .chord
+        .dispatch_one(&state.keymap.common.nav, key)
+    {
+        DispatchOutcome::Matched(nav) => Some(apply_list_modal_nav(state, nav, on_confirm)),
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => Some(Vec::new()),
+        DispatchOutcome::Unmatched => None,
     }
 }
 

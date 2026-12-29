@@ -1,8 +1,8 @@
 //! Keyboard and bracketed-paste input handlers for `Overlay::Search`.
 
 use kerm_tui::{
-    CommonGlobalAction, CommonNavAction, ComposerStyle, DispatchOutcome, InlineToken,
-    InlineTriggerKind,
+    CommonGlobalAction, CommonModalAction, CommonNavAction, ComposerStyle, DispatchOutcome,
+    InlineToken, InlineTriggerKind,
     completion::char_col_to_byte,
     event::{KeyCode, KeyEvent, Modifiers},
     is_bare_printable_char, next_completion, prev_completion, replace_inline_token,
@@ -53,15 +53,10 @@ pub(in crate::action) fn handle_search_modal_key(
         DispatchOutcome::Unmatched
         | DispatchOutcome::Matched(CommonGlobalAction::Quit | CommonGlobalAction::Redraw) => {}
     }
-    if !state.keymap.common.chord.is_pending() {
-        if let Some(effects) = handle_search_shortcut_key(state, key) {
-            return effects;
-        }
-        if is_bare_printable_char(key) {
-            return edit_search_input(state, |m, _| {
-                kerm_tui::apply_composer_key(&mut m.input, key);
-            });
-        }
+    if !state.keymap.common.chord.is_pending() && is_bare_printable_char(key) {
+        return edit_search_input(state, |m, _| {
+            kerm_tui::apply_composer_key(&mut m.input, key);
+        });
     }
     if let Some(effects) = dispatch_search_modal_action(state, key) {
         return effects;
@@ -84,75 +79,76 @@ pub(in crate::action) fn paste_search_input(state: &mut AppState, text: &str) {
     }
 }
 
-fn handle_search_shortcut_key(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effect>> {
-    if key.modifiers == Modifiers::ALT {
-        return handle_alt_search_key(state, key.code);
-    }
-    if key.modifiers == Modifiers::CONTROL {
-        return handle_files_ctrl_key(state, key.code);
-    }
-    None
-}
-
-fn handle_alt_search_key(state: &mut AppState, code: KeyCode) -> Option<Vec<Effect>> {
-    match code {
-        KeyCode::Char(ch @ '1'..='4') => {
-            let tab = SearchTab::from_index(usize::from(ch as u8 - b'1'))?;
-            Some(switch_search_tab_to(state, tab))
-        }
-        KeyCode::Left if is_files_tab(state) => Some(cycle_file_type_filter(state, false)),
-        KeyCode::Right if is_files_tab(state) => Some(cycle_file_type_filter(state, true)),
-        _ => None,
-    }
-}
-
-fn handle_files_ctrl_key(state: &mut AppState, code: KeyCode) -> Option<Vec<Effect>> {
-    if !is_files_tab(state) {
-        return None;
-    }
-    match code {
-        KeyCode::Char('o' | 'O') => Some(open_selected_search_file(state)),
-        KeyCode::Char('g' | 'G') => Some(jump_to_selected_search_file_post(state)),
-        _ => None,
-    }
-}
-
-fn is_files_tab(state: &AppState) -> bool {
-    matches!(&state.overlay, Overlay::Search(m) if m.tab == SearchTab::Files)
-}
-
 enum SearchKey {
+    CommonModal(CommonModalAction),
     Modal(ChatModalAction),
     Nav(CommonNavAction),
     Composer(ChatComposerAction),
 }
 
-fn dispatch_search_modal_action(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effect>> {
-    let in_saved = matches!(&state.overlay, Overlay::Search(m) if m.tab == SearchTab::Saved);
-    match state.keymap.common.chord.dispatch_layers(key, |seq| {
-        let modal = if in_saved {
-            state
-                .keymap
-                .modals
-                .probe_filtered(seq, |a| matches!(a, ChatModalAction::UnsavePost))
+fn probe_search_modal_layers(
+    km: &crate::keymap::ChatKeymap,
+    tab: SearchTab,
+    seq: &[kerm_tui::KeyInput],
+) -> kerm_tui::LayerMatch<SearchKey> {
+    use ChatComposerAction::{ClearInput, Newline};
+    let in_saved = tab == SearchTab::Saved;
+    let in_files = tab == SearchTab::Files;
+    km.common
+        .modal
+        .probe_filtered(seq, |a| match a {
+            CommonModalAction::Tab1
+            | CommonModalAction::Tab2
+            | CommonModalAction::Tab3
+            | CommonModalAction::Tab4 => true,
+            CommonModalAction::FilterPrev | CommonModalAction::FilterNext => in_files,
+            _ => false,
+        })
+        .map(SearchKey::CommonModal)
+        .or_else(|| {
+            km.modals
+                .probe_filtered(seq, |a| match a {
+                    ChatModalAction::UnsavePost => in_saved,
+                    ChatModalAction::FileOpen | ChatModalAction::FileJumpToPost => in_files,
+                    _ => false,
+                })
                 .map(SearchKey::Modal)
-        } else {
-            kerm_tui::LayerMatch::None
-        };
-        modal
-            .or_else(|| {
-                state
-                    .keymap
-                    .common
-                    .nav
-                    .probe(seq)
-                    .filter_exact(CommonNavAction::is_basic_picker_nav)
-                    .map(SearchKey::Nav)
-            })
-            .or_else(|| state.keymap.composer.probe(seq).map(SearchKey::Composer))
-    }) {
+        })
+        .or_else(|| {
+            km.common
+                .nav
+                .probe_filtered(seq, CommonNavAction::is_basic_picker_nav)
+                .map(SearchKey::Nav)
+        })
+        .or_else(|| {
+            km.composer
+                .probe_filtered(seq, |a| matches!(a, ClearInput | Newline))
+                .map(SearchKey::Composer)
+        })
+}
+
+fn dispatch_search_modal_action(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effect>> {
+    let tab = match &state.overlay {
+        Overlay::Search(m) => m.tab,
+        _ => return None,
+    };
+    let mut chord = std::mem::take(&mut state.keymap.common.chord);
+    let outcome = chord.dispatch_layers(key, |seq| {
+        probe_search_modal_layers(&state.keymap, tab, seq)
+    });
+    state.keymap.common.chord = chord;
+    match outcome {
+        DispatchOutcome::Matched(SearchKey::CommonModal(action)) => {
+            apply_search_common_modal(state, action)
+        }
         DispatchOutcome::Matched(SearchKey::Modal(ChatModalAction::UnsavePost)) => {
             Some(unsave_selected_post(state))
+        }
+        DispatchOutcome::Matched(SearchKey::Modal(ChatModalAction::FileOpen)) => {
+            Some(open_selected_search_file(state))
+        }
+        DispatchOutcome::Matched(SearchKey::Modal(ChatModalAction::FileJumpToPost)) => {
+            Some(jump_to_selected_search_file_post(state))
         }
         DispatchOutcome::Matched(SearchKey::Nav(CommonNavAction::Cancel)) => {
             dismiss_search_modal_or_completion(state);
@@ -174,6 +170,21 @@ fn dispatch_search_modal_action(state: &mut AppState, key: KeyEvent) -> Option<V
         | DispatchOutcome::Pending(_)
         | DispatchOutcome::Aborted => Some(Vec::new()),
         DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => None,
+    }
+}
+
+fn apply_search_common_modal(
+    state: &mut AppState,
+    action: CommonModalAction,
+) -> Option<Vec<Effect>> {
+    match action {
+        CommonModalAction::Tab1 => Some(switch_search_tab_to(state, SearchTab::Search)),
+        CommonModalAction::Tab2 => Some(switch_search_tab_to(state, SearchTab::Files)),
+        CommonModalAction::Tab3 => Some(switch_search_tab_to(state, SearchTab::Mentions)),
+        CommonModalAction::Tab4 => Some(switch_search_tab_to(state, SearchTab::Saved)),
+        CommonModalAction::FilterPrev => Some(cycle_file_type_filter(state, false)),
+        CommonModalAction::FilterNext => Some(cycle_file_type_filter(state, true)),
+        _ => None,
     }
 }
 

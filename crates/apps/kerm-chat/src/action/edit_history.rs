@@ -7,8 +7,7 @@ use kerm_chat_core::edit_history::{
     check_edit_history_eligibility,
 };
 use kerm_tui::{
-    CommonGlobalAction, CommonNavAction, DispatchOutcome,
-    event::{KeyCode, KeyEvent, Modifiers},
+    CommonGlobalAction, CommonNavAction, DispatchOutcome, TwoLayerAction, event::KeyEvent,
 };
 use rust_i18n::t;
 use uuid::Uuid;
@@ -18,7 +17,10 @@ use super::{
     overlays::dispatch_yes_no_confirm_with_cancel,
     params::{LoadPostEditHistoryParams, RestorePostVersionParams},
 };
-use crate::state::{AppState, EditHistoryModalState, Overlay};
+use crate::{
+    keymap::ChatEditHistoryAction,
+    state::{AppState, EditHistoryModalState, Overlay},
+};
 
 /// Opens `Overlay::EditHistory` for the selected post in the channel or thread stream,
 /// or displays a localized info notice when the post has no inspectable edit history.
@@ -133,27 +135,21 @@ fn cancel_restore_confirm(state: &mut AppState) {
 }
 
 fn handle_browse_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match state
-        .keymap
-        .common
-        .chord
-        .dispatch_one(&state.keymap.common.nav, key)
-    {
-        DispatchOutcome::Matched(nav) => {
-            dispatch_browse_nav(state, nav);
-            return Vec::new();
-        }
-        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => return Vec::new(),
-        DispatchOutcome::Unmatched => {}
-    }
-    match (key.code, key.modifiers) {
-        (KeyCode::Char('d' | 'D'), Modifiers::NONE | Modifiers::SHIFT) => {
+    match state.keymap.common.chord.dispatch_pair(
+        &state.keymap.edit_history,
+        &state.keymap.common.nav,
+        key,
+    ) {
+        DispatchOutcome::Matched(TwoLayerAction::First(ChatEditHistoryAction::ToggleDiff)) => {
             if let Overlay::EditHistory(modal) = &mut state.overlay {
                 modal.toggle_preview_mode();
             }
         }
-        (KeyCode::Char('r' | 'R'), Modifiers::NONE | Modifiers::SHIFT) => {
+        DispatchOutcome::Matched(TwoLayerAction::First(ChatEditHistoryAction::Restore)) => {
             begin_restore_confirm(state);
+        }
+        DispatchOutcome::Matched(TwoLayerAction::Second(nav)) => {
+            dispatch_browse_nav(state, nav);
         }
         _ => {}
     }

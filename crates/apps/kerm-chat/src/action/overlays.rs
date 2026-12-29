@@ -11,11 +11,13 @@ use kerm_tui::{
 use self::status_picker::handle_status_picker_key;
 pub(super) use self::{
     list_nav::{
-        TextInputModalNav, dispatch_text_input_modal_nav, dispatch_two_pane_modal_key,
-        dispatch_yes_no_confirm, dispatch_yes_no_confirm_with_cancel, try_apply_list_modal_nav,
+        TextInputModalNav, apply_list_modal_nav, dispatch_list_modal_pair,
+        dispatch_text_input_modal_nav, dispatch_two_pane_modal_key, dispatch_yes_no_confirm,
+        dispatch_yes_no_confirm_with_cancel, try_apply_list_modal_nav,
     },
     paged_picker::{
-        PagedPickerOutcome, dispatch_paged_filterable_picker_key, step_picker_selection,
+        PagedPickerOr, PagedPickerOutcome, dispatch_paged_filterable_picker_key,
+        dispatch_paged_filterable_picker_key_with, step_picker_selection,
     },
     status_picker::{confirm_status_picker, move_status_picker},
 };
@@ -40,14 +42,14 @@ use super::{
     media::handle_media_preview_key,
     move_thread_modal::handle_move_thread_modal_key,
     notify::handle_notify_settings_key,
-    pinned_modal::handle_pinned_modal_key,
+    pinned_modal::{jump_to_selected_pinned_post, unpin_selected_pinned_post},
     post_items_picker::{
         confirm_post_items_picker, dispatch_simple_list_picker, move_post_items_picker,
     },
     preset_pickers::{handle_keymap_picker_key, handle_theme_picker_key},
     priority::handle_priority_picker_key,
     reactions::{confirm_reaction_picker, move_reaction_picker},
-    reminders_modal::handle_reminders_modal_key,
+    reminders_modal::{delete_selected_reminder, open_selected_reminder},
     search::handle_search_modal_key,
     sidebar_actions::handle_sidebar_actions_key,
     update::{handle_update_modal_key, handle_whats_new_modal_key},
@@ -59,7 +61,10 @@ pub(super) use super::{
         confirm_switcher_selection, move_switcher_selection, trigger_switcher_query_search,
     },
 };
-use crate::state::{AppState, Overlay};
+use crate::{
+    keymap::{ChatPinnedAction, ChatRemindersAction},
+    state::{AppState, Overlay},
+};
 
 pub(super) type PickerConfirmFn = fn(&mut AppState) -> Vec<Effect>;
 pub(super) type PickerMoveFn = fn(&mut AppState, isize);
@@ -199,14 +204,32 @@ fn handle_secondary_overlay_key(
         Overlay::ChannelArchiveConfirm(_) | Overlay::ChannelPrivacyConfirm(_) => {
             dispatch_yes_no_confirm(state, key, confirm_channel_lifecycle_modal)
         }
-        Overlay::DmPicker(_) => handle_dm_picker_key(state, key),
+        Overlay::DmPicker(_) => handle_dm_picker_key(state, key, common_outcome),
         Overlay::ScheduleModal(_) | Overlay::RemindPicker(_) | Overlay::ForwardPost(_) => {
             dispatch_two_pane_modal_key(state, key, common_outcome)
         }
         Overlay::MoveThread(_) => handle_move_thread_modal_key(state, key),
         Overlay::EditHistory(_) => handle_edit_history_key(state, key, common_outcome),
-        Overlay::RemindersModal(_) => handle_reminders_modal_key(state, key),
-        Overlay::PinnedPosts(_) => handle_pinned_modal_key(state, key),
+        Overlay::RemindersModal(_) => dispatch_list_modal_pair(
+            state,
+            key,
+            |km| &km.reminders,
+            |s, a| match a {
+                ChatRemindersAction::Open => open_selected_reminder(s),
+                ChatRemindersAction::Delete => delete_selected_reminder(s),
+            },
+            open_selected_reminder,
+        ),
+        Overlay::PinnedPosts(_) => dispatch_list_modal_pair(
+            state,
+            key,
+            |km| &km.pinned,
+            |s, a| match a {
+                ChatPinnedAction::Jump => jump_to_selected_pinned_post(s),
+                ChatPinnedAction::Unpin => unpin_selected_pinned_post(s),
+            },
+            jump_to_selected_pinned_post,
+        ),
         Overlay::AckDetails(_) => handle_ack_details_modal_key(state, key),
         Overlay::PriorityPicker(_) => handle_priority_picker_key(state, key),
         Overlay::ChannelInfo(_) => {

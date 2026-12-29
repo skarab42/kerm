@@ -5,6 +5,7 @@ use kerm_chat_core::{
     model::MAX_GM_PEERS,
 };
 use kerm_tui::{
+    CommonGlobalAction, DispatchOutcome,
     event::{KeyCode, KeyEvent, Modifiers},
     handle_filterable_picker_key, wrap_index,
 };
@@ -33,8 +34,15 @@ pub(in crate::action) fn paste_dm_picker_input(state: &mut AppState, text: &str)
 }
 
 /// Handles keyboard input while [`Overlay::DmPicker`] is open.
-pub(in crate::action) fn handle_dm_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Tab && key.modifiers == Modifiers::NONE {
+pub(in crate::action) fn handle_dm_picker_key(
+    state: &mut AppState,
+    key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
+) -> Vec<Effect> {
+    if matches!(
+        common_outcome,
+        DispatchOutcome::Matched(CommonGlobalAction::FocusNext)
+    ) {
         toggle_highlighted_gm_peer(state);
         return Vec::new();
     }

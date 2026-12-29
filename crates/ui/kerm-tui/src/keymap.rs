@@ -219,6 +219,18 @@ pub enum CommonModalAction {
     ConfirmYes,
     /// Decline or cancel a yes/no modal dialog.
     ConfirmNo,
+    /// Cycle to the previous filter option in a modal.
+    FilterPrev,
+    /// Cycle to the next filter option in a modal.
+    FilterNext,
+    /// Switch to modal tab 1.
+    Tab1,
+    /// Switch to modal tab 2.
+    Tab2,
+    /// Switch to modal tab 3.
+    Tab3,
+    /// Switch to modal tab 4.
+    Tab4,
 }
 
 impl_action_names!(
@@ -237,6 +249,12 @@ impl_action_names!(
         ),
         (ConfirmYes, "confirm_yes", "Confirm yes/no dialog"),
         (ConfirmNo, "confirm_no", "Decline yes/no dialog"),
+        (FilterPrev, "filter_prev", "Previous filter option"),
+        (FilterNext, "filter_next", "Next filter option"),
+        (Tab1, "tab_1", "Switch to modal tab 1"),
+        (Tab2, "tab_2", "Switch to modal tab 2"),
+        (Tab3, "tab_3", "Switch to modal tab 3"),
+        (Tab4, "tab_4", "Switch to modal tab 4"),
     ]
 );
 
