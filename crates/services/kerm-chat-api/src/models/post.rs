@@ -94,6 +94,9 @@ pub struct Post {
     /// Root post UUID when this post is a thread reply (`None` for root messages).
     #[serde(default, deserialize_with = "optional_uuid")]
     pub root_id: Option<Uuid>,
+    /// Parent/live post UUID on historical edit-history revision entries (`None` on live posts).
+    #[serde(default, deserialize_with = "optional_uuid")]
+    pub original_id: Option<Uuid>,
     /// Raw Markdown message body.
     pub message: String,
     /// Post type (`None` or `""` for standard messages, `"system_*"` for system notices).
@@ -555,6 +558,45 @@ mod tests {
         assert!(!plain.requests_acknowledgement());
         assert!(!plain.has_persistent_notifications());
         assert_eq!(plain.acknowledgements(), []);
+        Ok(())
+    }
+
+    #[test]
+    fn post_original_id_deserializes_uuid_empty_null_and_omitted() -> Result<(), serde_json::Error>
+    {
+        let parent_id = uuid::Uuid::from_u128(0xdead_beef);
+        let with_uuid: Post = serde_json::from_value(json!({
+            "id": "00000000-0000-0000-0000-000000000041",
+            "channel_id": "00000000-0000-0000-0000-000000000011",
+            "user_id": "00000000-0000-0000-0000-000000000012",
+            "original_id": parent_id,
+            "message": "older revision",
+            "create_at": 1_765_026_000_000_u64,
+        }))?;
+        assert_eq!(with_uuid.original_id, Some(parent_id));
+
+        let with_empty: Post = serde_json::from_value(json!({
+            "id": "00000000-0000-0000-0000-000000000042",
+            "channel_id": "00000000-0000-0000-0000-000000000011",
+            "user_id": "00000000-0000-0000-0000-000000000012",
+            "original_id": "",
+            "message": "live post",
+            "create_at": 1_765_026_000_000_u64,
+        }))?;
+        assert_eq!(with_empty.original_id, None);
+
+        let with_null: Post = serde_json::from_value(json!({
+            "id": "00000000-0000-0000-0000-000000000043",
+            "channel_id": "00000000-0000-0000-0000-000000000011",
+            "user_id": "00000000-0000-0000-0000-000000000012",
+            "original_id": null,
+            "message": "live post",
+            "create_at": 1_765_026_000_000_u64,
+        }))?;
+        assert_eq!(with_null.original_id, None);
+
+        let omitted = post_with_props(&json!({}))?;
+        assert_eq!(omitted.original_id, None);
         Ok(())
     }
 }

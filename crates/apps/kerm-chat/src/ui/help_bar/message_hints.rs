@@ -16,6 +16,7 @@ use crate::{
 
 pub(super) fn message_drop_priority(km: &crate::keymap::ChatKeymap) -> Vec<String> {
     [
+        ChatMessagesAction::EditHistory,
         ChatMessagesAction::MoveThread,
         ChatMessagesAction::ForwardPost,
         ChatMessagesAction::CopyPermalink,
@@ -115,6 +116,16 @@ fn push_message_action_keys(
         push_key(items, km.messages.primary_key(action), label);
     }
     if let Some(post) = post {
+        if matches!(
+            kerm_chat_core::edit_history::check_edit_history_eligibility(post),
+            kerm_chat_core::edit_history::EditHistoryEligibility::Allowed { .. }
+        ) {
+            push_key(
+                items,
+                km.messages.primary_key(ChatMessagesAction::EditHistory),
+                "help.edit_history",
+            );
+        }
         append_ack_help_keys(items, state, post);
     }
 }

@@ -114,6 +114,9 @@ All endpoints below target the **Workspace** host (`https://<subdomain>.kchat.in
 | Get post | `GET /api/v4/posts/:postId` | Fetches a single `Post` by UUID (fallback when jumping to additional `/pl/:postId` URLs not embedded by kChat). |
 | Send post | `POST /api/v4/posts` | `{ channel_id, message, root_id?, file_ids?, metadata?: { priority?: { priority, requested_ack, persistent_notifications } }, props? }` (`message` may be `""` when `file_ids` is non-empty; `metadata.priority` is only included for non-standard `important`/`urgent` root posts). |
 | Edit post | `PUT /api/v4/posts/:postId/patch` | `{ message }` → updated `Post` (`PUT /api/v4/posts/:postId` returns HTTP 405 on kChat). |
+| Post edit history | `GET /api/v4/posts/:postId/edit_history` | Returns `Vec<Post>` of historical revisions for `postId` (newest-first once normalized). |
+| Restore post version | `POST /api/v4/posts/:postId/restore/:versionId` | Sends `Connection-Id` header (`""` when no Pusher socket ID is active); returns updated live `Post` (`403` when caller lacks edit permission). |
+| Post info | `GET /api/v4/posts/:postId/info` | Fetches extended metadata for `postId` → `Post`. |
 | Delete post | `DELETE /api/v4/posts/:postId` | Returns `{ status: "OK" }`. |
 | Move thread | `POST /api/v4/posts/:postId/move` | `{ channel_id }` → moves the thread containing `postId` into `channel_id` (HTTP 2xx; `403` permission denied, `501` Wrangler disabled). Emits `system_wrangler` (`WRANGLER_POST_TYPE`) system posts with `props.TranslationID` (5 known move-thread variants), optional `props.NumMessages` (integer or PHP numeric string), and optional `props.MovedThreadPermalink`. |
 | Mark post unread | `POST /api/v4/users/:userId/posts/:postId/set_unread` | Marks the channel containing `postId` unread starting from `postId`; discards raw response body after verifying HTTP 2xx. |

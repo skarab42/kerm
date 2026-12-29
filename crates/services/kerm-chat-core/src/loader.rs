@@ -66,8 +66,9 @@ pub use self::{
     posts::{
         ForwardPostDestination, ForwardedPostOutcome, acknowledge_post, add_reaction, delete_post,
         edit_post, forward_post, get_post, load_channel_posts, load_deleted_posts,
-        load_pinned_posts, mark_channel_viewed, mark_post_unread, move_thread, pin_post,
-        remove_reaction, send_post, unacknowledge_post, unpin_post,
+        load_pinned_posts, load_post_edit_history, load_post_info, mark_channel_viewed,
+        mark_post_unread, move_thread, pin_post, remove_reaction, restore_post_version, send_post,
+        unacknowledge_post, unpin_post,
     },
     reminders::{LoadedReminders, delete_reminder, load_reminders, set_post_reminder},
     scheduled::{

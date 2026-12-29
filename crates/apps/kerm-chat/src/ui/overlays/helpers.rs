@@ -17,6 +17,8 @@ pub(in crate::ui) fn record_overlay_modal_reset_list(state: &AppState, modal: Re
     regions.overlay_modal = modal;
     regions.overlay_list = Rect::default();
     regions.overlay_list_offset = 0;
+    regions.overlay_preview = Rect::default();
+    regions.overlay_max_scroll = 0;
     state.layout.set(regions);
 }
 

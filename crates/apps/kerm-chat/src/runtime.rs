@@ -16,6 +16,7 @@ mod dm_tasks;
 mod draft_tasks;
 #[cfg(test)]
 mod draft_tests;
+mod edit_history_tasks;
 mod effects;
 mod endpoints;
 mod error_map;
@@ -60,6 +61,8 @@ use kerm_tui::{
 use tokio::sync::mpsc;
 use tracing::info;
 
+#[cfg(test)]
+pub(crate) use self::edit_history_tasks::format_edit_history_restore_error;
 pub(crate) use self::endpoints::{EndpointOverrides, parse_cli_endpoints};
 #[cfg(test)]
 pub(crate) use self::move_thread_tasks::format_move_thread_error;

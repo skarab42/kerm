@@ -7,7 +7,10 @@ use kerm_chat_api::{
         user::User,
     },
 };
-use kerm_chat_core::loader::{ForwardedPostOutcome, LoadError, LoadedReminders};
+use kerm_chat_core::{
+    edit_history::PostRevision,
+    loader::{ForwardedPostOutcome, LoadError, LoadedReminders},
+};
 use uuid::Uuid;
 
 use super::SentPost;
@@ -147,5 +150,20 @@ pub(crate) enum PostAction {
         generation: u64,
         request_id: u64,
         message: String,
+    },
+    /// Edit history revisions loaded (or failed) for a post.
+    EditHistoryLoaded {
+        generation: u64,
+        request_id: u64,
+        post_id: Uuid,
+        result: Result<Vec<PostRevision>, String>,
+    },
+    /// Historical post version restore completed (or failed).
+    VersionRestored {
+        generation: u64,
+        request_id: u64,
+        post_id: Uuid,
+        version_number: usize,
+        result: Result<Box<Post>, String>,
     },
 }

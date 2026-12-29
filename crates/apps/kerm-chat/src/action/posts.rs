@@ -136,12 +136,21 @@ fn reduce_reminder_or_unread_action(state: &mut AppState, action: PostAction) ->
         | PostAction::SetPinnedFailed(..)
         | PostAction::PinnedLoaded { .. }
         | PostAction::PinnedFailed(..) => reduce_pin_action(state, action),
+        other => reduce_modal_post_action(state, other),
+    }
+}
+
+fn reduce_modal_post_action(state: &mut AppState, action: PostAction) -> Vec<Effect> {
+    match action {
         PostAction::AcknowledgementCompleted { .. } => reduce_ack_action(state, action),
         PostAction::Forwarded { .. } | PostAction::ForwardFailed { .. } => {
             super::forward_modal::reduce_forward_action(state, action)
         }
         PostAction::ThreadMoved { .. } | PostAction::MoveThreadFailed { .. } => {
             super::move_thread_modal::reduce_move_thread_action(state, action)
+        }
+        PostAction::EditHistoryLoaded { .. } | PostAction::VersionRestored { .. } => {
+            super::edit_history::reduce_edit_history_action(state, action)
         }
         _ => Vec::new(),
     }

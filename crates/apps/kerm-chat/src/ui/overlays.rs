@@ -198,6 +198,7 @@ fn render_secondary_overlay(frame: &mut Frame<'_>, area: Rect, state: &AppState)
         Overlay::RemindPicker(m) => super::remind_picker::render(frame, area, state, m),
         Overlay::ForwardPost(m) => super::forward_modal::render(frame, area, state, m),
         Overlay::MoveThread(m) => super::move_thread_modal::render(frame, area, state, m),
+        Overlay::EditHistory(m) => super::edit_history_modal::render(frame, area, state, m),
         Overlay::RemindersModal(m) => super::reminders_modal::render(frame, area, state, m),
         Overlay::PinnedPosts(m) => super::pinned_modal::render(frame, area, state, m),
         Overlay::AckDetails(m) => super::ack_details_modal::render(frame, area, state, *m),

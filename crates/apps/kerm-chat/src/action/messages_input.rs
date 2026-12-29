@@ -12,6 +12,7 @@ use super::{
     ack::{acknowledge_selected_post, view_acknowledgements_selected_post},
     channel_preview::{guard_preview_mutation, is_preview_blocked_message_action},
     composer_input::enter_edit_mode,
+    edit_history::open_edit_history_for_selected_post,
     focus::{focus_contextual_composer, focus_pane},
     forward_modal::open_forward_modal_for_selected_post,
     jump::jump_to_selected_permalink,
@@ -84,6 +85,7 @@ fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction)
     }
     match action {
         ChatMessagesAction::Edit => begin_edit_selected_post(state, false),
+        ChatMessagesAction::EditHistory => open_edit_history_for_selected_post(state, false),
         ChatMessagesAction::JumpPermalink => jump_to_selected_permalink(state, false),
         ChatMessagesAction::Copy => copy_selected_post_text(state, false),
         ChatMessagesAction::CopyPermalink => copy_selected_post_permalink(state, false),

@@ -2,6 +2,7 @@
 
 mod channel_info;
 mod conferences;
+mod edit_history;
 mod extras;
 mod move_thread;
 mod posts;
@@ -142,6 +143,7 @@ pub(crate) struct PostRecord {
     pub(crate) channel_id: Uuid,
     pub(crate) user_id: Uuid,
     pub(crate) root_id: String,
+    pub(crate) original_id: String,
     pub(crate) message: String,
     #[serde(rename = "type")]
     pub(crate) kind: String,
@@ -208,6 +210,7 @@ pub(crate) struct MockState {
     pub(crate) categories: Vec<CategoryRecord>,
     pub(crate) category_order: Vec<String>,
     pub(crate) posts: BTreeMap<Uuid, PostRecord>,
+    pub(crate) post_edit_history: BTreeMap<Uuid, Vec<PostRecord>>,
     pub(crate) files: Vec<FileInfoRecord>,
     pub(crate) reminders: Vec<ReminderRecord>,
     pub(crate) drafts: Vec<DraftRecord>,

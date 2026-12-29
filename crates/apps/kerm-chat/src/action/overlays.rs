@@ -27,6 +27,7 @@ use super::{
     },
     channel_notify::handle_channel_notify_key,
     dm::handle_dm_picker_key,
+    edit_history::handle_edit_history_key,
     forward_modal::handle_forward_modal_key,
     mark_all_read::handle_mark_all_read_confirm_key,
     media::handle_media_preview_key,
@@ -202,6 +203,7 @@ fn handle_secondary_overlay_key(
         Overlay::RemindPicker(_) => handle_remind_picker_key(state, key),
         Overlay::ForwardPost(_) => handle_forward_modal_key(state, key),
         Overlay::MoveThread(_) => handle_move_thread_modal_key(state, key),
+        Overlay::EditHistory(_) => handle_edit_history_key(state, key),
         Overlay::RemindersModal(_) => handle_reminders_modal_key(state, key),
         Overlay::PinnedPosts(_) => handle_pinned_modal_key(state, key),
         Overlay::AckDetails(_) => handle_ack_details_modal_key(state, key),
@@ -225,7 +227,10 @@ fn handle_overlay_global_dismiss(
             if state.keymap.pending_prefix().is_some() {
                 state.keymap.reset_pending();
                 Some(Vec::new())
-            } else if matches!(state.overlay, Overlay::Search(_) | Overlay::ChannelInfo(_)) {
+            } else if matches!(
+                state.overlay,
+                Overlay::Search(_) | Overlay::ChannelInfo(_) | Overlay::EditHistory(_)
+            ) {
                 None
             } else {
                 Some(dismiss_overlay_with_cancel(state))

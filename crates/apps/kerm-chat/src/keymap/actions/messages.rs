@@ -39,6 +39,8 @@ pub(crate) enum ChatMessagesAction {
     JumpPermalink,
     /// Edit the selected own message.
     Edit,
+    /// Open the Edit History modal for the selected edited message.
+    EditHistory,
     /// Delete the selected own message (with confirmation).
     Delete,
     /// Open the emoji reaction picker for the selected message.
@@ -104,6 +106,11 @@ impl_chat_action_names!(
             "Jump to referenced permalink"
         ),
         (Edit, "edit", "Edit selected own message"),
+        (
+            EditHistory,
+            "edit_history",
+            "View edit history of selected message"
+        ),
         (Delete, "delete", "Delete selected own message"),
         (React, "react", "Add or toggle emoji reaction"),
         (Copy, "copy", "Copy selected message text"),

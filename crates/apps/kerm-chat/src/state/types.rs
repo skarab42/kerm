@@ -78,6 +78,7 @@ pub(crate) struct LayoutRegions {
     pub(crate) overlay_modal: Rect,
     pub(crate) overlay_list: Rect,
     pub(crate) overlay_list_offset: usize,
+    pub(crate) overlay_preview: Rect,
     pub(crate) overlay_max_scroll: u16,
     pub(crate) overlay_max_scroll_x: u16,
     pub(crate) modal_cancel_btn: Rect,

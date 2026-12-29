@@ -18,6 +18,7 @@ pub(crate) fn test_post(id: Uuid, channel_id: Uuid, user_id: Uuid, message: &str
         channel_id,
         user_id,
         root_id: None,
+        original_id: None,
         message: message.to_owned(),
         kind: None,
         create_at: 1_700_000_000_000,
