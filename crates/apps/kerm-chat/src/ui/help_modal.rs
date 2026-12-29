@@ -83,26 +83,72 @@ fn help_keybinding_rows(km: &ChatKeymap) -> Vec<(String, String)> {
     );
     push_help_group_sep(
         &mut rows,
+        &help_composer_format_key_parts(km),
+        "·",
+        "help_modal.key_composer_format",
+    );
+    push_help_group_sep(
+        &mut rows,
         &help_message_key_parts(km),
         " · ",
         "help_modal.key_messages",
     );
     push_help_group_sep(
         &mut rows,
-        &[
-            help_post_extra_keys(km),
-            km.global.primary_key(ChatGlobalAction::OpenDmPicker),
-            join_slash(&[
-                km.global.primary_key(ChatGlobalAction::ToggleHelp),
-                km.messages
-                    .primary_key(ChatMessagesAction::OpenHelp)
-                    .or_else(|| km.sidebar.primary_key(ChatSidebarAction::OpenHelp)),
-            ]),
-        ],
+        &help_post_actions_key_parts(km),
         "·",
         "help_modal.key_post_actions",
     );
     rows
+}
+
+fn help_post_actions_key_parts(km: &ChatKeymap) -> [Option<String>; 3] {
+    [
+        help_post_extra_keys(km),
+        km.global.primary_key(ChatGlobalAction::OpenDmPicker),
+        join_slash(&[
+            km.global.primary_key(ChatGlobalAction::ToggleHelp),
+            km.messages
+                .primary_key(ChatMessagesAction::OpenHelp)
+                .or_else(|| km.sidebar.primary_key(ChatSidebarAction::OpenHelp)),
+        ]),
+    ]
+}
+
+fn help_composer_format_key_parts(km: &ChatKeymap) -> [Option<String>; 2] {
+    [
+        compact_prefixed_keys(
+            &[
+                km.composer.primary_key(ChatComposerAction::FormatBold),
+                km.composer.primary_key(ChatComposerAction::FormatItalic),
+            ],
+            "Ctrl+",
+        ),
+        compact_prefixed_keys(
+            &[
+                km.composer.primary_key(ChatComposerAction::FormatLink),
+                km.composer.primary_key(ChatComposerAction::FormatCode),
+                km.composer
+                    .primary_key(ChatComposerAction::ToggleMarkdownPreview),
+            ],
+            "Ctrl+Alt+",
+        ),
+    ]
+}
+
+fn compact_prefixed_keys(keys: &[Option<String>], prefix: &str) -> Option<String> {
+    let present: Vec<&str> = keys.iter().flatten().map(String::as_str).collect();
+    if present.is_empty() {
+        return None;
+    }
+    if present.len() >= 2 && present.iter().all(|k| k.starts_with(prefix)) {
+        let suffixes: Vec<&str> = present
+            .iter()
+            .filter_map(|k| k.strip_prefix(prefix))
+            .collect();
+        return Some(format!("{prefix}{}", suffixes.join("/")));
+    }
+    Some(present.join("/"))
 }
 
 fn help_direct_focus_key_parts(km: &ChatKeymap) -> [Option<String>; 3] {

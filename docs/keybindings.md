@@ -251,8 +251,17 @@ Inherits all `[common.composer]` actions (`send`, `newline`, `clear_input`, `his
 | `paste_attachment` | `Ctrl+V` | `Ctrl+V` | `Ctrl+V` | Paste an image from the OS clipboard as a queued attachment |
 | `schedule_message` | `Alt+s` | `Alt+s` | `Alt+s` | Open the schedule time picker for the current composer message |
 | `message_priority` | `Alt+m` | `Alt+m` | `Alt+m` | Open the message priority picker (`Standard`/`Important`/`Urgent`) in the main composer |
+| `format_bold` | `Ctrl+B` | `Ctrl+B` | `Ctrl+B` | Format selection or cursor as bold (`**text**`) |
+| `format_italic` | `Ctrl+I` | `Ctrl+I` | `Ctrl+I` | Format selection or cursor as italic (`*text*`) |
+| `format_link` | `Ctrl+Alt+K` | `Ctrl+Alt+K` | `Ctrl+Alt+K` | Insert or wrap a Markdown link (`[text](url)`) |
+| `format_code` | `Ctrl+Alt+C` | `Ctrl+Alt+C` | `Ctrl+Alt+C` | Format selection or cursor as inline or fenced code |
+| `format_strikethrough` | `Shift+Alt+X` | `Shift+Alt+X` | `Shift+Alt+X` | Format selection or cursor as strikethrough (`~~text~~`) |
+| `format_ordered_list` | `Shift+Alt+7` | `Shift+Alt+7` | `Shift+Alt+7` | Toggle ordered list prefix (`1. `, `2. `, …) |
+| `format_unordered_list` | `Shift+Alt+8` | `Shift+Alt+8` | `Shift+Alt+8` | Toggle unordered list prefix (`- `) |
+| `format_blockquote` | `Shift+Alt+9` | `Shift+Alt+9` | `Shift+Alt+9` | Toggle blockquote prefix (`> `) |
+| `toggle_markdown_preview` | `Ctrl+Alt+P` | `Ctrl+Alt+P` | `Ctrl+Alt+P` | Toggle docked live Markdown preview above the active composer |
 
-*(Inline completion in composers: `Tab` / `Shift+Tab` cycles `/command`, `@mention`, and `:emoji:` suggestions; `Right` at end of line accepts inline ghost text.)*
+*(Inline completion in composers: `Tab` / `Shift+Tab` cycles `/command`, `@mention`, and `:emoji:` suggestions; `Right` at end of line accepts inline ghost text. Terminal compatibility: `Ctrl+I` is distinct from `Tab` on terminals supporting the Kitty Keyboard Protocol, whereas legacy terminals send `Tab`; `Shift+Alt+7`/`8`/`9` currently normalize to `Alt+7`/`8`/`9` in the keymap engine until [#337](https://github.com/skarab42/kerm/issues/337) lands — any formatting or preview shortcut can be rebound via `/keymap new <name>`.)*
 
 #### `[chat.modals]`
 

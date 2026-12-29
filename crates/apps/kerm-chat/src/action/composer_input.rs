@@ -93,7 +93,8 @@ fn handle_composer_action(
         | ChatComposerAction::FormatStrikethrough
         | ChatComposerAction::FormatOrderedList
         | ChatComposerAction::FormatUnorderedList
-        | ChatComposerAction::FormatBlockquote => Vec::new(),
+        | ChatComposerAction::FormatBlockquote
+        | ChatComposerAction::ToggleMarkdownPreview => Vec::new(),
     }
 }
 

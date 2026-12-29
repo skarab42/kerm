@@ -28,6 +28,8 @@ mod channel_notify;
 mod composer;
 #[cfg(test)]
 mod composer_counter_tests;
+#[cfg(test)]
+mod composer_preview_tests;
 mod delete_confirm;
 mod dm_picker;
 #[cfg(test)]
@@ -267,6 +269,10 @@ fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let previewing = state.is_previewing_channel();
     let header_h = kerm_tui::header_height(frame.area().height, &state.theme);
     let top_gap = u16::from(header_h >= 3);
+    let preview = composer::prepare_composer_preview(state, false, previewing, area);
+    let preview_h = preview
+        .as_ref()
+        .map_or(0, composer::ComposerPreview::height);
     let div_h = composer::composer_divider_height(state, false, previewing);
     let composer_height = if previewing {
         2
@@ -281,26 +287,30 @@ fn render_chat_column(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         .constraints([
             Constraint::Length(header_h),        // aligned channel header
             Constraint::Length(top_gap),         // breathing room below 3-row header
-            Constraint::Min(6),                  // author-grouped message stream
+            Constraint::Min(4),                  // author-grouped message stream
             Constraint::Length(1),               // fixed transient slot (typing)
+            Constraint::Length(preview_h),       // docked live Markdown preview (0 when closed)
             Constraint::Length(div_h),           // rule / length badge above composer
             Constraint::Length(composer_height), // open composer or preview banner
         ])
         .split(area);
 
-    record_chat_regions(state, sections[0].union(sections[2]), sections[5]);
+    record_chat_regions(state, sections[0].union(sections[2]), sections[6]);
     messages::render_stream(frame, sections[2], state);
     messages_header::render_header(frame, sections[0], state);
     let completions = composer::active_completions(state);
     composer::render_transient_overlays(frame, sections[2], sections[3], state, &completions);
+    if let Some(preview) = preview {
+        preview.render(frame, sections[4], state);
+    }
 
     let composer_focused = state.is_composer_focused();
     if previewing {
-        render_horizontal_divider(frame, sections[4], &state.theme, composer_focused);
-        messages_header::render_preview_banner(frame, sections[5], state, composer_focused);
+        render_horizontal_divider(frame, sections[5], &state.theme, composer_focused);
+        messages_header::render_preview_banner(frame, sections[6], state, composer_focused);
     } else {
-        composer::render_composer_divider(frame, sections[4], state, false, composer_focused);
-        composer::render_composer(frame, sections[5], state, &completions);
+        composer::render_composer_divider(frame, sections[5], state, false, composer_focused);
+        composer::render_composer(frame, sections[6], state, &completions);
     }
 }
 

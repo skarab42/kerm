@@ -30,12 +30,29 @@ pub(super) fn dispatch_composer_key(
         return handle_preview_composer_key(state, key);
     }
     match state.keymap.composer.dispatch(key) {
+        DispatchOutcome::Matched(ChatComposerAction::ToggleMarkdownPreview) => {
+            toggle_composer_preview(state, in_thread);
+            Vec::new()
+        }
         DispatchOutcome::Matched(action) => match action.markdown_format_action() {
             Some(fmt) => apply_composer_markdown_format(state, in_thread, fmt),
             None => on_action(state, action, key),
         },
         DispatchOutcome::Pending(_) => Vec::new(),
         DispatchOutcome::Unmatched => on_fallback(state, key),
+    }
+}
+
+fn toggle_composer_preview(state: &mut AppState, in_thread: bool) {
+    if state.is_composer_read_only(in_thread) {
+        return;
+    }
+    if in_thread {
+        if let Some(thread) = state.thread.as_deref_mut() {
+            thread.composer_preview = !thread.composer_preview;
+        }
+    } else {
+        state.composer_preview = !state.composer_preview;
     }
 }
 

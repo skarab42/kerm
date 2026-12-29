@@ -318,3 +318,154 @@ fn custom_keymap_override_rebinds_format_bold_cleanly() -> TestResult {
     assert_eq!(state.composer.selection_range(), Some(((0, 2), (0, 6))));
     Ok(())
 }
+
+#[test]
+fn toggle_markdown_preview_works_in_main_and_thread_and_esc_closes_without_clearing_text()
+-> TestResult {
+    let (mut state, me_id, ch_id) = make_state_with_channel()?;
+    set_main_buffer(&mut state, "**draft**", (0, 9), None);
+
+    // Ctrl+Alt+P opens and closes main composer preview.
+    assert!(!state.composer_preview);
+    press(
+        &mut state,
+        KeyCode::Char('p'),
+        Modifiers::CONTROL | Modifiers::ALT,
+    );
+    assert!(state.composer_preview);
+    press(
+        &mut state,
+        KeyCode::Char('p'),
+        Modifiers::CONTROL | Modifiers::ALT,
+    );
+    assert!(!state.composer_preview);
+
+    // Re-open preview, then Esc closes preview while preserving draft text.
+    press(
+        &mut state,
+        KeyCode::Char('p'),
+        Modifiers::CONTROL | Modifiers::ALT,
+    );
+    assert!(state.composer_preview);
+    press(&mut state, KeyCode::Escape, Modifiers::NONE);
+    assert!(!state.composer_preview);
+    assert_eq!(state.composer.lines().join("\n"), "**draft**");
+
+    // Second Esc clears the draft text as before.
+    press(&mut state, KeyCode::Escape, Modifiers::NONE);
+    assert_eq!(state.composer.lines().join("\n"), "");
+
+    // Thread composer preview toggles independently and Esc preserves thread draft text.
+    open_test_thread(&mut state, ch_id, me_id)?;
+    set_thread_buffer(&mut state, "*reply*", (0, 7), None);
+    press(
+        &mut state,
+        KeyCode::Char('p'),
+        Modifiers::CONTROL | Modifiers::ALT,
+    );
+    assert!(state.thread.as_deref().is_some_and(|t| t.composer_preview));
+    assert!(!state.composer_preview);
+
+    press(&mut state, KeyCode::Escape, Modifiers::NONE);
+    let thread = state.thread.as_deref().ok_or("thread should stay open")?;
+    assert!(!thread.composer_preview);
+    assert_eq!(thread.composer.lines().join("\n"), "*reply*");
+    Ok(())
+}
+
+#[test]
+fn channel_switch_resets_preview_and_readonly_guards_block_toggling() -> TestResult {
+    let (mut state, me_id, _ch_id) = make_state_with_channel()?;
+    let (p_code, p_mods) = ctrl_alt('p');
+
+    state.composer_preview = true;
+    state.reset_active_channel_state();
+    assert!(!state.composer_preview);
+
+    state.preview_channel = Some(serde_json::from_value(json!({
+        "id": Uuid::from_u128(301),
+        "name": "preview",
+        "display_name": "Preview",
+        "type": "O",
+    }))?);
+    press(&mut state, p_code, p_mods);
+    assert!(!state.composer_preview);
+    state.preview_channel = None;
+
+    let (peer_id, dm_id) = (Uuid::from_u128(21), Uuid::from_u128(401));
+    state.channels.push(serde_json::from_value(json!({
+        "id": dm_id,
+        "name": format!("{me_id}__{peer_id}"),
+        "display_name": "",
+        "type": "D",
+    }))?);
+    state.insert_users([User {
+        id: peer_id,
+        user_id: Some(3),
+        username: "departed2".to_owned(),
+        first_name: None,
+        last_name: None,
+        nickname: None,
+        is_bot: false,
+        delete_at: 1_700_000_000_000,
+        public_picture_url: None,
+    }]);
+    state.active_channel_id = Some(dm_id);
+    press(&mut state, p_code, p_mods);
+    assert!(!state.composer_preview);
+
+    open_test_thread(&mut state, dm_id, me_id)?;
+    press(&mut state, p_code, p_mods);
+    assert!(state.thread.as_deref().is_some_and(|t| !t.composer_preview));
+    Ok(())
+}
+
+fn dummy_attachment() -> kerm_chat_core::attachments::PendingAttachment {
+    kerm_chat_core::attachments::PendingAttachment {
+        filename: "note.txt".to_owned(),
+        source: kerm_chat_core::attachments::AttachmentSource::Bytes(vec![1, 2, 3]),
+        size: 3,
+    }
+}
+
+#[test]
+fn esc_closes_preview_before_aborting_edit_or_clearing_attachments() -> TestResult {
+    let (mut state, me_id, ch_id) = make_state_with_channel()?;
+    let edit_post_id = Uuid::from_u128(501);
+
+    // Main composer: preview + active edit + pending attachment -> first Esc closes preview only.
+    state.editing_post = Some(crate::state::EditingPost {
+        post_id: edit_post_id,
+        channel_id: ch_id,
+        in_thread: false,
+    });
+    state.pending_attachments.push(dummy_attachment());
+    state.composer_preview = true;
+    press(&mut state, KeyCode::Escape, Modifiers::NONE);
+    assert!(!state.composer_preview);
+    assert!(state.is_editing_in(false));
+    assert_eq!(state.pending_attachments.len(), 1);
+
+    // Main composer: second Esc exits edit mode while keeping attachment.
+    press(&mut state, KeyCode::Escape, Modifiers::NONE);
+    assert!(!state.is_editing_in(false));
+    assert_eq!(state.pending_attachments.len(), 1);
+
+    // Thread composer: preview + active edit + pending attachment -> first Esc closes preview only.
+    open_test_thread(&mut state, ch_id, me_id)?;
+    state.editing_post = Some(crate::state::EditingPost {
+        post_id: Uuid::from_u128(502),
+        channel_id: ch_id,
+        in_thread: true,
+    });
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.session.pending_attachments.push(dummy_attachment());
+        thread.composer_preview = true;
+    }
+    press(&mut state, KeyCode::Escape, Modifiers::NONE);
+    let thread = state.thread.as_deref().ok_or("thread should stay open")?;
+    assert!(!thread.composer_preview);
+    assert!(state.is_editing_in(true));
+    assert_eq!(thread.session.pending_attachments.len(), 1);
+    Ok(())
+}

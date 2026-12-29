@@ -212,6 +212,7 @@ pub(super) fn build_composer_defaults(preset: KeymapPreset) -> Keymap<ChatCompos
         (ChatComposerAction::FormatOrderedList, &["Shift+Alt+7"]),
         (ChatComposerAction::FormatUnorderedList, &["Shift+Alt+8"]),
         (ChatComposerAction::FormatBlockquote, &["Shift+Alt+9"]),
+        (ChatComposerAction::ToggleMarkdownPreview, &["Ctrl+Alt+P"]),
     ]);
     Keymap::from_defaults(&entries)
 }

@@ -1,6 +1,7 @@
 //! Chat composer input, inline ghost completions, transient status slot, and toast banners.
 
 mod length_badge;
+mod preview;
 
 use kerm_tui::Theme;
 use ratatui::{
@@ -12,8 +13,9 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-pub(super) use self::length_badge::{
-    composer_divider_height, format_length_badge, render_composer_divider,
+pub(super) use self::{
+    length_badge::{composer_divider_height, format_length_badge, render_composer_divider},
+    preview::{ComposerPreview, prepare_composer_preview},
 };
 use super::sidebar::truncate_to_width;
 use crate::{

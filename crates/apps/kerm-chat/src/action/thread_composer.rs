@@ -76,7 +76,8 @@ fn handle_thread_composer_action(
         | ChatComposerAction::FormatStrikethrough
         | ChatComposerAction::FormatOrderedList
         | ChatComposerAction::FormatUnorderedList
-        | ChatComposerAction::FormatBlockquote => Vec::new(),
+        | ChatComposerAction::FormatBlockquote
+        | ChatComposerAction::ToggleMarkdownPreview => Vec::new(),
     }
 }
 
@@ -175,6 +176,13 @@ pub(super) fn handle_thread_composer_escape(state: &mut AppState) -> Vec<Effect>
             thread.inline_cycle.clear();
         }
         return cancel_mention_search_effect(state).into_iter().collect();
+    }
+    if state
+        .thread
+        .as_deref_mut()
+        .is_some_and(|t| std::mem::replace(&mut t.composer_preview, false))
+    {
+        return Vec::new();
     }
     if state.is_editing_in(true) {
         state.exit_edit_mode(true);

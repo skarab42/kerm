@@ -232,6 +232,7 @@ pub(crate) struct AppState {
     pub(crate) layout: Cell<LayoutRegions>,
     pub(crate) composer: TextArea<'static>,
     pub(crate) composer_priority: ComposerPriority,
+    pub(crate) composer_preview: bool,
     pub(crate) pending_attachments: Vec<PendingAttachment>,
     pub(crate) editing_post: Option<EditingPost>,
     pub(crate) editing_scheduled: Option<ScheduledPostEntry>,

@@ -317,6 +317,10 @@ fn handle_chat_escape(state: &mut AppState) -> Vec<Effect> {
             state.inline_cycle.clear();
             return cancel_mention_search_effect(state).into_iter().collect();
         }
+        if state.composer_preview {
+            state.composer_preview = false;
+            return Vec::new();
+        }
         if state.is_editing_in(false) {
             state.exit_edit_mode(false);
             return cancel_mention_search_effect(state).into_iter().collect();
