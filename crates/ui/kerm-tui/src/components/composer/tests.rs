@@ -15,8 +15,9 @@ use super::{
     ComposerContext, ComposerStyle, apply_composer_fallback_key, apply_composer_key,
     apply_composer_paste, apply_line_key, apply_line_paste, composer_height,
     configure_composer_textarea, handle_composer_tab_key, line_edit::delete_prev_word,
-    new_composer_textarea, render_open_composer, replace_composer_text, set_composer_cursor,
-    step_composer_history, try_accept_ghost_completion, try_autocomplete_slash,
+    new_composer_textarea, render_open_composer, replace_composer_text,
+    replace_composer_text_with_cursor_and_selection, set_composer_cursor, step_composer_history,
+    try_accept_ghost_completion, try_autocomplete_slash,
 };
 use crate::{CompletionVisibility, InputHistory, SlashCompletion, Theme, ThemePreset};
 
@@ -552,4 +553,62 @@ fn render_open_composer_supports_transparent_and_no_color() -> Result<(), std::c
         assert_eq!(cell.bg, Color::Reset);
     }
     Ok(())
+}
+
+#[test]
+fn replace_composer_text_with_cursor_and_selection_restores_single_multiline_and_unicode() {
+    let theme = Theme::monochrome();
+    let style = ComposerStyle::new(&theme, "msg", true);
+    let mut ta = new_composer_textarea(style);
+
+    // 1. Single-line cursor without selection.
+    replace_composer_text_with_cursor_and_selection(&mut ta, style, "**hello**", (0, 2), None);
+    assert_eq!(ta.lines(), &["**hello**"]);
+    assert_eq!(ta.cursor(), (0, 2));
+    assert_eq!(ta.selection_range(), None);
+
+    // 2. Single-line selection with cursor at end.
+    replace_composer_text_with_cursor_and_selection(
+        &mut ta,
+        style,
+        "**hello**",
+        (0, 7),
+        Some(((0, 2), (0, 7))),
+    );
+    assert_eq!(ta.cursor(), (0, 7));
+    assert_eq!(ta.selection_range(), Some(((0, 2), (0, 7))));
+
+    // 3. Multi-line selection with cursor at start (reversed anchor/head).
+    replace_composer_text_with_cursor_and_selection(
+        &mut ta,
+        style,
+        "```\nline one\nline two\n```",
+        (1, 0),
+        Some(((1, 0), (2, 8))),
+    );
+    assert_eq!(ta.lines(), &["```", "line one", "line two", "```"]);
+    assert_eq!(ta.cursor(), (1, 0));
+    assert_eq!(ta.selection_range(), Some(((1, 0), (2, 8))));
+
+    // 4. Unicode / emoji / CJK char coordinates.
+    replace_composer_text_with_cursor_and_selection(
+        &mut ta,
+        style,
+        "🚀 **café** 日本語",
+        (0, 8),
+        Some(((0, 4), (0, 8))),
+    );
+    assert_eq!(ta.cursor(), (0, 8));
+    assert_eq!(ta.selection_range(), Some(((0, 4), (0, 8))));
+
+    // 5. Collapsed selection (start == end) does not activate selection.
+    replace_composer_text_with_cursor_and_selection(
+        &mut ta,
+        style,
+        "abc",
+        (0, 1),
+        Some(((0, 1), (0, 1))),
+    );
+    assert_eq!(ta.cursor(), (0, 1));
+    assert_eq!(ta.selection_range(), None);
 }

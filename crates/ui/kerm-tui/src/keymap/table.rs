@@ -218,9 +218,10 @@ where
 /// Parses a human-friendly key sequence string into a normalized [`KeySeq`].
 ///
 /// Normalizes `BackTab` to `Shift+Tab`, lowercases `Ctrl+<UPPER>` ASCII letters so `"Ctrl+C"`
-/// matches `KeyEvent(Char('c'), CONTROL)`, and normalizes `Ctrl+Shift+<letter>`
-/// (in any modifier order, including with `Alt`) to `Ctrl+<UPPER>` so it stays distinct from
-/// `Ctrl+<letter>` while satisfying `keybinds`'s Shift invariant.
+/// matches `KeyEvent(Char('c'), CONTROL)`, normalizes `Ctrl+Shift+<letter>` and
+/// `Shift+Alt+<letter>` (in any modifier order) to `<mods>+<UPPER>` so they stay distinct from
+/// unshifted lowercase bindings while satisfying `keybinds`'s Shift invariant, and strips `Shift`
+/// from `Shift+Alt+<digit>` / `Ctrl+Shift+<digit>` so digit shortcuts parse and dispatch cleanly.
 ///
 /// # Errors
 ///
@@ -264,28 +265,46 @@ fn rewrite_combo(combo: &str) -> String {
         return out.join("+");
     }
     let mut chars = last.chars();
-    if let (Some(ch), None) = (chars.next(), chars.next())
-        && ch.is_ascii_alphabetic()
-        && prefix.iter().any(|m| {
-            m.parse::<Mods>()
-                .is_ok_and(|mods| mods.contains(Mods::CTRL))
-        })
-    {
-        let has_shift = prefix.iter().any(|m| m.eq_ignore_ascii_case("shift"));
-        let mut out: Vec<String> = prefix
-            .iter()
-            .filter(|m| !has_shift || !m.eq_ignore_ascii_case("shift"))
-            .map(|m| (*m).to_owned())
-            .collect();
+    let (Some(ch), None) = (chars.next(), chars.next()) else {
+        return combo.to_owned();
+    };
+    let has_ctrl = prefix_has_mod(prefix, Mods::CTRL);
+    let has_alt = prefix_has_mod(prefix, Mods::ALT);
+    let has_shift = prefix.iter().any(|m| m.eq_ignore_ascii_case("shift"));
+
+    if ch.is_ascii_alphabetic() && has_ctrl {
         let target = if has_shift {
             ch.to_ascii_uppercase()
         } else {
             ch.to_ascii_lowercase()
         };
-        out.push(target.to_string());
-        return out.join("+");
+        return rebuild_combo(prefix, has_shift, target);
+    }
+    if has_shift && (has_alt || has_ctrl) && (ch.is_ascii_alphabetic() || ch.is_ascii_digit()) {
+        let target = if ch.is_ascii_alphabetic() {
+            ch.to_ascii_uppercase()
+        } else {
+            ch
+        };
+        return rebuild_combo(prefix, true, target);
     }
     combo.to_owned()
+}
+
+fn prefix_has_mod(prefix: &[&str], flag: Mods) -> bool {
+    prefix
+        .iter()
+        .any(|m| m.parse::<Mods>().is_ok_and(|mods| mods.contains(flag)))
+}
+
+fn rebuild_combo(prefix: &[&str], strip_shift: bool, ch: char) -> String {
+    let mut out: Vec<String> = prefix
+        .iter()
+        .filter(|m| !strip_shift || !m.eq_ignore_ascii_case("shift"))
+        .map(|m| (*m).to_owned())
+        .collect();
+    out.push(ch.to_string());
+    out.join("+")
 }
 
 fn seqs_conflict(a: &KeySeq, b: &KeySeq) -> bool {
