@@ -1826,3 +1826,55 @@ fn edit_history_is_bound_to_shift_e_across_all_presets() {
         );
     }
 }
+
+#[test]
+fn composer_markdown_format_actions_are_bound_across_all_presets() {
+    use ChatComposerAction as A;
+    use kerm_chat_core::composer_format::MarkdownFormatAction as Fmt;
+    let ca = |ch| KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL | Modifiers::ALT);
+    let sa = |ch| KeyEvent::new(KeyCode::Char(ch), Modifiers::SHIFT | Modifiers::ALT);
+
+    let cases = [
+        (A::FormatBold, "format_bold", ctrl('b'), Fmt::Bold),
+        (A::FormatItalic, "format_italic", ctrl('i'), Fmt::Italic),
+        (A::FormatLink, "format_link", ca('k'), Fmt::Link),
+        (A::FormatCode, "format_code", ca('c'), Fmt::Code),
+        (
+            A::FormatStrikethrough,
+            "format_strikethrough",
+            sa('X'),
+            Fmt::Strikethrough,
+        ),
+        (
+            A::FormatOrderedList,
+            "format_ordered_list",
+            sa('7'),
+            Fmt::OrderedList,
+        ),
+        (
+            A::FormatUnorderedList,
+            "format_unordered_list",
+            sa('8'),
+            Fmt::UnorderedList,
+        ),
+        (
+            A::FormatBlockquote,
+            "format_blockquote",
+            sa('9'),
+            Fmt::Blockquote,
+        ),
+    ];
+
+    for (action, name, event, expected_fmt) in cases {
+        assert_eq!(action.as_str(), name);
+        assert_eq!(A::parse_name(name), Some(action));
+        assert_eq!(action.markdown_format_action(), Some(expected_fmt));
+        for &preset in KeymapPreset::ALL {
+            let mut km = ChatKeymap::from_preset(preset);
+            assert_eq!(
+                km.composer.dispatch(event),
+                DispatchOutcome::Matched(action)
+            );
+        }
+    }
+}

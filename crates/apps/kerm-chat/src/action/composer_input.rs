@@ -12,6 +12,7 @@ use super::{
     Effect, PostEffect, SessionEffect,
     attach::clipboard_read_effect,
     channel_preview::{guard_preview_mutation, join_previewed_channel},
+    composer_format::{dispatch_composer_key, with_composer_parts},
     composer_submit::{ComposerTarget, submit_composer},
     drafts::{sync_channel_draft, sync_thread_draft},
     mention_search::{cancel_mention_search_effect, sync_mention_search_effect},
@@ -23,14 +24,8 @@ use crate::{
 };
 
 pub(super) fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if state.is_previewing_channel() {
-        return handle_preview_composer_key(state, key);
-    }
-    match state.keymap.composer.dispatch(key) {
-        DispatchOutcome::Matched(action) => handle_composer_action(state, action, key),
-        DispatchOutcome::Pending(_) => Vec::new(),
-        DispatchOutcome::Unmatched => handle_composer_fallback_key(state, key),
-    }
+    let (on_act, on_fb) = (handle_composer_action, handle_composer_fallback_key);
+    dispatch_composer_key(state, false, key, on_act, on_fb)
 }
 
 pub(super) fn handle_preview_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -61,7 +56,6 @@ fn handle_composer_action(
         ChatComposerAction::EditLastPost if !state.is_editing_in(false) => {
             begin_edit_latest_own_post(state, false)
         }
-        ChatComposerAction::EditLastPost => Vec::new(),
         ChatComposerAction::PasteAttachment => clipboard_read_effect(state, false),
         ChatComposerAction::ScheduleMessage => {
             super::schedule_modal::open_schedule_modal_from_composer(state, false)
@@ -91,6 +85,15 @@ fn handle_composer_action(
         }
         ChatComposerAction::HistoryPrev => handle_composer_history(state, true, key),
         ChatComposerAction::HistoryNext => handle_composer_history(state, false, key),
+        ChatComposerAction::EditLastPost
+        | ChatComposerAction::FormatBold
+        | ChatComposerAction::FormatItalic
+        | ChatComposerAction::FormatLink
+        | ChatComposerAction::FormatCode
+        | ChatComposerAction::FormatStrikethrough
+        | ChatComposerAction::FormatOrderedList
+        | ChatComposerAction::FormatUnorderedList
+        | ChatComposerAction::FormatBlockquote => Vec::new(),
     }
 }
 
@@ -133,17 +136,6 @@ fn handle_composer_fallback_key(state: &mut AppState, key: KeyEvent) -> Vec<Effe
     effects
 }
 
-fn composer_placeholder_and_focus(state: &AppState, in_thread: bool) -> (String, bool) {
-    if in_thread {
-        (
-            state.thread_composer_placeholder(),
-            state.is_thread_composer_focused(),
-        )
-    } else {
-        (state.composer_placeholder(), state.is_composer_focused())
-    }
-}
-
 /// Applies `Tab` / `Shift+Tab` completion (slash or inline `@mention`/`:emoji:`) on the main
 /// (`in_thread = false`) or open thread (`in_thread = true`) composer, returning `true` when
 /// the key was consumed.
@@ -153,40 +145,29 @@ pub(super) fn try_tab_completion(state: &mut AppState, in_thread: bool, reverse:
         return false;
     }
     let is_slash = state.is_slash_completion_mode(in_thread);
-    let (placeholder, focused) = composer_placeholder_and_focus(state, in_thread);
-    let style = ComposerStyle::new(&state.theme, &placeholder, focused);
-    let (textarea, history, visibility, inline_cycle) = if in_thread {
-        let Some(thread) = state.thread.as_deref_mut() else {
+    with_composer_parts(state, in_thread, |style, parts| {
+        if is_slash {
+            let mut ctx =
+                ComposerContext::new(parts.textarea, parts.history, parts.visibility, style);
+            return kerm_tui::handle_composer_tab_key(&mut ctx, &completions, reverse);
+        }
+        if reverse && *parts.visibility != CompletionVisibility::Visible {
             return false;
-        };
-        (
-            &mut thread.composer,
-            &mut thread.input_history,
-            &mut thread.completion_visibility,
-            &mut thread.inline_cycle,
-        )
-    } else {
-        (
-            &mut state.composer,
-            &mut state.input_history,
-            &mut state.completion_visibility,
-            &mut state.inline_cycle,
-        )
-    };
-    if is_slash {
-        let mut ctx = ComposerContext::new(textarea, history, visibility, style);
-        return kerm_tui::handle_composer_tab_key(&mut ctx, &completions, reverse);
-    }
-    if reverse && *visibility != CompletionVisibility::Visible {
-        return false;
-    }
-    let applied =
-        kerm_tui::apply_inline_tab_completion(textarea, style, inline_cycle, &completions, reverse);
-    if applied {
-        history.reset_navigation();
-        *visibility = CompletionVisibility::Visible;
-    }
-    applied
+        }
+        let applied = kerm_tui::apply_inline_tab_completion(
+            parts.textarea,
+            style,
+            parts.inline_cycle,
+            &completions,
+            reverse,
+        );
+        if applied {
+            parts.history.reset_navigation();
+            *parts.visibility = CompletionVisibility::Visible;
+        }
+        applied
+    })
+    .unwrap_or(false)
 }
 
 pub(super) fn maybe_emit_typing(

@@ -32,6 +32,9 @@ mod channel_notify;
 mod channel_notify_tests;
 mod channel_preview;
 mod commands;
+mod composer_format;
+#[cfg(test)]
+mod composer_format_tests;
 mod composer_input;
 mod composer_submit;
 mod dm;
