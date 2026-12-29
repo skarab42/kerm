@@ -156,6 +156,7 @@ pub(in crate::action) fn switch_search_tab_to(
         _ => return Vec::new(),
     };
     let fence_id = was_any_loading.then(|| state.next_search_request_id());
+    state.keymap.reset_pending();
     let theme = state.theme;
     let Overlay::Search(modal) = &mut state.overlay else {
         return Vec::new();

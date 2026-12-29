@@ -24,7 +24,7 @@ pub(in crate::action) fn handle_category_input_key(
     if matches!(&state.overlay, Overlay::CategoryInput(m) if m.submitting) {
         return Vec::new();
     }
-    match dispatch_text_input_modal_nav(&mut state.keymap.common.nav, key) {
+    match dispatch_text_input_modal_nav(&mut state.keymap.common, key) {
         TextInputModalNav::Confirm => return confirm_category_input(state),
         TextInputModalNav::Cancel => {
             state.dismiss_overlay();

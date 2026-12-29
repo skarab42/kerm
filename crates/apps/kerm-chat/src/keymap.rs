@@ -6,8 +6,8 @@ mod presets;
 mod tests;
 
 use kerm_tui::{
-    CommonKeymap, DispatchOutcome, Keymap, KeymapFile, KeymapPreset, define_scaffold_sections,
-    event::KeyEvent,
+    CommonKeymap, DispatchOutcome, Keymap, KeymapFile, KeymapPreset, LayerMatch,
+    define_scaffold_sections, event::KeyEvent,
 };
 
 pub(crate) use self::actions::{
@@ -105,21 +105,10 @@ impl ChatKeymap {
         }
     }
 
-    /// Returns the formatted pending chord prefix from any active keymap table, if any.
+    /// Returns the formatted pending chord prefix from the centralized [`kerm_tui::ChordState`].
     #[must_use]
     pub(crate) fn pending_prefix(&self) -> Option<String> {
-        self.messages
-            .pending_prefix()
-            .or_else(|| self.sidebar.pending_prefix())
-            .or_else(|| self.threads.pending_prefix())
-            .or_else(|| self.drafts.pending_prefix())
-            .or_else(|| self.composer.pending_prefix())
-            .or_else(|| self.modals.pending_prefix())
-            .or_else(|| self.global.pending_prefix())
-            .or_else(|| self.common.nav.pending_prefix())
-            .or_else(|| self.common.global.pending_prefix())
-            .or_else(|| self.common.composer.pending_prefix())
-            .or_else(|| self.common.modal.pending_prefix())
+        self.common.chord.pending_prefix()
     }
 
     define_scaffold_sections!(
@@ -160,57 +149,40 @@ impl ChatKeymap {
     /// Checks whether `key` toggles the `/help` modal closed via `ToggleHelp` or pane `OpenHelp`.
     ///
     /// Returns `Some(true)` to close the modal, `Some(false)` when a `ToggleHelp` chord is pending
-    /// (swallowing the key), or `None` when `key` should fall through to standard modal handling.
+    /// or aborted (swallowing the key), or `None` when `key` should fall through to standard modal
+    /// handling.
     pub(crate) fn dispatch_help_toggle(&mut self, key: KeyEvent) -> Option<bool> {
-        match self.global.dispatch(key) {
-            DispatchOutcome::Matched(ChatGlobalAction::ToggleHelp) => return Some(true),
-            DispatchOutcome::Pending(_) => return Some(false),
-            DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {}
+        let global = &self.global;
+        let sidebar = &self.sidebar;
+        let messages = &self.messages;
+        let threads = &self.threads;
+        let drafts = &self.drafts;
+        let outcome = self.common.chord.dispatch_layers_with(key, false, |seq| {
+            global
+                .probe_filtered(seq, |a| matches!(a, ChatGlobalAction::ToggleHelp))
+                .map(|_| ())
+                .or_else(|| {
+                    let hit = sidebar.find_exact_match(seq) == Some(ChatSidebarAction::OpenHelp)
+                        || messages.find_exact_match(seq) == Some(ChatMessagesAction::OpenHelp)
+                        || threads.find_exact_match(seq) == Some(ChatThreadsAction::OpenHelp)
+                        || drafts.find_exact_match(seq) == Some(ChatDraftsAction::OpenHelp);
+                    if hit {
+                        LayerMatch::Exact(())
+                    } else {
+                        LayerMatch::None
+                    }
+                })
+        });
+        match outcome {
+            DispatchOutcome::Matched(()) => Some(true),
+            DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => Some(false),
+            DispatchOutcome::Unmatched => None,
         }
-        let sidebar_hit = matches!(
-            self.sidebar.dispatch(key),
-            DispatchOutcome::Matched(ChatSidebarAction::OpenHelp)
-        );
-        self.sidebar.reset_pending();
-        if sidebar_hit {
-            return Some(true);
-        }
-        let messages_hit = matches!(
-            self.messages.dispatch(key),
-            DispatchOutcome::Matched(ChatMessagesAction::OpenHelp)
-        );
-        self.messages.reset_pending();
-        if messages_hit {
-            return Some(true);
-        }
-        let threads_hit = matches!(
-            self.threads.dispatch(key),
-            DispatchOutcome::Matched(ChatThreadsAction::OpenHelp)
-        );
-        self.threads.reset_pending();
-        if threads_hit {
-            return Some(true);
-        }
-        let drafts_hit = matches!(
-            self.drafts.dispatch(key),
-            DispatchOutcome::Matched(ChatDraftsAction::OpenHelp)
-        );
-        self.drafts.reset_pending();
-        drafts_hit.then_some(true)
     }
 
-    /// Clears any in-progress multi-key chord state across all chat and common keymaps.
+    /// Clears any in-progress multi-key chord state.
     pub(crate) fn reset_pending(&mut self) {
-        if self.pending_prefix().is_some() {
-            self.common.reset_pending();
-            self.global.reset_pending();
-            self.sidebar.reset_pending();
-            self.messages.reset_pending();
-            self.threads.reset_pending();
-            self.drafts.reset_pending();
-            self.composer.reset_pending();
-            self.modals.reset_pending();
-        }
+        self.common.reset_pending();
     }
 }
 

@@ -1,7 +1,9 @@
 //! Single-pass `[common.composer]` + `[common.nav]` + line-editing dispatch for paged filterable
 //! list pickers (`BrowseChannels`, `MoveThread`) and shared selection stepping.
 
-use kerm_tui::{CommonComposerAction, CommonNavAction, DispatchOutcome, event::KeyEvent};
+use kerm_tui::{
+    CommonComposerAction, CommonNavAction, DispatchOutcome, LayerMatch, event::KeyEvent,
+};
 
 use crate::state::{AppState, Overlay};
 
@@ -27,28 +29,37 @@ pub(in crate::action) fn dispatch_paged_filterable_picker_key(
     query: &mut String,
     key: KeyEvent,
 ) -> PagedPickerOutcome {
-    let non_printable = !kerm_tui::is_bare_printable_char(key);
-    if !common.nav.is_pending() && (common.composer.is_pending() || non_printable) {
-        let was_pending = common.composer.is_pending();
-        match common.composer.dispatch(key) {
-            DispatchOutcome::Matched(CommonComposerAction::ClearInput) => {
-                if !query.is_empty() {
-                    query.clear();
-                    return PagedPickerOutcome::QueryChanged;
-                }
-                if was_pending {
-                    return PagedPickerOutcome::Handled;
+    enum PagedKey {
+        Composer(CommonComposerAction),
+        Nav(CommonNavAction),
+    }
+
+    if common.chord.is_pending() || !kerm_tui::is_bare_printable_char(key) {
+        let allow_clear = !query.is_empty();
+        match common.chord.dispatch_layers(key, |seq| {
+            let composer = if allow_clear {
+                common
+                    .composer
+                    .probe_filtered(seq, |a| matches!(a, CommonComposerAction::ClearInput))
+                    .map(PagedKey::Composer)
+            } else {
+                LayerMatch::None
+            };
+            composer.or_else(|| common.nav.probe(seq).map(PagedKey::Nav))
+        }) {
+            DispatchOutcome::Matched(PagedKey::Composer(CommonComposerAction::ClearInput)) => {
+                query.clear();
+                return PagedPickerOutcome::QueryChanged;
+            }
+            DispatchOutcome::Matched(PagedKey::Nav(action)) => {
+                if let Some(outcome) = map_paged_picker_nav(action) {
+                    return outcome;
                 }
             }
-            DispatchOutcome::Pending(_) => return PagedPickerOutcome::Handled,
-            DispatchOutcome::Unmatched if was_pending => return PagedPickerOutcome::Handled,
+            DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => {
+                return PagedPickerOutcome::Handled;
+            }
             DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {}
-        }
-    }
-    if !common.composer.is_pending() && (common.nav.is_pending() || non_printable) {
-        let was_pending = common.nav.is_pending();
-        if let Some(outcome) = map_paged_picker_nav(&common.nav.dispatch(key), was_pending) {
-            return outcome;
         }
     }
     let before = query.clone();
@@ -59,30 +70,19 @@ pub(in crate::action) fn dispatch_paged_filterable_picker_key(
     }
 }
 
-const fn map_paged_picker_nav(
-    outcome: &DispatchOutcome<CommonNavAction>,
-    was_pending: bool,
-) -> Option<PagedPickerOutcome> {
-    match outcome {
-        DispatchOutcome::Matched(CommonNavAction::Cancel) => Some(PagedPickerOutcome::Cancel),
-        DispatchOutcome::Matched(CommonNavAction::Confirm) => Some(PagedPickerOutcome::Confirm),
-        DispatchOutcome::Matched(CommonNavAction::MoveUp) => Some(PagedPickerOutcome::Move(-1)),
-        DispatchOutcome::Matched(CommonNavAction::MoveDown) => Some(PagedPickerOutcome::Move(1)),
-        DispatchOutcome::Matched(CommonNavAction::PageUp) => Some(PagedPickerOutcome::Page(-1)),
-        DispatchOutcome::Matched(CommonNavAction::PageDown) => Some(PagedPickerOutcome::Page(1)),
-        DispatchOutcome::Matched(CommonNavAction::HalfPageUp) => {
-            Some(PagedPickerOutcome::HalfPage(-1))
-        }
-        DispatchOutcome::Matched(CommonNavAction::HalfPageDown) => {
-            Some(PagedPickerOutcome::HalfPage(1))
-        }
-        DispatchOutcome::Matched(CommonNavAction::JumpTop) => Some(PagedPickerOutcome::JumpTop),
-        DispatchOutcome::Matched(CommonNavAction::JumpBottom) => {
-            Some(PagedPickerOutcome::JumpBottom)
-        }
-        DispatchOutcome::Pending(_) => Some(PagedPickerOutcome::Handled),
-        DispatchOutcome::Unmatched if was_pending => Some(PagedPickerOutcome::Handled),
-        DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => None,
+const fn map_paged_picker_nav(action: CommonNavAction) -> Option<PagedPickerOutcome> {
+    match action {
+        CommonNavAction::Cancel => Some(PagedPickerOutcome::Cancel),
+        CommonNavAction::Confirm => Some(PagedPickerOutcome::Confirm),
+        CommonNavAction::MoveUp => Some(PagedPickerOutcome::Move(-1)),
+        CommonNavAction::MoveDown => Some(PagedPickerOutcome::Move(1)),
+        CommonNavAction::PageUp => Some(PagedPickerOutcome::Page(-1)),
+        CommonNavAction::PageDown => Some(PagedPickerOutcome::Page(1)),
+        CommonNavAction::HalfPageUp => Some(PagedPickerOutcome::HalfPage(-1)),
+        CommonNavAction::HalfPageDown => Some(PagedPickerOutcome::HalfPage(1)),
+        CommonNavAction::JumpTop => Some(PagedPickerOutcome::JumpTop),
+        CommonNavAction::JumpBottom => Some(PagedPickerOutcome::JumpBottom),
+        CommonNavAction::MoveLeft | CommonNavAction::MoveRight => None,
     }
 }
 

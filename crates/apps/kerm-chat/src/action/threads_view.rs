@@ -136,7 +136,12 @@ pub(super) fn maybe_prefetch_more_threads(state: &mut AppState) -> Vec<Effect> {
 
 /// Handles keyboard input when `FocusPane::ThreadsList` is focused.
 pub(super) fn handle_threads_list_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let DispatchOutcome::Matched(action) = state.keymap.threads.dispatch(key) else {
+    let DispatchOutcome::Matched(action) = state
+        .keymap
+        .common
+        .chord
+        .dispatch_one(&state.keymap.threads, key)
+    else {
         return Vec::new();
     };
     match action {

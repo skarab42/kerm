@@ -152,7 +152,12 @@ pub(super) fn paste_schedule_modal_input(state: &mut AppState, text: &str) {
 }
 
 pub(super) fn handle_schedule_presets_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match state.keymap.common.nav.dispatch(key) {
+    match state
+        .keymap
+        .common
+        .chord
+        .dispatch_one(&state.keymap.common.nav, key)
+    {
         kerm_tui::DispatchOutcome::Matched(CommonNavAction::Confirm) => {
             return confirm_schedule_modal(state);
         }
@@ -174,7 +179,9 @@ pub(super) fn handle_schedule_presets_key(state: &mut AppState, key: KeyEvent) -
             }
             return Vec::new();
         }
-        kerm_tui::DispatchOutcome::Pending(_) => return Vec::new(),
+        kerm_tui::DispatchOutcome::Pending(_) | kerm_tui::DispatchOutcome::Aborted => {
+            return Vec::new();
+        }
         kerm_tui::DispatchOutcome::Unmatched => {}
     }
     if let KeyCode::Char(c) = key.code
@@ -190,7 +197,7 @@ pub(super) fn handle_schedule_presets_key(state: &mut AppState, key: KeyEvent) -
 }
 
 pub(super) fn handle_schedule_custom_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match super::overlays::dispatch_text_input_modal_nav(&mut state.keymap.common.nav, key) {
+    match super::overlays::dispatch_text_input_modal_nav(&mut state.keymap.common, key) {
         super::overlays::TextInputModalNav::Confirm => return confirm_schedule_modal(state),
         super::overlays::TextInputModalNav::Cancel => {
             state.dismiss_overlay();

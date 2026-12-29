@@ -151,32 +151,42 @@ pub(super) fn handle_forward_target_key(state: &mut AppState, key: KeyEvent) -> 
 }
 
 pub(super) fn handle_forward_comment_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let non_printable = !kerm_tui::is_bare_printable_char(key);
-    if !state.keymap.common.nav.is_pending()
-        && (state.keymap.common.composer.is_pending() || non_printable)
-    {
-        match state.keymap.common.composer.dispatch(key) {
-            DispatchOutcome::Matched(CommonComposerAction::Send) => {
+    use kerm_tui::TwoLayerAction::{First, Second};
+
+    if state.keymap.common.chord.is_pending() || !kerm_tui::is_bare_printable_char(key) {
+        let common = &mut state.keymap.common;
+        match common.chord.dispatch_layers(key, |seq| {
+            common
+                .composer
+                .probe_filtered(seq, |a| {
+                    matches!(
+                        a,
+                        CommonComposerAction::Send | CommonComposerAction::Newline
+                    )
+                })
+                .map(First)
+                .or_else(|| {
+                    common
+                        .nav
+                        .probe_filtered(seq, |a| matches!(a, CommonNavAction::Cancel))
+                        .map(Second)
+                })
+        }) {
+            DispatchOutcome::Matched(First(CommonComposerAction::Send)) => {
                 return submit_forward_post(state);
             }
-            DispatchOutcome::Matched(CommonComposerAction::Newline) => {
+            DispatchOutcome::Matched(First(CommonComposerAction::Newline)) => {
                 if let Overlay::ForwardPost(modal) = &mut state.overlay {
                     modal.comment.insert_newline();
                     modal.error = None;
                 }
                 return Vec::new();
             }
-            DispatchOutcome::Pending(_) => return Vec::new(),
-            DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {}
-        }
-    }
-    if state.keymap.common.nav.is_pending() || non_printable {
-        match state.keymap.common.nav.dispatch(key) {
-            DispatchOutcome::Matched(CommonNavAction::Cancel) => {
+            DispatchOutcome::Matched(Second(CommonNavAction::Cancel)) => {
                 state.dismiss_overlay();
                 return Vec::new();
             }
-            DispatchOutcome::Pending(_) => return Vec::new(),
+            DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => return Vec::new(),
             DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {}
         }
     }

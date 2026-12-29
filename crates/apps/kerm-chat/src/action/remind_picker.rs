@@ -127,7 +127,12 @@ pub(super) fn click_remind_picker_preset(state: &mut AppState, idx: usize) -> Ve
 }
 
 pub(super) fn handle_remind_presets_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let DispatchOutcome::Matched(nav) = state.keymap.common.nav.dispatch(key) else {
+    let DispatchOutcome::Matched(nav) = state
+        .keymap
+        .common
+        .chord
+        .dispatch_one(&state.keymap.common.nav, key)
+    else {
         return Vec::new();
     };
     match nav {
@@ -159,7 +164,7 @@ pub(super) fn handle_remind_presets_key(state: &mut AppState, key: KeyEvent) -> 
 }
 
 pub(super) fn handle_remind_custom_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match dispatch_text_input_modal_nav(&mut state.keymap.common.nav, key) {
+    match dispatch_text_input_modal_nav(&mut state.keymap.common, key) {
         TextInputModalNav::Confirm => return confirm_remind_picker(state),
         TextInputModalNav::Cancel => {
             state.dismiss_overlay();

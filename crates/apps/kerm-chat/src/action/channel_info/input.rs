@@ -58,18 +58,14 @@ pub(in crate::action) fn handle_channel_info_key(
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
     match common_outcome {
-        DispatchOutcome::Pending(_) => return Vec::new(),
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => return Vec::new(),
         DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => {
             dismiss_channel_info_layer(state);
             return Vec::new();
         }
         DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {}
     }
-    if matches!(
-        state.keymap.global.dispatch(key),
-        DispatchOutcome::Matched(ChatGlobalAction::ToggleChannelInfo)
-    ) {
-        state.dismiss_overlay();
+    if dispatch_toggle_channel_info(state, key) {
         return Vec::new();
     }
 
@@ -102,6 +98,26 @@ pub(in crate::action) fn handle_channel_info_key(
     }
 }
 
+fn dispatch_toggle_channel_info(state: &mut AppState, key: KeyEvent) -> bool {
+    match state
+        .keymap
+        .common
+        .chord
+        .dispatch_layers_with(key, false, |seq| {
+            state
+                .keymap
+                .global
+                .probe_filtered(seq, |a| matches!(a, ChatGlobalAction::ToggleChannelInfo))
+        }) {
+        DispatchOutcome::Matched(_) => {
+            state.dismiss_overlay();
+            true
+        }
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => true,
+        DispatchOutcome::Unmatched => false,
+    }
+}
+
 fn handle_tab_switch_key(
     state: &mut AppState,
     key: KeyEvent,
@@ -114,12 +130,13 @@ fn handle_tab_switch_key(
     let switch = match common_outcome {
         DispatchOutcome::Matched(CommonGlobalAction::FocusNext) => TabSwitch::Cycle(true),
         DispatchOutcome::Matched(CommonGlobalAction::FocusPrev) => TabSwitch::Cycle(false),
-        _ => match (key.code, key.modifiers) {
+        _ if !state.keymap.common.chord.is_pending() => match (key.code, key.modifiers) {
             (KeyCode::Char('1'), Modifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Info),
             (KeyCode::Char('2'), Modifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Members),
             (KeyCode::Char('3'), Modifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Files),
             _ => return None,
         },
+        _ => return None,
     };
     if let Overlay::ChannelInfo(modal) = &mut state.overlay {
         match switch {
@@ -203,8 +220,12 @@ fn dispatch_tab_nav(
     key: KeyEvent,
     on_confirm: fn(&mut AppState) -> Vec<Effect>,
 ) -> Option<Vec<Effect>> {
-    let was_pending = state.keymap.common.nav.is_pending();
-    match state.keymap.common.nav.dispatch(key) {
+    match state
+        .keymap
+        .common
+        .chord
+        .dispatch_one(&state.keymap.common.nav, key)
+    {
         DispatchOutcome::Matched(CommonNavAction::Cancel) => {
             dismiss_channel_info_layer(state);
             Some(Vec::new())
@@ -234,8 +255,7 @@ fn dispatch_tab_nav(
             Some(move_channel_info_selection(state, 3))
         }
         DispatchOutcome::Matched(CommonNavAction::Confirm) => Some(on_confirm(state)),
-        DispatchOutcome::Pending(_) => Some(Vec::new()),
-        DispatchOutcome::Unmatched if was_pending => Some(Vec::new()),
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => Some(Vec::new()),
         DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => None,
     }
 }

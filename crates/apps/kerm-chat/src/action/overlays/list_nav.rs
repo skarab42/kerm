@@ -27,12 +27,8 @@ enum ListModalNav {
 }
 
 /// Maps `[common.nav]` bindings into a [`ListModalNav`].
-fn dispatch_list_modal_nav(
-    nav: &mut kerm_tui::Keymap<CommonNavAction>,
-    key: KeyEvent,
-) -> ListModalNav {
-    let was_pending = nav.is_pending();
-    match nav.dispatch(key) {
+fn dispatch_list_modal_nav(common: &mut kerm_tui::CommonKeymap, key: KeyEvent) -> ListModalNav {
+    match common.chord.dispatch_one(&common.nav, key) {
         DispatchOutcome::Matched(CommonNavAction::MoveUp) => ListModalNav::Move(-1),
         DispatchOutcome::Matched(CommonNavAction::MoveDown) => ListModalNav::Move(1),
         DispatchOutcome::Matched(CommonNavAction::PageUp) => {
@@ -51,22 +47,21 @@ fn dispatch_list_modal_nav(
         DispatchOutcome::Matched(CommonNavAction::JumpBottom) => ListModalNav::Last,
         DispatchOutcome::Matched(CommonNavAction::Confirm) => ListModalNav::Confirm,
         DispatchOutcome::Matched(CommonNavAction::Cancel) => ListModalNav::Dismiss,
-        DispatchOutcome::Pending(_) => ListModalNav::Pending,
-        DispatchOutcome::Unmatched if was_pending => ListModalNav::Pending,
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => ListModalNav::Pending,
         DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => ListModalNav::Unhandled,
     }
 }
 
 /// Applies `[common.nav]` dispatch for non-filterable list modals (`PinnedPosts`,
 /// `RemindersModal`, `SidebarActions`, `AckDetails`), returning `Some(effects)` when handled
-/// (including pending multi-key chords) or `None` when `key` was unmatched and may fall through to
-/// local shortcuts.
+/// (including pending/aborted multi-key chords) or `None` when `key` was unmatched and may fall
+/// through to local shortcuts.
 pub(in crate::action) fn try_apply_list_modal_nav(
     state: &mut AppState,
     key: KeyEvent,
     on_confirm: PickerConfirmFn,
 ) -> Option<Vec<Effect>> {
-    match dispatch_list_modal_nav(&mut state.keymap.common.nav, key) {
+    match dispatch_list_modal_nav(&mut state.keymap.common, key) {
         ListModalNav::Dismiss => {
             state.dismiss_overlay();
             Some(Vec::new())
@@ -139,19 +134,17 @@ pub(in crate::action) enum TextInputModalNav {
 /// letting bare printable characters type into the active input field (unless a multi-key chord is
 /// pending).
 pub(in crate::action) fn dispatch_text_input_modal_nav(
-    nav: &mut kerm_tui::Keymap<CommonNavAction>,
+    common: &mut kerm_tui::CommonKeymap,
     key: KeyEvent,
 ) -> TextInputModalNav {
-    if !nav.is_pending() && kerm_tui::is_bare_printable_char(key) {
+    if !common.chord.is_pending() && kerm_tui::is_bare_printable_char(key) {
         return TextInputModalNav::NotMatched;
     }
-    let was_pending = nav.is_pending();
-    match nav.dispatch(key) {
+    match common.chord.dispatch_one(&common.nav, key) {
         DispatchOutcome::Matched(CommonNavAction::Confirm) => TextInputModalNav::Confirm,
         DispatchOutcome::Matched(CommonNavAction::Cancel) => TextInputModalNav::Cancel,
         DispatchOutcome::Matched(CommonNavAction::MoveUp) => TextInputModalNav::MoveUp,
-        DispatchOutcome::Pending(_) => TextInputModalNav::Pending,
-        DispatchOutcome::Unmatched if was_pending => TextInputModalNav::Pending,
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => TextInputModalNav::Pending,
         DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => TextInputModalNav::NotMatched,
     }
 }
@@ -174,28 +167,24 @@ pub(in crate::action) fn dispatch_yes_no_confirm_with_cancel(
     on_confirm: PickerConfirmFn,
     on_cancel: fn(&mut AppState),
 ) -> Vec<Effect> {
-    if !state.keymap.common.modal.is_pending() {
-        let nav_was_pending = state.keymap.common.nav.is_pending();
-        match state.keymap.common.nav.dispatch(key) {
-            DispatchOutcome::Matched(CommonNavAction::Confirm) => return on_confirm(state),
-            DispatchOutcome::Matched(CommonNavAction::Cancel) => {
-                on_cancel(state);
-                return Vec::new();
-            }
-            DispatchOutcome::Pending(_) => return Vec::new(),
-            DispatchOutcome::Unmatched if nav_was_pending => return Vec::new(),
-            _ => {}
-        }
-    }
-    match state.keymap.common.modal.dispatch(key) {
-        DispatchOutcome::Matched(CommonModalAction::ConfirmYes) => on_confirm(state),
-        DispatchOutcome::Matched(CommonModalAction::ConfirmNo) => {
+    match state.keymap.common.chord.dispatch_pair_filtered(
+        &state.keymap.common.nav,
+        |a| matches!(a, CommonNavAction::Confirm | CommonNavAction::Cancel),
+        &state.keymap.common.modal,
+        key,
+    ) {
+        DispatchOutcome::Matched(
+            kerm_tui::TwoLayerAction::First(CommonNavAction::Confirm)
+            | kerm_tui::TwoLayerAction::Second(CommonModalAction::ConfirmYes),
+        ) => on_confirm(state),
+        DispatchOutcome::Matched(
+            kerm_tui::TwoLayerAction::First(CommonNavAction::Cancel)
+            | kerm_tui::TwoLayerAction::Second(CommonModalAction::ConfirmNo),
+        ) => {
             on_cancel(state);
             Vec::new()
         }
-        DispatchOutcome::Pending(_) | DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {
-            Vec::new()
-        }
+        _ => Vec::new(),
     }
 }
 

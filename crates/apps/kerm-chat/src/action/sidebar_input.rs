@@ -32,7 +32,12 @@ pub(super) fn handle_sidebar_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
     if state.sidebar_move.is_some() {
         return handle_sidebar_move_key(state, key);
     }
-    let DispatchOutcome::Matched(action) = state.keymap.sidebar.dispatch(key) else {
+    let DispatchOutcome::Matched(action) = state
+        .keymap
+        .common
+        .chord
+        .dispatch_one(&state.keymap.sidebar, key)
+    else {
         return Vec::new();
     };
     match action {

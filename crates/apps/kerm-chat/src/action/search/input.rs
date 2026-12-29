@@ -27,7 +27,7 @@ pub(in crate::action) fn handle_search_modal_key(
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
     match common_outcome {
-        DispatchOutcome::Pending(_) => return Vec::new(),
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => return Vec::new(),
         DispatchOutcome::Matched(CommonGlobalAction::FocusNext) => {
             if try_search_operator_tab(state, false) {
                 return Vec::new();
@@ -53,13 +53,15 @@ pub(in crate::action) fn handle_search_modal_key(
         DispatchOutcome::Unmatched
         | DispatchOutcome::Matched(CommonGlobalAction::Quit | CommonGlobalAction::Redraw) => {}
     }
-    if let Some(effects) = handle_search_shortcut_key(state, key) {
-        return effects;
-    }
-    if state.keymap.pending_prefix().is_none() && is_bare_printable_char(key) {
-        return edit_search_input(state, |m, _| {
-            kerm_tui::apply_composer_key(&mut m.input, key);
-        });
+    if !state.keymap.common.chord.is_pending() {
+        if let Some(effects) = handle_search_shortcut_key(state, key) {
+            return effects;
+        }
+        if is_bare_printable_char(key) {
+            return edit_search_input(state, |m, _| {
+                kerm_tui::apply_composer_key(&mut m.input, key);
+            });
+        }
     }
     if let Some(effects) = dispatch_search_modal_action(state, key) {
         return effects;
@@ -119,41 +121,59 @@ fn is_files_tab(state: &AppState) -> bool {
     matches!(&state.overlay, Overlay::Search(m) if m.tab == SearchTab::Files)
 }
 
+enum SearchKey {
+    Modal(ChatModalAction),
+    Nav(CommonNavAction),
+    Composer(ChatComposerAction),
+}
+
 fn dispatch_search_modal_action(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effect>> {
-    if matches!(&state.overlay, Overlay::Search(m) if m.tab == SearchTab::Saved) {
-        match state.keymap.modals.dispatch(key) {
-            DispatchOutcome::Matched(ChatModalAction::UnsavePost) => {
-                return Some(unsave_selected_post(state));
-            }
-            DispatchOutcome::Pending(_) => return Some(Vec::new()),
-            DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {}
+    let in_saved = matches!(&state.overlay, Overlay::Search(m) if m.tab == SearchTab::Saved);
+    match state.keymap.common.chord.dispatch_layers(key, |seq| {
+        let modal = if in_saved {
+            state
+                .keymap
+                .modals
+                .probe_filtered(seq, |a| matches!(a, ChatModalAction::UnsavePost))
+                .map(SearchKey::Modal)
+        } else {
+            kerm_tui::LayerMatch::None
+        };
+        modal
+            .or_else(|| {
+                state
+                    .keymap
+                    .common
+                    .nav
+                    .probe(seq)
+                    .filter_exact(CommonNavAction::is_basic_picker_nav)
+                    .map(SearchKey::Nav)
+            })
+            .or_else(|| state.keymap.composer.probe(seq).map(SearchKey::Composer))
+    }) {
+        DispatchOutcome::Matched(SearchKey::Modal(ChatModalAction::UnsavePost)) => {
+            Some(unsave_selected_post(state))
         }
-    }
-    match state.keymap.common.nav.dispatch(key) {
-        DispatchOutcome::Matched(CommonNavAction::Cancel) => {
+        DispatchOutcome::Matched(SearchKey::Nav(CommonNavAction::Cancel)) => {
             dismiss_search_modal_or_completion(state);
-            return Some(Vec::new());
-        }
-        DispatchOutcome::Matched(CommonNavAction::MoveUp) => {
-            return Some(move_search_selection(state, -1));
-        }
-        DispatchOutcome::Matched(CommonNavAction::MoveDown) => {
-            return Some(move_search_selection(state, 1));
-        }
-        DispatchOutcome::Matched(CommonNavAction::Confirm) => {
-            return Some(confirm_search_modal(state));
-        }
-        DispatchOutcome::Pending(_) => return Some(Vec::new()),
-        _ => {}
-    }
-    match state.keymap.composer.dispatch(key) {
-        DispatchOutcome::Matched(ChatComposerAction::ClearInput) => {
-            Some(edit_search_input(state, SearchModalState::clear_input))
-        }
-        DispatchOutcome::Matched(ChatComposerAction::Newline) | DispatchOutcome::Pending(_) => {
             Some(Vec::new())
         }
-        _ => None,
+        DispatchOutcome::Matched(SearchKey::Nav(CommonNavAction::MoveUp)) => {
+            Some(move_search_selection(state, -1))
+        }
+        DispatchOutcome::Matched(SearchKey::Nav(CommonNavAction::MoveDown)) => {
+            Some(move_search_selection(state, 1))
+        }
+        DispatchOutcome::Matched(SearchKey::Nav(CommonNavAction::Confirm)) => {
+            Some(confirm_search_modal(state))
+        }
+        DispatchOutcome::Matched(SearchKey::Composer(ChatComposerAction::ClearInput)) => {
+            Some(edit_search_input(state, SearchModalState::clear_input))
+        }
+        DispatchOutcome::Matched(SearchKey::Composer(ChatComposerAction::Newline))
+        | DispatchOutcome::Pending(_)
+        | DispatchOutcome::Aborted => Some(Vec::new()),
+        DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => None,
     }
 }
 

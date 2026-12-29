@@ -64,31 +64,38 @@ pub(super) fn cmd_priority(
 
 /// Handles keyboard input while [`Overlay::PriorityPicker`] is open.
 pub(super) fn handle_priority_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if !state.keymap.common.nav.is_pending() {
-        match state.keymap.common.modal.dispatch(key) {
-            DispatchOutcome::Matched(CommonModalAction::Toggle) => {
-                if let Overlay::PriorityPicker(modal) = &mut state.overlay {
-                    modal.activate_row(modal.selected);
-                }
-                return Vec::new();
+    match state.keymap.common.dispatch_modal_nav(key) {
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::First(CommonModalAction::Toggle)) => {
+            if let Overlay::PriorityPicker(modal) = &mut state.overlay {
+                modal.activate_row(modal.selected);
             }
-            DispatchOutcome::Pending(_) => return Vec::new(),
-            DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {}
+            Vec::new()
         }
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(CommonNavAction::MoveUp)) => {
+            move_priority_picker(state, -1);
+            Vec::new()
+        }
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(CommonNavAction::MoveDown)) => {
+            move_priority_picker(state, 1);
+            Vec::new()
+        }
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(CommonNavAction::JumpTop)) => {
+            jump_priority_picker(state, true);
+            Vec::new()
+        }
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(CommonNavAction::JumpBottom)) => {
+            jump_priority_picker(state, false);
+            Vec::new()
+        }
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(CommonNavAction::Confirm)) => {
+            apply_priority_picker(state)
+        }
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(CommonNavAction::Cancel)) => {
+            state.dismiss_overlay();
+            Vec::new()
+        }
+        _ => Vec::new(),
     }
-    let DispatchOutcome::Matched(action) = state.keymap.common.nav.dispatch(key) else {
-        return Vec::new();
-    };
-    match action {
-        CommonNavAction::MoveUp => move_priority_picker(state, -1),
-        CommonNavAction::MoveDown => move_priority_picker(state, 1),
-        CommonNavAction::JumpTop => jump_priority_picker(state, true),
-        CommonNavAction::JumpBottom => jump_priority_picker(state, false),
-        CommonNavAction::Confirm => return apply_priority_picker(state),
-        CommonNavAction::Cancel => state.dismiss_overlay(),
-        _ => {}
-    }
-    Vec::new()
 }
 
 const fn jump_priority_picker(state: &mut AppState, top: bool) {

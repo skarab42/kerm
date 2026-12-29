@@ -36,7 +36,12 @@ use crate::{
 pub(super) const HORIZONTAL_SCROLL_STEP: i16 = 6;
 
 pub(super) fn handle_messages_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let DispatchOutcome::Matched(action) = state.keymap.messages.dispatch(key) else {
+    let DispatchOutcome::Matched(action) = state
+        .keymap
+        .common
+        .chord
+        .dispatch_one(&state.keymap.messages, key)
+    else {
         return Vec::new();
     };
     let page_step = MessageStreamState::page_step(state.layout.get().messages_stream.height);

@@ -68,12 +68,14 @@ fn presets_preserve_meet_controls_without_h_or_l_collisions() {
     for &preset in KeymapPreset::ALL {
         let mut km = MeetKeymap::from_preset(preset);
         assert_eq!(
-            km.global.dispatch(ctrl('t')),
+            km.common.chord.dispatch_one(&km.global, ctrl('t')),
             DispatchOutcome::Matched(MeetGlobalAction::OpenThemePicker),
         );
         for (ch, action) in expected {
             assert_eq!(
-                km.controls.dispatch(key(KeyCode::Char(ch))),
+                km.common
+                    .chord
+                    .dispatch_one(&km.controls, key(KeyCode::Char(ch))),
                 DispatchOutcome::Matched(action),
                 "preset {preset:?} char {ch:?}"
             );
@@ -85,41 +87,54 @@ fn presets_preserve_meet_controls_without_h_or_l_collisions() {
 fn vim_preset_inherits_gg_chord_and_half_page_scrolls_into_controls() {
     let mut vim = MeetKeymap::from_preset(KeymapPreset::Vim);
     assert_eq!(
-        vim.controls.dispatch(key(KeyCode::Char('g'))),
+        vim.common
+            .chord
+            .dispatch_one(&vim.controls, key(KeyCode::Char('g'))),
         DispatchOutcome::Pending("g".to_owned()),
     );
     assert_eq!(vim.pending_prefix().as_deref(), Some("g"));
     assert_eq!(
-        vim.controls.dispatch(key(KeyCode::Char('g'))),
+        vim.common
+            .chord
+            .dispatch_one(&vim.controls, key(KeyCode::Char('g'))),
         DispatchOutcome::Matched(MeetControlsAction::JumpTop),
     );
     assert_eq!(vim.pending_prefix(), None);
 
     assert_eq!(
-        vim.controls.dispatch(key(KeyCode::Char('g'))),
+        vim.common
+            .chord
+            .dispatch_one(&vim.controls, key(KeyCode::Char('g'))),
         DispatchOutcome::Pending("g".to_owned()),
     );
     assert_eq!(
-        vim.controls.dispatch(key(KeyCode::Escape)),
-        DispatchOutcome::Unmatched,
+        vim.common
+            .chord
+            .dispatch_one(&vim.controls, key(KeyCode::Escape)),
+        DispatchOutcome::Aborted,
     );
     assert_eq!(vim.pending_prefix(), None);
     assert_eq!(
-        vim.controls.dispatch(key(KeyCode::Char('G'))),
+        vim.common
+            .chord
+            .dispatch_one(&vim.controls, key(KeyCode::Char('G'))),
         DispatchOutcome::Matched(MeetControlsAction::JumpBottom),
     );
     assert_eq!(
-        vim.controls.dispatch(ctrl('u')),
+        vim.common.chord.dispatch_one(&vim.controls, ctrl('u')),
         DispatchOutcome::Matched(MeetControlsAction::HalfPageUp),
     );
     assert_eq!(
-        vim.controls.dispatch(ctrl('d')),
+        vim.common.chord.dispatch_one(&vim.controls, ctrl('d')),
         DispatchOutcome::Matched(MeetControlsAction::HalfPageDown),
     );
 }
 
 #[test]
 fn three_layer_cascade_inherits_common_nav_and_applies_meet_overrides_and_unbinds() {
+    use DispatchOutcome::{Matched, Unmatched};
+    use MeetControlsAction as C;
+
     let file = KeymapFile::parse_toml(
         "[common.nav]\njump_bottom = [\"}\"]\nmove_left = [\"h\"]\nmove_right = [\"l\"]\n\
          [common.composer]\nsend = [\"Ctrl+Enter\"]\n\
@@ -128,46 +143,34 @@ fn three_layer_cascade_inherits_common_nav_and_applies_meet_overrides_and_unbind
          [meet.composer]\nclear_input = [\"Ctrl+L\"]\n",
     );
     let mut km = MeetKeymap::load(KeymapPreset::Default, &file);
-
+    let chord = &mut km.common.chord;
+    for (ch, expected) in [
+        ('}', Matched(C::JumpBottom)),
+        ('h', Matched(C::ToggleHand)),
+        ('l', Matched(C::LeaveRoom)),
+        ('m', Unmatched),
+        (' ', Matched(C::ToggleMic)),
+    ] {
+        assert_eq!(
+            chord.dispatch_one(&km.controls, key(KeyCode::Char(ch))),
+            expected
+        );
+    }
+    assert_eq!(chord.dispatch_one(&km.global, ctrl('t')), Unmatched);
+    let alt_t = KeyEvent::new(KeyCode::Char('t'), Modifiers::ALT);
     assert_eq!(
-        km.controls.dispatch(key(KeyCode::Char('}'))),
-        DispatchOutcome::Matched(MeetControlsAction::JumpBottom),
+        chord.dispatch_one(&km.global, alt_t),
+        Matched(MeetGlobalAction::OpenThemePicker)
+    );
+    assert_eq!(km.controls.primary_key(C::ToggleVideoStage), None);
+    let ctrl_enter = KeyEvent::new(KeyCode::Enter, Modifiers::CONTROL);
+    assert_eq!(
+        chord.dispatch_one(&km.composer, ctrl_enter),
+        Matched(CommonComposerAction::Send)
     );
     assert_eq!(
-        km.controls.dispatch(key(KeyCode::Char('h'))),
-        DispatchOutcome::Matched(MeetControlsAction::ToggleHand),
-    );
-    assert_eq!(
-        km.controls.dispatch(key(KeyCode::Char('l'))),
-        DispatchOutcome::Matched(MeetControlsAction::LeaveRoom),
-    );
-    assert_eq!(km.global.dispatch(ctrl('t')), DispatchOutcome::Unmatched);
-    assert_eq!(
-        km.global
-            .dispatch(KeyEvent::new(KeyCode::Char('t'), Modifiers::ALT)),
-        DispatchOutcome::Matched(MeetGlobalAction::OpenThemePicker),
-    );
-    assert_eq!(
-        km.controls.dispatch(key(KeyCode::Char('m'))),
-        DispatchOutcome::Unmatched,
-    );
-    assert_eq!(
-        km.controls.dispatch(key(KeyCode::Char(' '))),
-        DispatchOutcome::Matched(MeetControlsAction::ToggleMic),
-    );
-    assert_eq!(
-        km.controls
-            .primary_key(MeetControlsAction::ToggleVideoStage),
-        None
-    );
-    assert_eq!(
-        km.composer
-            .dispatch(KeyEvent::new(KeyCode::Enter, Modifiers::CONTROL)),
-        DispatchOutcome::Matched(CommonComposerAction::Send),
-    );
-    assert_eq!(
-        km.composer.dispatch(ctrl('l')),
-        DispatchOutcome::Matched(CommonComposerAction::ClearInput),
+        chord.dispatch_one(&km.composer, ctrl('l')),
+        Matched(CommonComposerAction::ClearInput)
     );
 }
 
@@ -676,12 +679,15 @@ fn lossless_shifted_overrides_stay_distinct_and_display_in_help() {
     let alt_shift = |ch| KeyEvent::new(KeyCode::Char(ch), Modifiers::ALT | Modifiers::SHIFT);
     let alt_plain = |ch| KeyEvent::new(KeyCode::Char(ch), Modifiers::ALT);
     let ctrl_shift_1 = KeyEvent::new(KeyCode::Char('1'), Modifiers::CONTROL | Modifiers::SHIFT);
-
+    let chord = &mut km.common.chord;
     assert_eq!(
-        km.global.dispatch(ctrl_shift_1),
+        chord.dispatch_one(&km.global, ctrl_shift_1),
         DispatchOutcome::Matched(MeetGlobalAction::OpenThemePicker)
     );
-    assert_eq!(km.global.dispatch(ctrl('1')), DispatchOutcome::Unmatched);
+    assert_eq!(
+        chord.dispatch_one(&km.global, ctrl('1')),
+        DispatchOutcome::Unmatched
+    );
     assert_eq!(
         km.global
             .primary_key(MeetGlobalAction::OpenThemePicker)
@@ -689,18 +695,19 @@ fn lossless_shifted_overrides_stay_distinct_and_display_in_help() {
         Some("Ctrl+Shift+1")
     );
 
-    let cases = [
+    for (action, shifted, plain, label) in [
         (MeetControlsAction::ToggleMic, '7', '7', "Alt+Shift+7"),
         (MeetControlsAction::ToggleCamera, '/', '/', "Alt+Shift+/"),
         (MeetControlsAction::LeaveRoom, 'X', 'x', "Alt+Shift+X"),
-    ];
-    for (action, shifted, plain, label) in cases {
+    ] {
+        let matched = DispatchOutcome::Matched(action);
+        let chord = &mut km.common.chord;
         assert_eq!(
-            km.controls.dispatch(alt_shift(shifted)),
-            DispatchOutcome::Matched(action)
+            chord.dispatch_one(&km.controls, alt_shift(shifted)),
+            matched
         );
         assert_eq!(
-            km.controls.dispatch(alt_plain(plain)),
+            chord.dispatch_one(&km.controls, alt_plain(plain)),
             DispatchOutcome::Unmatched
         );
         assert_eq!(km.controls.primary_key(action).as_deref(), Some(label));
@@ -711,10 +718,7 @@ fn lossless_shifted_overrides_stay_distinct_and_display_in_help() {
     state.overlay = Overlay::Help { scroll: 0 };
     let help_frame = render_to_string(&state, 100, 24);
     for expected in ["Ctrl+Shift+1", "Alt+Shift+7", "Alt+Shift+/", "Alt+Shift+X"] {
-        assert!(
-            help_frame.contains(expected),
-            "expected `{expected}` in /help modal:\n{help_frame}"
-        );
+        assert!(help_frame.contains(expected), "missing {expected}");
     }
 }
 
@@ -752,15 +756,27 @@ fn lossless_shifted_overrides_roundtrip_through_toml_scaffold() {
         vec!["Alt+Shift+X".to_owned()]
     );
     assert_eq!(
-        km.controls.dispatch(KeyEvent::new(
-            KeyCode::Char('7'),
-            Modifiers::ALT | Modifiers::SHIFT
-        )),
+        km.common.chord.dispatch_one(
+            &km.controls,
+            KeyEvent::new(KeyCode::Char('7'), Modifiers::ALT | Modifiers::SHIFT)
+        ),
         DispatchOutcome::Matched(MeetControlsAction::ToggleMic)
     );
     assert_eq!(
-        km.controls
-            .dispatch(KeyEvent::new(KeyCode::Char('7'), Modifiers::ALT)),
+        km.common.chord.dispatch_one(
+            &km.controls,
+            KeyEvent::new(KeyCode::Char('7'), Modifiers::ALT)
+        ),
         DispatchOutcome::Unmatched
     );
+}
+
+#[test]
+fn focus_lost_clears_pending_chord_state() {
+    let mut state = connected_room_state();
+    state.apply_keymap(KeymapPreset::Vim);
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+    let _ = reduce(&mut state, Action::FocusChanged(false));
+    assert_eq!(state.keymap.pending_prefix(), None);
 }

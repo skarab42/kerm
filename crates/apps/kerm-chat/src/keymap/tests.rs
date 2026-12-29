@@ -69,68 +69,76 @@ fn buffer_text(terminal: &Terminal<TestBackend>) -> String {
 fn default_preset_exposes_expected_bindings() {
     let mut default_km = ChatKeymap::from_preset(KeymapPreset::Default);
     assert_eq!(
-        default_km.global.dispatch(ctrl('k')),
+        default_km
+            .common
+            .chord
+            .dispatch_one(&default_km.global, ctrl('k')),
         DispatchOutcome::Matched(ChatGlobalAction::QuickSwitcher)
     );
     assert_eq!(
-        default_km.messages.dispatch(key(KeyCode::Char('g'))),
+        default_km
+            .common
+            .chord
+            .dispatch_one(&default_km.messages, key(KeyCode::Char('g'))),
         DispatchOutcome::Matched(ChatMessagesAction::JumpPermalink)
     );
     assert_eq!(
-        default_km.messages.dispatch(key(KeyCode::Char('/'))),
-        DispatchOutcome::Unmatched
-    );
-    assert_eq!(
-        default_km.sidebar.dispatch(key(KeyCode::Char('j'))),
+        default_km
+            .common
+            .chord
+            .dispatch_one(&default_km.messages, key(KeyCode::Char('/'))),
         DispatchOutcome::Unmatched
     );
     assert_eq!(
         default_km
-            .global
-            .dispatch(KeyEvent::new(KeyCode::Char('d'), Modifiers::ALT)),
+            .common
+            .chord
+            .dispatch_one(&default_km.sidebar, key(KeyCode::Char('j'))),
+        DispatchOutcome::Unmatched
+    );
+    assert_eq!(
+        default_km.common.chord.dispatch_one(
+            &default_km.global,
+            KeyEvent::new(KeyCode::Char('d'), Modifiers::ALT)
+        ),
         DispatchOutcome::Matched(ChatGlobalAction::OpenDrafts)
     );
     assert_eq!(
-        default_km
-            .composer
-            .dispatch(KeyEvent::new(KeyCode::Char('s'), Modifiers::ALT)),
+        default_km.common.chord.dispatch_one(
+            &default_km.composer,
+            KeyEvent::new(KeyCode::Char('s'), Modifiers::ALT)
+        ),
         DispatchOutcome::Matched(ChatComposerAction::ScheduleMessage)
     );
 }
 
 #[test]
 fn vim_preset_exposes_expected_bindings() {
-    let mut vim_km = ChatKeymap::from_preset(KeymapPreset::Vim);
+    let mut km = ChatKeymap::from_preset(KeymapPreset::Vim);
+    let chord = &mut km.common.chord;
+    for (ev, expected) in [
+        (alt(KeyCode::Char('k')), ChatGlobalAction::PrevChannel),
+        (alt(KeyCode::Char('j')), ChatGlobalAction::NextChannel),
+    ] {
+        assert_eq!(
+            chord.dispatch_one(&km.global, ev),
+            DispatchOutcome::Matched(expected)
+        );
+    }
+    for (ev, expected) in [
+        (ctrl('u'), ChatMessagesAction::HalfPageUp),
+        (ctrl('d'), ChatMessagesAction::HalfPageDown),
+        (key(KeyCode::Char('{')), ChatMessagesAction::JumpTop),
+        (key(KeyCode::Char('}')), ChatMessagesAction::JumpBottom),
+        (key(KeyCode::Char('/')), ChatMessagesAction::SearchLocal),
+    ] {
+        assert_eq!(
+            chord.dispatch_one(&km.messages, ev),
+            DispatchOutcome::Matched(expected)
+        );
+    }
     assert_eq!(
-        vim_km.global.dispatch(alt(KeyCode::Char('k'))),
-        DispatchOutcome::Matched(ChatGlobalAction::PrevChannel)
-    );
-    assert_eq!(
-        vim_km.global.dispatch(alt(KeyCode::Char('j'))),
-        DispatchOutcome::Matched(ChatGlobalAction::NextChannel)
-    );
-    assert_eq!(
-        vim_km.messages.dispatch(ctrl('u')),
-        DispatchOutcome::Matched(ChatMessagesAction::HalfPageUp)
-    );
-    assert_eq!(
-        vim_km.messages.dispatch(ctrl('d')),
-        DispatchOutcome::Matched(ChatMessagesAction::HalfPageDown)
-    );
-    assert_eq!(
-        vim_km.messages.dispatch(key(KeyCode::Char('{'))),
-        DispatchOutcome::Matched(ChatMessagesAction::JumpTop)
-    );
-    assert_eq!(
-        vim_km.messages.dispatch(key(KeyCode::Char('}'))),
-        DispatchOutcome::Matched(ChatMessagesAction::JumpBottom)
-    );
-    assert_eq!(
-        vim_km.messages.dispatch(key(KeyCode::Char('/'))),
-        DispatchOutcome::Matched(ChatMessagesAction::SearchLocal)
-    );
-    assert_eq!(
-        vim_km.sidebar.dispatch(key(KeyCode::Char('/'))),
+        chord.dispatch_one(&km.sidebar, key(KeyCode::Char('/'))),
         DispatchOutcome::Matched(ChatSidebarAction::SearchLocal)
     );
 }
@@ -140,35 +148,45 @@ fn sidebar_category_actions_are_bound_across_all_presets() {
     for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
-            km.sidebar.dispatch(key(KeyCode::Char('f'))),
+            km.common
+                .chord
+                .dispatch_one(&km.sidebar, key(KeyCode::Char('f'))),
             DispatchOutcome::Matched(ChatSidebarAction::Favorite)
         );
         assert_eq!(
-            km.sidebar
-                .dispatch(KeyEvent::new(KeyCode::Char('M'), Modifiers::SHIFT)),
+            km.common.chord.dispatch_one(
+                &km.sidebar,
+                KeyEvent::new(KeyCode::Char('M'), Modifiers::SHIFT)
+            ),
             DispatchOutcome::Matched(ChatSidebarAction::MoveChannel)
         );
         assert_eq!(
-            km.sidebar
-                .dispatch(KeyEvent::new(KeyCode::Up, Modifiers::SHIFT)),
+            km.common
+                .chord
+                .dispatch_one(&km.sidebar, KeyEvent::new(KeyCode::Up, Modifiers::SHIFT)),
             DispatchOutcome::Matched(ChatSidebarAction::ReorderCategoryUp)
         );
         assert_eq!(
-            km.sidebar
-                .dispatch(KeyEvent::new(KeyCode::Down, Modifiers::SHIFT)),
+            km.common
+                .chord
+                .dispatch_one(&km.sidebar, KeyEvent::new(KeyCode::Down, Modifiers::SHIFT)),
             DispatchOutcome::Matched(ChatSidebarAction::ReorderCategoryDown)
         );
     }
 
     let mut vim = ChatKeymap::from_preset(KeymapPreset::Vim);
     assert_eq!(
-        vim.sidebar
-            .dispatch(KeyEvent::new(KeyCode::Char('K'), Modifiers::SHIFT)),
+        vim.common.chord.dispatch_one(
+            &vim.sidebar,
+            KeyEvent::new(KeyCode::Char('K'), Modifiers::SHIFT)
+        ),
         DispatchOutcome::Matched(ChatSidebarAction::ReorderCategoryUp)
     );
     assert_eq!(
-        vim.sidebar
-            .dispatch(KeyEvent::new(KeyCode::Char('J'), Modifiers::SHIFT)),
+        vim.common.chord.dispatch_one(
+            &vim.sidebar,
+            KeyEvent::new(KeyCode::Char('J'), Modifiers::SHIFT)
+        ),
         DispatchOutcome::Matched(ChatSidebarAction::ReorderCategoryDown)
     );
 }
@@ -178,7 +196,9 @@ fn remind_action_is_bound_to_m_across_all_presets() {
     for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
-            km.messages.dispatch(key(KeyCode::Char('m'))),
+            km.common
+                .chord
+                .dispatch_one(&km.messages, key(KeyCode::Char('m'))),
             DispatchOutcome::Matched(ChatMessagesAction::Remind)
         );
     }
@@ -189,16 +209,22 @@ fn ack_actions_are_bound_across_all_presets() {
     for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
-            km.messages.dispatch(key(KeyCode::Char('a'))),
+            km.common
+                .chord
+                .dispatch_one(&km.messages, key(KeyCode::Char('a'))),
             DispatchOutcome::Matched(ChatMessagesAction::AcknowledgePost)
         );
         assert_eq!(
-            km.messages
-                .dispatch(KeyEvent::new(KeyCode::Char('A'), Modifiers::SHIFT)),
+            km.common.chord.dispatch_one(
+                &km.messages,
+                KeyEvent::new(KeyCode::Char('A'), Modifiers::SHIFT)
+            ),
             DispatchOutcome::Matched(ChatMessagesAction::ViewAcknowledgements)
         );
         assert_eq!(
-            km.composer.dispatch(alt(KeyCode::Char('m'))),
+            km.common
+                .chord
+                .dispatch_one(&km.composer, alt(KeyCode::Char('m'))),
             DispatchOutcome::Matched(ChatComposerAction::MessagePriority)
         );
     }
@@ -209,7 +235,9 @@ fn toggle_transcript_action_is_bound_to_space_across_all_presets() {
     for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
-            km.messages.dispatch(key(KeyCode::Char(' '))),
+            km.common
+                .chord
+                .dispatch_one(&km.messages, key(KeyCode::Char(' '))),
             DispatchOutcome::Matched(ChatMessagesAction::ToggleTranscript)
         );
         assert_eq!(
@@ -226,31 +254,43 @@ fn vim_multi_key_chords_work_for_gg_gf_and_za() {
     let mut vim = ChatKeymap::from_preset(KeymapPreset::Vim);
 
     assert_eq!(
-        vim.messages.dispatch(key(KeyCode::Char('g'))),
+        vim.common
+            .chord
+            .dispatch_one(&vim.messages, key(KeyCode::Char('g'))),
         DispatchOutcome::Pending("g".to_owned())
     );
     assert_eq!(vim.pending_prefix().as_deref(), Some("g"));
     assert_eq!(
-        vim.messages.dispatch(key(KeyCode::Char('g'))),
+        vim.common
+            .chord
+            .dispatch_one(&vim.messages, key(KeyCode::Char('g'))),
         DispatchOutcome::Matched(ChatMessagesAction::JumpTop)
     );
     assert_eq!(vim.pending_prefix(), None);
 
     assert_eq!(
-        vim.messages.dispatch(key(KeyCode::Char('g'))),
+        vim.common
+            .chord
+            .dispatch_one(&vim.messages, key(KeyCode::Char('g'))),
         DispatchOutcome::Pending("g".to_owned())
     );
     assert_eq!(
-        vim.messages.dispatch(key(KeyCode::Char('f'))),
+        vim.common
+            .chord
+            .dispatch_one(&vim.messages, key(KeyCode::Char('f'))),
         DispatchOutcome::Matched(ChatMessagesAction::JumpPermalink)
     );
 
     assert_eq!(
-        vim.sidebar.dispatch(key(KeyCode::Char('z'))),
+        vim.common
+            .chord
+            .dispatch_one(&vim.sidebar, key(KeyCode::Char('z'))),
         DispatchOutcome::Pending("z".to_owned())
     );
     assert_eq!(
-        vim.sidebar.dispatch(key(KeyCode::Char('a'))),
+        vim.common
+            .chord
+            .dispatch_one(&vim.sidebar, key(KeyCode::Char('a'))),
         DispatchOutcome::Matched(ChatSidebarAction::ToggleSection)
     );
 }
@@ -278,17 +318,23 @@ copy = []
 
     // Layer 2 ([common.nav]) inherited into both sidebar and messages.
     assert_eq!(
-        km.sidebar.dispatch(key(KeyCode::Char('w'))),
+        km.common
+            .chord
+            .dispatch_one(&km.sidebar, key(KeyCode::Char('w'))),
         DispatchOutcome::Matched(ChatSidebarAction::MoveUp)
     );
     assert_eq!(
-        km.messages.dispatch(key(KeyCode::Char('w'))),
+        km.common
+            .chord
+            .dispatch_one(&km.messages, key(KeyCode::Char('w'))),
         DispatchOutcome::Matched(ChatMessagesAction::MoveUp)
     );
     // Layer 2 unbind of jump_top applies to messages, while Layer 3 re-binds sidebar.
     assert_eq!(km.messages.primary_key(ChatMessagesAction::JumpTop), None);
     assert_eq!(
-        km.sidebar.dispatch(key(KeyCode::Home)),
+        km.common
+            .chord
+            .dispatch_one(&km.sidebar, key(KeyCode::Home)),
         DispatchOutcome::Matched(ChatSidebarAction::JumpTop)
     );
     // Layer 2 unbind of clear_input propagates to chat.composer.
@@ -298,7 +344,9 @@ copy = []
     );
     // Layer 3 app-specific override and unbind.
     assert_eq!(
-        km.messages.dispatch(key(KeyCode::Char('i'))),
+        km.common
+            .chord
+            .dispatch_one(&km.messages, key(KeyCode::Char('i'))),
         DispatchOutcome::Matched(ChatMessagesAction::Edit)
     );
     assert_eq!(km.messages.primary_key(ChatMessagesAction::Copy), None);
@@ -959,7 +1007,9 @@ fn direct_focus_and_contextual_composer_defaults_work_across_all_presets_without
             ('5', ChatGlobalAction::FocusThreadComposer),
         ] {
             assert_eq!(
-                km.global.dispatch(alt(KeyCode::Char(digit))),
+                km.common
+                    .chord
+                    .dispatch_one(&km.global, alt(KeyCode::Char(digit))),
                 DispatchOutcome::Matched(expected),
                 "preset {preset:?} Alt+{digit}"
             );
@@ -968,30 +1018,27 @@ fn direct_focus_and_contextual_composer_defaults_work_across_all_presets_without
                 Some(format!("Alt+{digit}").as_str())
             );
         }
+        let chord = &mut km.common.chord;
         assert_eq!(
-            km.sidebar.dispatch(key(KeyCode::Char('n'))),
+            chord.dispatch_one(&km.sidebar, key(KeyCode::Char('n'))),
             DispatchOutcome::Matched(ChatSidebarAction::ChannelNotifications),
             "preset {preset:?} sidebar n"
         );
-
-        // Verify existing global bindings remain intact (zero conflict eviction).
         assert_eq!(
-            km.global.dispatch(ctrl('f')),
+            chord.dispatch_one(&km.global, ctrl('f')),
             DispatchOutcome::Matched(ChatGlobalAction::Search)
         );
         assert_eq!(
-            km.global.dispatch(ctrl('t')),
+            chord.dispatch_one(&km.global, ctrl('t')),
             DispatchOutcome::Matched(ChatGlobalAction::OpenThreads)
         );
-
-        // Contextual `i` works in both sidebar and messages across all 3 presets.
         assert_eq!(
-            km.sidebar.dispatch(key(KeyCode::Char('i'))),
+            chord.dispatch_one(&km.sidebar, key(KeyCode::Char('i'))),
             DispatchOutcome::Matched(ChatSidebarAction::FocusComposer),
             "preset {preset:?} sidebar i"
         );
         assert_eq!(
-            km.messages.dispatch(key(KeyCode::Char('i'))),
+            chord.dispatch_one(&km.messages, key(KeyCode::Char('i'))),
             DispatchOutcome::Matched(ChatMessagesAction::FocusComposer),
             "preset {preset:?} messages i"
         );
@@ -1016,11 +1063,15 @@ focus_composer = "c"
     let mut km = ChatKeymap::load(KeymapPreset::Default, &file);
 
     assert_eq!(
-        km.global.dispatch(alt(KeyCode::Char('1'))),
+        km.common
+            .chord
+            .dispatch_one(&km.global, alt(KeyCode::Char('1'))),
         DispatchOutcome::Unmatched
     );
     assert_eq!(
-        km.global.dispatch(alt(KeyCode::Char('s'))),
+        km.common
+            .chord
+            .dispatch_one(&km.global, alt(KeyCode::Char('s'))),
         DispatchOutcome::Matched(ChatGlobalAction::FocusSidebar)
     );
     assert_eq!(
@@ -1028,15 +1079,21 @@ focus_composer = "c"
         None
     );
     assert_eq!(
-        km.sidebar.dispatch(key(KeyCode::Char('i'))),
+        km.common
+            .chord
+            .dispatch_one(&km.sidebar, key(KeyCode::Char('i'))),
         DispatchOutcome::Unmatched
     );
     assert_eq!(
-        km.messages.dispatch(key(KeyCode::Char('i'))),
+        km.common
+            .chord
+            .dispatch_one(&km.messages, key(KeyCode::Char('i'))),
         DispatchOutcome::Unmatched
     );
     assert_eq!(
-        km.messages.dispatch(key(KeyCode::Char('c'))),
+        km.common
+            .chord
+            .dispatch_one(&km.messages, key(KeyCode::Char('c'))),
         DispatchOutcome::Matched(ChatMessagesAction::FocusComposer)
     );
 }
@@ -1051,18 +1108,22 @@ fn presets_bind_scroll_left_and_scroll_right_without_conflicting_with_pane_focus
         (key(KeyCode::Left), ChatMessagesAction::MoveLeft),
     ] {
         assert_eq!(
-            default_km.messages.dispatch(ev),
+            default_km
+                .common
+                .chord
+                .dispatch_one(&default_km.messages, ev),
             DispatchOutcome::Matched(expected)
         );
     }
-    assert_eq!(
-        default_km.messages.dispatch(key(KeyCode::Char('H'))),
-        DispatchOutcome::Unmatched
-    );
-    assert_eq!(
-        default_km.messages.dispatch(key(KeyCode::Char('L'))),
-        DispatchOutcome::Unmatched
-    );
+    for ch in ['H', 'L'] {
+        assert_eq!(
+            default_km
+                .common
+                .chord
+                .dispatch_one(&default_km.messages, key(KeyCode::Char(ch))),
+            DispatchOutcome::Unmatched
+        );
+    }
 
     let mut vim_km = ChatKeymap::from_preset(KeymapPreset::Vim);
     assert_eq!(
@@ -1080,7 +1141,10 @@ fn presets_bind_scroll_left_and_scroll_right_without_conflicting_with_pane_focus
         Some("L")
     );
     assert_eq!(
-        vim_km.messages.dispatch(shift(KeyCode::Left)),
+        vim_km
+            .common
+            .chord
+            .dispatch_one(&vim_km.messages, shift(KeyCode::Left)),
         DispatchOutcome::Matched(ChatMessagesAction::ScrollLeft)
     );
 }
@@ -1116,15 +1180,18 @@ fn slice1_presets_bind_help_and_dm_picker_cleanly() {
             (ctrl_shift_k, ChatGlobalAction::OpenDmPicker),
             (ctrl('k'), ChatGlobalAction::QuickSwitcher),
         ] {
-            assert_eq!(km.global.dispatch(ev), DispatchOutcome::Matched(expected));
+            assert_eq!(
+                km.common.chord.dispatch_one(&km.global, ev),
+                DispatchOutcome::Matched(expected)
+            );
         }
         for q in q_keys {
             assert_eq!(
-                km.sidebar.dispatch(q),
+                km.common.chord.dispatch_one(&km.sidebar, q),
                 DispatchOutcome::Matched(ChatSidebarAction::OpenHelp)
             );
             assert_eq!(
-                km.messages.dispatch(q),
+                km.common.chord.dispatch_one(&km.messages, q),
                 DispatchOutcome::Matched(ChatMessagesAction::OpenHelp)
             );
         }
@@ -1146,29 +1213,41 @@ fn slice1_presets_bind_unread_channel_navigation_cleanly() {
             Some(prev_key)
         );
         assert_eq!(
-            km.global.dispatch(alt_shift(KeyCode::Up)),
+            km.common
+                .chord
+                .dispatch_one(&km.global, alt_shift(KeyCode::Up)),
             DispatchOutcome::Matched(ChatGlobalAction::PrevUnreadChannel)
         );
         assert_eq!(
-            km.global.dispatch(alt_shift(KeyCode::Down)),
+            km.common
+                .chord
+                .dispatch_one(&km.global, alt_shift(KeyCode::Down)),
             DispatchOutcome::Matched(ChatGlobalAction::NextUnreadChannel)
         );
     }
     let mut vim = ChatKeymap::from_preset(KeymapPreset::Vim);
     assert_eq!(
-        vim.global.dispatch(alt_shift(KeyCode::Char('K'))),
+        vim.common
+            .chord
+            .dispatch_one(&vim.global, alt_shift(KeyCode::Char('K'))),
         DispatchOutcome::Matched(ChatGlobalAction::PrevUnreadChannel)
     );
     assert_eq!(
-        vim.global.dispatch(alt_shift(KeyCode::Char('J'))),
+        vim.common
+            .chord
+            .dispatch_one(&vim.global, alt_shift(KeyCode::Char('J'))),
         DispatchOutcome::Matched(ChatGlobalAction::NextUnreadChannel)
     );
     assert_eq!(
-        vim.global.dispatch(alt(KeyCode::Char('k'))),
+        vim.common
+            .chord
+            .dispatch_one(&vim.global, alt(KeyCode::Char('k'))),
         DispatchOutcome::Matched(ChatGlobalAction::PrevChannel)
     );
     assert_eq!(
-        vim.global.dispatch(alt(KeyCode::Char('j'))),
+        vim.common
+            .chord
+            .dispatch_one(&vim.global, alt(KeyCode::Char('j'))),
         DispatchOutcome::Matched(ChatGlobalAction::NextChannel)
     );
 }
@@ -1351,14 +1430,17 @@ fn slice2_presets_bind_toggle_unread_filter_without_vim_collision() {
             Some("Ctrl+Shift+U")
         );
         assert_eq!(
-            km.global.dispatch(ctrl_shift_u()),
+            km.common.chord.dispatch_one(&km.global, ctrl_shift_u()),
             DispatchOutcome::Matched(ChatGlobalAction::ToggleUnreadFilter)
         );
     }
     let mut vim = ChatKeymap::from_preset(KeymapPreset::Vim);
-    assert_eq!(vim.global.dispatch(ctrl('u')), DispatchOutcome::Unmatched);
     assert_eq!(
-        vim.messages.dispatch(ctrl('u')),
+        vim.common.chord.dispatch_one(&vim.global, ctrl('u')),
+        DispatchOutcome::Unmatched
+    );
+    assert_eq!(
+        vim.common.chord.dispatch_one(&vim.messages, ctrl('u')),
         DispatchOutcome::Matched(ChatMessagesAction::HalfPageUp)
     );
 }
@@ -1646,17 +1728,17 @@ fn mark_all_read_bound_to_alt_esc_without_colliding_with_dismiss() {
     for &preset in KeymapPreset::ALL {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
-            km.common.global.dispatch(alt_esc),
+            km.common.chord.dispatch_one(&km.common.global, alt_esc),
             DispatchOutcome::Unmatched,
             "Alt+Esc must not collide with CommonGlobalAction::Dismiss in {preset:?}"
         );
         assert_eq!(
-            km.global.dispatch(alt_esc),
+            km.common.chord.dispatch_one(&km.global, alt_esc),
             DispatchOutcome::Matched(ChatGlobalAction::MarkAllRead),
             "Alt+Esc must trigger MarkAllRead in {preset:?}"
         );
         assert_eq!(
-            km.common.global.dispatch(plain_esc),
+            km.common.chord.dispatch_one(&km.common.global, plain_esc),
             DispatchOutcome::Matched(CommonGlobalAction::Dismiss),
             "plain Esc must still trigger Dismiss in {preset:?}"
         );
@@ -1678,33 +1760,34 @@ fn sidebar_category_crud_bindings_match_all_presets() {
         ),
     ] {
         let mut km = ChatKeymap::from_preset(preset);
+        let chord = &mut km.common.chord;
         assert_eq!(
-            km.sidebar.dispatch(key(KeyCode::Char('c'))),
+            chord.dispatch_one(&km.sidebar, key(KeyCode::Char('c'))),
             DispatchOutcome::Matched(ChatSidebarAction::CreateCategory)
         );
         for &code in rename_keys {
             assert_eq!(
-                km.sidebar.dispatch(key(code)),
+                chord.dispatch_one(&km.sidebar, key(code)),
                 DispatchOutcome::Matched(ChatSidebarAction::RenameCategory)
             );
         }
         for &code in delete_keys {
             assert_eq!(
-                km.sidebar.dispatch(key(code)),
+                chord.dispatch_one(&km.sidebar, key(code)),
                 DispatchOutcome::Matched(ChatSidebarAction::DeleteCategory)
             );
         }
         assert_eq!(
-            km.sidebar.dispatch(key(KeyCode::Char('s'))),
+            chord.dispatch_one(&km.sidebar, key(KeyCode::Char('s'))),
             DispatchOutcome::Matched(ChatSidebarAction::SortCategory)
         );
+        let shift_r = KeyEvent::new(KeyCode::Char('R'), Modifiers::SHIFT);
         assert_eq!(
-            km.sidebar
-                .dispatch(KeyEvent::new(KeyCode::Char('R'), Modifiers::SHIFT)),
+            chord.dispatch_one(&km.sidebar, shift_r),
             DispatchOutcome::Matched(ChatSidebarAction::MarkCategoryRead)
         );
         assert_eq!(
-            km.sidebar.dispatch(key(KeyCode::Char('u'))),
+            chord.dispatch_one(&km.sidebar, key(KeyCode::Char('u'))),
             DispatchOutcome::Matched(ChatSidebarAction::ToggleUnreadsSection)
         );
     }
@@ -1716,7 +1799,7 @@ fn open_mentions_is_bound_to_ctrl_shift_m_across_all_presets() {
     for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
-            km.global.dispatch(ctrl_shift_m),
+            km.common.chord.dispatch_one(&km.global, ctrl_shift_m),
             DispatchOutcome::Matched(ChatGlobalAction::OpenMentions)
         );
         assert_eq!(
@@ -1734,7 +1817,7 @@ fn edit_history_is_bound_to_shift_e_across_all_presets() {
     for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
-            km.messages.dispatch(shift_e),
+            km.common.chord.dispatch_one(&km.messages, shift_e),
             DispatchOutcome::Matched(ChatMessagesAction::EditHistory)
         );
         assert_eq!(
@@ -1792,7 +1875,7 @@ fn composer_markdown_format_actions_are_bound_across_all_presets() {
         for &preset in KeymapPreset::ALL {
             let mut km = ChatKeymap::from_preset(preset);
             assert_eq!(
-                km.composer.dispatch(event),
+                km.common.chord.dispatch_one(&km.composer, event),
                 DispatchOutcome::Matched(action)
             );
         }
@@ -1822,11 +1905,15 @@ fn lossless_alt_shift_formatting_and_focus_bindings_stay_distinct() {
         let mut km = ChatKeymap::from_preset(preset);
         for (action, shifted_ch, plain_ch, label) in formatting {
             assert_eq!(
-                km.composer.dispatch(alt_shift(shifted_ch)),
+                km.common
+                    .chord
+                    .dispatch_one(&km.composer, alt_shift(shifted_ch)),
                 DispatchOutcome::Matched(action)
             );
             assert_eq!(
-                km.composer.dispatch(alt(KeyCode::Char(plain_ch))),
+                km.common
+                    .chord
+                    .dispatch_one(&km.composer, alt(KeyCode::Char(plain_ch))),
                 DispatchOutcome::Unmatched
             );
             assert_eq!(km.composer.primary_key(action).as_deref(), Some(label));
@@ -1834,11 +1921,13 @@ fn lossless_alt_shift_formatting_and_focus_bindings_stay_distinct() {
         }
         for (action, digit) in focus {
             assert_eq!(
-                km.global.dispatch(alt(KeyCode::Char(digit))),
+                km.common
+                    .chord
+                    .dispatch_one(&km.global, alt(KeyCode::Char(digit))),
                 DispatchOutcome::Matched(action)
             );
             assert_eq!(
-                km.global.dispatch(alt_shift(digit)),
+                km.common.chord.dispatch_one(&km.global, alt_shift(digit)),
                 DispatchOutcome::Unmatched
             );
         }
@@ -1854,11 +1943,11 @@ fn custom_ctrl_shift_digit_override_stays_distinct_from_ctrl_digit() {
 
     let ctrl_shift_1 = KeyEvent::new(KeyCode::Char('1'), Modifiers::CONTROL | Modifiers::SHIFT);
     assert_eq!(
-        km.global.dispatch(ctrl_shift_1),
+        km.common.chord.dispatch_one(&km.global, ctrl_shift_1),
         DispatchOutcome::Matched(ChatGlobalAction::QuickSwitcher)
     );
     assert_eq!(
-        km.global.dispatch(ctrl('1')),
+        km.common.chord.dispatch_one(&km.global, ctrl('1')),
         DispatchOutcome::Matched(ChatGlobalAction::Search)
     );
     assert_eq!(
@@ -1887,15 +1976,17 @@ fn kchat_aligned_shortcuts_and_messages_delete_work_across_all_presets() {
     for &preset in KeymapPreset::ALL {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
-            km.global.dispatch(alt(KeyCode::Char('3'))),
+            km.common
+                .chord
+                .dispatch_one(&km.global, alt(KeyCode::Char('3'))),
             DispatchOutcome::Matched(ChatGlobalAction::FocusComposer)
         );
         assert_eq!(
-            km.global.dispatch(ctrl_shift_l),
+            km.common.chord.dispatch_one(&km.global, ctrl_shift_l),
             DispatchOutcome::Matched(ChatGlobalAction::FocusComposer)
         );
         assert_eq!(
-            km.composer.dispatch(ctrl_shift_x),
+            km.common.chord.dispatch_one(&km.composer, ctrl_shift_x),
             DispatchOutcome::Matched(ChatComposerAction::FormatStrikethrough)
         );
         assert_eq!(
@@ -1905,19 +1996,23 @@ fn kchat_aligned_shortcuts_and_messages_delete_work_across_all_presets() {
             Some("Alt+Shift+S")
         );
         assert_eq!(
-            km.composer.dispatch(alt_shift_s),
+            km.common.chord.dispatch_one(&km.composer, alt_shift_s),
             DispatchOutcome::Matched(ChatComposerAction::ScheduleMessage)
         );
         assert_eq!(
-            km.composer.dispatch(alt_s),
+            km.common.chord.dispatch_one(&km.composer, alt_s),
             DispatchOutcome::Matched(ChatComposerAction::ScheduleMessage)
         );
         assert_eq!(
-            km.messages.dispatch(key(KeyCode::Char('d'))),
+            km.common
+                .chord
+                .dispatch_one(&km.messages, key(KeyCode::Char('d'))),
             DispatchOutcome::Matched(ChatMessagesAction::Delete)
         );
         assert_eq!(
-            km.messages.dispatch(key(KeyCode::Delete)),
+            km.common
+                .chord
+                .dispatch_one(&km.messages, key(KeyCode::Delete)),
             DispatchOutcome::Matched(ChatMessagesAction::Delete)
         );
     }
@@ -1934,19 +2029,31 @@ fn threads_and_drafts_keymaps_inherit_common_nav_and_support_overrides() {
     );
     let mut custom = ChatKeymap::load(KeymapPreset::Default, &file);
     assert_eq!(
-        custom.threads.dispatch(key(KeyCode::Char('w'))),
+        custom
+            .common
+            .chord
+            .dispatch_one(&custom.threads, key(KeyCode::Char('w'))),
         DispatchOutcome::Matched(ChatThreadsAction::MoveDown)
     );
     assert_eq!(
-        custom.drafts.dispatch(key(KeyCode::Char('w'))),
+        custom
+            .common
+            .chord
+            .dispatch_one(&custom.drafts, key(KeyCode::Char('w'))),
         DispatchOutcome::Matched(ChatDraftsAction::MoveDown)
     );
     assert_eq!(
-        custom.threads.dispatch(key(KeyCode::Char('x'))),
+        custom
+            .common
+            .chord
+            .dispatch_one(&custom.threads, key(KeyCode::Char('x'))),
         DispatchOutcome::Matched(ChatThreadsAction::ToggleRead)
     );
     assert_eq!(
-        custom.drafts.dispatch(key(KeyCode::Char('x'))),
+        custom
+            .common
+            .chord
+            .dispatch_one(&custom.drafts, key(KeyCode::Char('x'))),
         DispatchOutcome::Matched(ChatDraftsAction::SendNow)
     );
     assert_eq!(
@@ -1965,25 +2072,40 @@ fn threads_and_drafts_vim_search_local_opens_search_overlay() {
 
     let mut default_km = ChatKeymap::from_preset(KeymapPreset::Default);
     assert_eq!(
-        default_km.threads.dispatch(key(KeyCode::Char('/'))),
+        default_km
+            .common
+            .chord
+            .dispatch_one(&default_km.threads, key(KeyCode::Char('/'))),
         DispatchOutcome::Unmatched
     );
     assert_eq!(
-        default_km.drafts.dispatch(key(KeyCode::Char('/'))),
+        default_km
+            .common
+            .chord
+            .dispatch_one(&default_km.drafts, key(KeyCode::Char('/'))),
         DispatchOutcome::Unmatched
     );
     assert_eq!(
-        default_km.drafts.dispatch(key(KeyCode::Delete)),
+        default_km
+            .common
+            .chord
+            .dispatch_one(&default_km.drafts, key(KeyCode::Delete)),
         DispatchOutcome::Matched(ChatDraftsAction::Delete)
     );
 
     let mut vim_km = ChatKeymap::from_preset(KeymapPreset::Vim);
     assert_eq!(
-        vim_km.threads.dispatch(key(KeyCode::Char('/'))),
+        vim_km
+            .common
+            .chord
+            .dispatch_one(&vim_km.threads, key(KeyCode::Char('/'))),
         DispatchOutcome::Matched(ChatThreadsAction::SearchLocal)
     );
     assert_eq!(
-        vim_km.drafts.dispatch(key(KeyCode::Char('/'))),
+        vim_km
+            .common
+            .chord
+            .dispatch_one(&vim_km.drafts, key(KeyCode::Char('/'))),
         DispatchOutcome::Matched(ChatDraftsAction::SearchLocal)
     );
 
@@ -2308,4 +2430,195 @@ fn two_pane_modals_reset_pending_chord_on_tab_focus_switch() {
     assert_eq!(state.keymap.pending_prefix(), None);
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
     assert_eq!(state.overlay, Overlay::None);
+}
+
+#[test]
+fn aborted_vim_g_chord_does_not_leak_in_media_preview_or_status_picker() {
+    let mut state = AppState::new(ThemePreset::default());
+    state.apply_keymap(KeymapPreset::Vim);
+
+    // MediaPreview: `g` then `v` (PreviewMedia close) or `y` (Copy) aborts cleanly.
+    let sub = kerm_chat_api::Subdomain::parse("acme").unwrap_or_else(|_| unreachable!());
+    state.open_overlay(Overlay::MediaPreview(Box::new(
+        crate::state::MediaPreviewState {
+            request_id: 1,
+            subdomain: sub,
+            gallery: Vec::new(),
+            gallery_index: 0,
+            title: "notes.txt".to_owned(),
+            subtitle: String::new(),
+            content: crate::state::MediaPreviewContent::Text {
+                raw: "hello".to_owned(),
+                scroll: 0,
+                scroll_x: 0,
+                is_markdown: false,
+                truncated: false,
+            },
+            open_file: None,
+            open_url: None,
+            text_cache: crate::state::MediaPreviewTextCache::default(),
+        },
+    )));
+    for trailing in ['v', 'y'] {
+        let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+        assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+        assert_eq!(
+            reduce(&mut state, Action::Key(key(KeyCode::Char(trailing)))),
+            Vec::new()
+        );
+        assert_eq!(state.keymap.pending_prefix(), None);
+        assert!(matches!(state.overlay, Overlay::MediaPreview(_)));
+    }
+
+    // StatusPicker: `g` then `c` (ClearCustomStatus) aborts without clearing custom status.
+    state.my_custom_status = Some(kerm_chat_api::models::user::CustomStatus {
+        emoji: "rocket".to_owned(),
+        text: "shipping".to_owned(),
+    });
+    state.open_overlay(Overlay::StatusPicker(crate::state::StatusPickerState {
+        selected: 0,
+    }));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(
+        reduce(&mut state, Action::Key(key(KeyCode::Char('c')))),
+        Vec::new()
+    );
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert!(matches!(state.overlay, Overlay::StatusPicker(_)));
+}
+
+#[test]
+fn aborted_vim_g_chord_in_schedule_sidebar_move_and_focus_lost() {
+    let mut state = AppState::new(ThemePreset::default());
+    state.apply_keymap(KeymapPreset::Vim);
+
+    // ScheduleModal: `g` then `2` aborts without switching to CustomInput or inserting '2'.
+    let presets = vec![kerm_chat_core::scheduled::SchedulePreset {
+        kind: kerm_chat_core::scheduled::SchedulePresetKind::In30Minutes,
+        scheduled_at_ms: 1_800_000_000_000,
+    }];
+    let mode = crate::state::ScheduleModalMode::Create {
+        channel_id: Uuid::from_u128(1),
+        root_id: None,
+        message: "Ship".to_owned(),
+        attachments: Vec::new(),
+        priority: None,
+        source: crate::state::ScheduleSource::ChannelComposer,
+    };
+    state.open_overlay(Overlay::ScheduleModal(Box::new(
+        crate::state::ScheduleModalState::with_presets(mode, presets),
+    )));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('2'))));
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ScheduleModal(m)
+            if m.focus == crate::state::ScheduleModalFocus::Presets && m.custom_input.is_empty()
+    ));
+    state.dismiss_overlay();
+
+    // SidebarMove: `g` then `q` aborts without cancelling sidebar move mode.
+    let mk_cat = |id: &str| kerm_chat_api::models::channel::ChannelCategory {
+        id: id.to_owned(),
+        user_id: None,
+        team_id: None,
+        kind: "custom".to_owned(),
+        display_name: id.to_owned(),
+        channel_ids: Vec::new(),
+        muted: false,
+        collapsed: false,
+        sorting: kerm_chat_api::CategorySorting::Manual,
+    };
+    let cats = vec![mk_cat("cat-a"), mk_cat("cat-b")];
+    let order = vec!["cat-a".to_owned(), "cat-b".to_owned()];
+    state.focus = FocusPane::Sidebar;
+    state.sidebar_move =
+        kerm_chat_core::sidebar::SidebarMoveSession::start_category("cat-a", &cats, &order, None);
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('q'))));
+    assert!(state.sidebar_move.is_some() && state.keymap.pending_prefix().is_none());
+
+    // FocusChanged(false) clears pending chord state.
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+    let _ = reduce(&mut state, Action::FocusChanged(false));
+    assert_eq!(state.keymap.pending_prefix(), None);
+}
+
+#[test]
+fn search_modal_vim_ctrl_u_clears_entire_input_from_mid_line() {
+    let mut state = AppState::new(ThemePreset::default());
+    state.apply_keymap(KeymapPreset::Vim);
+    let mut modal = crate::state::SearchModalState::open_search("hello world", &state.theme);
+    // Move cursor to mid-line so a line-kill-to-start would leave `"world"` behind,
+    // whereas `[chat.composer]` `ClearInput` clears the entire query.
+    modal.input.move_cursor(ratatui_textarea::CursorMove::Head);
+    for _ in 0..5 {
+        modal
+            .input
+            .move_cursor(ratatui_textarea::CursorMove::Forward);
+    }
+    state.open_overlay(Overlay::Search(Box::new(modal)));
+
+    let _ = reduce(&mut state, Action::Key(ctrl('u')));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::Search(m) if m.query().is_empty()
+    ));
+}
+
+#[test]
+fn unrelated_global_chord_prefix_does_not_hijack_help_or_channel_info_nav() {
+    let file = KeymapFile::parse_toml(
+        "[chat.global]\nquick_switcher = \"j k\"\n\
+         toggle_help = \"Ctrl+X h\"\ntoggle_channel_info = \"Ctrl+X i\"\n",
+    );
+    let mut state = AppState::new(ThemePreset::default());
+    state.keymap = ChatKeymap::load(KeymapPreset::Vim, &file);
+
+    // /help: `j` scrolls down immediately (not hijacked by `quick_switcher = "j k"`).
+    state.open_overlay(Overlay::Help);
+    state.layout.get_mut().overlay_max_scroll = 10;
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('j'))));
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert_eq!(state.help_scroll, 1);
+
+    // /help: `toggle_help = "Ctrl+X h"` still toggles closed.
+    let _ = reduce(&mut state, Action::Key(ctrl('x')));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("Ctrl+X"));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('h'))));
+    assert_eq!(state.overlay, Overlay::None);
+
+    // ChannelInfo: `j` moves selection immediately; `toggle_channel_info = "Ctrl+X i"` closes.
+    state.open_overlay(Overlay::ChannelInfo(Box::new(
+        crate::state::ChannelInfoModalState::open(
+            Uuid::from_u128(1),
+            kerm_chat_core::channel_info::ChannelInfoTab::Info,
+        ),
+    )));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('j'))));
+    assert_eq!(state.keymap.pending_prefix(), None);
+    let _ = reduce(&mut state, Action::Key(ctrl('x')));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("Ctrl+X"));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('i'))));
+    assert_eq!(state.overlay, Overlay::None);
+}
+
+#[test]
+fn saved_tab_unrelated_modal_chord_does_not_hijack_clear_input() {
+    let file = KeymapFile::parse_toml("[chat.modals]\nclear_custom_status = \"Ctrl+U c\"\n");
+    let mut state = AppState::new(ThemePreset::default());
+    state.keymap = ChatKeymap::load(KeymapPreset::Vim, &file);
+
+    let mut modal = crate::state::SearchModalState::open_saved(&state.theme);
+    modal.input.insert_str("filter");
+    state.open_overlay(Overlay::Search(Box::new(modal)));
+
+    let _ = reduce(&mut state, Action::Key(ctrl('u')));
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::Search(m) if m.query().is_empty()
+    ));
 }

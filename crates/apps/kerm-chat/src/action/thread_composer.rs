@@ -1,10 +1,7 @@
 //! Thread composer keyboard, paste, and reply/edit submission handlers.
 
 use kerm_chat_core::attachments::{PendingAttachment, parse_dropped_file_path};
-use kerm_tui::{
-    CommonNavAction, CompletionVisibility, ComposerContext, ComposerStyle, DispatchOutcome,
-    event::KeyEvent, is_bare_printable_char,
-};
+use kerm_tui::{CompletionVisibility, ComposerContext, ComposerStyle, event::KeyEvent};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -20,7 +17,7 @@ use super::{
 };
 use crate::{
     keymap::ChatComposerAction,
-    state::{AppState, InFlightThreadReply, MessageStreamState},
+    state::{AppState, InFlightThreadReply},
 };
 
 /// Handles keyboard input when `FocusPane::ThreadComposer` is active.
@@ -114,22 +111,6 @@ fn handle_thread_composer_history(state: &mut AppState, older: bool, key: KeyEve
 }
 
 fn handle_thread_composer_fallback(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if state.keymap.common.nav.is_pending() || !is_bare_printable_char(key) {
-        match state.keymap.common.nav.dispatch(key) {
-            DispatchOutcome::Matched(CommonNavAction::PageUp) => {
-                let page = MessageStreamState::page_step(state.layout.get().thread_stream.height);
-                state.scroll_thread_up(page);
-                return super::thread::maybe_prefetch_older_thread_posts(state);
-            }
-            DispatchOutcome::Matched(CommonNavAction::PageDown) => {
-                let page = MessageStreamState::page_step(state.layout.get().thread_stream.height);
-                state.scroll_thread_down(page);
-                return Vec::new();
-            }
-            DispatchOutcome::Pending(_) => return Vec::new(),
-            _ => {}
-        }
-    }
     let completions = state.completions_for(true);
     if let Some(thread) = state.thread.as_deref_mut() {
         thread.inline_cycle.clear();

@@ -7,7 +7,7 @@ use crate::{
     apply_line_key,
     keymap::{
         CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction, CommonNavAction,
-        DispatchOutcome, Keymap,
+        DispatchOutcome, TwoLayerAction,
     },
 };
 
@@ -67,11 +67,11 @@ pub trait NamedPickerRegistry {
     /// Builds the unhandled-key outcome.
     fn outcome_unhandled() -> Self::Outcome;
 
-    /// Optional domain-specific modal key hook invoked when neither `[common.global]` nor
-    /// `[common.nav]` matched `key` (or when `[common.modal]` has a pending chord).
+    /// Optional domain-specific modal action mapper invoked when `[common.modal]` matched in the
+    /// single-pass `[common.nav, common.modal]` dispatch.
     #[must_use]
-    fn outcome_modal_key(_modal: &mut Keymap<CommonModalAction>, _key: KeyEvent) -> Self::Outcome {
-        Self::outcome_unhandled()
+    fn outcome_modal_action(_action: CommonModalAction) -> Option<Self::Outcome> {
+        None
     }
 }
 
@@ -139,7 +139,7 @@ impl<R: NamedPickerRegistry> NamedPickerState<R> {
     }
 
     /// Processes a keyboard event using `[common.nav]`, `[common.modal]`, and a pre-dispatched
-    /// `[common.global]` outcome.
+    /// `[common.global]` outcome in a single atomic pass.
     pub fn handle_key(
         &mut self,
         common: &mut CommonKeymap,
@@ -147,32 +147,48 @@ impl<R: NamedPickerRegistry> NamedPickerState<R> {
         key: KeyEvent,
         registry: &R,
     ) -> R::Outcome {
-        if matches!(global, DispatchOutcome::Pending(_)) {
-            return R::outcome_unhandled();
-        }
-        if matches!(
-            global,
-            DispatchOutcome::Matched(CommonGlobalAction::Dismiss)
-        ) {
-            return R::outcome_cancel(self.original.clone());
-        }
-        if common.modal.is_pending() {
-            return R::outcome_modal_key(&mut common.modal, key);
-        }
-        match handle_list_picker_key(&mut common.nav, global, key) {
-            ListPickerAction::Cancel => R::outcome_cancel(self.original.clone()),
-            ListPickerAction::Confirm => R::outcome_apply(self.current_selection(registry)),
-            ListPickerAction::Move(delta) => self
-                .move_by(delta, registry)
-                .map_or_else(R::outcome_unhandled, R::outcome_moved),
-            ListPickerAction::QueryChanged => R::outcome_unhandled(),
-            ListPickerAction::Unhandled => {
-                if common.nav.is_pending() {
-                    R::outcome_unhandled()
-                } else {
-                    R::outcome_modal_key(&mut common.modal, key)
-                }
+        match global {
+            DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => {
+                return R::outcome_unhandled();
             }
+            DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => {
+                return R::outcome_cancel(self.original.clone());
+            }
+            DispatchOutcome::Matched(CommonGlobalAction::FocusNext) => {
+                return self
+                    .move_by(1, registry)
+                    .map_or_else(R::outcome_unhandled, R::outcome_moved);
+            }
+            DispatchOutcome::Matched(CommonGlobalAction::FocusPrev) => {
+                return self
+                    .move_by(-1, registry)
+                    .map_or_else(R::outcome_unhandled, R::outcome_moved);
+            }
+            DispatchOutcome::Unmatched
+            | DispatchOutcome::Matched(CommonGlobalAction::Quit | CommonGlobalAction::Redraw) => {}
+        }
+        match common.chord.dispatch_pair_filtered(
+            &common.nav,
+            CommonNavAction::is_basic_picker_nav,
+            &common.modal,
+            key,
+        ) {
+            DispatchOutcome::Matched(TwoLayerAction::First(CommonNavAction::Cancel)) => {
+                R::outcome_cancel(self.original.clone())
+            }
+            DispatchOutcome::Matched(TwoLayerAction::First(CommonNavAction::Confirm)) => {
+                R::outcome_apply(self.current_selection(registry))
+            }
+            DispatchOutcome::Matched(TwoLayerAction::First(CommonNavAction::MoveDown)) => self
+                .move_by(1, registry)
+                .map_or_else(R::outcome_unhandled, R::outcome_moved),
+            DispatchOutcome::Matched(TwoLayerAction::First(CommonNavAction::MoveUp)) => self
+                .move_by(-1, registry)
+                .map_or_else(R::outcome_unhandled, R::outcome_moved),
+            DispatchOutcome::Matched(TwoLayerAction::Second(action)) => {
+                R::outcome_modal_action(action).unwrap_or_else(R::outcome_unhandled)
+            }
+            _ => R::outcome_unhandled(),
         }
     }
 }
@@ -230,19 +246,21 @@ pub const fn is_bare_printable_char(key: KeyEvent) -> bool {
         && !key.modifiers.contains(Modifiers::ALT)
 }
 
-/// Maps a key event for a non-filterable list picker using `[common.nav]` and a pre-dispatched
+/// Maps a key event for a non-filterable list picker using [`CommonKeymap`] and a pre-dispatched
 /// `[common.global]` outcome.
 ///
-/// Honors `[common.global]` (`Pending` short-circuits, `FocusNext`/`FocusPrev` cycle, `Dismiss`
-/// cancels) without re-dispatching `common.global`, then falls back to `[common.nav]` (`Cancel`,
-/// `Confirm`, `MoveUp`, `MoveDown`).
+/// Honors `[common.global]` (`Pending`/`Aborted` short-circuit, `FocusNext`/`FocusPrev` cycle,
+/// `Dismiss` cancels) without re-dispatching `common.global`, then falls back to `[common.nav]`
+/// (`Cancel`, `Confirm`, `MoveUp`, `MoveDown`).
 pub fn handle_list_picker_key(
-    nav: &mut Keymap<CommonNavAction>,
+    common: &mut CommonKeymap,
     global: &DispatchOutcome<CommonGlobalAction>,
     key: KeyEvent,
 ) -> ListPickerAction {
     match global {
-        DispatchOutcome::Pending(_) => return ListPickerAction::Unhandled,
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => {
+            return ListPickerAction::Unhandled;
+        }
         DispatchOutcome::Matched(CommonGlobalAction::FocusNext) => {
             return ListPickerAction::Move(1);
         }
@@ -253,77 +271,60 @@ pub fn handle_list_picker_key(
         DispatchOutcome::Unmatched
         | DispatchOutcome::Matched(CommonGlobalAction::Quit | CommonGlobalAction::Redraw) => {}
     }
-    match nav.dispatch(key) {
+    match common.chord.dispatch_one(&common.nav, key) {
         DispatchOutcome::Matched(CommonNavAction::Cancel) => ListPickerAction::Cancel,
         DispatchOutcome::Matched(CommonNavAction::Confirm) => ListPickerAction::Confirm,
         DispatchOutcome::Matched(CommonNavAction::MoveDown) => ListPickerAction::Move(1),
         DispatchOutcome::Matched(CommonNavAction::MoveUp) => ListPickerAction::Move(-1),
-        DispatchOutcome::Matched(_) | DispatchOutcome::Pending(_) | DispatchOutcome::Unmatched => {
-            ListPickerAction::Unhandled
-        }
+        DispatchOutcome::Matched(_)
+        | DispatchOutcome::Pending(_)
+        | DispatchOutcome::Aborted
+        | DispatchOutcome::Unmatched => ListPickerAction::Unhandled,
     }
 }
 
 /// Maps a key event for a filterable list picker using [`CommonKeymap`] and [`apply_line_key`].
 ///
-/// Bare printable characters route directly to `query` editing so letters like `j`/`k`/`q` filter
-/// the list rather than triggering navigation or cancel bindings.
+/// Bare printable characters route directly to `query` editing (when no chord is pending) so
+/// letters like `j`/`k`/`q` filter the list rather than triggering navigation or cancel bindings.
 pub fn handle_filterable_picker_key(
     common: &mut CommonKeymap,
     query: &mut String,
     key: KeyEvent,
 ) -> ListPickerAction {
-    if !common.nav.is_pending() && !common.composer.is_pending() && is_bare_printable_char(key) {
+    if !common.chord.is_pending() && is_bare_printable_char(key) {
         return apply_filter_line_key(query, key);
     }
-    if common.composer.is_pending() {
-        if let Some(action) = dispatch_filterable_composer(&mut common.composer, query, key) {
-            return action;
+    match common.chord.dispatch_pair_filtered(
+        &common.nav,
+        CommonNavAction::is_basic_picker_nav,
+        &common.composer,
+        key,
+    ) {
+        DispatchOutcome::Matched(TwoLayerAction::First(CommonNavAction::Cancel)) => {
+            ListPickerAction::Cancel
         }
-        if let Some(action) = dispatch_filterable_nav(&mut common.nav, key) {
-            return action;
+        DispatchOutcome::Matched(TwoLayerAction::First(CommonNavAction::Confirm)) => {
+            ListPickerAction::Confirm
         }
-        return apply_filter_line_key(query, key);
-    }
-    if let Some(action) = dispatch_filterable_nav(&mut common.nav, key) {
-        return action;
-    }
-    if let Some(action) = dispatch_filterable_composer(&mut common.composer, query, key) {
-        return action;
-    }
-    apply_filter_line_key(query, key)
-}
-
-fn dispatch_filterable_nav(
-    nav: &mut Keymap<CommonNavAction>,
-    key: KeyEvent,
-) -> Option<ListPickerAction> {
-    match nav.dispatch(key) {
-        DispatchOutcome::Matched(CommonNavAction::Cancel) => Some(ListPickerAction::Cancel),
-        DispatchOutcome::Matched(CommonNavAction::Confirm) => Some(ListPickerAction::Confirm),
-        DispatchOutcome::Matched(CommonNavAction::MoveUp) => Some(ListPickerAction::Move(-1)),
-        DispatchOutcome::Matched(CommonNavAction::MoveDown) => Some(ListPickerAction::Move(1)),
-        DispatchOutcome::Pending(_) => Some(ListPickerAction::Unhandled),
-        DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => None,
-    }
-}
-
-fn dispatch_filterable_composer(
-    composer: &mut Keymap<CommonComposerAction>,
-    query: &mut String,
-    key: KeyEvent,
-) -> Option<ListPickerAction> {
-    match composer.dispatch(key) {
-        DispatchOutcome::Matched(CommonComposerAction::ClearInput) => {
+        DispatchOutcome::Matched(TwoLayerAction::First(CommonNavAction::MoveUp)) => {
+            ListPickerAction::Move(-1)
+        }
+        DispatchOutcome::Matched(TwoLayerAction::First(CommonNavAction::MoveDown)) => {
+            ListPickerAction::Move(1)
+        }
+        DispatchOutcome::Matched(TwoLayerAction::Second(CommonComposerAction::ClearInput)) => {
             if query.is_empty() {
-                Some(ListPickerAction::Unhandled)
+                ListPickerAction::Unhandled
             } else {
                 query.clear();
-                Some(ListPickerAction::QueryChanged)
+                ListPickerAction::QueryChanged
             }
         }
-        DispatchOutcome::Pending(_) => Some(ListPickerAction::Unhandled),
-        DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => None,
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => ListPickerAction::Unhandled,
+        DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {
+            apply_filter_line_key(query, key)
+        }
     }
 }
 
@@ -413,8 +414,10 @@ mod tests {
     }
 
     fn dispatch_list_picker(common: &mut CommonKeymap, key: KeyEvent) -> ListPickerAction {
-        let global = common.global.dispatch(key);
-        handle_list_picker_key(&mut common.nav, &global, key)
+        let global = common
+            .chord
+            .dispatch_layers_with(key, false, |seq| common.global.probe(seq));
+        handle_list_picker_key(common, &global, key)
     }
 
     #[test]
@@ -556,7 +559,7 @@ mod tests {
             ListPickerAction::Unhandled
         );
         assert_eq!(query, "abc");
-        assert!(common.nav.is_pending());
+        assert!(common.chord.is_pending());
         assert_eq!(
             handle_filterable_picker_key(
                 &mut common,
@@ -566,7 +569,7 @@ mod tests {
             ListPickerAction::Move(1)
         );
         assert_eq!(query, "abc");
-        assert!(!common.nav.is_pending());
+        assert!(!common.chord.is_pending());
 
         // Composer chord: Ctrl+U holds pending without mutating query; `c` clears query.
         assert_eq!(
@@ -578,7 +581,7 @@ mod tests {
             ListPickerAction::Unhandled
         );
         assert_eq!(query, "abc");
-        assert!(common.composer.is_pending());
+        assert!(common.chord.is_pending());
         assert_eq!(
             handle_filterable_picker_key(
                 &mut common,
@@ -588,6 +591,75 @@ mod tests {
             ListPickerAction::QueryChanged
         );
         assert_eq!(query, "");
-        assert!(!common.composer.is_pending());
+        assert!(!common.chord.is_pending());
+    }
+
+    #[test]
+    fn handle_filterable_picker_key_aborted_chord_does_not_leak_to_query() {
+        let file = KeymapFile::parse_toml("[common.nav]\nmove_down = \"Ctrl+X n\"\n");
+        let mut common = CommonKeymap::load(KeymapPreset::Default, &file);
+        let mut query = "hi".to_owned();
+        assert_eq!(
+            handle_filterable_picker_key(
+                &mut common,
+                &mut query,
+                KeyEvent::new(KeyCode::Char('x'), Modifiers::CONTROL),
+            ),
+            ListPickerAction::Unhandled
+        );
+        assert!(common.chord.is_pending());
+        assert_eq!(
+            handle_filterable_picker_key(
+                &mut common,
+                &mut query,
+                KeyEvent::new(KeyCode::Char('z'), Modifiers::NONE),
+            ),
+            ListPickerAction::Unhandled
+        );
+        assert!(!common.chord.is_pending());
+        assert_eq!(query, "hi");
+    }
+
+    #[test]
+    fn handle_filterable_picker_key_vim_nav_does_not_shadow_composer_clear_input() {
+        let ctrl = Modifiers::CONTROL;
+        let file = KeymapFile::parse_toml("[common.composer]\nclear_input = \"Ctrl+U c\"\n");
+        let mut vim = CommonKeymap::load(KeymapPreset::Vim, &file);
+        let mut query = "hello".to_owned();
+
+        // In Vim, Ctrl+U is HalfPageUp in [common.nav]; must not shadow composer chord `Ctrl+U c`.
+        assert_eq!(
+            handle_filterable_picker_key(
+                &mut vim,
+                &mut query,
+                KeyEvent::new(KeyCode::Char('u'), ctrl)
+            ),
+            ListPickerAction::Unhandled
+        );
+        assert!(vim.chord.is_pending());
+        assert_eq!(
+            handle_filterable_picker_key(
+                &mut vim,
+                &mut query,
+                KeyEvent::new(KeyCode::Char('c'), Modifiers::NONE)
+            ),
+            ListPickerAction::QueryChanged
+        );
+        assert_eq!(query, "");
+        assert!(!vim.chord.is_pending());
+
+        // Single-key Ctrl+D (HalfPageDown in Vim nav) also does not shadow composer clear_input.
+        let file2 = KeymapFile::parse_toml("[common.composer]\nclear_input = \"Ctrl+D\"\n");
+        let mut vim2 = CommonKeymap::load(KeymapPreset::Vim, &file2);
+        let mut query2 = "world".to_owned();
+        assert_eq!(
+            handle_filterable_picker_key(
+                &mut vim2,
+                &mut query2,
+                KeyEvent::new(KeyCode::Char('d'), ctrl)
+            ),
+            ListPickerAction::QueryChanged
+        );
+        assert_eq!(query2, "");
     }
 }

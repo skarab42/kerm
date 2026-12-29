@@ -116,7 +116,9 @@ fn open_actions_is_bound_to_a_across_all_presets() {
     for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
-            km.sidebar.dispatch(key(KeyCode::Char('a'))),
+            km.common
+                .chord
+                .dispatch_one(&km.sidebar, key(KeyCode::Char('a'))),
             DispatchOutcome::Matched(ChatSidebarAction::OpenActions)
         );
         assert_eq!(

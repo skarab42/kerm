@@ -18,7 +18,7 @@ pub(super) fn dispatch_simple_list_picker(
     confirm: PickerConfirmFn,
     move_sel: PickerMoveFn,
 ) -> Vec<Effect> {
-    let action = handle_list_picker_key(&mut state.keymap.common.nav, common_outcome, key);
+    let action = handle_list_picker_key(&mut state.keymap.common, common_outcome, key);
     apply_filterable_picker_outcome(state, action, confirm, move_sel, |_| Vec::new())
 }
 

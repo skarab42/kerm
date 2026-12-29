@@ -306,19 +306,25 @@ mod tests {
 
         let mut common = CommonKeymap::from_preset(KeymapPreset::Vim);
         let j = KeyEvent::new(KeyCode::Char('j'), Modifiers::NONE);
-        let j_global = common.global.dispatch(j);
+        let j_global = common
+            .chord
+            .dispatch_layers_with(j, false, |seq| common.global.probe(seq));
         assert_eq!(
             picker.handle_key(&mut common, &j_global, j, &registry),
             KeymapPickerOutcome::Moved("vim".to_owned())
         );
         let enter = KeyEvent::new(KeyCode::Enter, Modifiers::NONE);
-        let enter_global = common.global.dispatch(enter);
+        let enter_global = common
+            .chord
+            .dispatch_layers_with(enter, false, |seq| common.global.probe(seq));
         assert_eq!(
             picker.handle_key(&mut common, &enter_global, enter, &registry),
             KeymapPickerOutcome::Apply("vim".to_owned())
         );
         let esc = KeyEvent::new(KeyCode::Escape, Modifiers::NONE);
-        let esc_global = common.global.dispatch(esc);
+        let esc_global = common
+            .chord
+            .dispatch_layers_with(esc, false, |seq| common.global.probe(seq));
         assert_eq!(
             picker.handle_key(&mut common, &esc_global, esc, &registry),
             KeymapPickerOutcome::Cancel("default".to_owned())

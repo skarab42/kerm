@@ -27,7 +27,11 @@ pub(super) fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Ef
 }
 
 pub(super) fn handle_preview_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let outcome = state.keymap.composer.dispatch(key);
+    let outcome = state
+        .keymap
+        .common
+        .chord
+        .dispatch_one(&state.keymap.composer, key);
     match outcome {
         DispatchOutcome::Matched(ChatComposerAction::Send) => {
             return join_previewed_channel(state);
@@ -35,7 +39,7 @@ pub(super) fn handle_preview_composer_key(state: &mut AppState, key: KeyEvent) -
         DispatchOutcome::Matched(ChatComposerAction::MessagePriority) => {
             return super::priority::open_priority_picker_from_composer(state, false);
         }
-        DispatchOutcome::Pending(_) => return Vec::new(),
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => return Vec::new(),
         DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {}
     }
     if is_bare_printable_char(key) {

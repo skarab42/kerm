@@ -217,11 +217,13 @@ fn toggle_channel_info_is_bound_across_all_presets_and_toggles_modal() {
     for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
-            km.global.dispatch(ctrl_alt('i')),
+            km.common.chord.dispatch_one(&km.global, ctrl_alt('i')),
             DispatchOutcome::Matched(ChatGlobalAction::ToggleChannelInfo)
         );
         assert_eq!(
-            km.global.dispatch(alt(KeyCode::Char('i'))),
+            km.common
+                .chord
+                .dispatch_one(&km.global, alt(KeyCode::Char('i'))),
             DispatchOutcome::Matched(ChatGlobalAction::ToggleChannelInfo)
         );
     }

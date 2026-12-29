@@ -15,32 +15,39 @@ pub(in crate::action) fn handle_media_preview_key(
     state: &mut AppState,
     key: KeyEvent,
 ) -> Vec<Effect> {
-    match state.keymap.common.nav.dispatch(key) {
-        DispatchOutcome::Matched(CommonNavAction::Cancel) => {
-            state.dismiss_overlay();
-            return Vec::new();
-        }
-        DispatchOutcome::Matched(nav) => return apply_media_preview_nav(state, nav),
-        DispatchOutcome::Pending(_) => return Vec::new(),
-        DispatchOutcome::Unmatched => {}
-    }
-    match state.keymap.messages.dispatch(key) {
-        DispatchOutcome::Matched(ChatMessagesAction::PreviewMedia) => {
+    match state.keymap.common.chord.dispatch_pair(
+        &state.keymap.common.nav,
+        &state.keymap.messages,
+        key,
+    ) {
+        DispatchOutcome::Matched(
+            kerm_tui::TwoLayerAction::First(CommonNavAction::Cancel)
+            | kerm_tui::TwoLayerAction::Second(ChatMessagesAction::PreviewMedia),
+        ) => {
             state.dismiss_overlay();
             Vec::new()
         }
-        DispatchOutcome::Matched(ChatMessagesAction::Copy) => copy_media_preview_text(state),
-        DispatchOutcome::Matched(ChatMessagesAction::OpenMedia) => {
-            trigger_preview_open(state, true)
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::First(nav)) => {
+            apply_media_preview_nav(state, nav)
         }
-        DispatchOutcome::Matched(ChatMessagesAction::SaveMedia) => {
-            trigger_preview_open(state, false)
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(ChatMessagesAction::Copy)) => {
+            copy_media_preview_text(state)
         }
-        DispatchOutcome::Matched(ChatMessagesAction::ScrollLeft) => {
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(
+            ChatMessagesAction::OpenMedia,
+        )) => trigger_preview_open(state, true),
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(
+            ChatMessagesAction::SaveMedia,
+        )) => trigger_preview_open(state, false),
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(
+            ChatMessagesAction::ScrollLeft,
+        )) => {
             scroll_media_preview_x(state, -HORIZONTAL_SCROLL_STEP);
             Vec::new()
         }
-        DispatchOutcome::Matched(ChatMessagesAction::ScrollRight) => {
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(
+            ChatMessagesAction::ScrollRight,
+        )) => {
             scroll_media_preview_x(state, HORIZONTAL_SCROLL_STEP);
             Vec::new()
         }

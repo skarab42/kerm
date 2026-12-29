@@ -2,12 +2,13 @@
 
 mod list_nav;
 mod paged_picker;
+mod status_picker;
 
-use kerm_chat_api::models::user::PresenceState;
 use kerm_tui::{
     CommonGlobalAction, DispatchOutcome, ListPickerAction, event::KeyEvent, wrap_index,
 };
 
+use self::status_picker::handle_status_picker_key;
 pub(super) use self::{
     list_nav::{
         TextInputModalNav, dispatch_text_input_modal_nav, dispatch_two_pane_modal_key,
@@ -16,6 +17,7 @@ pub(super) use self::{
     paged_picker::{
         PagedPickerOutcome, dispatch_paged_filterable_picker_key, step_picker_selection,
     },
+    status_picker::{confirm_status_picker, move_status_picker},
 };
 use super::{
     Effect, PostEffect, QueryEffect,
@@ -48,7 +50,6 @@ use super::{
     reminders_modal::handle_reminders_modal_key,
     search::handle_search_modal_key,
     sidebar_actions::handle_sidebar_actions_key,
-    status_cmd::{emit_clear_custom_status, emit_status_update},
     update::{handle_update_modal_key, handle_whats_new_modal_key},
     workspace::switch_to_workspace,
 };
@@ -58,10 +59,7 @@ pub(super) use super::{
         confirm_switcher_selection, move_switcher_selection, trigger_switcher_query_search,
     },
 };
-use crate::{
-    keymap::ChatModalAction,
-    state::{AppState, Overlay},
-};
+use crate::state::{AppState, Overlay};
 
 pub(super) type PickerConfirmFn = fn(&mut AppState) -> Vec<Effect>;
 pub(super) type PickerMoveFn = fn(&mut AppState, isize);
@@ -225,12 +223,9 @@ fn handle_overlay_global_dismiss(
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Option<Vec<Effect>> {
     match common_outcome {
-        DispatchOutcome::Pending(_) => Some(Vec::new()),
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => Some(Vec::new()),
         DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => {
-            if state.keymap.pending_prefix().is_some() {
-                state.keymap.reset_pending();
-                Some(Vec::new())
-            } else if matches!(
+            if matches!(
                 state.overlay,
                 Overlay::Search(_) | Overlay::ChannelInfo(_) | Overlay::EditHistory(_)
             ) {
@@ -252,7 +247,7 @@ fn handle_help_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     }
     let max_scroll = state.layout.get().overlay_max_scroll;
     match kerm_tui::handle_help_modal_key(
-        &mut state.keymap.common.nav,
+        &mut state.keymap.common,
         state.help_scroll,
         max_scroll,
         key,
@@ -302,46 +297,4 @@ pub(super) fn confirm_workspace_picker(state: &mut AppState) -> Vec<Effect> {
     let subdomain = server.name.clone();
     let display_name = server.display_name.clone();
     switch_to_workspace(state, subdomain, &display_name)
-}
-
-fn handle_status_picker_key(
-    state: &mut AppState,
-    key: KeyEvent,
-    common_outcome: &DispatchOutcome<CommonGlobalAction>,
-) -> Vec<Effect> {
-    if state.my_custom_status.is_some() {
-        match state.keymap.modals.dispatch(key) {
-            DispatchOutcome::Matched(ChatModalAction::ClearCustomStatus) => {
-                state.dismiss_overlay();
-                return emit_clear_custom_status(state);
-            }
-            DispatchOutcome::Pending(_) => return Vec::new(),
-            DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {}
-        }
-    }
-    dispatch_simple_list_picker(
-        state,
-        key,
-        common_outcome,
-        confirm_status_picker,
-        move_status_picker,
-    )
-}
-
-pub(super) fn move_status_picker(state: &mut AppState, delta: isize) {
-    if let Overlay::StatusPicker(picker) = &mut state.overlay
-        && let Some(idx) = wrap_index(picker.selected, delta, PresenceState::STANDARD.len())
-    {
-        picker.selected = idx;
-    }
-}
-
-pub(super) fn confirm_status_picker(state: &mut AppState) -> Vec<Effect> {
-    let Overlay::StatusPicker(picker) = state.take_overlay() else {
-        return Vec::new();
-    };
-    let Some(status) = PresenceState::STANDARD.get(picker.selected).cloned() else {
-        return Vec::new();
-    };
-    emit_status_update(state, status)
 }

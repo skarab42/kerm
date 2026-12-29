@@ -102,7 +102,12 @@ pub(super) fn handle_drafts_list_escape(state: &mut AppState) -> Vec<Effect> {
 
 /// Handles keyboard input when `FocusPane::DraftsList` is focused.
 pub(super) fn handle_drafts_list_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let DispatchOutcome::Matched(action) = state.keymap.drafts.dispatch(key) else {
+    let DispatchOutcome::Matched(action) = state
+        .keymap
+        .common
+        .chord
+        .dispatch_one(&state.keymap.drafts, key)
+    else {
         return Vec::new();
     };
     let count = state.active_drafts_tab_len();

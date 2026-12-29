@@ -104,7 +104,11 @@ pub(super) fn handle_edit_history_key(
     }
     if restoring {
         if matches!(
-            state.keymap.common.nav.dispatch(key),
+            state
+                .keymap
+                .common
+                .chord
+                .dispatch_one(&state.keymap.common.nav, key),
             DispatchOutcome::Matched(CommonNavAction::Cancel)
         ) {
             state.dismiss_overlay();
@@ -129,14 +133,17 @@ fn cancel_restore_confirm(state: &mut AppState) {
 }
 
 fn handle_browse_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let was_pending = state.keymap.common.nav.is_pending();
-    match state.keymap.common.nav.dispatch(key) {
+    match state
+        .keymap
+        .common
+        .chord
+        .dispatch_one(&state.keymap.common.nav, key)
+    {
         DispatchOutcome::Matched(nav) => {
             dispatch_browse_nav(state, nav);
             return Vec::new();
         }
-        DispatchOutcome::Pending(_) => return Vec::new(),
-        DispatchOutcome::Unmatched if was_pending => return Vec::new(),
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => return Vec::new(),
         DispatchOutcome::Unmatched => {}
     }
     match (key.code, key.modifiers) {

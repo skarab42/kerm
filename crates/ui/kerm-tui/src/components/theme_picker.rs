@@ -6,7 +6,6 @@ use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
 };
-use termina::event::KeyEvent;
 
 use super::{
     list::{
@@ -14,10 +13,7 @@ use super::{
     },
     modal::{PickerFooterLabels, PickerShellLayout, PickerShellSpec, render_picker_modal_shell},
 };
-use crate::{
-    CommonKeymap, CommonModalAction, DispatchOutcome, Keymap, Theme, ThemeEntry, ThemeRegistry,
-    truncate_to_width,
-};
+use crate::{CommonKeymap, CommonModalAction, Theme, ThemeEntry, ThemeRegistry, truncate_to_width};
 
 /// Maximum display width for a theme name column inside the picker modal.
 const THEME_NAME_COL_WIDTH: usize = 18;
@@ -56,15 +52,8 @@ impl NamedPickerRegistry for ThemeRegistry {
         ThemePickerOutcome::Unhandled
     }
 
-    fn outcome_modal_key(modal: &mut Keymap<CommonModalAction>, key: KeyEvent) -> Self::Outcome {
-        match modal.dispatch(key) {
-            DispatchOutcome::Matched(CommonModalAction::ToggleAutoTheme) => {
-                ThemePickerOutcome::ToggleAuto
-            }
-            DispatchOutcome::Matched(_)
-            | DispatchOutcome::Pending(_)
-            | DispatchOutcome::Unmatched => ThemePickerOutcome::Unhandled,
-        }
+    fn outcome_modal_action(action: CommonModalAction) -> Option<Self::Outcome> {
+        (action == CommonModalAction::ToggleAutoTheme).then_some(ThemePickerOutcome::ToggleAuto)
     }
 }
 
@@ -621,32 +610,72 @@ mod tests {
         let mut common = CommonKeymap::from_preset(KeymapPreset::Default);
         let mut picker = ThemePickerState::open("kerm", &registry);
 
+        let global = |c: &mut CommonKeymap, k: KeyEvent| {
+            c.chord
+                .dispatch_layers_with(k, false, |seq| c.global.probe(seq))
+        };
         let bare_a = KeyEvent::new(KeyCode::Char('a'), Modifiers::NONE);
-        let global = common.global.dispatch(bare_a);
+        let g = global(&mut common, bare_a);
         assert_eq!(
-            picker.handle_key(&mut common, &global, bare_a, &registry),
+            picker.handle_key(&mut common, &g, bare_a, &registry),
             ThemePickerOutcome::ToggleAuto
         );
 
         let upper_a = KeyEvent::new(KeyCode::Char('A'), Modifiers::SHIFT);
-        let global_upper = common.global.dispatch(upper_a);
+        let g = global(&mut common, upper_a);
         assert_eq!(
-            picker.handle_key(&mut common, &global_upper, upper_a, &registry),
+            picker.handle_key(&mut common, &g, upper_a, &registry),
             ThemePickerOutcome::ToggleAuto
         );
 
         let ctrl_a = KeyEvent::new(KeyCode::Char('a'), Modifiers::CONTROL);
-        let global_ctrl = common.global.dispatch(ctrl_a);
+        let g = global(&mut common, ctrl_a);
         assert_eq!(
-            picker.handle_key(&mut common, &global_ctrl, ctrl_a, &registry),
+            picker.handle_key(&mut common, &g, ctrl_a, &registry),
             ThemePickerOutcome::Unhandled
         );
 
         let alt_a = KeyEvent::new(KeyCode::Char('a'), Modifiers::ALT);
-        let global_alt = common.global.dispatch(alt_a);
+        let g = global(&mut common, alt_a);
         assert_eq!(
-            picker.handle_key(&mut common, &global_alt, alt_a, &registry),
+            picker.handle_key(&mut common, &g, alt_a, &registry),
             ThemePickerOutcome::Unhandled
+        );
+    }
+
+    #[test]
+    fn theme_picker_aborted_vim_g_chord_does_not_leak_to_toggle_auto() {
+        let registry = ThemeRegistry::builtin();
+        let mut vim = CommonKeymap::from_preset(KeymapPreset::Vim);
+        let mut picker = ThemePickerState::open("kerm", &registry);
+
+        let g_key = KeyEvent::new(KeyCode::Char('g'), Modifiers::NONE);
+        let global_g = vim
+            .chord
+            .dispatch_layers_with(g_key, false, |seq| vim.global.probe(seq));
+        assert_eq!(
+            picker.handle_key(&mut vim, &global_g, g_key, &registry),
+            ThemePickerOutcome::Unhandled
+        );
+        assert!(vim.chord.is_pending());
+
+        let a = KeyEvent::new(KeyCode::Char('a'), Modifiers::NONE);
+        let global_a = vim
+            .chord
+            .dispatch_layers_with(a, false, |seq| vim.global.probe(seq));
+        assert_eq!(
+            picker.handle_key(&mut vim, &global_a, a, &registry),
+            ThemePickerOutcome::Unhandled
+        );
+        assert!(!vim.chord.is_pending());
+
+        // Subsequent bare `a` works normally.
+        let global_a2 = vim
+            .chord
+            .dispatch_layers_with(a, false, |seq| vim.global.probe(seq));
+        assert_eq!(
+            picker.handle_key(&mut vim, &global_a2, a, &registry),
+            ThemePickerOutcome::ToggleAuto
         );
     }
 
@@ -660,13 +689,17 @@ mod tests {
             crate::KeymapFile::parse_toml("[common.modal]\ntoggle_auto_theme = \"t\"\n");
         let mut custom = CommonKeymap::load(KeymapPreset::Default, &custom_file);
         let bare_a = KeyEvent::new(KeyCode::Char('a'), Modifiers::NONE);
-        let global_a = custom.global.dispatch(bare_a);
+        let global_a = custom
+            .chord
+            .dispatch_layers_with(bare_a, false, |seq| custom.global.probe(seq));
         assert_eq!(
             picker.handle_key(&mut custom, &global_a, bare_a, &registry),
             ThemePickerOutcome::Unhandled
         );
         let bare_t = KeyEvent::new(KeyCode::Char('t'), Modifiers::NONE);
-        let global_t = custom.global.dispatch(bare_t);
+        let global_t = custom
+            .chord
+            .dispatch_layers_with(bare_t, false, |seq| custom.global.probe(seq));
         assert_eq!(
             picker.handle_key(&mut custom, &global_t, bare_t, &registry),
             ThemePickerOutcome::ToggleAuto
@@ -678,7 +711,9 @@ mod tests {
         let unbound_file =
             crate::KeymapFile::parse_toml("[common.modal]\ntoggle_auto_theme = []\n");
         let mut unbound = CommonKeymap::load(KeymapPreset::Default, &unbound_file);
-        let global_u = unbound.global.dispatch(bare_a);
+        let global_u = unbound
+            .chord
+            .dispatch_layers_with(bare_a, false, |seq| unbound.global.probe(seq));
         assert_eq!(
             picker.handle_key(&mut unbound, &global_u, bare_a, &registry),
             ThemePickerOutcome::Unhandled

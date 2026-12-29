@@ -141,15 +141,16 @@ pub use kerm_app::{
     prefs, presets, update, url,
 };
 pub use keymap::{
-    CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction, CommonNavAction,
-    DispatchOutcome, Key, KeyInput, KeyMods, KeySeq, KeySpec, Keymap, KeymapBanner,
-    KeymapCommandArg, KeymapEntry, KeymapFile, KeymapFileOutcome, KeymapPreset, KeymapRegistry,
-    KeymapScaffoldEntry, KeymapScaffoldSection, KeymapTargetError, ParseKeyError, ScaffoldAction,
-    apply_keymap_file_outcome, build_scaffold_section, common_scaffold_sections,
-    create_and_open_keymap_file, create_keymap_file, format_key_input, format_key_input_toml,
-    format_key_inputs, format_key_seq, format_key_seq_toml, normalize_custom_keymap_name,
-    open_existing_keymap_file, parse_key_seq, parse_keymap_command_arg, render_keymap_scaffold,
-    resolve_keymap_custom_target, update_keymap_file,
+    ChordState, CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction,
+    CommonNavAction, DispatchOutcome, Key, KeyInput, KeyMods, KeySeq, KeySpec, Keymap,
+    KeymapBanner, KeymapCommandArg, KeymapEntry, KeymapFile, KeymapFileOutcome, KeymapPreset,
+    KeymapRegistry, KeymapScaffoldEntry, KeymapScaffoldSection, KeymapTargetError, LayerMatch,
+    ParseKeyError, ScaffoldAction, TwoLayerAction, apply_keymap_file_outcome,
+    build_scaffold_section, common_scaffold_sections, create_and_open_keymap_file,
+    create_keymap_file, format_key_input, format_key_input_toml, format_key_inputs, format_key_seq,
+    format_key_seq_toml, normalize_custom_keymap_name, open_existing_keymap_file, parse_key_seq,
+    parse_keymap_command_arg, render_keymap_scaffold, resolve_keymap_custom_target,
+    update_keymap_file,
 };
 pub use markdown::{
     LinkedSpan, MarkdownLine, MarkdownLineKind, MarkdownOptions, highlight_code_lines,

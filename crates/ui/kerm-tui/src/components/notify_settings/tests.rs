@@ -67,6 +67,36 @@ fn key_handler_maps_navigation_activation_test_and_close() {
 }
 
 #[test]
+fn aborted_vim_g_chord_does_not_leak_to_test_or_toggle() {
+    let mut vim = CommonKeymap::from_preset(KeymapPreset::Vim);
+    let mut state = NotifySettingsState::open(1);
+
+    // `g` starts pending chord; trailing `t` aborts without triggering TestNotification.
+    assert_eq!(
+        handle_notify_settings_key(&mut vim, &mut state, key(KeyCode::Char('g'))),
+        NotifySettingsOutcome::Ignored
+    );
+    assert!(vim.chord.is_pending());
+    assert_eq!(
+        handle_notify_settings_key(&mut vim, &mut state, key(KeyCode::Char('t'))),
+        NotifySettingsOutcome::Ignored
+    );
+    assert!(!vim.chord.is_pending());
+
+    // `g` then `Space` aborts without triggering Toggle.
+    assert_eq!(
+        handle_notify_settings_key(&mut vim, &mut state, key(KeyCode::Char('g'))),
+        NotifySettingsOutcome::Ignored
+    );
+    assert!(vim.chord.is_pending());
+    assert_eq!(
+        handle_notify_settings_key(&mut vim, &mut state, key(KeyCode::Char(' '))),
+        NotifySettingsOutcome::Ignored
+    );
+    assert!(!vim.chord.is_pending());
+}
+
+#[test]
 fn row_hit_testing_maps_radios_and_checkboxes_and_skips_headings_and_divider() {
     assert_eq!(notify_item_at_row(0), None);
     assert_eq!(notify_item_at_row(1), Some(0));

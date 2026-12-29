@@ -25,10 +25,10 @@ fn busy_room_state(room: &str, connection: ConnectionState) -> AppState {
     state.keymap = MeetKeymap::from_preset(KeymapPreset::Vim);
     // Feed the first key of Vim's `g g` chord so `pending_prefix()` returns `Some("g")`.
     assert_eq!(
-        state
-            .keymap
-            .controls
-            .dispatch(KeyEvent::new(KeyCode::Char('g'), Modifiers::NONE)),
+        state.keymap.common.chord.dispatch_one(
+            &state.keymap.controls,
+            KeyEvent::new(KeyCode::Char('g'), Modifiers::NONE)
+        ),
         DispatchOutcome::Pending("g".to_owned())
     );
     assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));

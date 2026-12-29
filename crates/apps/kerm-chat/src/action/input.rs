@@ -142,7 +142,11 @@ fn handle_pane_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
 }
 
 pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let common_outcome = state.keymap.common.global.dispatch(key);
+    let common_outcome = state
+        .keymap
+        .common
+        .chord
+        .dispatch_layers_with(key, false, |seq| state.keymap.common.global.probe(seq));
     match common_outcome {
         DispatchOutcome::Matched(CommonGlobalAction::Quit) => {
             state.should_quit = true;
@@ -151,6 +155,7 @@ pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         DispatchOutcome::Matched(CommonGlobalAction::Redraw) => {
             return vec![Effect::Session(SessionEffect::Redraw)];
         }
+        DispatchOutcome::Aborted => return Vec::new(),
         _ => {}
     }
 
@@ -164,19 +169,11 @@ pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 
     state.reconcile_narrow_thread_focus();
 
-    if active_pane_is_pending(state) {
-        return dispatch_active_pane(state, key);
-    }
-
-    if state.keymap.global.is_pending() {
-        return dispatch_chat_global(state, key).unwrap_or_default();
-    }
-
     match common_outcome {
         DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => handle_global_dismiss(state),
         DispatchOutcome::Matched(CommonGlobalAction::FocusNext) => handle_focus_cycle(state, false),
         DispatchOutcome::Matched(CommonGlobalAction::FocusPrev) => handle_focus_cycle(state, true),
-        DispatchOutcome::Pending(_) => Vec::new(),
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => Vec::new(),
         DispatchOutcome::Unmatched
         | DispatchOutcome::Matched(CommonGlobalAction::Quit | CommonGlobalAction::Redraw) => {
             if let Some(effects) = dispatch_chat_global(state, key) {
@@ -187,23 +184,15 @@ pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     }
 }
 
-const fn active_pane_is_pending(state: &AppState) -> bool {
-    match state.focus {
-        FocusPane::Sidebar => state.keymap.sidebar.is_pending(),
-        FocusPane::Messages | FocusPane::ThreadMessages => state.keymap.messages.is_pending(),
-        FocusPane::ThreadsList => state.keymap.threads.is_pending(),
-        FocusPane::DraftsList => state.keymap.drafts.is_pending(),
-        FocusPane::Composer => state.keymap.composer.is_pending(),
-        FocusPane::ThreadComposer => {
-            state.keymap.composer.is_pending() || state.keymap.common.nav.is_pending()
-        }
-    }
-}
-
 fn dispatch_chat_global(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effect>> {
-    match state.keymap.global.dispatch(key) {
+    match state
+        .keymap
+        .common
+        .chord
+        .dispatch_layers_with(key, false, |seq| state.keymap.global.probe(seq))
+    {
         DispatchOutcome::Matched(action) => Some(apply_chat_global_action(state, action)),
-        DispatchOutcome::Pending(_) => Some(Vec::new()),
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => Some(Vec::new()),
         DispatchOutcome::Unmatched => None,
     }
 }

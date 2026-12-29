@@ -16,14 +16,17 @@ pub(super) fn handle_overlay_key(
     key: KeyEvent,
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
-    if matches!(common_outcome, DispatchOutcome::Pending(_)) {
+    if matches!(
+        common_outcome,
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted
+    ) {
         return Vec::new();
     }
     if matches!(
         common_outcome,
         DispatchOutcome::Matched(CommonGlobalAction::Dismiss)
     ) {
-        dismiss_or_cancel_pending(state);
+        dismiss_overlay(state);
         return Vec::new();
     }
     let overlay = std::mem::replace(&mut state.overlay, Overlay::None);
@@ -53,11 +56,7 @@ pub(super) fn handle_overlay_key(
     effects
 }
 
-fn dismiss_or_cancel_pending(state: &mut AppState) {
-    if state.keymap.pending_prefix().is_some() {
-        state.keymap.reset_pending();
-        return;
-    }
+fn dismiss_overlay(state: &mut AppState) {
     if let Overlay::ThemePicker(picker) = std::mem::replace(&mut state.overlay, Overlay::None) {
         state.apply_theme_name(&picker.original);
     }
@@ -67,12 +66,12 @@ fn dismiss_or_cancel_pending(state: &mut AppState) {
 
 fn handle_help_key(state: &mut AppState, scroll: u16, key: KeyEvent) -> Vec<Effect> {
     let max_scroll = state.layout.get().help_max_scroll;
-    let next_scroll =
-        match handle_help_modal_key(&mut state.keymap.common.nav, scroll, max_scroll, key) {
-            HelpModalOutcome::Close => return Vec::new(),
-            HelpModalOutcome::Scroll(next) => next,
-            HelpModalOutcome::Unhandled => scroll,
-        };
+    let next_scroll = match handle_help_modal_key(&mut state.keymap.common, scroll, max_scroll, key)
+    {
+        HelpModalOutcome::Close => return Vec::new(),
+        HelpModalOutcome::Scroll(next) => next,
+        HelpModalOutcome::Unhandled => scroll,
+    };
     state.overlay = Overlay::Help {
         scroll: next_scroll,
     };
@@ -139,6 +138,7 @@ fn handle_audio_picker_key(
         common_outcome,
         DispatchOutcome::Matched(CommonGlobalAction::FocusNext | CommonGlobalAction::FocusPrev)
     ) {
+        state.keymap.reset_pending();
         picker.section = match picker.section {
             AudioPickerSection::Input => AudioPickerSection::Output,
             AudioPickerSection::Output => AudioPickerSection::Input,
@@ -146,7 +146,7 @@ fn handle_audio_picker_key(
         state.overlay = Overlay::AudioPicker(picker);
         return Vec::new();
     }
-    match handle_list_picker_key(&mut state.keymap.common.nav, common_outcome, key) {
+    match handle_list_picker_key(&mut state.keymap.common, common_outcome, key) {
         ListPickerAction::Cancel => return Vec::new(),
         ListPickerAction::Move(delta) => move_audio_selection(&mut picker, delta),
         ListPickerAction::Confirm => {
@@ -262,7 +262,7 @@ fn handle_camera_picker_key(
     key: KeyEvent,
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
-    match handle_list_picker_key(&mut state.keymap.common.nav, common_outcome, key) {
+    match handle_list_picker_key(&mut state.keymap.common, common_outcome, key) {
         ListPickerAction::Cancel => return Vec::new(),
         ListPickerAction::Move(delta) => move_camera_selection(&mut picker, delta),
         ListPickerAction::Confirm => {
