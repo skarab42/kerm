@@ -43,6 +43,8 @@ pub(super) fn render_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppStat
 fn help_bar_drop_priority(state: &AppState) -> Vec<String> {
     let km = &state.keymap;
     let mut keys: Vec<String> = [
+        km.composer
+            .primary_key(ChatComposerAction::ToggleMarkdownPreview),
         km.composer.primary_key(ChatComposerAction::MessagePriority),
         km.composer.primary_key(ChatComposerAction::ScheduleMessage),
         km.common.global.primary_key(CommonGlobalAction::FocusNext),
@@ -129,6 +131,12 @@ fn composer_help_entries(km: &ChatKeymap, in_thread: bool) -> Vec<(String, Strin
         &mut items,
         km.composer.primary_key(ChatComposerAction::ScheduleMessage),
         "help.schedule",
+    );
+    push_key(
+        &mut items,
+        km.composer
+            .primary_key(ChatComposerAction::ToggleMarkdownPreview),
+        "help.preview",
     );
     if !in_thread {
         push_key(

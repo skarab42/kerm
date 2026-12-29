@@ -703,3 +703,63 @@ fn updated_banner_includes_both_existing_and_new_sections_when_over_four_actions
         "[common.global], [chat.sidebar], [chat.modals]"
     );
 }
+
+#[test]
+fn formatting_shortcut_specs_parse_and_roundtrip_toml() -> Result<(), keybinds::Error> {
+    let specs = [
+        ("Ctrl+B", "Ctrl+B"),
+        ("Ctrl+I", "Ctrl+I"),
+        ("Ctrl+Alt+K", "Ctrl+Alt+K"),
+        ("Ctrl+Alt+C", "Ctrl+Alt+C"),
+        ("Shift+Alt+X", "Alt+X"),
+        ("Shift+Alt+7", "Alt+7"),
+        ("Shift+Alt+8", "Alt+8"),
+        ("Shift+Alt+9", "Alt+9"),
+        ("Ctrl+Alt+P", "Ctrl+Alt+P"),
+    ];
+    for (raw, expected_toml) in specs {
+        let seq = parse_key_seq(raw)?;
+        let toml = format_key_seq_toml(&seq);
+        assert_eq!(toml, expected_toml, "raw={raw}");
+        assert_eq!(parse_key_seq(&toml)?, seq, "roundtrip raw={raw}");
+    }
+    assert_eq!(parse_key_seq("Alt+Shift+X")?, parse_key_seq("Shift+Alt+X")?);
+    assert_eq!(parse_key_seq("Alt+Shift+x")?, parse_key_seq("Shift+Alt+X")?);
+    Ok(())
+}
+
+#[test]
+fn formatting_shortcut_specs_dispatch_cleanly() {
+    let mut map: Keymap<u8> = Keymap::from_defaults(&[
+        (1, &["Ctrl+B"]),
+        (2, &["Ctrl+I"]),
+        (3, &["Ctrl+Alt+K"]),
+        (4, &["Ctrl+Alt+C"]),
+        (5, &["Shift+Alt+X"]),
+        (6, &["Shift+Alt+7"]),
+        (7, &["Shift+Alt+8"]),
+        (8, &["Shift+Alt+9"]),
+        (9, &["Ctrl+Alt+P"]),
+    ]);
+    let ca = Modifiers::CONTROL | Modifiers::ALT;
+    let as_mod = Modifiers::ALT | Modifiers::SHIFT;
+    let ev = |ch, m| KeyEvent::new(KeyCode::Char(ch), m);
+    for (event, expected) in [
+        (ctrl('b'), 1),
+        (ctrl('i'), 2),
+        (ev('k', ca), 3),
+        (ev('c', ca), 4),
+        (ev('X', as_mod), 5),
+        (ev('x', as_mod), 5),
+        (ev('7', as_mod), 6),
+        (ev('8', as_mod), 7),
+        (ev('9', as_mod), 8),
+        (ev('p', ca), 9),
+    ] {
+        assert_eq!(map.dispatch(event), DispatchOutcome::Matched(expected));
+    }
+    assert_eq!(
+        map.dispatch(ev('x', Modifiers::ALT)),
+        DispatchOutcome::Unmatched
+    );
+}

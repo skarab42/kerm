@@ -11,7 +11,8 @@ use uuid::Uuid;
 use super::{
     DraftClearPolicy, Effect, PostEffect, SendAttachmentsParams,
     attach::{attach_local_path, clipboard_read_effect},
-    composer_input::{begin_edit_latest_own_post, handle_preview_composer_key},
+    composer_format::dispatch_composer_key,
+    composer_input::begin_edit_latest_own_post,
     composer_submit::submit_composer,
     drafts::{close_thread_with_draft_sync, sync_thread_draft},
     mention_search::{cancel_mention_search_effect, sync_mention_search_effect},
@@ -24,30 +25,37 @@ use crate::{
 
 /// Handles keyboard input when `FocusPane::ThreadComposer` is active.
 pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if state.is_thread_previewing() {
-        return handle_preview_composer_key(state, key);
-    }
-    match state.keymap.composer.dispatch(key) {
-        DispatchOutcome::Matched(ChatComposerAction::ClearInput) => {
+    let (on_act, on_fb) = (
+        handle_thread_composer_action,
+        handle_thread_composer_fallback,
+    );
+    dispatch_composer_key(state, true, key, on_act, on_fb)
+}
+
+fn handle_thread_composer_action(
+    state: &mut AppState,
+    action: ChatComposerAction,
+    key: KeyEvent,
+) -> Vec<Effect> {
+    match action {
+        ChatComposerAction::ClearInput => {
             state.clear_thread_composer();
             let mut effects = sync_thread_draft(state);
             effects.extend(cancel_mention_search_effect(state));
             effects
         }
-        DispatchOutcome::Matched(ChatComposerAction::PasteAttachment) => {
-            clipboard_read_effect(state, true)
-        }
-        DispatchOutcome::Matched(ChatComposerAction::ScheduleMessage) => {
+        ChatComposerAction::PasteAttachment => clipboard_read_effect(state, true),
+        ChatComposerAction::ScheduleMessage => {
             super::schedule_modal::open_schedule_modal_from_composer(state, true)
         }
-        DispatchOutcome::Matched(ChatComposerAction::MessagePriority) => {
+        ChatComposerAction::MessagePriority => {
             super::priority::open_priority_picker_from_composer(state, true)
         }
-        DispatchOutcome::Matched(ChatComposerAction::Newline) => {
+        ChatComposerAction::Newline => {
             insert_thread_newline(state);
             cancel_mention_search_effect(state).into_iter().collect()
         }
-        DispatchOutcome::Matched(ChatComposerAction::Send) => {
+        ChatComposerAction::Send => {
             if let Some(thread) = state.thread.as_deref_mut() {
                 thread.inline_cycle.clear();
             }
@@ -55,20 +63,21 @@ pub(super) fn handle_thread_composer_key(state: &mut AppState, key: KeyEvent) ->
             effects.extend(cancel_mention_search_effect(state));
             effects
         }
-        DispatchOutcome::Matched(ChatComposerAction::EditLastPost)
-            if !state.is_editing_in(true) =>
-        {
+        ChatComposerAction::EditLastPost if !state.is_editing_in(true) => {
             begin_edit_latest_own_post(state, true)
         }
-        DispatchOutcome::Matched(ChatComposerAction::EditLastPost)
-        | DispatchOutcome::Pending(_) => Vec::new(),
-        DispatchOutcome::Matched(ChatComposerAction::HistoryPrev) => {
-            handle_thread_composer_history(state, true, key)
-        }
-        DispatchOutcome::Matched(ChatComposerAction::HistoryNext) => {
-            handle_thread_composer_history(state, false, key)
-        }
-        DispatchOutcome::Unmatched => handle_thread_composer_fallback(state, key),
+        ChatComposerAction::HistoryPrev => handle_thread_composer_history(state, true, key),
+        ChatComposerAction::HistoryNext => handle_thread_composer_history(state, false, key),
+        ChatComposerAction::EditLastPost
+        | ChatComposerAction::FormatBold
+        | ChatComposerAction::FormatItalic
+        | ChatComposerAction::FormatLink
+        | ChatComposerAction::FormatCode
+        | ChatComposerAction::FormatStrikethrough
+        | ChatComposerAction::FormatOrderedList
+        | ChatComposerAction::FormatUnorderedList
+        | ChatComposerAction::FormatBlockquote
+        | ChatComposerAction::ToggleMarkdownPreview => Vec::new(),
     }
 }
 
@@ -167,6 +176,13 @@ pub(super) fn handle_thread_composer_escape(state: &mut AppState) -> Vec<Effect>
             thread.inline_cycle.clear();
         }
         return cancel_mention_search_effect(state).into_iter().collect();
+    }
+    if state
+        .thread
+        .as_deref_mut()
+        .is_some_and(|t| std::mem::replace(&mut t.composer_preview, false))
+    {
+        return Vec::new();
     }
     if state.is_editing_in(true) {
         state.exit_edit_mode(true);

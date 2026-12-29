@@ -124,6 +124,38 @@ pub fn replace_composer_text(
     *textarea = fresh;
 }
 
+/// 0-based `(row, col)` Unicode scalar coordinate inside a composer [`TextArea`].
+pub type ComposerPos = (usize, usize);
+
+/// Replaces `textarea` with a freshly styled [`TextArea`] containing sanitized `text`, moves the
+/// cursor to `(row, col)`, and restores `selection` when non-empty.
+pub fn replace_composer_text_with_cursor_and_selection(
+    textarea: &mut TextArea<'static>,
+    style: ComposerStyle<'_>,
+    text: &str,
+    cursor: ComposerPos,
+    selection: Option<(ComposerPos, ComposerPos)>,
+) {
+    let mut fresh = new_composer_textarea(style);
+    apply_composer_paste(&mut fresh, text);
+    let jump = |(r, c): ComposerPos| {
+        let u = |v| u16::try_from(v).unwrap_or(u16::MAX);
+        CursorMove::Jump(u(r), u(c))
+    };
+    if let Some((a, b)) = selection
+        && a != b
+    {
+        let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
+        let (anchor, head) = if cursor == lo { (hi, lo) } else { (lo, hi) };
+        fresh.move_cursor(jump(anchor));
+        fresh.start_selection();
+        fresh.move_cursor(jump(head));
+    } else {
+        fresh.move_cursor(jump(cursor));
+    }
+    *textarea = fresh;
+}
+
 /// Cycles slash-command completions forward (`direction >= 0`) or backward (`direction < 0`)
 /// and replaces the composer text on match.
 fn try_autocomplete_slash(

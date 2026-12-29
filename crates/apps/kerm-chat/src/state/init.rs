@@ -63,6 +63,7 @@ impl AppState {
         Self {
             composer: new_configured_composer(&theme),
             composer_priority: ComposerPriority::default(),
+            composer_preview: false,
             theme_registry: ThemeRegistry::builtin(),
             theme_name: preset.as_str().to_owned(),
             theme,

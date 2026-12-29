@@ -54,10 +54,12 @@ pub use components::{
         render_ghost_text, render_inline_completion_strip,
     },
     composer::{
-        ComposerContext, ComposerStyle, apply_composer_fallback_key, apply_composer_key,
-        apply_composer_paste, apply_line_key, apply_line_paste, composer_height,
-        configure_composer_textarea, handle_composer_tab_key, new_composer_textarea,
-        render_open_composer, replace_composer_text, set_composer_cursor, step_composer_history,
+        ComposerContext, ComposerPos, ComposerStyle, apply_composer_fallback_key,
+        apply_composer_key, apply_composer_paste, apply_line_key, apply_line_paste,
+        composer_height, configure_composer_textarea, handle_composer_tab_key,
+        new_composer_textarea, render_open_composer, replace_composer_text,
+        replace_composer_text_with_cursor_and_selection, set_composer_cursor,
+        step_composer_history,
     },
     dividers::{
         STATIC_SPINNER_GLYPH, SpinnerFrame, render_centered_spinner, render_composer_rule,

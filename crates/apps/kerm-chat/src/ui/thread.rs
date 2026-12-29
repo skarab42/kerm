@@ -11,8 +11,9 @@ use rust_i18n::t;
 
 use super::{
     composer::{
-        composer_divider_height, prune_occluded_hyperlinks, render_attachments_line,
-        render_banner_if_present, render_composer_divider, render_editing_line, render_typing_line,
+        ComposerPreview, composer_divider_height, prepare_composer_preview,
+        prune_occluded_hyperlinks, render_attachments_line, render_banner_if_present,
+        render_composer_divider, render_editing_line, render_typing_line,
     },
     message_item::PostRenderOptions,
     stream::{BuiltStream, StreamBuilder, StreamViewport, centered_divider, render_cached_stream},
@@ -38,6 +39,8 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
     let previewing = state.is_thread_previewing();
     let header_h = kerm_tui::header_height(frame.area().height, &state.theme);
     let top_gap = u16::from(header_h >= 3);
+    let preview = prepare_composer_preview(state, true, previewing, area);
+    let preview_h = preview.as_ref().map_or(0, ComposerPreview::height);
     let div_h = composer_divider_height(state, true, previewing);
     let composer_height = if previewing {
         2
@@ -54,35 +57,47 @@ pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState, is_nar
             Constraint::Length(top_gap),         // breathing room below 3-row header
             Constraint::Min(4),                  // root post + reply stream
             Constraint::Length(1), // fixed transient slot (editing / attachments / typing)
+            Constraint::Length(preview_h), // docked live Markdown preview (0 when closed)
             Constraint::Length(div_h), // focus rule / length badge above thread composer
             Constraint::Length(composer_height), // dedicated thread reply composer or preview banner
         ])
         .split(area);
 
-    record_thread_regions(state, area, sections[2], sections[5]);
+    record_thread_regions(state, area, sections[2], sections[6]);
     render_stream(frame, sections[2], state, thread, is_narrow);
     render_header(frame, sections[0], state, thread, is_narrow);
     let composer_focused = state.is_thread_composer_focused();
-    let completions = if !previewing
+    let completions = thread_completions(state, thread, previewing, composer_focused);
+    let overlay_bottom = render_thread_slot(frame, sections[3], state, thread, &completions);
+    if is_narrow {
+        render_banner_if_present(frame, sections[2], sections[3], overlay_bottom, state);
+    }
+    if let Some(preview) = preview {
+        preview.render(frame, sections[4], state);
+    }
+
+    if previewing {
+        kerm_tui::render_horizontal_divider(frame, sections[5], &state.theme, composer_focused);
+        super::messages_header::render_preview_banner(frame, sections[6], state, composer_focused);
+    } else {
+        render_composer_divider(frame, sections[5], state, true, composer_focused);
+        render_composer(frame, sections[6], state, thread, &completions);
+    }
+}
+
+fn thread_completions(
+    state: &AppState,
+    thread: &ThreadState,
+    previewing: bool,
+    composer_focused: bool,
+) -> Vec<crate::command::SlashCompletion> {
+    if !previewing
         && composer_focused
         && thread.completion_visibility == CompletionVisibility::Visible
     {
         state.completions_for(true)
     } else {
         Vec::new()
-    };
-
-    let overlay_bottom = render_thread_slot(frame, sections[3], state, thread, &completions);
-    if is_narrow {
-        render_banner_if_present(frame, sections[2], sections[3], overlay_bottom, state);
-    }
-
-    if previewing {
-        kerm_tui::render_horizontal_divider(frame, sections[4], &state.theme, composer_focused);
-        super::messages_header::render_preview_banner(frame, sections[5], state, composer_focused);
-    } else {
-        render_composer_divider(frame, sections[4], state, true, composer_focused);
-        render_composer(frame, sections[5], state, thread, &completions);
     }
 }
 

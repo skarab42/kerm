@@ -204,6 +204,15 @@ pub(super) fn build_composer_defaults(preset: KeymapPreset) -> Keymap<ChatCompos
         (ChatComposerAction::PasteAttachment, &["Ctrl+V"]),
         (ChatComposerAction::ScheduleMessage, &["Alt+s"]),
         (ChatComposerAction::MessagePriority, &["Alt+m"]),
+        (ChatComposerAction::FormatBold, &["Ctrl+B"]),
+        (ChatComposerAction::FormatItalic, &["Ctrl+I"]),
+        (ChatComposerAction::FormatLink, &["Ctrl+Alt+K"]),
+        (ChatComposerAction::FormatCode, &["Ctrl+Alt+C"]),
+        (ChatComposerAction::FormatStrikethrough, &["Shift+Alt+X"]),
+        (ChatComposerAction::FormatOrderedList, &["Shift+Alt+7"]),
+        (ChatComposerAction::FormatUnorderedList, &["Shift+Alt+8"]),
+        (ChatComposerAction::FormatBlockquote, &["Shift+Alt+9"]),
+        (ChatComposerAction::ToggleMarkdownPreview, &["Ctrl+Alt+P"]),
     ]);
     Keymap::from_defaults(&entries)
 }

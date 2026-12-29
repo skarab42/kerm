@@ -1,11 +1,14 @@
 //! Semantic action enums and `snake_case` TOML name mappings for `kerm-chat`.
 
+mod composer;
 mod messages;
 mod sidebar;
 
 use std::str::FromStr;
 
-pub(crate) use self::{messages::ChatMessagesAction, sidebar::ChatSidebarAction};
+pub(crate) use self::{
+    composer::ChatComposerAction, messages::ChatMessagesAction, sidebar::ChatSidebarAction,
+};
 
 macro_rules! impl_chat_action_names {
     ($ty:ty, [$(($variant:ident, $name:literal, $desc:literal)),+ $(,)?]) => {
@@ -178,56 +181,6 @@ impl_chat_action_names!(
             FocusThreadComposer,
             "focus_thread_composer",
             "Focus open thread reply composer"
-        ),
-    ]
-);
-
-/// Main & thread composer actions (`[chat.composer]`, inheriting `[common.composer]`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum ChatComposerAction {
-    /// Submit the composer message or slash command.
-    Send,
-    /// Insert a literal newline in the composer.
-    Newline,
-    /// Clear the composer buffer.
-    ClearInput,
-    /// Recall the previous input-history entry.
-    HistoryPrev,
-    /// Recall the next input-history entry.
-    HistoryNext,
-    /// Edit the latest own message in the active channel.
-    EditLastPost,
-    /// Paste an image attachment from the OS clipboard.
-    PasteAttachment,
-    /// Open the schedule time picker for the current composer message.
-    ScheduleMessage,
-    /// Open the message priority picker for the current composer message.
-    MessagePriority,
-}
-
-impl_chat_action_names!(
-    ChatComposerAction,
-    [
-        (Send, "send", "Submit message or slash command"),
-        (Newline, "newline", "Insert literal newline"),
-        (ClearInput, "clear_input", "Clear composer buffer"),
-        (HistoryPrev, "history_prev", "Previous input history entry"),
-        (HistoryNext, "history_next", "Next input history entry"),
-        (EditLastPost, "edit_last_post", "Edit latest own message"),
-        (
-            PasteAttachment,
-            "paste_attachment",
-            "Paste clipboard image attachment"
-        ),
-        (
-            ScheduleMessage,
-            "schedule_message",
-            "Schedule current message for later"
-        ),
-        (
-            MessagePriority,
-            "message_priority",
-            "Set composer message priority (Important/Urgent)"
         ),
     ]
 );

@@ -4,6 +4,7 @@ pub mod attachments;
 pub mod channel_info;
 pub mod channel_lifecycle;
 pub mod command;
+pub mod composer_format;
 pub mod config;
 pub mod domain;
 pub mod drafts;

@@ -32,13 +32,8 @@ const HELP_CMD_OVERRIDES: &[(&str, &str, &str)] = &[
     ),
     (
         "drafts",
-        "/drafts | /schedule | /attach",
+        "/drafts|/schedule|/attach|/priority",
         "help_modal.cmd_drafts_schedule",
-    ),
-    (
-        "priority",
-        "/priority [level] [ack|persist]",
-        "help_modal.cmd_priority_short",
     ),
     (
         "theme",
@@ -79,6 +74,7 @@ const HIDDEN_HELP_COMMANDS: &[&str] = &[
     "reminders",
     "threads",
     "schedule",
+    "priority",
     "attach",
     "mouse",
     "notify",
