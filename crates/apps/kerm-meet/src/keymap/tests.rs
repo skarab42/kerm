@@ -636,6 +636,35 @@ fn lobby_dismiss_clears_pending_lobby_chord_so_next_key_types_literally() {
 }
 
 #[test]
+fn lobby_recent_list_ctrl_n_moves_selection_in_vim_instead_of_random_room() {
+    let mut state = AppState::new(
+        ThemePreset::default(),
+        "Alice".to_owned(),
+        vec!["room-alpha".to_owned(), "room-beta".to_owned()],
+    );
+    state.apply_keymap(KeymapPreset::Vim);
+    state.lobby_field = crate::state::LobbyField::Recent;
+    state.recent_selected = 0;
+    state.room_input.clear();
+
+    let _ = reduce(&mut state, Action::Key(ctrl('n')));
+    assert_eq!(state.lobby_field, crate::state::LobbyField::Recent);
+    assert_eq!(state.recent_selected, 1);
+    assert_eq!(state.room_input, "");
+
+    let _ = reduce(&mut state, Action::Key(ctrl('p')));
+    assert_eq!(state.recent_selected, 0);
+
+    // In Default preset, Ctrl+N is unbound in `[common.nav]` so it falls through to RandomRoom.
+    state.apply_keymap(KeymapPreset::Default);
+    state.lobby_field = crate::state::LobbyField::Recent;
+    state.room_input.clear();
+    let _ = reduce(&mut state, Action::Key(ctrl('n')));
+    assert_eq!(state.lobby_field, crate::state::LobbyField::Room);
+    assert!(state.room_input.starts_with("kerm-"));
+}
+
+#[test]
 fn lossless_shifted_overrides_stay_distinct_and_display_in_help() {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
     let file = KeymapFile::parse_toml(

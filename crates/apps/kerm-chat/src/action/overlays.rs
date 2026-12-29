@@ -1,15 +1,21 @@
 //! Keyboard handlers for modal overlays (Help, Delete Confirm, Workspace/Status/Theme pickers).
 
 mod list_nav;
+mod paged_picker;
 
 use kerm_chat_api::models::user::PresenceState;
 use kerm_tui::{
     CommonGlobalAction, DispatchOutcome, ListPickerAction, event::KeyEvent, wrap_index,
 };
 
-pub(super) use self::list_nav::{
-    ListModalNav, TextInputModalNav, dispatch_list_modal_nav, dispatch_text_input_modal_nav,
-    dispatch_two_pane_modal_tab, dispatch_yes_no_confirm, step_picker_selection,
+pub(super) use self::{
+    list_nav::{
+        TextInputModalNav, dispatch_text_input_modal_nav, dispatch_two_pane_modal_key,
+        dispatch_yes_no_confirm, dispatch_yes_no_confirm_with_cancel, try_apply_list_modal_nav,
+    },
+    paged_picker::{
+        PagedPickerOutcome, dispatch_paged_filterable_picker_key, step_picker_selection,
+    },
 };
 use super::{
     Effect, PostEffect, QueryEffect,
@@ -28,7 +34,6 @@ use super::{
     channel_notify::handle_channel_notify_key,
     dm::handle_dm_picker_key,
     edit_history::handle_edit_history_key,
-    forward_modal::handle_forward_modal_key,
     mark_all_read::handle_mark_all_read_confirm_key,
     media::handle_media_preview_key,
     move_thread_modal::handle_move_thread_modal_key,
@@ -40,9 +45,7 @@ use super::{
     preset_pickers::{handle_keymap_picker_key, handle_theme_picker_key},
     priority::handle_priority_picker_key,
     reactions::{confirm_reaction_picker, move_reaction_picker},
-    remind_picker::handle_remind_picker_key,
     reminders_modal::handle_reminders_modal_key,
-    schedule_modal::handle_schedule_modal_key,
     search::handle_search_modal_key,
     sidebar_actions::handle_sidebar_actions_key,
     status_cmd::{emit_clear_custom_status, emit_status_update},
@@ -136,8 +139,8 @@ pub(super) fn handle_overlay_key(
         Overlay::QuickSwitcher(_) | Overlay::ReactionPicker(_) => {
             handle_simple_filterable_picker_key(state, key)
         }
-        Overlay::BrowseChannels(_) => handle_browse_channels_key(state, key),
-        Overlay::CreateChannel(_) => handle_create_channel_key(state, key),
+        Overlay::BrowseChannels(_) => handle_browse_channels_key(state, key, common_outcome),
+        Overlay::CreateChannel(_) => handle_create_channel_key(state, key, common_outcome),
         Overlay::ChannelEdit(_) | Overlay::ConvertGm(_) => {
             handle_channel_single_line_modal_key(state, key)
         }
@@ -191,7 +194,7 @@ fn handle_secondary_overlay_key(
             confirm_category_sort_picker,
             move_category_sort_picker,
         ),
-        Overlay::SidebarActions(_) => handle_sidebar_actions_key(state, key, common_outcome),
+        Overlay::SidebarActions(_) => handle_sidebar_actions_key(state, key),
         Overlay::CategoryMarkReadConfirm(_) => {
             dispatch_yes_no_confirm(state, key, confirm_mark_category_read)
         }
@@ -199,11 +202,11 @@ fn handle_secondary_overlay_key(
             dispatch_yes_no_confirm(state, key, confirm_channel_lifecycle_modal)
         }
         Overlay::DmPicker(_) => handle_dm_picker_key(state, key),
-        Overlay::ScheduleModal(_) => handle_schedule_modal_key(state, key),
-        Overlay::RemindPicker(_) => handle_remind_picker_key(state, key),
-        Overlay::ForwardPost(_) => handle_forward_modal_key(state, key),
+        Overlay::ScheduleModal(_) | Overlay::RemindPicker(_) | Overlay::ForwardPost(_) => {
+            dispatch_two_pane_modal_key(state, key, common_outcome)
+        }
         Overlay::MoveThread(_) => handle_move_thread_modal_key(state, key),
-        Overlay::EditHistory(_) => handle_edit_history_key(state, key),
+        Overlay::EditHistory(_) => handle_edit_history_key(state, key, common_outcome),
         Overlay::RemindersModal(_) => handle_reminders_modal_key(state, key),
         Overlay::PinnedPosts(_) => handle_pinned_modal_key(state, key),
         Overlay::AckDetails(_) => handle_ack_details_modal_key(state, key),

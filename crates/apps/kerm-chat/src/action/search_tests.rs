@@ -1181,3 +1181,38 @@ fn search_pagination_failure_preserves_loaded_results_and_clears_has_more()
     );
     Ok(())
 }
+
+#[test]
+fn ctrl_d_in_search_modal_only_unsaves_on_saved_tab() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut state, ch_gen, _, alice_id) = seeded_state()?;
+    let _ = seed_search_page0(&mut state, ch_gen, alice_id, 2200, "alert")?;
+    let post = make_post(2299, ch_gen, alice_id, "saved alert item");
+    state.flagged_post_ids.insert(post.id);
+    if let Overlay::Search(m) = &mut state.overlay {
+        m.saved_posts = vec![post.clone()];
+        m.saved_loaded = true;
+    }
+
+    // On Search tab, Ctrl+D must not trigger UnsavePost.
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('d'), Modifiers::CONTROL)),
+    );
+    assert_eq!(fx, Vec::new());
+    assert!(state.flagged_post_ids.contains(&post.id));
+
+    // Switch to Saved tab (`Alt+4`): Ctrl+D now unsaves the selected saved post.
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('4'), Modifiers::ALT)),
+    );
+    let fx = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('d'), Modifiers::CONTROL)),
+    );
+    assert!(fx.iter().any(|e| matches!(
+        e,
+        Effect::Post(PostEffect::SetPostFlagged(p)) if p.post_id == post.id && !p.flagged
+    )));
+    Ok(())
+}

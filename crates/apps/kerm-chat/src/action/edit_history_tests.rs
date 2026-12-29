@@ -5,7 +5,10 @@ use kerm_chat_core::{
     edit_history::PostRevision,
     loader::{LoadError, LoadErrorKind, LoadErrorReason},
 };
-use kerm_tui::event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind};
+use kerm_tui::{
+    KeymapFile, KeymapPreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use ratatui::layout::Rect;
 use serde_json::json;
 use uuid::Uuid;
@@ -17,6 +20,7 @@ use super::{
 };
 use crate::{
     i18n::TestLocaleGuard,
+    keymap::ChatKeymap,
     runtime::format_edit_history_restore_error,
     state::{
         AppState, BannerKind, EditHistoryModalState, EditHistoryPreviewMode, FocusPane, LoadStatus,
@@ -365,5 +369,91 @@ fn mouse_click_selects_revision_and_wheel_routes_to_list_or_preview() -> TestRes
         &state.overlay,
         Overlay::EditHistory(m) if m.selected == 0 && m.preview_scroll == 0
     ));
+    Ok(())
+}
+
+#[test]
+fn edit_history_respects_custom_dismiss_and_nav_cancel_in_browse_confirm_and_restoring()
+-> TestResult {
+    let _guard = TestLocaleGuard::set("en");
+    let (mut state, ch_id, post_id, _) = build_edited_state()?;
+    let custom = KeymapFile::parse_toml(
+        "[common.global]\ndismiss = [\"Ctrl+Q\"]\n[common.nav]\ncancel = []\n",
+    );
+    state.keymap = ChatKeymap::load(KeymapPreset::Default, &custom);
+    let _ = open_and_load_modal(&mut state, ch_id, post_id)?;
+    let dismiss = KeyEvent::new(KeyCode::Char('q'), Modifiers::CONTROL);
+
+    // Move to restorable revision and enter inline restore confirmation.
+    let _ = reduce(&mut state, Action::Key(plain_key(KeyCode::Down)));
+    let _ = reduce(&mut state, Action::Key(plain_key(KeyCode::Char('r'))));
+    assert!(matches!(&state.overlay, Overlay::EditHistory(m) if m.confirming_restore));
+
+    // Unbound Escape must not cancel confirmation or dismiss the modal.
+    let _ = reduce(&mut state, Action::Key(plain_key(KeyCode::Escape)));
+    assert!(matches!(&state.overlay, Overlay::EditHistory(m) if m.confirming_restore));
+
+    // Custom `[common.global] dismiss` backs out of confirmation to browsing first.
+    let _ = reduce(&mut state, Action::Key(dismiss));
+    assert!(matches!(&state.overlay, Overlay::EditHistory(m) if !m.confirming_restore));
+
+    // Unbound Escape still does not dismiss while browsing.
+    let _ = reduce(&mut state, Action::Key(plain_key(KeyCode::Escape)));
+    assert!(matches!(state.overlay, Overlay::EditHistory(_)));
+
+    // Second custom `[common.global] dismiss` closes the modal.
+    let _ = reduce(&mut state, Action::Key(dismiss));
+    assert_eq!(state.overlay, Overlay::None);
+
+    // When `[common.global] dismiss` is unbound, `[common.nav] cancel` works in confirm,
+    // browse, and restoring states (while unbound Escape is ignored).
+    let nav_cancel =
+        KeymapFile::parse_toml("[common.global]\ndismiss = []\n[common.nav]\ncancel = [\"q\"]\n");
+    state.keymap = ChatKeymap::load(KeymapPreset::Default, &nav_cancel);
+    let _ = open_and_load_modal(&mut state, ch_id, post_id)?;
+    let _ = reduce(&mut state, Action::Key(plain_key(KeyCode::Down)));
+    let _ = reduce(&mut state, Action::Key(plain_key(KeyCode::Char('r'))));
+    let _ = reduce(&mut state, Action::Key(plain_key(KeyCode::Escape)));
+    assert!(matches!(&state.overlay, Overlay::EditHistory(m) if m.confirming_restore));
+
+    let _ = reduce(&mut state, Action::Key(plain_key(KeyCode::Char('q'))));
+    assert!(matches!(&state.overlay, Overlay::EditHistory(m) if !m.confirming_restore));
+
+    if let Overlay::EditHistory(m) = &mut state.overlay {
+        m.restoring = true;
+    }
+    let _ = reduce(&mut state, Action::Key(plain_key(KeyCode::Escape)));
+    assert!(matches!(&state.overlay, Overlay::EditHistory(m) if m.restoring));
+    let _ = reduce(&mut state, Action::Key(plain_key(KeyCode::Char('q'))));
+    assert_eq!(state.overlay, Overlay::None);
+    Ok(())
+}
+
+#[test]
+fn edit_history_aborted_vim_chord_does_not_trigger_restore_or_confirm() -> TestResult {
+    let _guard = TestLocaleGuard::set("en");
+    let (mut state, ch_id, post_id, _) = build_edited_state()?;
+    state.apply_keymap(KeymapPreset::Vim);
+    let _ = open_and_load_modal(&mut state, ch_id, post_id)?;
+    let _ = reduce(&mut state, Action::Key(plain_key(KeyCode::Char('j'))));
+
+    // `g` then `r` while browsing aborts `g g` without entering inline restore confirmation.
+    let _ = reduce(&mut state, Action::Key(plain_key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+    let _ = reduce(&mut state, Action::Key(plain_key(KeyCode::Char('r'))));
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert!(matches!(&state.overlay, Overlay::EditHistory(m) if !m.confirming_restore));
+
+    // Enter inline restore confirm, then `g` + `y` aborts `g g` without confirming restore.
+    let _ = reduce(&mut state, Action::Key(plain_key(KeyCode::Char('r'))));
+    assert!(matches!(&state.overlay, Overlay::EditHistory(m) if m.confirming_restore));
+    let _ = reduce(&mut state, Action::Key(plain_key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+    let fx = reduce(&mut state, Action::Key(plain_key(KeyCode::Char('y'))));
+    assert_eq!(fx, Vec::new());
+    assert_eq!(state.keymap.pending_prefix(), None);
+    assert!(
+        matches!(&state.overlay, Overlay::EditHistory(m) if m.confirming_restore && !m.restoring)
+    );
     Ok(())
 }

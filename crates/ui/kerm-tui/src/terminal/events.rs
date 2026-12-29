@@ -84,12 +84,15 @@ pub fn map_terminal_event(maybe_event: Option<std::io::Result<Event>>) -> Termin
     }
 }
 
-/// Strips `CONTROL | ALT` (`AltGr` on Windows European keyboards) from printable character events
-/// so text editors do not drop `\`, `@`, `#`, `{`, `}`, `[`, `]`, `|`, or `~`.
+/// Strips `CONTROL | ALT` (`AltGr` on Windows European keyboards) from non-alphanumeric character
+/// events while preserving ASCII `Ctrl+Alt+<alnum>` shortcuts (`Ctrl+Alt+K`, `Ctrl+Alt+I`, …).
 #[must_use]
 pub fn normalize_altgr_key(mut key: KeyEvent) -> KeyEvent {
     let altgr = Modifiers::CONTROL | Modifiers::ALT;
-    if matches!(key.code, KeyCode::Char(_)) && key.modifiers.contains(altgr) {
+    if let KeyCode::Char(ch) = key.code
+        && !ch.is_ascii_alphanumeric()
+        && key.modifiers.contains(altgr)
+    {
         key.modifiers.remove(altgr);
     }
     key

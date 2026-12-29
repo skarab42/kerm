@@ -21,6 +21,12 @@ pub(super) const fn cycle_lobby_field(state: &mut AppState, reverse: bool) {
 }
 
 pub(super) fn handle_lobby_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    if state.lobby_field == LobbyField::Recent
+        && !state.keymap.lobby.is_pending()
+        && let Some(effects) = handle_recent_list_key(state, key)
+    {
+        return effects;
+    }
     match state.keymap.lobby.dispatch(key) {
         DispatchOutcome::Matched(MeetLobbyAction::RandomRoom) => {
             state.room_input = format!("kerm-{}", EndpointId::generate().as_str());
@@ -32,7 +38,7 @@ pub(super) fn handle_lobby_key(state: &mut AppState, key: KeyEvent) -> Vec<Effec
         DispatchOutcome::Unmatched => {}
     }
     if state.lobby_field == LobbyField::Recent {
-        return handle_recent_list_key(state, key);
+        return Vec::new();
     }
     if state.keymap.common.nav.is_pending() || !is_bare_printable_char(key) {
         match state.keymap.common.nav.dispatch(key) {
@@ -52,24 +58,27 @@ pub(super) fn handle_lobby_key(state: &mut AppState, key: KeyEvent) -> Vec<Effec
     Vec::new()
 }
 
-fn handle_recent_list_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+fn handle_recent_list_key(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effect>> {
+    let was_pending = state.keymap.common.nav.is_pending();
     match state.keymap.common.nav.dispatch(key) {
         DispatchOutcome::Matched(CommonNavAction::Confirm) => {
             if let Some(room) = state.recent_rooms.get(state.recent_selected) {
                 state.room_input.clone_from(room);
             }
-            try_join_room(state)
+            Some(try_join_room(state))
         }
         DispatchOutcome::Matched(CommonNavAction::MoveUp) => {
             state.recent_selected = state.recent_selected.saturating_sub(1);
-            Vec::new()
+            Some(Vec::new())
         }
         DispatchOutcome::Matched(CommonNavAction::MoveDown) => {
             let max = state.recent_rooms.len().saturating_sub(1);
             state.recent_selected = (state.recent_selected + 1).min(max);
-            Vec::new()
+            Some(Vec::new())
         }
-        _ => Vec::new(),
+        DispatchOutcome::Pending(_) => Some(Vec::new()),
+        DispatchOutcome::Unmatched if was_pending => Some(Vec::new()),
+        DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => None,
     }
 }
 

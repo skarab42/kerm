@@ -31,7 +31,7 @@ pub(in crate::action) fn handle_category_input_key(
             return Vec::new();
         }
         TextInputModalNav::Pending => return Vec::new(),
-        TextInputModalNav::NotMatched => {}
+        TextInputModalNav::MoveUp | TextInputModalNav::NotMatched => {}
     }
     if let Overlay::CategoryInput(modal) = &mut state.overlay {
         crate::action::channel_manage::apply_line_modal_key(

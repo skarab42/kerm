@@ -2,9 +2,8 @@
 
 use kerm_chat_api::BearerToken;
 use kerm_tui::{
-    CommonGlobalAction, CommonModalAction, CommonNavAction, DispatchOutcome,
-    event::{KeyCode, KeyEvent},
-    is_bare_printable_char,
+    CommonComposerAction, CommonGlobalAction, CommonModalAction, CommonNavAction, DispatchOutcome,
+    event::KeyEvent, is_bare_printable_char,
 };
 use rust_i18n::t;
 
@@ -31,55 +30,81 @@ pub(super) fn handle_onboarding_key(
         DispatchOutcome::Matched(CommonGlobalAction::FocusNext | CommonGlobalAction::FocusPrev)
     ) {
         toggle_focus(state);
+        state.keymap.reset_pending();
         return Vec::new();
-    }
-    if let Some(effects) = dispatch_confirm(state, key) {
-        return effects;
     }
     match focus {
         OnboardingFocus::TokenInput => handle_token_input_key(state, key),
         OnboardingFocus::StorageMode => handle_storage_mode_key(state, key),
     }
-    Vec::new()
 }
 
-fn dispatch_confirm(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effect>> {
-    if !state.keymap.common.nav.is_pending() && is_bare_printable_char(key) {
-        return None;
-    }
-    match state.keymap.common.nav.dispatch(key) {
-        DispatchOutcome::Matched(CommonNavAction::Confirm) => Some(submit_onboarding(state)),
-        DispatchOutcome::Pending(_) => Some(Vec::new()),
-        _ => None,
-    }
-}
-
-fn handle_token_input_key(state: &mut AppState, key: KeyEvent) {
-    if key.code == KeyCode::Down {
-        if let Screen::Onboarding(onboarding) = &mut state.screen {
-            onboarding.focus = OnboardingFocus::StorageMode;
+fn handle_token_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let non_printable = !is_bare_printable_char(key);
+    if !state.keymap.common.nav.is_pending()
+        && (state.keymap.common.composer.is_pending() || non_printable)
+    {
+        let was_pending = state.keymap.common.composer.is_pending();
+        match state.keymap.common.composer.dispatch(key) {
+            DispatchOutcome::Matched(CommonComposerAction::ClearInput) => {
+                if let Screen::Onboarding(onboarding) = &mut state.screen {
+                    onboarding.token_input.clear();
+                    onboarding.clear_feedback();
+                }
+                return Vec::new();
+            }
+            DispatchOutcome::Pending(_) => return Vec::new(),
+            DispatchOutcome::Unmatched if was_pending => return Vec::new(),
+            DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {}
         }
-        return;
+    }
+    if state.keymap.common.nav.is_pending() || non_printable {
+        let was_pending = state.keymap.common.nav.is_pending();
+        match state.keymap.common.nav.dispatch(key) {
+            DispatchOutcome::Matched(CommonNavAction::Confirm) => return submit_onboarding(state),
+            DispatchOutcome::Matched(CommonNavAction::MoveDown) => {
+                if let Screen::Onboarding(onboarding) = &mut state.screen {
+                    onboarding.focus = OnboardingFocus::StorageMode;
+                }
+                return Vec::new();
+            }
+            DispatchOutcome::Pending(_) => return Vec::new(),
+            DispatchOutcome::Unmatched if was_pending => return Vec::new(),
+            _ => {}
+        }
     }
     if let Screen::Onboarding(onboarding) = &mut state.screen
         && kerm_tui::apply_line_key(&mut onboarding.token_input, key)
     {
         onboarding.clear_feedback();
     }
+    Vec::new()
 }
 
-fn handle_storage_mode_key(state: &mut AppState, key: KeyEvent) {
-    if matches!(
-        state.keymap.common.modal.dispatch(key),
-        DispatchOutcome::Matched(CommonModalAction::Toggle)
-    ) {
-        cycle_save_mode(state, true);
-        return;
+fn handle_storage_mode_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    if !state.keymap.common.nav.is_pending() {
+        let modal_was_pending = state.keymap.common.modal.is_pending();
+        match state.keymap.common.modal.dispatch(key) {
+            DispatchOutcome::Matched(CommonModalAction::Toggle) => {
+                cycle_save_mode(state, true);
+                return Vec::new();
+            }
+            DispatchOutcome::Pending(_) => return Vec::new(),
+            DispatchOutcome::Unmatched if modal_was_pending => return Vec::new(),
+            DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {}
+        }
     }
-    match key.code {
-        KeyCode::Down => cycle_save_mode(state, true),
-        KeyCode::Up => cycle_save_mode(state, false),
-        _ => {}
+    match state.keymap.common.nav.dispatch(key) {
+        DispatchOutcome::Matched(CommonNavAction::Confirm) => submit_onboarding(state),
+        DispatchOutcome::Matched(CommonNavAction::MoveDown) => {
+            cycle_save_mode(state, true);
+            Vec::new()
+        }
+        DispatchOutcome::Matched(CommonNavAction::MoveUp) => {
+            cycle_save_mode(state, false);
+            Vec::new()
+        }
+        _ => Vec::new(),
     }
 }
 

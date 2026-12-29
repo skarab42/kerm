@@ -13,6 +13,8 @@ use super::{
 };
 
 const GLOBAL_SHARED: &[(ChatGlobalAction, &[&str])] = &[
+    (ChatGlobalAction::QuickSwitcher, &["Ctrl+K"]),
+    (ChatGlobalAction::ToggleHelp, &["Ctrl+/", "F1"]),
     (ChatGlobalAction::OpenDmPicker, &["Ctrl+Shift+K"]),
     (ChatGlobalAction::Search, &["Ctrl+F"]),
     (ChatGlobalAction::OpenMentions, &["Ctrl+Shift+M"]),
@@ -36,16 +38,12 @@ pub(super) fn build_global_defaults(preset: KeymapPreset) -> Keymap<ChatGlobalAc
     let mut entries = GLOBAL_SHARED.to_vec();
     match preset {
         KeymapPreset::Default => entries.extend_from_slice(&[
-            (ChatGlobalAction::QuickSwitcher, &["Ctrl+K"]),
-            (ChatGlobalAction::ToggleHelp, &["Ctrl+/", "F1"]),
             (ChatGlobalAction::PrevChannel, &["Alt+Up"]),
             (ChatGlobalAction::NextChannel, &["Alt+Down"]),
             (ChatGlobalAction::PrevUnreadChannel, &["Alt+Shift+Up"]),
             (ChatGlobalAction::NextUnreadChannel, &["Alt+Shift+Down"]),
         ]),
         KeymapPreset::Vim => entries.extend_from_slice(&[
-            (ChatGlobalAction::QuickSwitcher, &["Ctrl+K"]),
-            (ChatGlobalAction::ToggleHelp, &["Ctrl+/", "F1"]),
             (ChatGlobalAction::PrevChannel, &["Alt+k", "Alt+Up"]),
             (ChatGlobalAction::NextChannel, &["Alt+j", "Alt+Down"]),
             (
@@ -68,6 +66,8 @@ const SIDEBAR_SHARED: &[(ChatSidebarAction, &[&str])] = &[
     (ChatSidebarAction::Favorite, &["f"]),
     (ChatSidebarAction::MoveChannel, &["M"]),
     (ChatSidebarAction::CreateCategory, &["c"]),
+    (ChatSidebarAction::RenameCategory, &["r"]),
+    (ChatSidebarAction::DeleteCategory, &["d", "Delete"]),
     (ChatSidebarAction::SortCategory, &["s"]),
     (ChatSidebarAction::MarkCategoryRead, &["R"]),
     (ChatSidebarAction::ToggleUnreadsSection, &["u"]),
@@ -80,8 +80,6 @@ const SIDEBAR_DEFAULT: &[(ChatSidebarAction, &[&str])] = &[
     (ChatSidebarAction::ToggleSection, &["Space"]),
     (ChatSidebarAction::ReorderCategoryUp, &["Shift+Up"]),
     (ChatSidebarAction::ReorderCategoryDown, &["Shift+Down"]),
-    (ChatSidebarAction::RenameCategory, &["r"]),
-    (ChatSidebarAction::DeleteCategory, &["d", "Delete"]),
     (ChatSidebarAction::SearchLocal, &[]),
 ];
 
@@ -89,8 +87,6 @@ const SIDEBAR_VIM: &[(ChatSidebarAction, &[&str])] = &[
     (ChatSidebarAction::ToggleSection, &["Space", "z a"]),
     (ChatSidebarAction::ReorderCategoryUp, &["K", "Shift+Up"]),
     (ChatSidebarAction::ReorderCategoryDown, &["J", "Shift+Down"]),
-    (ChatSidebarAction::RenameCategory, &["r"]),
-    (ChatSidebarAction::DeleteCategory, &["d", "Delete"]),
     (ChatSidebarAction::SearchLocal, &["/"]),
 ];
 
@@ -102,6 +98,8 @@ pub(super) fn build_sidebar_defaults(preset: KeymapPreset) -> Keymap<ChatSidebar
 
 const MESSAGES_SHARED: &[(ChatMessagesAction, &[&str])] = &[
     (ChatMessagesAction::OpenThread, &["t"]),
+    (ChatMessagesAction::Edit, &["e"]),
+    (ChatMessagesAction::Copy, &["y"]),
     (ChatMessagesAction::EditHistory, &["E"]),
     (ChatMessagesAction::Delete, &["d", "Delete"]),
     (ChatMessagesAction::React, &["r"]),
@@ -127,8 +125,6 @@ const MESSAGES_DEFAULT: &[(ChatMessagesAction, &[&str])] = &[
     (ChatMessagesAction::ScrollLeft, &["Shift+Left"]),
     (ChatMessagesAction::ScrollRight, &["Shift+Right"]),
     (ChatMessagesAction::JumpPermalink, &["g"]),
-    (ChatMessagesAction::Edit, &["e"]),
-    (ChatMessagesAction::Copy, &["y"]),
     (ChatMessagesAction::SearchLocal, &[]),
 ];
 
@@ -136,8 +132,6 @@ const MESSAGES_VIM: &[(ChatMessagesAction, &[&str])] = &[
     (ChatMessagesAction::ScrollLeft, &["H", "Shift+Left"]),
     (ChatMessagesAction::ScrollRight, &["L", "Shift+Right"]),
     (ChatMessagesAction::JumpPermalink, &["g f"]),
-    (ChatMessagesAction::Edit, &["e"]),
-    (ChatMessagesAction::Copy, &["y"]),
     (ChatMessagesAction::SearchLocal, &["/"]),
 ];
 

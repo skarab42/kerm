@@ -793,6 +793,22 @@ fn common_global_multi_key_chord_dispatches_once_in_onboarding() {
     ));
 }
 
+#[test]
+fn onboarding_respects_custom_common_composer_clear_input() {
+    let mut onboarding = AppState::onboarding(ThemePreset::default(), ".env".to_owned(), None);
+    onboarding.reload_keymap(&KeymapFile::parse_toml(
+        "[common.composer]\nclear_input = [\"Ctrl+K\"]\n",
+    ));
+    if let crate::state::Screen::Onboarding(o) = &mut onboarding.screen {
+        o.token_input = "secret-token".to_owned();
+    }
+    let _ = reduce(&mut onboarding, Action::Key(ctrl('k')));
+    assert!(matches!(
+        &onboarding.screen,
+        crate::state::Screen::Onboarding(o) if o.token_input.is_empty()
+    ));
+}
+
 fn sample_media_preview_state() -> crate::state::MediaPreviewState {
     crate::state::MediaPreviewState {
         request_id: 1,

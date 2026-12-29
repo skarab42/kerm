@@ -19,10 +19,7 @@ use kerm_tui::{
 use rust_i18n::t;
 
 pub(super) use self::submit::{reduce_forward_action, submit_forward_post};
-use super::{
-    Effect,
-    overlays::{dispatch_two_pane_modal_tab, step_picker_selection},
-};
+use super::{Effect, overlays::step_picker_selection};
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, ForwardModalFocus, ForwardPostModalState, ForwardPostPreview, Overlay},
@@ -127,12 +124,7 @@ pub(super) fn build_preview_text(post: &kerm_chat_api::models::post::Post) -> St
     }
 }
 
-/// Handles keyboard input inside `Overlay::ForwardPost`.
-pub(super) fn handle_forward_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    dispatch_two_pane_modal_tab(state, key, handle_target_key, handle_comment_key)
-}
-
-fn handle_target_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+pub(super) fn handle_forward_target_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     let Overlay::ForwardPost(modal) = &mut state.overlay else {
         return Vec::new();
     };
@@ -158,7 +150,7 @@ fn handle_target_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     }
 }
 
-fn handle_comment_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+pub(super) fn handle_forward_comment_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     let non_printable = !kerm_tui::is_bare_printable_char(key);
     if !state.keymap.common.nav.is_pending()
         && (state.keymap.common.composer.is_pending() || non_printable)

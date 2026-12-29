@@ -1,7 +1,7 @@
 //! Centered frameless surface-elevated channel Pinned Posts modal (`/pins`, `/pinned`, `Alt+p`).
 
 use kerm_chat_api::models::post::Post;
-use kerm_tui::truncate_to_width;
+use kerm_tui::{KeymapPreset, truncate_to_width};
 use ratatui::{Frame, layout::Rect, text::Line};
 use rust_i18n::t;
 
@@ -16,8 +16,15 @@ use crate::{
     state::{AppState, PinnedModalState},
 };
 
-const PINNED_FOOTER: &[(FooterKey, &str)] = &[
+const PINNED_FOOTER_DEFAULT: &[(FooterKey, &str)] = &[
     (FooterKey::ConfirmOr("g"), "pinned.footer_jump"),
+    (FooterKey::Lit("P/d"), "pinned.footer_unpin"),
+    (FooterKey::NavUd, "pinned.footer_navigate"),
+    (FooterKey::Cancel, "help_modal.close"),
+];
+
+const PINNED_FOOTER_VIM: &[(FooterKey, &str)] = &[
+    (FooterKey::Confirm, "pinned.footer_jump"),
     (FooterKey::Lit("P/d"), "pinned.footer_unpin"),
     (FooterKey::NavUd, "pinned.footer_navigate"),
     (FooterKey::Cancel, "help_modal.close"),
@@ -33,6 +40,11 @@ pub(super) fn render(
     let title = build_modal_title(modal);
     let loading_label = t!("pinned.loading");
     let empty_label = t!("pinned.empty");
+    let footer = if state.keymap.preset == KeymapPreset::Vim {
+        PINNED_FOOTER_VIM
+    } else {
+        PINNED_FOOTER_DEFAULT
+    };
     let spec = TwoLineListModalSpec {
         title: &title,
         loading: modal.loading,
@@ -42,7 +54,7 @@ pub(super) fn render(
         error: modal.error.as_deref(),
         items: &modal.posts,
         selected: modal.selected,
-        footer: PINNED_FOOTER,
+        footer,
     };
     render_two_line_list_modal(frame, area, state, &spec, |lines, post, selected, width| {
         append_pinned_item(lines, post, selected, width, state);

@@ -436,3 +436,36 @@ fn mouse_click_preset_scroll_and_outside_dismiss() -> TestResult {
     assert_eq!(state.overlay, Overlay::None);
     Ok(())
 }
+
+#[test]
+fn remind_picker_custom_input_moves_back_to_presets_via_common_nav_move_up() -> TestResult {
+    let (mut state, _, _) = seeded_state(true)?;
+    state.apply_keymap(kerm_tui::KeymapPreset::Vim);
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('m'))));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::RemindPicker(m) if m.focus == RemindPickerFocus::Custom
+    ));
+
+    // In Vim preset, Ctrl+P (`MoveUp`) moves focus from custom input back to presets.
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('p'), Modifiers::CONTROL)),
+    );
+    assert!(matches!(
+        &state.overlay,
+        Overlay::RemindPicker(m) if m.focus == RemindPickerFocus::Presets
+    ));
+
+    // When `Up` is unbound from `[common.nav] move_up`, pressing `Up` keeps focus in Custom.
+    let custom = kerm_tui::KeymapFile::parse_toml("[common.nav]\nmove_up = [\"Ctrl+P\"]\n");
+    state.keymap = crate::keymap::ChatKeymap::load(kerm_tui::KeymapPreset::Default, &custom);
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Up)));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::RemindPicker(m) if m.focus == RemindPickerFocus::Custom
+    ));
+    Ok(())
+}

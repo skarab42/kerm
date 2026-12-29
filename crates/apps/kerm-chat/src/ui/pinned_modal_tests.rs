@@ -201,3 +201,27 @@ fn help_modal_includes_alt_p_and_slash_pins_at_80x24_in_en_and_fr() -> TestResul
     }
     Ok(())
 }
+
+#[test]
+fn pinned_modal_footer_omits_bare_g_in_vim_preset_and_keeps_it_in_default() -> TestResult {
+    let _locale = TestLocaleGuard::set("en");
+    let mut state = populated_state(false)?;
+
+    let default_out = snapshot(&state, (120, 36))?;
+    assert!(
+        default_out.contains("↵/g Jump"),
+        "default footer should show ↵/g Jump:\n{default_out}"
+    );
+
+    state.apply_keymap(kerm_tui::KeymapPreset::Vim);
+    let vim_out = snapshot(&state, (120, 36))?;
+    assert!(
+        vim_out.contains("↵ Jump"),
+        "vim footer should show ↵ Jump:\n{vim_out}"
+    );
+    assert!(
+        !vim_out.contains("↵/g"),
+        "vim footer must not advertise ↵/g:\n{vim_out}"
+    );
+    Ok(())
+}

@@ -7,15 +7,10 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
-    Effect, PostEffect, QueryEffect,
-    channel_preview::guard_preview_mutation,
-    overlays::{ListModalNav, dispatch_list_modal_nav},
-    params::SetPostAcknowledgementParams,
+    Effect, PostEffect, QueryEffect, channel_preview::guard_preview_mutation,
+    overlays::try_apply_list_modal_nav, params::SetPostAcknowledgementParams,
 };
 use crate::state::{AckDetailsModalState, AppState, Overlay};
-
-/// Page step for `PageUp` / `PageDown` inside `Overlay::AckDetails`.
-const ACK_MODAL_PAGE_STEP: isize = 8;
 
 /// Acknowledges or unacknowledges the selected post in `Messages` or `ThreadMessages`.
 pub(super) fn acknowledge_selected_post(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
@@ -190,42 +185,21 @@ pub(super) fn handle_ack_details_modal_key(state: &mut AppState, key: KeyEvent) 
         return Vec::new();
     };
     let post_id = modal.post_id;
-    match (key.code, key.modifiers) {
-        (KeyCode::Char('a'), Modifiers::NONE) => {
-            if state
-                .find_post_by_id(post_id)
-                .is_some_and(|p| state.is_channel_previewed(p.channel_id))
-                && guard_preview_mutation(state)
-            {
-                return Vec::new();
-            }
-            return acknowledge_post_by_id(state, post_id);
-        }
-        (KeyCode::PageUp, Modifiers::NONE) => {
-            move_ack_details_selection(state, -ACK_MODAL_PAGE_STEP);
-            return Vec::new();
-        }
-        (KeyCode::PageDown, Modifiers::NONE) => {
-            move_ack_details_selection(state, ACK_MODAL_PAGE_STEP);
-            return Vec::new();
-        }
-        _ => {}
+    if let Some(effects) = try_apply_list_modal_nav(state, key, |_| Vec::new()) {
+        return effects;
     }
-    match dispatch_list_modal_nav(&mut state.keymap.common.nav, key) {
-        ListModalNav::Dismiss => state.dismiss_overlay(),
-        ListModalNav::Move(delta) => move_ack_details_selection(state, delta),
-        ListModalNav::First => {
-            if let Overlay::AckDetails(m) = &mut state.overlay {
-                m.selected = 0;
-            }
+    if matches!(
+        (key.code, key.modifiers),
+        (KeyCode::Char('a'), Modifiers::NONE)
+    ) {
+        if state
+            .find_post_by_id(post_id)
+            .is_some_and(|p| state.is_channel_previewed(p.channel_id))
+            && guard_preview_mutation(state)
+        {
+            return Vec::new();
         }
-        ListModalNav::Last => {
-            let len = state.sorted_acknowledgements_for_post(post_id).len();
-            if let Overlay::AckDetails(m) = &mut state.overlay {
-                m.selected = len.saturating_sub(1);
-            }
-        }
-        ListModalNav::Confirm | ListModalNav::Unhandled => {}
+        return acknowledge_post_by_id(state, post_id);
     }
     Vec::new()
 }

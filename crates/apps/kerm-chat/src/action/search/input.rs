@@ -120,12 +120,14 @@ fn is_files_tab(state: &AppState) -> bool {
 }
 
 fn dispatch_search_modal_action(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effect>> {
-    match state.keymap.modals.dispatch(key) {
-        DispatchOutcome::Matched(ChatModalAction::UnsavePost) => {
-            return Some(unsave_selected_post(state));
+    if matches!(&state.overlay, Overlay::Search(m) if m.tab == SearchTab::Saved) {
+        match state.keymap.modals.dispatch(key) {
+            DispatchOutcome::Matched(ChatModalAction::UnsavePost) => {
+                return Some(unsave_selected_post(state));
+            }
+            DispatchOutcome::Pending(_) => return Some(Vec::new()),
+            DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {}
         }
-        DispatchOutcome::Pending(_) => return Some(Vec::new()),
-        DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {}
     }
     match state.keymap.common.nav.dispatch(key) {
         DispatchOutcome::Matched(CommonNavAction::Cancel) => {

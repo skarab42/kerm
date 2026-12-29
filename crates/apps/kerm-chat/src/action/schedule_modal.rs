@@ -142,25 +142,6 @@ fn build_slash_schedule_effect(
     )))]
 }
 
-/// Handles keyboard input inside `Overlay::ScheduleModal`.
-pub(super) fn handle_schedule_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
-        if let Overlay::ScheduleModal(modal) = &mut state.overlay {
-            modal.toggle_focus();
-        }
-        state.keymap.reset_pending();
-        return Vec::new();
-    }
-    let focus = match &state.overlay {
-        Overlay::ScheduleModal(modal) => modal.focus,
-        _ => return Vec::new(),
-    };
-    match focus {
-        ScheduleModalFocus::Presets => handle_presets_key(state, key),
-        ScheduleModalFocus::CustomInput => handle_custom_input_key(state, key),
-    }
-}
-
 /// Handles bracketed paste while `Overlay::ScheduleModal` is open.
 pub(super) fn paste_schedule_modal_input(state: &mut AppState, text: &str) {
     if let Overlay::ScheduleModal(modal) = &mut state.overlay {
@@ -170,7 +151,7 @@ pub(super) fn paste_schedule_modal_input(state: &mut AppState, text: &str) {
     }
 }
 
-fn handle_presets_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+pub(super) fn handle_schedule_presets_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     match state.keymap.common.nav.dispatch(key) {
         kerm_tui::DispatchOutcome::Matched(CommonNavAction::Confirm) => {
             return confirm_schedule_modal(state);
@@ -208,25 +189,27 @@ fn handle_presets_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     Vec::new()
 }
 
-fn handle_custom_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+pub(super) fn handle_schedule_custom_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     match super::overlays::dispatch_text_input_modal_nav(&mut state.keymap.common.nav, key) {
         super::overlays::TextInputModalNav::Confirm => return confirm_schedule_modal(state),
         super::overlays::TextInputModalNav::Cancel => {
             state.dismiss_overlay();
             return Vec::new();
         }
+        super::overlays::TextInputModalNav::MoveUp => {
+            if let Overlay::ScheduleModal(modal) = &mut state.overlay {
+                modal.focus = ScheduleModalFocus::Presets;
+                modal.error = None;
+            }
+            return Vec::new();
+        }
         super::overlays::TextInputModalNav::Pending => return Vec::new(),
         super::overlays::TextInputModalNav::NotMatched => {}
     }
-    if let Overlay::ScheduleModal(modal) = &mut state.overlay {
-        if key.code == KeyCode::Up && key.modifiers == Modifiers::NONE {
-            modal.focus = ScheduleModalFocus::Presets;
-            modal.error = None;
-            return Vec::new();
-        }
-        if kerm_tui::apply_line_key(&mut modal.custom_input, key) {
-            modal.error = None;
-        }
+    if let Overlay::ScheduleModal(modal) = &mut state.overlay
+        && kerm_tui::apply_line_key(&mut modal.custom_input, key)
+    {
+        modal.error = None;
     }
     Vec::new()
 }

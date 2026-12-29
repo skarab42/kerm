@@ -3,16 +3,18 @@
 use kerm_chat_api::models::channel::{Channel, ChannelType};
 use kerm_chat_core::channel_lifecycle::{BrowseChannelFilter, channel_display_name};
 use kerm_tui::{
-    ListPickerAction,
+    CommonGlobalAction, DispatchOutcome,
     event::{KeyCode, KeyEvent, Modifiers},
-    handle_filterable_picker_key, wrap_index,
+    wrap_index,
 };
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
-    Effect, QueryEffect, SessionEffect, channel_preview::enter_channel_preview,
-    overlays::apply_filterable_picker_outcome, params::BrowseChannelsParams,
+    Effect, QueryEffect, SessionEffect,
+    channel_preview::enter_channel_preview,
+    overlays::{PagedPickerOutcome, dispatch_paged_filterable_picker_key},
+    params::BrowseChannelsParams,
     workspace::open_channel_by_id,
 };
 use crate::state::{AppState, BrowseChannelsModalState, FocusPane, Overlay};
@@ -65,73 +67,88 @@ pub(super) fn open_browse_channels_with(
 }
 
 /// Handles keyboard input while [`Overlay::BrowseChannels`] is open.
-pub(super) fn handle_browse_channels_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if let Some(effects) = handle_browse_shortcut(state, key) {
+pub(super) fn handle_browse_channels_key(
+    state: &mut AppState,
+    key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
+) -> Vec<Effect> {
+    if let Some(effects) = handle_browse_shortcut(state, key, common_outcome) {
         return effects;
     }
-    let Overlay::BrowseChannels(modal) = &mut state.overlay else {
-        return Vec::new();
+    let outcome = {
+        let Overlay::BrowseChannels(modal) = &mut state.overlay else {
+            return Vec::new();
+        };
+        dispatch_paged_filterable_picker_key(&mut state.keymap.common, &mut modal.query, key)
     };
-    let action = handle_filterable_picker_key(&mut state.keymap.common, &mut modal.query, key);
-    if action == ListPickerAction::Cancel {
-        state.dismiss_overlay();
-        return vec![Effect::Query(QueryEffect::CancelBrowseChannels)];
+    match outcome {
+        PagedPickerOutcome::Cancel => {
+            state.dismiss_overlay();
+            vec![Effect::Query(QueryEffect::CancelBrowseChannels)]
+        }
+        PagedPickerOutcome::Confirm => confirm_browse_channels_selection(state),
+        PagedPickerOutcome::Move(delta) => {
+            move_browse_channels_selection(state, delta);
+            Vec::new()
+        }
+        PagedPickerOutcome::Page(dir) => {
+            move_browse_channels_selection(state, dir * 5);
+            Vec::new()
+        }
+        PagedPickerOutcome::HalfPage(dir) => {
+            move_browse_channels_selection(state, dir * 3);
+            Vec::new()
+        }
+        PagedPickerOutcome::JumpTop | PagedPickerOutcome::JumpBottom => {
+            let next = match &state.overlay {
+                Overlay::BrowseChannels(m) if outcome == PagedPickerOutcome::JumpBottom => {
+                    state.browse_channels_rows(m).len().saturating_sub(1)
+                }
+                _ => 0,
+            };
+            if let Overlay::BrowseChannels(modal) = &mut state.overlay {
+                modal.selected = next;
+            }
+            Vec::new()
+        }
+        PagedPickerOutcome::QueryChanged => handle_browse_query_changed(state),
+        PagedPickerOutcome::Handled => Vec::new(),
     }
-    apply_filterable_picker_outcome(
-        state,
-        action,
-        confirm_browse_channels_selection,
-        move_browse_channels_selection,
-        handle_browse_query_changed,
-    )
 }
 
-fn handle_browse_shortcut(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effect>> {
+fn handle_browse_shortcut(
+    state: &mut AppState,
+    key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
+) -> Option<Vec<Effect>> {
+    match common_outcome {
+        DispatchOutcome::Matched(CommonGlobalAction::FocusNext) => {
+            return cycle_browse_filter(state, true);
+        }
+        DispatchOutcome::Matched(CommonGlobalAction::FocusPrev) => {
+            return cycle_browse_filter(state, false);
+        }
+        _ => {}
+    }
     match (key.code, key.modifiers) {
-        (KeyCode::Tab, Modifiers::NONE) | (KeyCode::Right, Modifiers::ALT) => {
-            let next = match &state.overlay {
-                Overlay::BrowseChannels(m) => m.filter.next(),
-                _ => return None,
-            };
-            Some(set_browse_channels_filter(state, next))
-        }
-        (KeyCode::BackTab, _) | (KeyCode::Left, Modifiers::ALT) => {
-            let prev = match &state.overlay {
-                Overlay::BrowseChannels(m) => m.filter.prev(),
-                _ => return None,
-            };
-            Some(set_browse_channels_filter(state, prev))
-        }
+        (KeyCode::Right, Modifiers::ALT) => cycle_browse_filter(state, true),
+        (KeyCode::Left, Modifiers::ALT) => cycle_browse_filter(state, false),
         (KeyCode::Char('h' | 'H'), Modifiers::CONTROL) => {
             toggle_browse_channels_hide_joined(state);
             Some(Vec::new())
         }
-        (KeyCode::PageUp, Modifiers::NONE) => {
-            move_browse_channels_selection(state, -5);
-            Some(Vec::new())
-        }
-        (KeyCode::PageDown, Modifiers::NONE) => {
-            move_browse_channels_selection(state, 5);
-            Some(Vec::new())
-        }
-        (KeyCode::Home, Modifiers::NONE) => {
-            if let Overlay::BrowseChannels(modal) = &mut state.overlay {
-                modal.selected = 0;
-            }
-            Some(Vec::new())
-        }
-        (KeyCode::End, Modifiers::NONE) => {
-            let len = match &state.overlay {
-                Overlay::BrowseChannels(modal) => state.browse_channels_rows(modal).len(),
-                _ => 0,
-            };
-            if let Overlay::BrowseChannels(modal) = &mut state.overlay {
-                modal.selected = len.saturating_sub(1);
-            }
-            Some(Vec::new())
-        }
         _ => None,
     }
+}
+
+fn cycle_browse_filter(state: &mut AppState, forward: bool) -> Option<Vec<Effect>> {
+    let next = match &state.overlay {
+        Overlay::BrowseChannels(m) if forward => m.filter.next(),
+        Overlay::BrowseChannels(m) => m.filter.prev(),
+        _ => return None,
+    };
+    state.keymap.reset_pending();
+    Some(set_browse_channels_filter(state, next))
 }
 
 /// Handles browse query change after typing or pasting into [`Overlay::BrowseChannels`].

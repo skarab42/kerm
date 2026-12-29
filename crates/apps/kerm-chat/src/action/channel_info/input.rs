@@ -92,7 +92,7 @@ pub(in crate::action) fn handle_channel_info_key(
     if tab == ChannelInfoTab::Members && filter_focused {
         return handle_filter_input_key(state, key);
     }
-    if let Some(effects) = handle_tab_switch_key(state, key) {
+    if let Some(effects) = handle_tab_switch_key(state, key, common_outcome) {
         return effects;
     }
     match tab {
@@ -102,19 +102,24 @@ pub(in crate::action) fn handle_channel_info_key(
     }
 }
 
-fn handle_tab_switch_key(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effect>> {
+fn handle_tab_switch_key(
+    state: &mut AppState,
+    key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
+) -> Option<Vec<Effect>> {
     enum TabSwitch {
         Direct(ChannelInfoTab),
         Cycle(bool),
     }
-    let switch = match (key.code, key.modifiers) {
-        (KeyCode::Tab | KeyCode::Right, Modifiers::NONE) => TabSwitch::Cycle(true),
-        (KeyCode::BackTab | KeyCode::Left, Modifiers::NONE)
-        | (KeyCode::BackTab, Modifiers::SHIFT) => TabSwitch::Cycle(false),
-        (KeyCode::Char('1'), Modifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Info),
-        (KeyCode::Char('2'), Modifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Members),
-        (KeyCode::Char('3'), Modifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Files),
-        _ => return None,
+    let switch = match common_outcome {
+        DispatchOutcome::Matched(CommonGlobalAction::FocusNext) => TabSwitch::Cycle(true),
+        DispatchOutcome::Matched(CommonGlobalAction::FocusPrev) => TabSwitch::Cycle(false),
+        _ => match (key.code, key.modifiers) {
+            (KeyCode::Char('1'), Modifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Info),
+            (KeyCode::Char('2'), Modifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Members),
+            (KeyCode::Char('3'), Modifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Files),
+            _ => return None,
+        },
     };
     if let Overlay::ChannelInfo(modal) = &mut state.overlay {
         match switch {
@@ -122,13 +127,13 @@ fn handle_tab_switch_key(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effe
             TabSwitch::Cycle(forward) => modal.cycle_tab(forward),
         }
     }
+    state.keymap.reset_pending();
     Some(ensure_channel_files_loaded(state))
 }
 
 fn handle_files_tab_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Escape {
-        state.dismiss_overlay();
-        return Vec::new();
+    if let Some(effects) = dispatch_tab_nav(state, key, preview_selected_channel_file) {
+        return effects;
     }
     if key.modifiers == Modifiers::ALT {
         match key.code {
@@ -147,14 +152,10 @@ fn handle_files_tab_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     if key.modifiers == Modifiers::NONE && matches!(key.code, KeyCode::Char('s')) {
         return save_selected_channel_file(state);
     }
-    dispatch_tab_nav(state, key, preview_selected_channel_file)
+    Vec::new()
 }
 
 fn handle_info_tab_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Escape {
-        state.dismiss_overlay();
-        return Vec::new();
-    }
     dispatch_tab_nav(state, key, |s| {
         let idx = match &s.overlay {
             Overlay::ChannelInfo(modal) => modal.info_selected,
@@ -162,25 +163,13 @@ fn handle_info_tab_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         };
         activate_quick_action(s, idx)
     })
+    .unwrap_or_default()
 }
 
 fn handle_members_tab_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Escape {
-        let cleared_filter = if let Overlay::ChannelInfo(modal) = &mut state.overlay
-            && !modal.filter_query.is_empty()
-        {
-            modal.filter_query.clear();
-            modal.members_selected = 0;
-            true
-        } else {
-            false
-        };
-        if !cleared_filter {
-            state.dismiss_overlay();
-        }
-        return Vec::new();
+    if let Some(effects) = dispatch_tab_nav(state, key, confirm_selected_member_row) {
+        return effects;
     }
-
     let no_ctrl_alt = !key
         .modifiers
         .intersects(Modifiers::CONTROL | Modifiers::ALT);
@@ -206,50 +195,60 @@ fn handle_members_tab_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
             _ => {}
         }
     }
-
-    dispatch_tab_nav(state, key, confirm_selected_member_row)
+    Vec::new()
 }
 
 fn dispatch_tab_nav(
     state: &mut AppState,
     key: KeyEvent,
     on_confirm: fn(&mut AppState) -> Vec<Effect>,
-) -> Vec<Effect> {
+) -> Option<Vec<Effect>> {
+    let was_pending = state.keymap.common.nav.is_pending();
     match state.keymap.common.nav.dispatch(key) {
         DispatchOutcome::Matched(CommonNavAction::Cancel) => {
-            state.dismiss_overlay();
-            Vec::new()
+            dismiss_channel_info_layer(state);
+            Some(Vec::new())
         }
-        DispatchOutcome::Matched(CommonNavAction::MoveUp) => move_channel_info_selection(state, -1),
+        DispatchOutcome::Matched(CommonNavAction::MoveLeft) => {
+            Some(cycle_channel_info_tab(state, false))
+        }
+        DispatchOutcome::Matched(CommonNavAction::MoveRight) => {
+            Some(cycle_channel_info_tab(state, true))
+        }
+        DispatchOutcome::Matched(CommonNavAction::MoveUp) => {
+            Some(move_channel_info_selection(state, -1))
+        }
         DispatchOutcome::Matched(CommonNavAction::MoveDown) => {
-            move_channel_info_selection(state, 1)
+            Some(move_channel_info_selection(state, 1))
         }
-        DispatchOutcome::Matched(CommonNavAction::PageUp) => move_channel_info_selection(state, -6),
+        DispatchOutcome::Matched(CommonNavAction::PageUp) => {
+            Some(move_channel_info_selection(state, -6))
+        }
         DispatchOutcome::Matched(CommonNavAction::PageDown) => {
-            move_channel_info_selection(state, 6)
+            Some(move_channel_info_selection(state, 6))
         }
-        DispatchOutcome::Matched(CommonNavAction::Confirm) => on_confirm(state),
-        _ => Vec::new(),
+        DispatchOutcome::Matched(CommonNavAction::HalfPageUp) => {
+            Some(move_channel_info_selection(state, -3))
+        }
+        DispatchOutcome::Matched(CommonNavAction::HalfPageDown) => {
+            Some(move_channel_info_selection(state, 3))
+        }
+        DispatchOutcome::Matched(CommonNavAction::Confirm) => Some(on_confirm(state)),
+        DispatchOutcome::Pending(_) => Some(Vec::new()),
+        DispatchOutcome::Unmatched if was_pending => Some(Vec::new()),
+        DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => None,
     }
 }
 
+fn cycle_channel_info_tab(state: &mut AppState, forward: bool) -> Vec<Effect> {
+    if let Overlay::ChannelInfo(modal) = &mut state.overlay {
+        modal.cycle_tab(forward);
+    }
+    state.keymap.reset_pending();
+    ensure_channel_files_loaded(state)
+}
+
 fn handle_filter_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Escape {
-        if let Overlay::ChannelInfo(modal) = &mut state.overlay {
-            modal.filter_focused = false;
-            if !modal.filter_query.is_empty() {
-                modal.filter_query.clear();
-                modal.members_selected = 0;
-            }
-        }
-        return Vec::new();
-    }
-    if key.code == KeyCode::Enter {
-        if let Overlay::ChannelInfo(modal) = &mut state.overlay {
-            modal.filter_focused = false;
-        }
-        return Vec::new();
-    }
     let Overlay::ChannelInfo(modal) = &mut state.overlay else {
         return Vec::new();
     };
@@ -263,9 +262,17 @@ fn handle_filter_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         ListPickerAction::Move(delta) => move_channel_info_selection(state, delta),
         ListPickerAction::Cancel => {
             modal.filter_focused = false;
+            if !modal.filter_query.is_empty() {
+                modal.filter_query.clear();
+                modal.members_selected = 0;
+            }
             Vec::new()
         }
-        ListPickerAction::Confirm | ListPickerAction::Unhandled => Vec::new(),
+        ListPickerAction::Confirm => {
+            modal.filter_focused = false;
+            Vec::new()
+        }
+        ListPickerAction::Unhandled => Vec::new(),
     }
 }
 

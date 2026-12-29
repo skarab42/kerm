@@ -4,11 +4,7 @@ use kerm_chat_api::models::user::CurrentUser;
 use kerm_chat_core::channel_info::{
     can_cancel_pending_guest, can_remove_channel_member, can_toggle_member_admin,
 };
-use kerm_tui::{
-    CommonNavAction, DispatchOutcome, ListPickerAction,
-    event::{KeyCode, KeyEvent},
-    handle_filterable_picker_key,
-};
+use kerm_tui::{ListPickerAction, event::KeyEvent, handle_filterable_picker_key};
 use uuid::Uuid;
 
 use super::{
@@ -19,7 +15,7 @@ use super::{
     },
 };
 use crate::{
-    action::Effect,
+    action::{Effect, overlays::dispatch_yes_no_confirm_with_cancel},
     state::{
         ADD_MEMBER_DEBOUNCE_TICKS, AddMemberPickerState, AppState, ChannelInfoConfirm, Overlay,
     },
@@ -49,12 +45,6 @@ pub(super) fn open_add_member_mode(state: &mut AppState) -> Vec<Effect> {
 }
 
 pub(super) fn handle_add_member_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Escape {
-        if let Overlay::ChannelInfo(modal) = &mut state.overlay {
-            modal.add_member = None;
-        }
-        return Vec::new();
-    }
     let action = {
         let Overlay::ChannelInfo(modal) = &mut state.overlay else {
             return Vec::new();
@@ -184,24 +174,11 @@ pub(super) fn trigger_remove_or_cancel_selected(state: &mut AppState) -> Vec<Eff
 }
 
 pub(super) fn handle_confirm_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match key.code {
-        KeyCode::Char('y' | 'Y') | KeyCode::Enter => return confirm_channel_info_pending(state),
-        KeyCode::Char('n' | 'N') | KeyCode::Escape => {
-            if let Overlay::ChannelInfo(modal) = &mut state.overlay {
-                modal.pending_confirm = None;
-            }
-            return Vec::new();
+    dispatch_yes_no_confirm_with_cancel(state, key, confirm_channel_info_pending, |s| {
+        if let Overlay::ChannelInfo(modal) = &mut s.overlay {
+            modal.pending_confirm = None;
         }
-        _ => {}
-    }
-    if matches!(
-        state.keymap.common.nav.dispatch(key),
-        DispatchOutcome::Matched(CommonNavAction::Cancel)
-    ) && let Overlay::ChannelInfo(modal) = &mut state.overlay
-    {
-        modal.pending_confirm = None;
-    }
-    Vec::new()
+    })
 }
 
 /// Executes the active inline confirmation inside [`Overlay::ChannelInfo`].

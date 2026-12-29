@@ -634,3 +634,29 @@ fn browse_channels_filter_cycles_with_tab() {
             if p.filter == BrowseChannelFilter::Public && !p.debounced
     ));
 }
+
+#[test]
+fn browse_channels_ctrl_u_clears_non_empty_query_in_vim_preset() {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, _general, _unjoined) = seeded_browse_state();
+    state.apply_keymap(kerm_tui::KeymapPreset::Vim);
+    state.replace_composer_text("/browse");
+    reduce(&mut state, key(KeyCode::Enter));
+    if let Overlay::BrowseChannels(m) = &mut state.overlay {
+        m.loading = false;
+        m.query = "eng".to_owned();
+    }
+
+    let effects = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('u'), Modifiers::CONTROL)),
+    );
+    assert!(matches!(
+        &state.overlay,
+        Overlay::BrowseChannels(m) if m.query.is_empty()
+    ));
+    assert!(matches!(
+        &effects[..],
+        [Effect::Query(QueryEffect::BrowseChannels(p))] if p.query.is_empty()
+    ));
+}

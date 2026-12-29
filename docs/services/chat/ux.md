@@ -111,7 +111,7 @@ All centered modals render as frameless surface-elevated panels with a left acce
   - HTTP `403` displays a localized plan/permission error without losing composer content.
 - **Pinned posts (`P` / `/pin` on a non-ephemeral message, and `Alt+p` / `/pins` / `/pinned`):**
   - **Pin/Unpin (`P` / `/pin`):** Optimistically toggles pinned status in both the main channel and open thread streams (serialized per post with fenced failure rollback), displaying a subtle `Pinned` / `Épinglé` header badge (and grouped-post marker) respecting `NO_COLOR`.
-  - **Pinned Posts modal (`Alt+p`, `/pins`, `/pinned`):** Centered frameless elevated modal listing the active channel's (or open thread's parent channel's) pinned posts newest-first with author, timestamp, subtle `↳` thread-reply cue, and 1-line preview. `Enter`/`g` (or click) jumps to the root post or thread reply, `P`/`d`/`Delete` unpins with rollback refresh on error, `Esc` (`q` in `vim`) closes, and live Pusher `post_edited`/`post_deleted`/reconnect events keep the list in sync.
+  - **Pinned Posts modal (`Alt+p`, `/pins`, `/pinned`):** Centered frameless elevated modal listing the active channel's (or open thread's parent channel's) pinned posts newest-first with author, timestamp, subtle `↳` thread-reply cue, and 1-line preview. `Enter` (`g` in `default`, or click) jumps to the root post or thread reply, `g g`/`G` jump to top/bottom in `vim`, `P`/`d`/`Delete` unpins with rollback refresh on error, `Esc` (`q` in `vim`) closes, and live Pusher `post_edited`/`post_deleted`/reconnect events keep the list in sync.
 - **Channel Info & Members modal (`Ctrl+Alt+I` / `Alt+i`, `/info`, `/members`, or Sidebar Actions `a`):**
   - Centered 3-tab modal (`Info` | `Members (N)` | `Files (N)`) with `Tab`/`Shift+Tab`, `←`/`→`, `Alt+1..3`, and mouse click switching, kept in sync with live Pusher membership and `channel_group_added` / `channel_group_removed` events.
   - **`Info` tab:** Displays channel topic/header, purpose, stats (members, guests, pinned posts, files), and interactive quick actions (`Favorite`, `Mute`, `Notifications`, `Copy Link`).
@@ -194,7 +194,7 @@ Typed directly in either the main channel composer or the thread reply composer 
 | `/mentions` | Open the Search modal on the `Mentions` tab (`Ctrl+Shift+M`), fetching paginated recent mentions via kChat OR-search (`mention_keys`, `@username`, `username`, and `first_name` when enabled) with matched-term highlighting and local client-side filtering. |
 | `/saved` | Alias `/flagged`. Open the Search modal on the `Saved` tab with live client-side fuzzy filtering (`Ctrl+D` unsaves). |
 | `/pin` | Pin or unpin the selected message in the active channel or open thread. |
-| `/pins` | Alias `/pinned`. Open the channel Pinned Posts modal (`Alt+p`) to jump to (`Enter`/`g`) or unpin (`P`/`d`/`Delete`) pinned messages. |
+| `/pins` | Alias `/pinned`. Open the channel Pinned Posts modal (`Alt+p`) to jump to (`Enter`, or `g` in `default`) or unpin (`P`/`d`/`Delete`) pinned messages. |
 | `/reminders` | Open the active message reminders modal to jump to reminded posts (`Enter`/`o`) or cancel reminders (`d`/`Delete`). |
 | `/threads [all\|unread]` | Open the dedicated Threads view (optionally selecting the `All` or `Unread` tab). |
 | `/drafts [drafts\|scheduled]` | Open the dedicated Drafts & Scheduled view (optionally selecting the `Drafts` or `Scheduled` tab). |

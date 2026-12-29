@@ -245,6 +245,15 @@ fn sidebar_actions_navigation_home_end_and_esc_dismiss() -> Result<(), Box<dyn s
     assert!(matches!(&state.overlay, Overlay::SidebarActions(m) if m.selected == len - 1));
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Home)));
     assert!(matches!(&state.overlay, Overlay::SidebarActions(m) if m.selected == 0));
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('G'), Modifiers::SHIFT)),
+    );
+    assert!(matches!(&state.overlay, Overlay::SidebarActions(m) if m.selected == len - 1));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert!(matches!(&state.overlay, Overlay::SidebarActions(m) if m.selected == len - 1));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert!(matches!(&state.overlay, Overlay::SidebarActions(m) if m.selected == 0));
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Up)));
     assert!(matches!(&state.overlay, Overlay::SidebarActions(m) if m.selected == len - 1));
 

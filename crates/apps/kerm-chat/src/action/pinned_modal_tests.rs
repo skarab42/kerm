@@ -239,7 +239,7 @@ fn pinned_modal_navigation_and_jump_support_root_and_thread_reply() -> TestResul
     let _ = key(&mut state, KeyCode::Char('q'), Modifiers::NONE);
     assert!(matches!(&state.overlay, Overlay::PinnedPosts(_)));
 
-    // Vim preset supports `j`/`k`/`Ctrl+n`/`Ctrl+p`/`G`/`Home`.
+    // Vim preset supports `j`/`k`/`Ctrl+n`/`Ctrl+p`/`G`/`g g`/`Home` without `g` shadowing.
     state.apply_keymap(KeymapPreset::Vim);
     for (code, mods, expected) in [
         (KeyCode::Char('j'), Modifiers::NONE, 1),
@@ -248,10 +248,27 @@ fn pinned_modal_navigation_and_jump_support_root_and_thread_reply() -> TestResul
         (KeyCode::Char('p'), Modifiers::CONTROL, 0),
         (KeyCode::Char('G'), Modifiers::SHIFT, 1),
         (KeyCode::Home, Modifiers::NONE, 0),
+        (KeyCode::Char('G'), Modifiers::SHIFT, 1),
     ] {
         let _ = key(&mut state, code, mods);
         assert!(matches!(&state.overlay, Overlay::PinnedPosts(m) if m.selected == expected));
     }
+
+    // First `g` in Vim enters pending chord state (does NOT jump/dismiss).
+    let _ = key(&mut state, KeyCode::Char('g'), Modifiers::NONE);
+    assert!(matches!(&state.overlay, Overlay::PinnedPosts(m) if m.selected == 1));
+    assert!(state.keymap.pending_prefix().is_some());
+    // Following `g` with `d` aborts the pending chord without unpinning.
+    let fx_abort = key(&mut state, KeyCode::Char('d'), Modifiers::NONE);
+    assert_eq!(fx_abort, Vec::new());
+    assert!(state.keymap.pending_prefix().is_none());
+    assert!(matches!(&state.overlay, Overlay::PinnedPosts(m) if m.posts.len() == 2));
+    // Re-pressing `g g` completes `JumpTop`.
+    let _ = key(&mut state, KeyCode::Char('g'), Modifiers::NONE);
+    assert!(state.keymap.pending_prefix().is_some());
+    let _ = key(&mut state, KeyCode::Char('g'), Modifiers::NONE);
+    assert!(matches!(&state.overlay, Overlay::PinnedPosts(m) if m.selected == 0));
+    assert!(state.keymap.pending_prefix().is_none());
 
     let fx_reply = key(&mut state, KeyCode::Enter, Modifiers::NONE);
     assert_eq!(state.overlay, Overlay::None);
@@ -261,6 +278,8 @@ fn pinned_modal_navigation_and_jump_support_root_and_thread_reply() -> TestResul
         Effect::Query(QueryEffect::LoadPostThread(p)) if p.root_post_id == root_id
     )));
 
+    // Default preset still allows bare `g` to jump to the selected pinned post.
+    state.apply_keymap(KeymapPreset::Default);
     open_populated_modal(&mut state, vec![reply, root]);
     let _ = key(&mut state, KeyCode::Down, Modifiers::NONE);
     let _ = key(&mut state, KeyCode::Char('g'), Modifiers::NONE);

@@ -2,9 +2,7 @@
 
 use kerm_chat_core::typing::TypingScope;
 use kerm_tui::{
-    ComposerContext, ComposerStyle, DispatchOutcome,
-    event::{KeyCode, KeyEvent, Modifiers},
-    is_bare_printable_char,
+    ComposerContext, ComposerStyle, DispatchOutcome, event::KeyEvent, is_bare_printable_char,
 };
 use uuid::Uuid;
 
@@ -30,16 +28,15 @@ pub(super) fn handle_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Ef
 
 pub(super) fn handle_preview_composer_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     let outcome = state.keymap.composer.dispatch(key);
-    if matches!(outcome, DispatchOutcome::Matched(ChatComposerAction::Send))
-        || (key.code == KeyCode::Enter && key.modifiers == Modifiers::NONE)
-    {
-        return join_previewed_channel(state);
-    }
-    if matches!(
-        outcome,
-        DispatchOutcome::Matched(ChatComposerAction::MessagePriority)
-    ) {
-        return super::priority::open_priority_picker_from_composer(state, false);
+    match outcome {
+        DispatchOutcome::Matched(ChatComposerAction::Send) => {
+            return join_previewed_channel(state);
+        }
+        DispatchOutcome::Matched(ChatComposerAction::MessagePriority) => {
+            return super::priority::open_priority_picker_from_composer(state, false);
+        }
+        DispatchOutcome::Pending(_) => return Vec::new(),
+        DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {}
     }
     if is_bare_printable_char(key) {
         guard_preview_mutation(state);
