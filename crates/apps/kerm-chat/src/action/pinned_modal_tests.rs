@@ -233,6 +233,14 @@ fn pinned_modal_navigation_and_jump_support_root_and_thread_reply() -> TestResul
     state.stream.buffer.posts.push(root.clone());
 
     open_populated_modal(&mut state, vec![reply.clone(), root.clone()]);
+    // Default preset ignores Vim `j`/`q`, responds to arrows/End/Home.
+    let _ = key(&mut state, KeyCode::Char('j'), Modifiers::NONE);
+    assert!(matches!(&state.overlay, Overlay::PinnedPosts(m) if m.selected == 0));
+    let _ = key(&mut state, KeyCode::Char('q'), Modifiers::NONE);
+    assert!(matches!(&state.overlay, Overlay::PinnedPosts(_)));
+
+    // Vim preset supports `j`/`k`/`Ctrl+n`/`Ctrl+p`/`G`/`Home`.
+    state.apply_keymap(KeymapPreset::Vim);
     for (code, mods, expected) in [
         (KeyCode::Char('j'), Modifiers::NONE, 1),
         (KeyCode::Char('k'), Modifiers::NONE, 0),

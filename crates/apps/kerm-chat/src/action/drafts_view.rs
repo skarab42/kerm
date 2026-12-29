@@ -1,10 +1,7 @@
 //! Dedicated Drafts & Scheduled view (`Drafts` / `Scheduled` tabs) action handlers.
 
 use kerm_chat_core::messages::ComposerPriority;
-use kerm_tui::{
-    CommonNavAction, DispatchOutcome,
-    event::{KeyCode, KeyEvent, Modifiers},
-};
+use kerm_tui::{DispatchOutcome, event::KeyEvent};
 use rust_i18n::t;
 
 use super::{
@@ -17,7 +14,10 @@ use super::{
     schedule_modal::open_reschedule_modal,
     workspace::open_channel_by_id,
 };
-use crate::state::{AppState, DraftsTab, FocusPane, MainView, Overlay, ScheduledPostEntry};
+use crate::{
+    keymap::ChatDraftsAction,
+    state::{AppState, DraftsTab, FocusPane, MainView, Overlay, ScheduledPostEntry},
+};
 
 /// Opens the dedicated `Drafts & Scheduled` view (via `Alt+D`, sidebar row, or `/drafts`).
 pub(super) fn open_drafts_view(
@@ -102,51 +102,35 @@ pub(super) fn handle_drafts_list_escape(state: &mut AppState) -> Vec<Effect> {
 
 /// Handles keyboard input when `FocusPane::DraftsList` is focused.
 pub(super) fn handle_drafts_list_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let was_pending = state.keymap.common.nav.is_pending();
-    match state.keymap.common.nav.dispatch(key) {
-        DispatchOutcome::Matched(nav) => return handle_drafts_nav(state, nav),
-        DispatchOutcome::Pending(_) => return Vec::new(),
-        DispatchOutcome::Unmatched if was_pending => return Vec::new(),
-        DispatchOutcome::Unmatched => {}
-    }
-    if key.modifiers.contains(Modifiers::CONTROL) || key.modifiers.contains(Modifiers::ALT) {
+    let DispatchOutcome::Matched(action) = state.keymap.drafts.dispatch(key) else {
         return Vec::new();
-    }
-    match key.code {
-        KeyCode::Char('?') => {
-            state.open_overlay(Overlay::Help);
-            Vec::new()
+    };
+    let count = state.active_drafts_tab_len();
+    match action {
+        ChatDraftsAction::MoveUp => state.drafts_view.move_selection(-1, count),
+        ChatDraftsAction::MoveDown => state.drafts_view.move_selection(1, count),
+        ChatDraftsAction::JumpTop => state.drafts_view.jump_edge(true, count),
+        ChatDraftsAction::JumpBottom => state.drafts_view.jump_edge(false, count),
+        ChatDraftsAction::MoveLeft | ChatDraftsAction::MoveRight => {
+            select_drafts_tab(state, state.drafts_view.tab.toggled());
         }
-        KeyCode::Char('d') | KeyCode::Delete => delete_selected_drafts_view_item(state),
-        KeyCode::Char('e') if state.drafts_view.tab == DraftsTab::Scheduled => {
-            edit_selected_scheduled(state)
+        ChatDraftsAction::Confirm => return confirm_selected_drafts_view_item(state),
+        ChatDraftsAction::Edit if state.drafts_view.tab == DraftsTab::Scheduled => {
+            return edit_selected_scheduled(state);
         }
-        KeyCode::Char('r') if state.drafts_view.tab == DraftsTab::Scheduled => {
+        ChatDraftsAction::Reschedule if state.drafts_view.tab == DraftsTab::Scheduled => {
             if let Some(entry) = state.selected_drafts_view_scheduled() {
                 open_reschedule_modal(state, entry);
             }
-            Vec::new()
         }
-        KeyCode::Char('s') if state.drafts_view.tab == DraftsTab::Scheduled => {
-            send_selected_scheduled_now(state)
+        ChatDraftsAction::SendNow if state.drafts_view.tab == DraftsTab::Scheduled => {
+            return send_selected_scheduled_now(state);
         }
-        KeyCode::Char('o') => open_or_jump_selected_item(state),
-        _ => Vec::new(),
-    }
-}
-
-fn handle_drafts_nav(state: &mut AppState, nav: CommonNavAction) -> Vec<Effect> {
-    let count = state.active_drafts_tab_len();
-    match nav {
-        CommonNavAction::MoveUp => state.drafts_view.move_selection(-1, count),
-        CommonNavAction::MoveDown => state.drafts_view.move_selection(1, count),
-        CommonNavAction::JumpTop => state.drafts_view.jump_edge(true, count),
-        CommonNavAction::JumpBottom => state.drafts_view.jump_edge(false, count),
-        CommonNavAction::MoveLeft | CommonNavAction::MoveRight => {
-            select_drafts_tab(state, state.drafts_view.tab.toggled());
-        }
-        CommonNavAction::Confirm => return confirm_selected_drafts_view_item(state),
-        _ => {}
+        ChatDraftsAction::Delete => return delete_selected_drafts_view_item(state),
+        ChatDraftsAction::Open => return open_or_jump_selected_item(state),
+        ChatDraftsAction::SearchLocal => return super::search::open_search_modal(state, None),
+        ChatDraftsAction::OpenHelp => state.open_overlay(Overlay::Help),
+        ChatDraftsAction::Edit | ChatDraftsAction::Reschedule | ChatDraftsAction::SendNow => {}
     }
     Vec::new()
 }

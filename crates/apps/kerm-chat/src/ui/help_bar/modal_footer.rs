@@ -1,9 +1,9 @@
 //! Dynamic keymap-driven modal footer builders shared across `kerm-chat` overlays.
 
 use kerm_tui::{
-    modal_cancel_key, modal_confirm_key, modal_filterable_cancel_key, modal_filterable_confirm_key,
-    modal_filterable_nav_ud_key, modal_nav_lr_key, modal_nav_ud_key, modal_picker_nav_key,
-    pair_key,
+    CommonModalAction, modal_cancel_key, modal_confirm_key, modal_filterable_cancel_key,
+    modal_filterable_confirm_key, modal_filterable_nav_ud_key, modal_nav_lr_key, modal_nav_ud_key,
+    modal_picker_nav_key, pair_key,
 };
 use ratatui::{Frame, layout::Rect};
 use rust_i18n::t;
@@ -56,6 +56,8 @@ pub(crate) enum FooterKey {
     FilterableNavUd,
     /// Horizontal navigation pair (`MoveLeft`/`MoveRight`).
     NavLr,
+    /// Primary modal toggle key (`[common.modal] toggle`).
+    Toggle,
     /// Primary confirm key (`Confirm`).
     Confirm,
     /// Primary confirm key paired with a modal-local literal alias (e.g. `↵/g`, `↵/o`).
@@ -77,6 +79,7 @@ fn resolve_footer_spec(entries: &[(FooterKey, &str)], state: &AppState) -> Vec<(
             FooterKey::NavUd => modal_nav_ud_key(common),
             FooterKey::FilterableNavUd => modal_filterable_nav_ud_key(common),
             FooterKey::NavLr => modal_nav_lr_key(common),
+            FooterKey::Toggle => common.modal.primary_key(CommonModalAction::Toggle),
             FooterKey::Confirm => modal_confirm_key(common),
             FooterKey::ConfirmOr(alias) => {
                 pair_key(modal_confirm_key(common), Some(alias.to_owned()))

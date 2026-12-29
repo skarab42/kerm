@@ -3,6 +3,7 @@
 mod message_hints;
 mod modal_footer;
 mod sidebar_hints;
+mod views_hints;
 
 pub(crate) use kerm_tui::build_help_bar_line;
 pub(super) use kerm_tui::pair_key;
@@ -21,10 +22,11 @@ pub(crate) use self::modal_footer::{
 use self::{
     message_hints::{message_drop_priority, selected_message_help_entries, selected_post_for_help},
     sidebar_hints::{sidebar_drop_priority, sidebar_help_entries, sidebar_move_help_entries},
+    views_hints::{drafts_list_help_entries, threads_list_help_entries},
 };
 use crate::{
     keymap::{ChatComposerAction, ChatGlobalAction, ChatKeymap, ChatMessagesAction},
-    state::{AppState, DraftsTab, FocusPane},
+    state::{AppState, FocusPane},
 };
 
 /// Renders the bottom help bar, adapting spacing and optional items to `area.width`.
@@ -104,8 +106,8 @@ fn pane_help_entries(state: &AppState) -> Vec<(String, String)> {
             selected_message_help_entries(state, selected_post, false)
         }
         FocusPane::Messages => messages_idle_help_entries(km),
-        FocusPane::ThreadsList => threads_list_help_entries(),
-        FocusPane::DraftsList => drafts_list_help_entries(state.drafts_view.tab),
+        FocusPane::ThreadsList => threads_list_help_entries(km),
+        FocusPane::DraftsList => drafts_list_help_entries(km, state.drafts_view.tab),
         FocusPane::ThreadMessages if selected_post.is_some() => {
             selected_message_help_entries(state, selected_post, true)
         }
@@ -200,44 +202,6 @@ fn messages_idle_help_entries(km: &ChatKeymap) -> Vec<(String, String)> {
         "help.switch",
     );
     items
-}
-
-fn drafts_list_help_entries(tab: DraftsTab) -> Vec<(String, String)> {
-    const DRAFTS_KEYS: &[(&str, &str)] = &[
-        ("↵", "help.open"),
-        ("←/→", "drafts_view.help_tab"),
-        ("d", "help.delete"),
-        ("Esc", "help.back"),
-    ];
-    const SCHEDULED_KEYS: &[(&str, &str)] = &[
-        ("↵/e", "help.edit"),
-        ("r", "drafts_view.help_reschedule"),
-        ("s", "drafts_view.help_send_now"),
-        ("d", "help.delete"),
-        ("o", "help.open"),
-        ("←/→", "drafts_view.help_tab"),
-    ];
-    let pairs = match tab {
-        DraftsTab::Drafts => DRAFTS_KEYS,
-        DraftsTab::Scheduled => SCHEDULED_KEYS,
-    };
-    pairs
-        .iter()
-        .map(|&(k, key)| (k.to_owned(), t!(key).into_owned()))
-        .collect()
-}
-
-fn threads_list_help_entries() -> Vec<(String, String)> {
-    vec![
-        ("↵".to_owned(), t!("help.open").into_owned()),
-        ("←/→".to_owned(), t!("threads.help_filter").into_owned()),
-        ("m".to_owned(), t!("threads.help_read").into_owned()),
-        ("a".to_owned(), t!("threads.help_mark_all").into_owned()),
-        ("f".to_owned(), t!("threads.help_unfollow").into_owned()),
-        ("K".to_owned(), t!("help.copy_link").into_owned()),
-        ("o".to_owned(), t!("threads.help_channel").into_owned()),
-        ("i".to_owned(), t!("help.write").into_owned()),
-    ]
 }
 
 fn thread_idle_help_entries(km: &ChatKeymap) -> Vec<(String, String)> {

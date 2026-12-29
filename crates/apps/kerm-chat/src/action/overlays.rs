@@ -9,7 +9,7 @@ use kerm_tui::{
 
 pub(super) use self::list_nav::{
     ListModalNav, TextInputModalNav, dispatch_list_modal_nav, dispatch_text_input_modal_nav,
-    dispatch_yes_no_confirm, step_picker_selection,
+    dispatch_two_pane_modal_tab, dispatch_yes_no_confirm, step_picker_selection,
 };
 use super::{
     Effect, PostEffect, QueryEffect,

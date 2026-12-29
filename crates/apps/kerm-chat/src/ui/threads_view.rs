@@ -2,7 +2,7 @@
 
 mod rows;
 
-use kerm_tui::prepare_pane_header;
+use kerm_tui::{pair_key, prepare_pane_header};
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
@@ -14,7 +14,10 @@ use rust_i18n::t;
 
 use self::rows::build_thread_row;
 use super::composer::render_banner_if_present;
-use crate::state::{AppState, FocusPane, Overlay, ThreadsFilter};
+use crate::{
+    keymap::ChatThreadsAction,
+    state::{AppState, FocusPane, Overlay, ThreadsFilter},
+};
 
 /// Renders a full-height tabbed workspace view shell (header, optional focus rule, body, and toast).
 pub(super) fn render_tabbed_view_shell(
@@ -160,8 +163,12 @@ fn header_right_span(state: &AppState) -> Option<Span<'static>> {
     if inbox.unread_threads_count == 0 {
         return None;
     }
+    let key = state
+        .keymap
+        .threads
+        .primary_key(ChatThreadsAction::MarkAllRead)?;
     Some(Span::styled(
-        format!("{} ", t!("threads.mark_all_hint")),
+        format!("{} ", t!("threads.mark_all_hint", key = key.as_str())),
         Style::default().fg(state.theme.text_muted),
     ))
 }
@@ -272,17 +279,31 @@ fn render_empty_list(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
                 muted,
             )),
         ],
-        ThreadsFilter::Unread => vec![
-            Line::raw(""),
-            Line::from(Span::styled(
-                format!("  {}", t!("threads.empty_unread")),
-                muted,
-            )),
-            Line::from(Span::styled(
-                format!("  {}", t!("threads.empty_unread_hint")),
-                muted.add_modifier(Modifier::DIM),
-            )),
-        ],
+        ThreadsFilter::Unread => {
+            let mut lines = vec![
+                Line::raw(""),
+                Line::from(Span::styled(
+                    format!("  {}", t!("threads.empty_unread")),
+                    muted,
+                )),
+            ];
+            if let Some(key) = pair_key(
+                state
+                    .keymap
+                    .threads
+                    .primary_key(ChatThreadsAction::MoveLeft),
+                state
+                    .keymap
+                    .threads
+                    .primary_key(ChatThreadsAction::MoveRight),
+            ) {
+                lines.push(Line::from(Span::styled(
+                    format!("  {}", t!("threads.empty_unread_hint", key = key.as_str())),
+                    muted.add_modifier(Modifier::DIM),
+                )));
+            }
+            lines
+        }
     };
     frame.render_widget(Paragraph::new(lines), area);
 }

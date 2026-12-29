@@ -159,8 +159,10 @@ fn open_from_channel_and_thread_stream_sanitizes_preview_and_handles_attachments
                 && modal.custom_enabled
     ));
 
-    // Close via 'q' in Presets focus
+    // Default preset ignores 'q' in Presets focus; closes via Esc.
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('q'))));
+    assert!(matches!(state.overlay, Overlay::RemindPicker(_)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
     assert_eq!(state.overlay, Overlay::None);
 
     // Open from ThreadMessages on an attachment-only post
@@ -195,6 +197,7 @@ fn open_from_channel_and_thread_stream_sanitizes_preview_and_handles_attachments
 #[test]
 fn preset_navigation_submit_and_duplicate_guard() -> TestResult {
     let (mut state, _, post_id) = seeded_state(true)?;
+    state.apply_keymap(kerm_tui::KeymapPreset::Vim);
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('m'))));
 
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Down)));

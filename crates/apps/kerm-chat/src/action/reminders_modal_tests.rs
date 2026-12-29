@@ -243,6 +243,14 @@ fn keyboard_navigation_moves_selection_and_dismisses_with_q() -> TestResult {
         error: None,
     })));
 
+    // Default preset ignores Vim `j`/`q`.
+    press(&mut state, KeyCode::Char('j'));
+    assert!(matches!(&state.overlay, Overlay::RemindersModal(m) if m.selected == 0));
+    press(&mut state, KeyCode::Char('q'));
+    assert!(matches!(&state.overlay, Overlay::RemindersModal(_)));
+
+    // Vim preset navigates via `j`/`k`/`Ctrl+n`/`Ctrl+p`/`G`/`Home` and dismisses via `q`.
+    state.apply_keymap(kerm_tui::KeymapPreset::Vim);
     press(&mut state, KeyCode::Char('j'));
     assert!(matches!(&state.overlay, Overlay::RemindersModal(m) if m.selected == 1));
     press_ctrl(&mut state, 'n');

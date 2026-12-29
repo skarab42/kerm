@@ -1,13 +1,16 @@
 //! Semantic action enums and `snake_case` TOML name mappings for `kerm-chat`.
 
 mod composer;
+mod drafts;
 mod messages;
 mod sidebar;
+mod threads;
 
 use std::str::FromStr;
 
 pub(crate) use self::{
-    composer::ChatComposerAction, messages::ChatMessagesAction, sidebar::ChatSidebarAction,
+    composer::ChatComposerAction, drafts::ChatDraftsAction, messages::ChatMessagesAction,
+    sidebar::ChatSidebarAction, threads::ChatThreadsAction,
 };
 
 macro_rules! impl_chat_action_names {

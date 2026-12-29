@@ -11,12 +11,13 @@ use kerm_tui::{
 };
 
 pub(crate) use self::actions::{
-    ChatComposerAction, ChatGlobalAction, ChatMessagesAction, ChatModalAction, ChatSidebarAction,
+    ChatComposerAction, ChatDraftsAction, ChatGlobalAction, ChatMessagesAction, ChatModalAction,
+    ChatSidebarAction, ChatThreadsAction,
 };
 use self::presets::{
-    build_composer_defaults, build_global_defaults, build_messages_defaults,
-    build_sidebar_defaults, chat_modals_defaults, common_to_chat_composer, map_overrides,
-    nav_to_messages, nav_to_sidebar,
+    build_composer_defaults, build_drafts_defaults, build_global_defaults, build_messages_defaults,
+    build_sidebar_defaults, build_threads_defaults, chat_modals_defaults, common_to_chat_composer,
+    map_overrides, nav_to_drafts, nav_to_messages, nav_to_sidebar, nav_to_threads,
 };
 
 /// Resolved keybinding tables for `kerm-chat` across all 3 cascade layers:
@@ -30,6 +31,8 @@ pub(crate) struct ChatKeymap {
     pub(crate) global: Keymap<ChatGlobalAction>,
     pub(crate) sidebar: Keymap<ChatSidebarAction>,
     pub(crate) messages: Keymap<ChatMessagesAction>,
+    pub(crate) threads: Keymap<ChatThreadsAction>,
+    pub(crate) drafts: Keymap<ChatDraftsAction>,
     pub(crate) composer: Keymap<ChatComposerAction>,
     pub(crate) modals: Keymap<ChatModalAction>,
 }
@@ -51,57 +54,54 @@ impl ChatKeymap {
     #[must_use]
     pub(crate) fn load(preset: KeymapPreset, file: &KeymapFile) -> Self {
         let common = CommonKeymap::load(preset, file);
-        let common_nav = file.common_nav_overrides();
-        let common_composer = file.common_composer_overrides();
-
-        let mut global = build_global_defaults(preset);
-        global.apply_overrides(&file.typed_section_overrides(
-            "chat",
-            "global",
-            ChatGlobalAction::parse_name,
-        ));
-
-        let mut sidebar = build_sidebar_defaults(preset);
-        sidebar.apply_overrides(&map_overrides(&common_nav, nav_to_sidebar));
-        sidebar.apply_overrides(&file.typed_section_overrides(
-            "chat",
-            "sidebar",
-            ChatSidebarAction::parse_name,
-        ));
-
-        let mut messages = build_messages_defaults(preset);
-        messages.apply_overrides(&map_overrides(&common_nav, nav_to_messages));
-        messages.apply_overrides(&file.typed_section_overrides(
-            "chat",
-            "messages",
-            ChatMessagesAction::parse_name,
-        ));
-
-        let mut composer = build_composer_defaults(preset);
-        composer.apply_overrides(&map_overrides(&common_composer, |a| {
-            Some(common_to_chat_composer(a))
-        }));
-        composer.apply_overrides(&file.typed_section_overrides(
-            "chat",
-            "composer",
-            ChatComposerAction::parse_name,
-        ));
-
-        let mut modals = Keymap::from_defaults(chat_modals_defaults());
-        modals.apply_overrides(&file.typed_section_overrides(
-            "chat",
-            "modals",
-            ChatModalAction::parse_name,
-        ));
+        let nav = file.common_nav_overrides();
+        let comp = file.common_composer_overrides();
 
         Self {
             preset,
             common,
-            global,
-            sidebar,
-            messages,
-            composer,
-            modals,
+            global: load_section(
+                build_global_defaults(preset),
+                file,
+                "global",
+                ChatGlobalAction::parse_name,
+            ),
+            sidebar: load_inherited_section(
+                build_sidebar_defaults(preset),
+                (&nav, nav_to_sidebar),
+                file,
+                ("sidebar", ChatSidebarAction::parse_name),
+            ),
+            messages: load_inherited_section(
+                build_messages_defaults(preset),
+                (&nav, nav_to_messages),
+                file,
+                ("messages", ChatMessagesAction::parse_name),
+            ),
+            threads: load_inherited_section(
+                build_threads_defaults(preset),
+                (&nav, nav_to_threads),
+                file,
+                ("threads", ChatThreadsAction::parse_name),
+            ),
+            drafts: load_inherited_section(
+                build_drafts_defaults(preset),
+                (&nav, nav_to_drafts),
+                file,
+                ("drafts", ChatDraftsAction::parse_name),
+            ),
+            composer: load_inherited_section(
+                build_composer_defaults(preset),
+                (&comp, |a| Some(common_to_chat_composer(a))),
+                file,
+                ("composer", ChatComposerAction::parse_name),
+            ),
+            modals: load_section(
+                Keymap::from_defaults(chat_modals_defaults()),
+                file,
+                "modals",
+                ChatModalAction::parse_name,
+            ),
         }
     }
 
@@ -111,6 +111,8 @@ impl ChatKeymap {
         self.messages
             .pending_prefix()
             .or_else(|| self.sidebar.pending_prefix())
+            .or_else(|| self.threads.pending_prefix())
+            .or_else(|| self.drafts.pending_prefix())
             .or_else(|| self.composer.pending_prefix())
             .or_else(|| self.modals.pending_prefix())
             .or_else(|| self.global.pending_prefix())
@@ -135,6 +137,16 @@ impl ChatKeymap {
                 "messages",
                 Some("Inherits [common.nav]; overrides here apply only to message streams."),
                 messages
+            ),
+            (
+                "threads",
+                Some("Inherits [common.nav]; overrides here apply only to the Threads view."),
+                threads
+            ),
+            (
+                "drafts",
+                Some("Inherits [common.nav]; overrides here apply only to the Drafts & Scheduled view."),
+                drafts
             ),
             (
                 "composer",
@@ -168,7 +180,23 @@ impl ChatKeymap {
             DispatchOutcome::Matched(ChatMessagesAction::OpenHelp)
         );
         self.messages.reset_pending();
-        messages_hit.then_some(true)
+        if messages_hit {
+            return Some(true);
+        }
+        let threads_hit = matches!(
+            self.threads.dispatch(key),
+            DispatchOutcome::Matched(ChatThreadsAction::OpenHelp)
+        );
+        self.threads.reset_pending();
+        if threads_hit {
+            return Some(true);
+        }
+        let drafts_hit = matches!(
+            self.drafts.dispatch(key),
+            DispatchOutcome::Matched(ChatDraftsAction::OpenHelp)
+        );
+        self.drafts.reset_pending();
+        drafts_hit.then_some(true)
     }
 
     /// Clears any in-progress multi-key chord state across all chat and common keymaps.
@@ -178,8 +206,33 @@ impl ChatKeymap {
             self.global.reset_pending();
             self.sidebar.reset_pending();
             self.messages.reset_pending();
+            self.threads.reset_pending();
+            self.drafts.reset_pending();
             self.composer.reset_pending();
             self.modals.reset_pending();
         }
     }
+}
+
+fn load_section<A: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug>(
+    mut map: Keymap<A>,
+    file: &KeymapFile,
+    section: &str,
+    parse_name: impl Fn(&str) -> Option<A>,
+) -> Keymap<A> {
+    map.apply_overrides(&file.typed_section_overrides("chat", section, parse_name));
+    map
+}
+
+fn load_inherited_section<S: Copy, A: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug>(
+    mut map: Keymap<A>,
+    (common_overrides, convert): (
+        &std::collections::BTreeMap<S, Vec<String>>,
+        impl Fn(S) -> Option<A>,
+    ),
+    file: &KeymapFile,
+    (section, parse_name): (&str, impl Fn(&str) -> Option<A>),
+) -> Keymap<A> {
+    map.apply_overrides(&map_overrides(common_overrides, convert));
+    load_section(map, file, section, parse_name)
 }

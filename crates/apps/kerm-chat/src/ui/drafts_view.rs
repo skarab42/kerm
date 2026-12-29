@@ -2,6 +2,7 @@
 
 mod rows;
 
+use kerm_tui::pair_key;
 use ratatui::{
     Frame,
     layout::{Alignment, Rect},
@@ -15,7 +16,10 @@ use self::rows::{build_draft_row, build_scheduled_row};
 use super::threads_view::{
     clamped_two_row_list_rect, compute_tab_rects, render_tabbed_view_shell, tab_style,
 };
-use crate::state::{AppState, DraftsTab, FocusPane, Overlay};
+use crate::{
+    keymap::ChatDraftsAction,
+    state::{AppState, DraftsTab, FocusPane, Overlay},
+};
 
 /// Renders the dedicated Drafts & Scheduled workspace panel.
 pub(crate) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -41,9 +45,13 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState, focused: b
     regions.drafts_tab_scheduled = scheduled_rect;
     state.layout.set(regions);
 
-    let hint = format!("{} ", t!("drafts_view.switch_tab_hint"));
+    let hint = pair_key(
+        state.keymap.drafts.primary_key(ChatDraftsAction::MoveLeft),
+        state.keymap.drafts.primary_key(ChatDraftsAction::MoveRight),
+    )
+    .map(|key| format!("{} ", t!("drafts_view.switch_tab_hint", key = key.as_str())));
     let left_w = usize::from(title_w + drafts_w + sep_w + scheduled_w);
-    let right_w = Span::raw(&hint).width();
+    let right_w = hint.as_deref().map_or(0, |h| Span::raw(h).width());
     let pad = usize::from(area.width)
         .saturating_sub(left_w + right_w + 1)
         .max(1);
@@ -66,7 +74,9 @@ fn render_header(frame: &mut Frame<'_>, area: Rect, state: &AppState, focused: b
             tab_style(state.drafts_view.tab == DraftsTab::Scheduled, theme),
         ),
     ];
-    if left_w + right_w + 2 <= usize::from(area.width) {
+    if let Some(hint) = hint
+        && left_w + right_w + 2 <= usize::from(area.width)
+    {
         spans.push(Span::raw(" ".repeat(pad)));
         spans.push(Span::styled(hint, Style::default().fg(theme.text_muted)));
     }
@@ -165,7 +175,7 @@ fn render_empty_state(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
                 .keymap
                 .composer
                 .primary_key(crate::keymap::ChatComposerAction::ScheduleMessage);
-            let key_label = key.as_deref().unwrap_or("Alt+s");
+            let key_label = key.as_deref().unwrap_or("Alt+Shift+S");
             t!("drafts_view.empty_scheduled", key = key_label).into_owned()
         }
     };

@@ -1,9 +1,6 @@
 //! Shared navigation key dispatch for non-filterable list modals (`/reminders`, `/pins`).
 
-use kerm_tui::{
-    CommonModalAction, CommonNavAction, DispatchOutcome,
-    event::{KeyCode, KeyEvent, Modifiers},
-};
+use kerm_tui::{CommonModalAction, CommonNavAction, DispatchOutcome, event::KeyEvent};
 
 use super::PickerConfirmFn;
 use crate::{action::Effect, state::AppState};
@@ -19,31 +16,21 @@ pub(crate) enum ListModalNav {
     Unhandled,
 }
 
-/// Maps standard list-modal navigation keys (`Esc`/`q`, `↑`/`↓`/`j`/`k`/`Ctrl+P`/`Ctrl+N`,
-/// `Home`/`End`/`G`, `Enter`, and `[common.nav]` bindings) into a [`ListModalNav`].
+/// Maps `[common.nav]` bindings into a [`ListModalNav`].
 pub(crate) fn dispatch_list_modal_nav(
     nav: &mut kerm_tui::Keymap<CommonNavAction>,
     key: KeyEvent,
 ) -> ListModalNav {
-    match (key.code, key.modifiers) {
-        (KeyCode::Escape | KeyCode::Char('q'), Modifiers::NONE) => ListModalNav::Dismiss,
-        (KeyCode::Char('p'), Modifiers::CONTROL)
-        | (KeyCode::Up | KeyCode::Char('k'), Modifiers::NONE) => ListModalNav::Move(-1),
-        (KeyCode::Char('n'), Modifiers::CONTROL)
-        | (KeyCode::Down | KeyCode::Char('j'), Modifiers::NONE) => ListModalNav::Move(1),
-        (KeyCode::Home, Modifiers::NONE) => ListModalNav::First,
-        (KeyCode::End, Modifiers::NONE)
-        | (KeyCode::Char('G'), Modifiers::NONE | Modifiers::SHIFT) => ListModalNav::Last,
-        (KeyCode::Enter, Modifiers::NONE) => ListModalNav::Confirm,
-        _ => match nav.dispatch(key) {
-            DispatchOutcome::Matched(CommonNavAction::MoveUp) => ListModalNav::Move(-1),
-            DispatchOutcome::Matched(CommonNavAction::MoveDown) => ListModalNav::Move(1),
-            DispatchOutcome::Matched(CommonNavAction::JumpTop) => ListModalNav::First,
-            DispatchOutcome::Matched(CommonNavAction::JumpBottom) => ListModalNav::Last,
-            DispatchOutcome::Matched(CommonNavAction::Confirm) => ListModalNav::Confirm,
-            DispatchOutcome::Matched(CommonNavAction::Cancel) => ListModalNav::Dismiss,
-            _ => ListModalNav::Unhandled,
-        },
+    match nav.dispatch(key) {
+        DispatchOutcome::Matched(CommonNavAction::MoveUp) => ListModalNav::Move(-1),
+        DispatchOutcome::Matched(CommonNavAction::MoveDown) => ListModalNav::Move(1),
+        DispatchOutcome::Matched(CommonNavAction::JumpTop) => ListModalNav::First,
+        DispatchOutcome::Matched(CommonNavAction::JumpBottom) => ListModalNav::Last,
+        DispatchOutcome::Matched(CommonNavAction::Confirm) => ListModalNav::Confirm,
+        DispatchOutcome::Matched(CommonNavAction::Cancel) => ListModalNav::Dismiss,
+        DispatchOutcome::Pending(_) | DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {
+            ListModalNav::Unhandled
+        }
     }
 }
 
@@ -98,6 +85,54 @@ pub(in crate::action) fn dispatch_yes_no_confirm(
         DispatchOutcome::Pending(_) | DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {
             Vec::new()
         }
+    }
+}
+
+/// Handles `submitting` gating, `Tab`/`BackTab` focus toggling, and focus dispatch for two-pane
+/// modals (`ForwardPost`, `RemindPicker`).
+pub(in crate::action) fn dispatch_two_pane_modal_tab(
+    state: &mut AppState,
+    key: KeyEvent,
+    on_primary: fn(&mut AppState, KeyEvent) -> Vec<Effect>,
+    on_secondary: fn(&mut AppState, KeyEvent) -> Vec<Effect>,
+) -> Vec<Effect> {
+    let is_tab = matches!(
+        key.code,
+        kerm_tui::event::KeyCode::Tab | kerm_tui::event::KeyCode::BackTab
+    );
+    let theme = state.theme;
+    let mut toggled = false;
+    let in_primary = match &mut state.overlay {
+        crate::state::Overlay::ForwardPost(m) => {
+            if m.submitting {
+                return Vec::new();
+            }
+            if is_tab {
+                m.toggle_focus(&theme);
+                toggled = true;
+            }
+            m.focus == crate::state::ForwardModalFocus::Target
+        }
+        crate::state::Overlay::RemindPicker(m) => {
+            if m.submitting {
+                return Vec::new();
+            }
+            if is_tab {
+                m.toggle_focus(&theme);
+                toggled = true;
+            }
+            m.focus == crate::state::RemindPickerFocus::Presets
+        }
+        _ => return Vec::new(),
+    };
+    if toggled {
+        state.keymap.reset_pending();
+        return Vec::new();
+    }
+    if in_primary {
+        on_primary(state, key)
+    } else {
+        on_secondary(state, key)
     }
 }
 

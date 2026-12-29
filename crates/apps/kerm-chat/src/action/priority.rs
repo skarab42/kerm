@@ -2,10 +2,7 @@
 
 use kerm_chat_api::models::post::PostPriorityLevel;
 use kerm_chat_core::messages::{ComposerPriority, PriorityParseError, parse_priority_command_arg};
-use kerm_tui::{
-    CommonNavAction, DispatchOutcome,
-    event::{KeyCode, KeyEvent, Modifiers},
-};
+use kerm_tui::{CommonModalAction, CommonNavAction, DispatchOutcome, event::KeyEvent};
 use rust_i18n::t;
 
 use super::{Effect, composer_submit::ComposerTarget, drafts::sync_channel_draft};
@@ -67,11 +64,17 @@ pub(super) fn cmd_priority(
 
 /// Handles keyboard input while [`Overlay::PriorityPicker`] is open.
 pub(super) fn handle_priority_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let bare = !key
-        .modifiers
-        .intersects(Modifiers::CONTROL | Modifiers::ALT);
-    if bare && handle_bare_priority_key(state, key.code) {
-        return Vec::new();
+    if !state.keymap.common.nav.is_pending() {
+        match state.keymap.common.modal.dispatch(key) {
+            DispatchOutcome::Matched(CommonModalAction::Toggle) => {
+                if let Overlay::PriorityPicker(modal) = &mut state.overlay {
+                    modal.activate_row(modal.selected);
+                }
+                return Vec::new();
+            }
+            DispatchOutcome::Pending(_) => return Vec::new(),
+            DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {}
+        }
     }
     let DispatchOutcome::Matched(action) = state.keymap.common.nav.dispatch(key) else {
         return Vec::new();
@@ -86,23 +89,6 @@ pub(super) fn handle_priority_picker_key(state: &mut AppState, key: KeyEvent) ->
         _ => {}
     }
     Vec::new()
-}
-
-fn handle_bare_priority_key(state: &mut AppState, code: KeyCode) -> bool {
-    match code {
-        KeyCode::Char(' ') => {
-            if let Overlay::PriorityPicker(modal) = &mut state.overlay {
-                modal.activate_row(modal.selected);
-            }
-        }
-        KeyCode::Char('q') => state.dismiss_overlay(),
-        KeyCode::Char('j') => move_priority_picker(state, 1),
-        KeyCode::Char('k') => move_priority_picker(state, -1),
-        KeyCode::Home => jump_priority_picker(state, true),
-        KeyCode::End => jump_priority_picker(state, false),
-        _ => return false,
-    }
-    true
 }
 
 const fn jump_priority_picker(state: &mut AppState, top: bool) {

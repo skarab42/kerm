@@ -140,7 +140,7 @@ fn help_modal_includes_priority_and_ack_shortcuts_at_80x24() -> TestResult {
     state.help_scroll = 20;
     let bottom = render_app_to_string(&state, 80, 24)?;
     let combined = format!("{top}\n{bottom}");
-    for expected in ["Alt+s/m", "/priority", "/a/A"] {
+    for expected in ["Alt+Shift+S/Alt+m", "/priority", "/a/A"] {
         assert!(
             combined.contains(expected),
             "missing {expected} in /help modal:\n{combined}"

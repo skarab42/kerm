@@ -232,7 +232,10 @@ fn help_modal_includes_drafts_schedule_and_alt_s() -> Result<(), Box<dyn std::er
     state.help_scroll = 20;
     let bottom = render_to_string(&state, 80, 24)?;
     let combined = format!("{top}\n{bottom}");
-    assert!(combined.contains("Alt+s"), "missing Alt+s:\n{combined}");
+    assert!(
+        combined.contains("Alt+Shift+S"),
+        "missing Alt+Shift+S:\n{combined}"
+    );
     assert!(combined.contains("/drafts"), "missing /drafts:\n{combined}");
     assert!(
         combined.contains("/schedule"),

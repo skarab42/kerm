@@ -25,7 +25,7 @@ const MODAL_WIDTH: u16 = 54;
 const MODAL_HEIGHT: u16 = 14;
 const FOOTER: &[(FooterKey, &str)] = &[
     (FooterKey::NavUd, "help.nav"),
-    (FooterKey::Lit("Space"), "priority.footer_select"),
+    (FooterKey::Toggle, "priority.footer_select"),
     (FooterKey::Confirm, "priority.footer_apply"),
     (FooterKey::Cancel, "priority.footer_cancel"),
 ];

@@ -630,6 +630,12 @@ fn chat_keymap_scaffold_is_exhaustive_and_roundtrips_all_presets() {
         for &a in ChatMessagesAction::ALL {
             assert_eq!(actual.messages.toml_keys(a), expected.messages.toml_keys(a));
         }
+        for &a in super::ChatThreadsAction::ALL {
+            assert_eq!(actual.threads.toml_keys(a), expected.threads.toml_keys(a));
+        }
+        for &a in super::ChatDraftsAction::ALL {
+            assert_eq!(actual.drafts.toml_keys(a), expected.drafts.toml_keys(a));
+        }
         for &a in ChatComposerAction::ALL {
             assert_eq!(actual.composer.toml_keys(a), expected.composer.toml_keys(a));
         }
@@ -1027,8 +1033,6 @@ fn presets_bind_scroll_left_and_scroll_right_without_conflicting_with_pane_focus
     for (ev, expected) in [
         (shift(KeyCode::Left), ChatMessagesAction::ScrollLeft),
         (shift(KeyCode::Right), ChatMessagesAction::ScrollRight),
-        (key(KeyCode::Char('H')), ChatMessagesAction::ScrollLeft),
-        (key(KeyCode::Char('L')), ChatMessagesAction::ScrollRight),
         (key(KeyCode::Left), ChatMessagesAction::MoveLeft),
     ] {
         assert_eq!(
@@ -1036,6 +1040,14 @@ fn presets_bind_scroll_left_and_scroll_right_without_conflicting_with_pane_focus
             DispatchOutcome::Matched(expected)
         );
     }
+    assert_eq!(
+        default_km.messages.dispatch(key(KeyCode::Char('H'))),
+        DispatchOutcome::Unmatched
+    );
+    assert_eq!(
+        default_km.messages.dispatch(key(KeyCode::Char('L'))),
+        DispatchOutcome::Unmatched
+    );
 
     let mut vim_km = ChatKeymap::from_preset(KeymapPreset::Vim);
     assert_eq!(
@@ -1724,6 +1736,7 @@ fn composer_markdown_format_actions_are_bound_across_all_presets() {
     use ChatComposerAction as A;
     use kerm_chat_core::composer_format::MarkdownFormatAction as Fmt;
     let ca = |ch| KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL | Modifiers::ALT);
+    let cs = |ch| KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL | Modifiers::SHIFT);
     let sa = |ch| KeyEvent::new(KeyCode::Char(ch), Modifiers::SHIFT | Modifiers::ALT);
 
     let cases = [
@@ -1734,7 +1747,7 @@ fn composer_markdown_format_actions_are_bound_across_all_presets() {
         (
             A::FormatStrikethrough,
             "format_strikethrough",
-            sa('X'),
+            cs('X'),
             Fmt::Strikethrough,
         ),
         (
@@ -1778,7 +1791,6 @@ fn lossless_alt_shift_formatting_and_focus_bindings_stay_distinct() {
     let alt_shift = |ch| KeyEvent::new(KeyCode::Char(ch), Modifiers::ALT | Modifiers::SHIFT);
 
     let formatting = [
-        (C::FormatStrikethrough, 'X', 'x', "Alt+Shift+X"),
         (C::FormatOrderedList, '7', '7', "Alt+Shift+7"),
         (C::FormatUnorderedList, '8', '8', "Alt+Shift+8"),
         (C::FormatBlockquote, '9', '9', "Alt+Shift+9"),
@@ -1848,4 +1860,437 @@ fn custom_ctrl_shift_digit_override_stays_distinct_from_ctrl_digit() {
         km.global.primary_key(ChatGlobalAction::Search).as_deref(),
         Some("Ctrl+1")
     );
+}
+
+#[test]
+fn kchat_aligned_shortcuts_and_messages_delete_work_across_all_presets() {
+    let ctrl_shift_l = KeyEvent::new(KeyCode::Char('L'), Modifiers::CONTROL | Modifiers::SHIFT);
+    let ctrl_shift_x = KeyEvent::new(KeyCode::Char('X'), Modifiers::CONTROL | Modifiers::SHIFT);
+    let alt_shift_s = KeyEvent::new(KeyCode::Char('S'), Modifiers::ALT | Modifiers::SHIFT);
+    let alt_s = alt(KeyCode::Char('s'));
+
+    for &preset in KeymapPreset::ALL {
+        let mut km = ChatKeymap::from_preset(preset);
+        assert_eq!(
+            km.global.dispatch(alt(KeyCode::Char('3'))),
+            DispatchOutcome::Matched(ChatGlobalAction::FocusComposer)
+        );
+        assert_eq!(
+            km.global.dispatch(ctrl_shift_l),
+            DispatchOutcome::Matched(ChatGlobalAction::FocusComposer)
+        );
+        assert_eq!(
+            km.composer.dispatch(ctrl_shift_x),
+            DispatchOutcome::Matched(ChatComposerAction::FormatStrikethrough)
+        );
+        assert_eq!(
+            km.composer
+                .primary_key(ChatComposerAction::ScheduleMessage)
+                .as_deref(),
+            Some("Alt+Shift+S")
+        );
+        assert_eq!(
+            km.composer.dispatch(alt_shift_s),
+            DispatchOutcome::Matched(ChatComposerAction::ScheduleMessage)
+        );
+        assert_eq!(
+            km.composer.dispatch(alt_s),
+            DispatchOutcome::Matched(ChatComposerAction::ScheduleMessage)
+        );
+        assert_eq!(
+            km.messages.dispatch(key(KeyCode::Char('d'))),
+            DispatchOutcome::Matched(ChatMessagesAction::Delete)
+        );
+        assert_eq!(
+            km.messages.dispatch(key(KeyCode::Delete)),
+            DispatchOutcome::Matched(ChatMessagesAction::Delete)
+        );
+    }
+}
+
+#[test]
+fn threads_and_drafts_keymaps_inherit_common_nav_and_support_overrides() {
+    use super::{ChatDraftsAction, ChatThreadsAction};
+
+    let file = KeymapFile::parse_toml(
+        "[common.nav]\nmove_down = \"w\"\n\
+         [chat.threads]\ntoggle_read = \"x\"\nopen_help = \"F2\"\n\
+         [chat.drafts]\nsend_now = \"x\"\nopen_help = \"F3\"\n",
+    );
+    let mut custom = ChatKeymap::load(KeymapPreset::Default, &file);
+    assert_eq!(
+        custom.threads.dispatch(key(KeyCode::Char('w'))),
+        DispatchOutcome::Matched(ChatThreadsAction::MoveDown)
+    );
+    assert_eq!(
+        custom.drafts.dispatch(key(KeyCode::Char('w'))),
+        DispatchOutcome::Matched(ChatDraftsAction::MoveDown)
+    );
+    assert_eq!(
+        custom.threads.dispatch(key(KeyCode::Char('x'))),
+        DispatchOutcome::Matched(ChatThreadsAction::ToggleRead)
+    );
+    assert_eq!(
+        custom.drafts.dispatch(key(KeyCode::Char('x'))),
+        DispatchOutcome::Matched(ChatDraftsAction::SendNow)
+    );
+    assert_eq!(
+        custom.dispatch_help_toggle(key(KeyCode::Function(2))),
+        Some(true)
+    );
+    assert_eq!(
+        custom.dispatch_help_toggle(key(KeyCode::Function(3))),
+        Some(true)
+    );
+}
+
+#[test]
+fn threads_and_drafts_vim_search_local_opens_search_overlay() {
+    use super::{ChatDraftsAction, ChatThreadsAction};
+
+    let mut default_km = ChatKeymap::from_preset(KeymapPreset::Default);
+    assert_eq!(
+        default_km.threads.dispatch(key(KeyCode::Char('/'))),
+        DispatchOutcome::Unmatched
+    );
+    assert_eq!(
+        default_km.drafts.dispatch(key(KeyCode::Char('/'))),
+        DispatchOutcome::Unmatched
+    );
+    assert_eq!(
+        default_km.drafts.dispatch(key(KeyCode::Delete)),
+        DispatchOutcome::Matched(ChatDraftsAction::Delete)
+    );
+
+    let mut vim_km = ChatKeymap::from_preset(KeymapPreset::Vim);
+    assert_eq!(
+        vim_km.threads.dispatch(key(KeyCode::Char('/'))),
+        DispatchOutcome::Matched(ChatThreadsAction::SearchLocal)
+    );
+    assert_eq!(
+        vim_km.drafts.dispatch(key(KeyCode::Char('/'))),
+        DispatchOutcome::Matched(ChatDraftsAction::SearchLocal)
+    );
+
+    let mut state = AppState::new(ThemePreset::default());
+    state.apply_keymap(KeymapPreset::Vim);
+    state.main_view = crate::state::MainView::Threads;
+    state.focus = FocusPane::ThreadsList;
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('/'))));
+    assert!(matches!(state.overlay, Overlay::Search(_)));
+
+    state.dismiss_overlay();
+    state.main_view = crate::state::MainView::Drafts;
+    state.focus = FocusPane::DraftsList;
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('/'))));
+    assert!(matches!(state.overlay, Overlay::Search(_)));
+}
+
+#[test]
+fn threads_and_drafts_help_bars_and_headers_reflect_custom_overrides_and_unbinds()
+-> Result<(), std::convert::Infallible> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::default());
+    state.reload_keymap(&KeymapFile::parse_toml(
+        "[chat.threads]\nmark_all_read = \"M\"\nunfollow = []\n\
+         [chat.drafts]\nmove_left = \"[\"\nmove_right = \"]\"\ndelete = []\n",
+    ));
+    let mut terminal = Terminal::new(TestBackend::new(120, 24))?;
+
+    state.main_view = crate::state::MainView::Threads;
+    state.focus = FocusPane::ThreadsList;
+    state.threads_view.inbox.unread_threads_count = 2;
+    let _ = terminal.draw(|frame| ui::draw(frame, &state))?;
+    let threads_text = buffer_text(&terminal);
+    assert!(
+        threads_text.contains("M Mark all"),
+        "expected rebound mark_all_read in Threads header/help bar:\n{threads_text}"
+    );
+    assert!(
+        !threads_text.contains("Unfollow"),
+        "expected unbound unfollow omitted from Threads help bar:\n{threads_text}"
+    );
+
+    state.main_view = crate::state::MainView::Drafts;
+    state.focus = FocusPane::DraftsList;
+    state.drafts_view.tab = crate::state::DraftsTab::Drafts;
+    let _ = terminal.draw(|frame| ui::draw(frame, &state))?;
+    let drafts_text = buffer_text(&terminal);
+    assert!(
+        drafts_text.contains("[/] Tab"),
+        "expected rebound tab keys in Drafts header/help bar:\n{drafts_text}"
+    );
+    assert!(
+        !drafts_text.contains("Delete"),
+        "expected unbound delete omitted from Drafts help bar:\n{drafts_text}"
+    );
+    Ok(())
+}
+
+#[test]
+fn priority_and_channel_notify_respect_common_modal_and_nav_overrides() {
+    let mut state = AppState::new(ThemePreset::default());
+    state.reload_keymap(&KeymapFile::parse_toml(
+        "[common.modal]\ntoggle = \"x\"\n\
+         [common.nav]\nmove_down = \"w\"\ncancel = \"z\"\n",
+    ));
+
+    state.open_overlay(Overlay::PriorityPicker(
+        crate::state::PriorityPickerState::open(
+            kerm_chat_core::messages::ComposerPriority::default(),
+        ),
+    ));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('w'))));
+    assert!(matches!(&state.overlay, Overlay::PriorityPicker(m) if m.selected == 1));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char(' '))));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::PriorityPicker(m) if m.draft.is_standard()
+    ));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('x'))));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::PriorityPicker(m) if !m.draft.is_standard()
+    ));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('z'))));
+    assert_eq!(state.overlay, Overlay::None);
+
+    state.open_overlay(Overlay::ChannelNotify(Box::new(
+        crate::state::ChannelNotifyState {
+            channel_id: Uuid::from_u128(1),
+            channel_label: "#general".to_owned(),
+            props: kerm_chat_api::ChannelNotifyProps::default(),
+            selected: 0,
+            saving: false,
+            error: None,
+            muted_by_category: None,
+        },
+    )));
+    let before_props = match &state.overlay {
+        Overlay::ChannelNotify(m) => m.props,
+        _ => unreachable!(),
+    };
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char(' '))));
+    assert!(matches!(&state.overlay, Overlay::ChannelNotify(m) if m.props == before_props));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('x'))));
+    assert!(matches!(&state.overlay, Overlay::ChannelNotify(m) if m.props != before_props));
+}
+
+#[test]
+fn remind_picker_and_forward_modal_respect_common_nav_and_composer_overrides() {
+    let mut state = AppState::new(ThemePreset::default());
+    state.reload_keymap(&KeymapFile::parse_toml(
+        "[common.nav]\nmove_down = \"w\"\ncancel = \"z\"\n\
+         [common.composer]\nsend = \"Ctrl+Enter\"\nnewline = \"Ctrl+O\"\n",
+    ));
+
+    let modal = crate::state::RemindPickerState::open(
+        Uuid::from_u128(10),
+        "alice: hi".to_owned(),
+        true,
+        &state.theme,
+    );
+    state.open_overlay(Overlay::RemindPicker(Box::new(modal)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('w'))));
+    assert!(matches!(&state.overlay, Overlay::RemindPicker(m) if m.selected_preset == 1));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('z'))));
+    assert_eq!(state.overlay, Overlay::None);
+
+    let mut fwd = crate::state::ForwardPostModalState::open(
+        (Uuid::from_u128(10), 1),
+        (
+            kerm_chat_core::forward::ForwardPrivacy::Public,
+            "https://acme.kchat.infomaniak.com/acme/pl/10".to_owned(),
+        ),
+        crate::state::ForwardPostPreview {
+            author_name: "alice".to_owned(),
+            author_kind: kerm_chat_core::messages::AuthorKind::User,
+            timestamp: 1_000,
+            source_channel_label: "#general".to_owned(),
+            preview_summary: "hi".to_owned(),
+        },
+        &state.theme,
+    );
+    fwd.toggle_focus(&state.theme);
+    state.open_overlay(Overlay::ForwardPost(Box::new(fwd)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('a'))));
+    let _ = reduce(&mut state, Action::Key(ctrl('o')));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('b'))));
+    let comment_text = match &state.overlay {
+        Overlay::ForwardPost(m) => m.comment_text(),
+        other => unreachable!("expected ForwardPost overlay, got {other:?}"),
+    };
+    assert_eq!(comment_text, "a\nb");
+    // Plain Enter must not submit when `[common.composer] send` is overridden to Ctrl+Enter.
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
+    assert!(matches!(&state.overlay, Overlay::ForwardPost(m) if !m.submitting));
+}
+
+#[test]
+fn forward_modal_comment_respects_custom_cancel_without_hardcoded_escape() {
+    let mut state = AppState::new(ThemePreset::default());
+    state.reload_keymap(&KeymapFile::parse_toml(
+        "[common.global]\ndismiss = []\n[common.nav]\ncancel = \"Ctrl+Q\"\n",
+    ));
+    let mut fwd = crate::state::ForwardPostModalState::open(
+        (Uuid::from_u128(10), 1),
+        (
+            kerm_chat_core::forward::ForwardPrivacy::Public,
+            "https://acme.kchat.infomaniak.com/acme/pl/10".to_owned(),
+        ),
+        crate::state::ForwardPostPreview {
+            author_name: "alice".to_owned(),
+            author_kind: kerm_chat_core::messages::AuthorKind::User,
+            timestamp: 1_000,
+            source_channel_label: "#general".to_owned(),
+            preview_summary: "hi".to_owned(),
+        },
+        &state.theme,
+    );
+    fwd.toggle_focus(&state.theme);
+    state.open_overlay(Overlay::ForwardPost(Box::new(fwd)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
+    assert!(matches!(state.overlay, Overlay::ForwardPost(_)));
+    let _ = reduce(&mut state, Action::Key(ctrl('q')));
+    assert_eq!(state.overlay, Overlay::None);
+}
+
+#[test]
+fn schedule_modal_respects_custom_nav_and_pending_chords_without_hardcoded_enter() {
+    let mut state = AppState::new(ThemePreset::default());
+    state.reload_keymap(&KeymapFile::parse_toml(
+        "[common.global]\ndismiss = []\n\
+         [common.nav]\ncancel = \"Ctrl+Q\"\nconfirm = \"Ctrl+Enter\"\n\
+         jump_bottom = \"G\"\njump_top = \"g g\"\n",
+    ));
+    let presets = vec![
+        kerm_chat_core::scheduled::SchedulePreset {
+            kind: kerm_chat_core::scheduled::SchedulePresetKind::In30Minutes,
+            scheduled_at_ms: 1_800_000_000_000,
+        },
+        kerm_chat_core::scheduled::SchedulePreset {
+            kind: kerm_chat_core::scheduled::SchedulePresetKind::TomorrowMorning,
+            scheduled_at_ms: 1_800_010_000_000,
+        },
+    ];
+    state.open_overlay(Overlay::ScheduleModal(Box::new(
+        crate::state::ScheduleModalState::with_presets(
+            crate::state::ScheduleModalMode::Create {
+                channel_id: Uuid::from_u128(1),
+                root_id: None,
+                message: "Ship v0.2".to_owned(),
+                attachments: Vec::new(),
+                priority: None,
+                source: crate::state::ScheduleSource::ChannelComposer,
+            },
+            presets,
+        ),
+    )));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('G'))));
+    assert!(matches!(&state.overlay, Overlay::ScheduleModal(m) if m.selected_preset == 1));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert!(matches!(&state.overlay, Overlay::ScheduleModal(m) if m.selected_preset == 0));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
+    assert!(matches!(state.overlay, Overlay::ScheduleModal(_)));
+    let _ = reduce(&mut state, Action::Key(ctrl('q')));
+    assert_eq!(state.overlay, Overlay::None);
+}
+
+#[test]
+fn priority_picker_footer_and_draft_delete_failed_badge_reflect_custom_keymaps()
+-> Result<(), std::convert::Infallible> {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::default());
+    state.reload_keymap(&KeymapFile::parse_toml(
+        "[common.modal]\ntoggle = \"x\"\n[chat.drafts]\ndelete = \"X\"\n",
+    ));
+    let mut terminal = Terminal::new(TestBackend::new(100, 24))?;
+
+    state.open_overlay(Overlay::PriorityPicker(
+        crate::state::PriorityPickerState::open(
+            kerm_chat_core::messages::ComposerPriority::default(),
+        ),
+    ));
+    let _ = terminal.draw(|frame| ui::draw(frame, &state))?;
+    let picker_text = buffer_text(&terminal);
+    assert!(
+        picker_text.contains("x Select"),
+        "expected rebound toggle key in PriorityPicker footer:\n{picker_text}"
+    );
+    assert!(
+        !picker_text.contains("Space Select"),
+        "unexpected hardcoded Space in PriorityPicker footer:\n{picker_text}"
+    );
+
+    state.dismiss_overlay();
+    let ch_id = Uuid::from_u128(1);
+    state.channels = vec![make_channel(1, "general")];
+    state
+        .drafts
+        .restore_failed_delete(crate::state::DraftEntry {
+            channel_id: ch_id,
+            root_id: None,
+            message: "unsent".to_owned(),
+            priority: None,
+            update_at: 1,
+            delete_failed: true,
+        });
+    state.main_view = crate::state::MainView::Drafts;
+    state.focus = FocusPane::DraftsList;
+    state.drafts_view.tab = crate::state::DraftsTab::Drafts;
+    let _ = terminal.draw(|frame| ui::draw(frame, &state))?;
+    let drafts_text = buffer_text(&terminal);
+    assert!(
+        drafts_text.contains("press X to retry"),
+        "expected rebound delete key in delete_failed_badge:\n{drafts_text}"
+    );
+    Ok(())
+}
+
+#[test]
+fn two_pane_modals_reset_pending_chord_on_tab_focus_switch() {
+    let mut state = AppState::new(ThemePreset::default());
+    state.apply_keymap(KeymapPreset::Vim);
+
+    // RemindPicker: `g` starts pending chord, `Tab` clears it, `Esc` dismisses modal.
+    let remind = crate::state::RemindPickerState::open(
+        Uuid::from_u128(10),
+        "alice: hi".to_owned(),
+        true,
+        &state.theme,
+    );
+    state.open_overlay(Overlay::RemindPicker(Box::new(remind)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    assert_eq!(state.keymap.pending_prefix(), None);
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
+    assert_eq!(state.overlay, Overlay::None);
+
+    // ScheduleModal: `g` starts pending chord, `Tab` clears it, `Esc` dismisses modal.
+    let presets = vec![kerm_chat_core::scheduled::SchedulePreset {
+        kind: kerm_chat_core::scheduled::SchedulePresetKind::In30Minutes,
+        scheduled_at_ms: 1_800_000_000_000,
+    }];
+    state.open_overlay(Overlay::ScheduleModal(Box::new(
+        crate::state::ScheduleModalState::with_presets(
+            crate::state::ScheduleModalMode::Create {
+                channel_id: Uuid::from_u128(1),
+                root_id: None,
+                message: "Ship".to_owned(),
+                attachments: Vec::new(),
+                priority: None,
+                source: crate::state::ScheduleSource::ChannelComposer,
+            },
+            presets,
+        ),
+    )));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    assert_eq!(state.keymap.pending_prefix(), None);
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
+    assert_eq!(state.overlay, Overlay::None);
 }

@@ -191,7 +191,8 @@ const fn active_pane_is_pending(state: &AppState) -> bool {
     match state.focus {
         FocusPane::Sidebar => state.keymap.sidebar.is_pending(),
         FocusPane::Messages | FocusPane::ThreadMessages => state.keymap.messages.is_pending(),
-        FocusPane::ThreadsList | FocusPane::DraftsList => state.keymap.common.nav.is_pending(),
+        FocusPane::ThreadsList => state.keymap.threads.is_pending(),
+        FocusPane::DraftsList => state.keymap.drafts.is_pending(),
         FocusPane::Composer => state.keymap.composer.is_pending(),
         FocusPane::ThreadComposer => {
             state.keymap.composer.is_pending() || state.keymap.common.nav.is_pending()

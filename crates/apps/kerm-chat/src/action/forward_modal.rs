@@ -13,14 +13,16 @@ use kerm_chat_core::{
     messages::resolve_author,
 };
 use kerm_tui::{
-    ListPickerAction,
-    event::{KeyCode, KeyEvent, Modifiers},
+    CommonComposerAction, CommonNavAction, DispatchOutcome, ListPickerAction, event::KeyEvent,
     handle_filterable_picker_key,
 };
 use rust_i18n::t;
 
 pub(super) use self::submit::{reduce_forward_action, submit_forward_post};
-use super::{Effect, overlays::step_picker_selection};
+use super::{
+    Effect,
+    overlays::{dispatch_two_pane_modal_tab, step_picker_selection},
+};
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, ForwardModalFocus, ForwardPostModalState, ForwardPostPreview, Overlay},
@@ -127,28 +129,7 @@ pub(super) fn build_preview_text(post: &kerm_chat_api::models::post::Post) -> St
 
 /// Handles keyboard input inside `Overlay::ForwardPost`.
 pub(super) fn handle_forward_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Escape {
-        state.dismiss_overlay();
-        return Vec::new();
-    }
-    let (focus, submitting) = match &state.overlay {
-        Overlay::ForwardPost(modal) => (modal.focus, modal.submitting),
-        _ => return Vec::new(),
-    };
-    if submitting {
-        return Vec::new();
-    }
-    if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
-        let theme = state.theme;
-        if let Overlay::ForwardPost(modal) = &mut state.overlay {
-            modal.toggle_focus(&theme);
-        }
-        return Vec::new();
-    }
-    match focus {
-        ForwardModalFocus::Target => handle_target_key(state, key),
-        ForwardModalFocus::Comment => handle_comment_key(state, key),
-    }
+    dispatch_two_pane_modal_tab(state, key, handle_target_key, handle_comment_key)
 }
 
 fn handle_target_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -178,18 +159,34 @@ fn handle_target_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 }
 
 fn handle_comment_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Enter && key.modifiers == Modifiers::NONE {
-        return submit_forward_post(state);
-    }
-    let is_newline = (key.code == KeyCode::Enter
-        && (key.modifiers.contains(Modifiers::SHIFT) || key.modifiers.contains(Modifiers::ALT)))
-        || (key.code == KeyCode::Char('j') && key.modifiers == Modifiers::CONTROL);
-    if is_newline {
-        if let Overlay::ForwardPost(modal) = &mut state.overlay {
-            modal.comment.insert_newline();
-            modal.error = None;
+    let non_printable = !kerm_tui::is_bare_printable_char(key);
+    if !state.keymap.common.nav.is_pending()
+        && (state.keymap.common.composer.is_pending() || non_printable)
+    {
+        match state.keymap.common.composer.dispatch(key) {
+            DispatchOutcome::Matched(CommonComposerAction::Send) => {
+                return submit_forward_post(state);
+            }
+            DispatchOutcome::Matched(CommonComposerAction::Newline) => {
+                if let Overlay::ForwardPost(modal) = &mut state.overlay {
+                    modal.comment.insert_newline();
+                    modal.error = None;
+                }
+                return Vec::new();
+            }
+            DispatchOutcome::Pending(_) => return Vec::new(),
+            DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {}
         }
-        return Vec::new();
+    }
+    if state.keymap.common.nav.is_pending() || non_printable {
+        match state.keymap.common.nav.dispatch(key) {
+            DispatchOutcome::Matched(CommonNavAction::Cancel) => {
+                state.dismiss_overlay();
+                return Vec::new();
+            }
+            DispatchOutcome::Pending(_) => return Vec::new(),
+            DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {}
+        }
     }
     if let Overlay::ForwardPost(modal) = &mut state.overlay {
         let before = modal.comment_text();

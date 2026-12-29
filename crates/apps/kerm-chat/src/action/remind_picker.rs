@@ -16,7 +16,10 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
-    Effect, PostEffect, params::SetPostReminderParams, schedule_modal::format_parse_error,
+    Effect, PostEffect,
+    overlays::{TextInputModalNav, dispatch_text_input_modal_nav, dispatch_two_pane_modal_tab},
+    params::SetPostReminderParams,
+    schedule_modal::format_parse_error,
     search::is_blocked_single_line_newline,
 };
 use crate::{
@@ -88,27 +91,7 @@ fn build_post_preview(state: &AppState, post: &Post) -> String {
 
 /// Handles keyboard input inside `Overlay::RemindPicker`.
 pub(super) fn handle_remind_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let (focus, submitting) = match &state.overlay {
-        Overlay::RemindPicker(modal) => (modal.focus, modal.submitting),
-        _ => return Vec::new(),
-    };
-    if submitting {
-        return Vec::new();
-    }
-    if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
-        let theme = state.theme;
-        if let Overlay::RemindPicker(modal) = &mut state.overlay {
-            modal.toggle_focus(&theme);
-        }
-        return Vec::new();
-    }
-    if key.code == KeyCode::Enter && key.modifiers == Modifiers::NONE {
-        return confirm_remind_picker(state);
-    }
-    match focus {
-        RemindPickerFocus::Presets => handle_presets_key(state, key),
-        RemindPickerFocus::Custom => handle_custom_input_key(state, key),
-    }
+    dispatch_two_pane_modal_tab(state, key, handle_presets_key, handle_custom_input_key)
 }
 
 /// Handles bracketed paste while `Overlay::RemindPicker` is open.
@@ -153,55 +136,47 @@ pub(super) fn click_remind_picker_preset(state: &mut AppState, idx: usize) -> Ve
 }
 
 fn handle_presets_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Char('q') && key.modifiers == Modifiers::NONE {
-        state.dismiss_overlay();
+    let DispatchOutcome::Matched(nav) = state.keymap.common.nav.dispatch(key) else {
         return Vec::new();
-    }
-    if key.modifiers == Modifiers::CONTROL {
-        let delta = match key.code {
-            KeyCode::Char('p') => Some(-1),
-            KeyCode::Char('n') => Some(1),
-            _ => None,
-        };
-        if let Some(d) = delta {
+    };
+    match nav {
+        CommonNavAction::MoveUp => {
             if let Overlay::RemindPicker(modal) = &mut state.overlay {
-                modal.move_preset(d);
+                modal.move_preset(-1);
             }
-            return Vec::new();
         }
-    }
-    if let DispatchOutcome::Matched(nav) = state.keymap.common.nav.dispatch(key) {
-        match nav {
-            CommonNavAction::MoveUp => {
-                if let Overlay::RemindPicker(modal) = &mut state.overlay {
-                    modal.move_preset(-1);
-                }
+        CommonNavAction::MoveDown => {
+            if let Overlay::RemindPicker(modal) = &mut state.overlay {
+                modal.move_preset(1);
             }
-            CommonNavAction::MoveDown => {
-                if let Overlay::RemindPicker(modal) = &mut state.overlay {
-                    modal.move_preset(1);
-                }
+        }
+        CommonNavAction::JumpTop => {
+            if let Overlay::RemindPicker(modal) = &mut state.overlay {
+                modal.selected_preset = 0;
             }
-            CommonNavAction::Confirm => return confirm_remind_picker(state),
-            CommonNavAction::Cancel => state.dismiss_overlay(),
-            _ => {}
         }
-        return Vec::new();
-    }
-    if key.modifiers == Modifiers::NONE
-        && let Some(d) = match key.code {
-            KeyCode::Char('k') => Some(-1),
-            KeyCode::Char('j') => Some(1),
-            _ => None,
+        CommonNavAction::JumpBottom => {
+            if let Overlay::RemindPicker(modal) = &mut state.overlay {
+                modal.selected_preset = ReminderPreset::ALL.len().saturating_sub(1);
+            }
         }
-        && let Overlay::RemindPicker(modal) = &mut state.overlay
-    {
-        modal.move_preset(d);
+        CommonNavAction::Confirm => return confirm_remind_picker(state),
+        CommonNavAction::Cancel => state.dismiss_overlay(),
+        _ => {}
     }
     Vec::new()
 }
 
 fn handle_custom_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    match dispatch_text_input_modal_nav(&mut state.keymap.common.nav, key) {
+        TextInputModalNav::Confirm => return confirm_remind_picker(state),
+        TextInputModalNav::Cancel => {
+            state.dismiss_overlay();
+            return Vec::new();
+        }
+        TextInputModalNav::Pending => return Vec::new(),
+        TextInputModalNav::NotMatched => {}
+    }
     if key.code == KeyCode::Up && key.modifiers == Modifiers::NONE {
         let theme = state.theme;
         if let Overlay::RemindPicker(modal) = &mut state.overlay {

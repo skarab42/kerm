@@ -145,10 +145,12 @@ fn wide_table_and_code_block_preserve_gutter_and_scroll_via_keyboard_in_channel_
     assert!(scrolled.lines().filter(|l| l.contains("  ┃ ")).count() >= 4);
 
     for _ in 0..16 {
-        send_key(&mut state, KeyCode::Char('H'), Modifiers::NONE);
+        send_key(&mut state, KeyCode::Left, Modifiers::SHIFT);
     }
     assert_eq!(state.stream.post_scroll_x(post_id), 0);
 
+    // Vim preset additionally supports `H`/`L` horizontal scrolling.
+    state.apply_keymap(kerm_tui::KeymapPreset::Vim);
     let root = state.stream.buffer.posts[0].clone();
     let _ = state.open_thread(root.channel_id, root);
     if let Some(thread) = state.thread.as_deref_mut() {
