@@ -69,3 +69,28 @@ pub(crate) fn render_app_to_string(
         .collect::<Vec<_>>()
         .join("\n"))
 }
+
+/// Renders all scrolled pages of the `/help` modal at `(width, height)` into a single string.
+pub(crate) fn render_full_help_modal(
+    state: &mut AppState,
+    width: u16,
+    height: u16,
+) -> Result<String, std::convert::Infallible> {
+    state.help_scroll = 0;
+    let first = render_app_to_string(state, width, height)?;
+    let max_scroll = state.layout.get().overlay_max_scroll;
+    let mut pages = vec![first];
+    let step = 12_u16;
+    let mut offset = step;
+    while offset < max_scroll {
+        state.help_scroll = offset;
+        pages.push(render_app_to_string(state, width, height)?);
+        offset = offset.saturating_add(step);
+    }
+    if max_scroll > 0 {
+        state.help_scroll = max_scroll;
+        pages.push(render_app_to_string(state, width, height)?);
+    }
+    state.help_scroll = 0;
+    Ok(pages.join("\n"))
+}

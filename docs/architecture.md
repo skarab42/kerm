@@ -69,7 +69,7 @@ update_check = "daily" # "daily" | "weekly" | "startup" | "off"
 reduced_motion = false
 
 [tui]
-keymap = "default" # "default" | "vim" | "vscode"
+keymap = "default" # "default" | "vim" | "<custom-name>"
 mouse = true
 
 [auth]

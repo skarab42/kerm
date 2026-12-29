@@ -8,7 +8,7 @@ Single-responsibility documentation for the `kerm` terminal suite. Each topic li
 | --- | --- |
 | [README.md](../README.md) | Overview, prebuilt installers, Nix, and quick-start commands |
 | [Roadmap](roadmap.md) | Suite status, active parity waves (`P1`/`P2`/`P3`), and GitHub Issues backlog filters |
-| [Keybindings](keybindings.md) | Built-in presets (`default`, `vim`, `vscode`), custom `keymaps/*.toml`, and action reference |
+| [Keybindings](keybindings.md) | Built-in presets (`default`, `vim`), custom `keymaps/*.toml`, and action reference |
 | [`kerm-chat` UX Specification](services/chat/ux.md) | Layout, themes, slash commands, mouse interactions, onboarding, and `[chat]` configuration |
 
 ## Architecture & ADRs

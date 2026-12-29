@@ -110,7 +110,7 @@ fn help_and_quick_switcher_modals_render_cleanly_on_80x24() -> Result<(), Box<dy
     state.rebuild_sidebar();
 
     state.overlay = Overlay::Help;
-    let help_out = render_to_string(&state, 80, 24)?;
+    let help_out = crate::test_helpers::render_full_help_modal(&mut state, 80, 24)?;
     assert!(help_out.contains("/join"));
     assert!(help_out.contains("Ctrl+K"));
 
@@ -235,24 +235,21 @@ fn help_modal_fits_all_commands_on_80x24_in_en_and_fr() -> Result<(), Box<dyn st
 
     for locale in ["en", "fr"] {
         let _guard = crate::i18n::TestLocaleGuard::set(locale);
-        let out = render_to_string(&state, 80, 24)?;
+        let combined = crate::test_helpers::render_full_help_modal(&mut state, 80, 24)?;
         assert!(
-            out.contains("/mute | /unmute"),
+            combined.contains("/mute | /unmute"),
             "missing /mute | /unmute in locale {locale}"
         );
         assert!(
-            out.contains("Esc Close") || out.contains("Esc Fermer"),
+            combined.contains("Esc Close") || combined.contains("Esc Fermer"),
             "missing close footer in locale {locale}"
         );
-        state.help_scroll = state.layout.get().overlay_max_scroll;
-        let scrolled = render_to_string(&state, 80, 24)?;
-        let combined = format!("{out}\n{scrolled}");
         assert!(
             combined.contains("/help | /?"),
             "missing /help in locale {locale}"
         );
         assert!(
-            scrolled.contains("/quit | /q"),
+            combined.contains("/quit | /q"),
             "missing /quit after scroll in locale {locale}"
         );
         state.help_scroll = 0;

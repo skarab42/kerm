@@ -348,7 +348,7 @@ kChat provides **two settings interfaces**: the quick **`RhsSettings` `[kChat]`*
 | | Open Direct Messages modal | `Ctrl+Shift+K` | ✅ Shipped (`Ctrl+Shift+K` / `/msg`) |
 | | Open Settings (RHS) | `Ctrl+Shift+A` | 📋 P3 |
 | | Recent Mentions (RHS) | `Ctrl+Shift+M` | ✅ Shipped (`Ctrl+Shift+M` / `/mentions`) |
-| | Focus message input | `Ctrl+Shift+L` | ✅ Shipped (`i` / `Tab`) |
+| | Focus message input | `Ctrl+Shift+L` | ✅ Shipped (`Ctrl+Shift+L` / `Alt+3` / `i` / `Tab`) |
 | | Toggle RHS · Expand/shrink RHS | `Ctrl+.` · `Ctrl+Shift+.` | 📋 P2 |
 | | Toggle Channel Info RHS | `Ctrl+Alt+I` (macOS `⌘+Shift+I`) | ✅ Shipped (`Ctrl+Alt+I` / `Alt+i`) |
 | | Toggle unread-only channel filter | `Ctrl+Shift+U` | ✅ Shipped |
@@ -357,9 +357,9 @@ kChat provides **two settings interfaces**: the quick **`RhsSettings` `[kChat]`*
 | **Messages** | Edit / Reply / React to latest post (empty input) | `Up` / `Shift+Up` / `Ctrl+Shift+\` | 🟡 Partial (`Ctrl+E` edits latest own post ✅; reply `t` & react `r` require selecting a post) |
 | | Cycle sent message history | `Ctrl+Up` / `Ctrl+Down` | ✅ Shipped (`Up` / `Down`) |
 | | Mark unread from post | `Alt+Click` on post | ✅ Shipped (`U` on selected post) |
-| | Schedule post | `Shift+Alt+S` | ✅ Shipped (`Alt+s`) |
-| **Formatting** | Bold · Italic · Link · Code · Strikethrough | `Ctrl+B` · `Ctrl+I` · `Ctrl+Alt+K` · `Ctrl+Alt+C` · `Shift+Alt+X` | ✅ Shipped ([#297](https://github.com/skarab42/kerm/issues/297)) |
-| | Ordered list · Unordered list · Blockquote | `Shift+Alt+7` · `Shift+Alt+8` · `Shift+Alt+9` | ✅ Shipped ([#297](https://github.com/skarab42/kerm/issues/297)) |
+| | Schedule post | `Shift+Alt+S` | ✅ Shipped (`Alt+Shift+S` / `Alt+s`) |
+| **Formatting** | Bold · Italic · Link · Code · Strikethrough | `Ctrl+B` · `Ctrl+I` · `Ctrl+Alt+K` · `Ctrl+Alt+C` · `Shift+Alt+X` | ✅ Shipped (`Ctrl+Shift+X` strikethrough, [#297](https://github.com/skarab42/kerm/issues/297)) |
+| | Ordered list · Unordered list · Blockquote | `Shift+Alt+7` · `Shift+Alt+8` · `Shift+Alt+9` | ✅ Shipped (`Alt+Shift+7/8/9`, [#297](https://github.com/skarab42/kerm/issues/297)) |
 | | Toggle formatting bar · Markdown preview · Emoji/GIF picker | `Ctrl+Alt+T` · `Ctrl+Alt+P` (`⌘+Shift+P`) · `Ctrl+Shift+E` / `Ctrl+Alt+E` | 🟡 Partial (`Ctrl+Alt+P` live Markdown preview ✅ Shipped [#297](https://github.com/skarab42/kerm/issues/297); inline `:emoji:` autocomplete ✅; formatting bar ⚪ N/A; GIF picker 📋 P3) |
 | | Paste plain text · New line | `Ctrl+Shift+V` · `Shift+Enter` | ✅ Shipped (`Shift+Enter`) |
 | **Search & Files** | Search in current channel · Upload files | `Ctrl+F` (`Ctrl+Shift+F` web) · `Ctrl+U` | 🟡 Partial (`Ctrl+F` opens global workspace search, not pre-scoped to current channel; `/attach` & `Ctrl+V` clipboard PNG upload files, while `Ctrl+U` clears input) |

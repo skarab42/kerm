@@ -678,8 +678,7 @@ fn renders_keymap_picker_help_modal_and_pending_indicator_at_80x24()
     // Help modal renders dynamic keymap bindings at 80x24.
     state.apply_keymap(KeymapPreset::Default);
     state.open_overlay(Overlay::Help);
-    let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
-    let help_text = buffer_text(&terminal);
+    let help_text = crate::test_helpers::render_full_help_modal(&mut state, 80, 24)?;
     assert!(
         help_text.contains("Ctrl+K"),
         "expected default Ctrl+K in /help modal:\n{help_text}"

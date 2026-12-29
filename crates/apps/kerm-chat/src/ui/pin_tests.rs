@@ -217,14 +217,14 @@ fn help_bar_and_help_modal_render_pin_shortcut_and_command_at_80x24() -> TestRes
     assert!(out.contains("P Pin"), "missing `P Pin`");
 
     state.overlay = Overlay::Help;
-    let en_help = buffer_text(&draw_buffer(&state, 80, 24)?);
+    let en_help = crate::test_helpers::render_full_help_modal(&mut state, 80, 24)?;
     assert!(
         en_help.contains("/mute | /unmute | /pin"),
         "missing /pin (en)"
     );
 
     locale.switch("fr");
-    let fr_help = buffer_text(&draw_buffer(&state, 80, 24)?);
+    let fr_help = crate::test_helpers::render_full_help_modal(&mut state, 80, 24)?;
     assert!(
         fr_help.contains("/mute | /unmute | /pin"),
         "missing /pin (fr)"
