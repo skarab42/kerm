@@ -1,114 +1,76 @@
-//! Adapter converting [`termina::event::KeyEvent`] into [`keybinds::KeyInput`].
+//! Adapter converting [`termina::event::KeyEvent`] into canonical [`KeyInput`].
 
-use keybinds::{Key, KeyInput, Mods};
 use termina::event::{KeyCode, KeyEvent, KeyEventKind, MediaKeyCode, Modifiers};
 
-pub(super) fn key_event_to_input(mut key: KeyEvent) -> KeyInput {
+use super::keys::{Key, KeyInput, KeyMods, normalize_key_input};
+
+/// Converts a terminal [`KeyEvent`] into a canonical [`KeyInput`], returning `None` for
+/// release events, modifier-only keys, and unsupported/unidentified key codes.
+pub(super) fn key_event_to_input(key: KeyEvent) -> Option<KeyInput> {
     if key.kind == KeyEventKind::Release {
-        return KeyInput::from(Key::Ignored);
+        return None;
     }
+    let mods = mods_from_termina(key.modifiers);
     if key.code == KeyCode::BackTab {
-        return KeyInput::new(Key::Tab, mods_from_termina(key.modifiers) | Mods::SHIFT);
+        return Some(normalize_key_input(Key::Tab, mods | KeyMods::SHIFT));
     }
-    if key.modifiers.contains(Modifiers::SHIFT)
-        && let KeyCode::Char(ch) = key.code
-        && ch.is_ascii_lowercase()
-    {
-        key.code = KeyCode::Char(ch.to_ascii_uppercase());
-    }
-    KeyInput::new(key_from_termina(key.code), mods_from_termina(key.modifiers))
+    let logical = key_from_termina(key.code)?;
+    Some(normalize_key_input(logical, mods))
 }
 
-fn mods_from_termina(from: Modifiers) -> Mods {
-    let mut to = Mods::NONE;
+fn mods_from_termina(from: Modifiers) -> KeyMods {
+    let mut to = KeyMods::NONE;
     if from.contains(Modifiers::CONTROL) {
-        to |= Mods::CTRL;
+        to |= KeyMods::CTRL;
     }
     if from.intersects(Modifiers::ALT | Modifiers::META) {
-        to |= Mods::ALT;
+        to |= KeyMods::ALT;
     }
     if from.contains(Modifiers::SUPER) {
-        to |= Mods::SUPER;
+        to |= KeyMods::SUPER;
     }
     if from.contains(Modifiers::SHIFT) {
-        to |= Mods::SHIFT;
+        to |= KeyMods::SHIFT;
     }
     to
 }
 
-const fn key_from_termina(code: KeyCode) -> Key {
+const fn key_from_termina(code: KeyCode) -> Option<Key> {
     match code {
-        KeyCode::Backspace => Key::Backspace,
-        KeyCode::Enter => Key::Enter,
-        KeyCode::Left => Key::Left,
-        KeyCode::Right => Key::Right,
-        KeyCode::Up => Key::Up,
-        KeyCode::Down => Key::Down,
-        KeyCode::Home => Key::Home,
-        KeyCode::End => Key::End,
-        KeyCode::PageUp => Key::PageUp,
-        KeyCode::PageDown => Key::PageDown,
-        KeyCode::Tab => Key::Tab,
-        KeyCode::Delete => Key::Delete,
-        KeyCode::Insert => Key::Insert,
-        KeyCode::Function(n) => function_key(n),
-        KeyCode::Char(c) => Key::Char(c),
-        KeyCode::Escape => Key::Esc,
-        KeyCode::ScrollLock => Key::ScrollLock,
-        KeyCode::NumLock => Key::NumLock,
-        KeyCode::PrintScreen => Key::PrintScreen,
-        KeyCode::Menu => Key::Menu,
+        KeyCode::Backspace => Some(Key::Backspace),
+        KeyCode::Enter => Some(Key::Enter),
+        KeyCode::Left => Some(Key::Left),
+        KeyCode::Right => Some(Key::Right),
+        KeyCode::Up => Some(Key::Up),
+        KeyCode::Down => Some(Key::Down),
+        KeyCode::Home => Some(Key::Home),
+        KeyCode::End => Some(Key::End),
+        KeyCode::PageUp => Some(Key::PageUp),
+        KeyCode::PageDown => Some(Key::PageDown),
+        KeyCode::Tab => Some(Key::Tab),
+        KeyCode::Delete => Some(Key::Delete),
+        KeyCode::Insert => Some(Key::Insert),
+        KeyCode::Function(n) if n >= 1 && n <= 35 => Some(Key::Function(n)),
+        KeyCode::Char(' ') => Some(Key::Space),
+        KeyCode::Char(c) => Some(Key::Char(c)),
+        KeyCode::Escape => Some(Key::Esc),
+        KeyCode::ScrollLock => Some(Key::ScrollLock),
+        KeyCode::NumLock => Some(Key::NumLock),
+        KeyCode::PrintScreen => Some(Key::PrintScreen),
+        KeyCode::Menu => Some(Key::Menu),
         KeyCode::Media(media) => media_key(media),
-        KeyCode::Modifier(_) | KeyCode::Null => Key::Ignored,
-        KeyCode::BackTab | KeyCode::KeypadBegin | KeyCode::CapsLock | KeyCode::Pause => {
-            Key::Unidentified
-        }
+        KeyCode::Function(_)
+        | KeyCode::Modifier(_)
+        | KeyCode::Null
+        | KeyCode::BackTab
+        | KeyCode::KeypadBegin
+        | KeyCode::CapsLock
+        | KeyCode::Pause => None,
     }
 }
 
-const fn function_key(n: u8) -> Key {
-    match n {
-        1 => Key::F1,
-        2 => Key::F2,
-        3 => Key::F3,
-        4 => Key::F4,
-        5 => Key::F5,
-        6 => Key::F6,
-        7 => Key::F7,
-        8 => Key::F8,
-        9 => Key::F9,
-        10 => Key::F10,
-        11 => Key::F11,
-        12 => Key::F12,
-        13 => Key::F13,
-        14 => Key::F14,
-        15 => Key::F15,
-        16 => Key::F16,
-        17 => Key::F17,
-        18 => Key::F18,
-        19 => Key::F19,
-        20 => Key::F20,
-        21 => Key::F21,
-        22 => Key::F22,
-        23 => Key::F23,
-        24 => Key::F24,
-        25 => Key::F25,
-        26 => Key::F26,
-        27 => Key::F27,
-        28 => Key::F28,
-        29 => Key::F29,
-        30 => Key::F30,
-        31 => Key::F31,
-        32 => Key::F32,
-        33 => Key::F33,
-        34 => Key::F34,
-        35 => Key::F35,
-        _ => Key::Unidentified,
-    }
-}
-
-const fn media_key(media: MediaKeyCode) -> Key {
-    match media {
+const fn media_key(media: MediaKeyCode) -> Option<Key> {
+    let key = match media {
         MediaKeyCode::Play => Key::Play,
         MediaKeyCode::Pause => Key::Pause,
         MediaKeyCode::PlayPause => Key::PlayPause,
@@ -119,72 +81,119 @@ const fn media_key(media: MediaKeyCode) -> Key {
         MediaKeyCode::LowerVolume => Key::VolumeDown,
         MediaKeyCode::RaiseVolume => Key::VolumeUp,
         MediaKeyCode::MuteVolume => Key::Mute,
-        MediaKeyCode::Reverse | MediaKeyCode::FastForward | MediaKeyCode::Record => {
-            Key::Unidentified
-        }
-    }
+        MediaKeyCode::Reverse | MediaKeyCode::FastForward | MediaKeyCode::Record => return None,
+    };
+    Some(key)
 }
 
 #[cfg(test)]
 mod tests {
-    use keybinds::{Key, KeyInput, Mods};
     use termina::event::{
         KeyCode, KeyEvent, KeyEventKind, KeyEventState, MediaKeyCode, ModifierKeyCode, Modifiers,
     };
 
-    use super::key_event_to_input;
+    use super::{
+        super::keys::{Key, KeyInput, KeyMods},
+        key_event_to_input,
+    };
 
     #[test]
-    fn maps_meta_function_media_modifier_null_and_release_events() {
+    fn maps_meta_function_media_space_and_backtab_events() {
         let cases = [
             (
                 KeyEvent::new(KeyCode::Char('x'), Modifiers::META),
-                KeyInput::new(Key::Char('x'), Mods::ALT),
+                Some(KeyInput::new(Key::Char('x'), KeyMods::ALT)),
+            ),
+            (
+                KeyEvent::new(KeyCode::Char(' '), Modifiers::SHIFT),
+                Some(KeyInput::new(Key::Space, KeyMods::SHIFT)),
+            ),
+            (
+                KeyEvent::new(KeyCode::BackTab, Modifiers::NONE),
+                Some(KeyInput::new(Key::Tab, KeyMods::SHIFT)),
             ),
             (
                 KeyEvent::new(KeyCode::Function(1), Modifiers::NONE),
-                KeyInput::from(Key::F1),
+                Some(KeyInput::from(Key::Function(1))),
             ),
             (
                 KeyEvent::new(KeyCode::Function(35), Modifiers::NONE),
-                KeyInput::from(Key::F35),
-            ),
-            (
-                KeyEvent::new(KeyCode::Function(0), Modifiers::NONE),
-                KeyInput::from(Key::Unidentified),
+                Some(KeyInput::from(Key::Function(35))),
             ),
             (
                 KeyEvent::new(KeyCode::Media(MediaKeyCode::PlayPause), Modifiers::NONE),
-                KeyInput::from(Key::PlayPause),
-            ),
-            (
-                KeyEvent::new(KeyCode::Media(MediaKeyCode::Record), Modifiers::NONE),
-                KeyInput::from(Key::Unidentified),
-            ),
-            (
-                KeyEvent::new(KeyCode::Null, Modifiers::NONE),
-                KeyInput::from(Key::Ignored),
-            ),
-            (
-                KeyEvent {
-                    code: KeyCode::Char('a'),
-                    modifiers: Modifiers::NONE,
-                    kind: KeyEventKind::Release,
-                    state: KeyEventState::NONE,
-                },
-                KeyInput::from(Key::Ignored),
+                Some(KeyInput::from(Key::PlayPause)),
             ),
         ];
         for (event, expected) in cases {
             assert_eq!(key_event_to_input(event), expected);
         }
-        assert_eq!(
-            key_event_to_input(KeyEvent::new(
+    }
+
+    #[test]
+    fn ignores_unsupported_modifier_and_release_events() {
+        let ignored = [
+            KeyEvent::new(KeyCode::Function(0), Modifiers::NONE),
+            KeyEvent::new(KeyCode::Function(36), Modifiers::NONE),
+            KeyEvent::new(KeyCode::Media(MediaKeyCode::Record), Modifiers::NONE),
+            KeyEvent::new(KeyCode::Null, Modifiers::NONE),
+            KeyEvent::new(KeyCode::CapsLock, Modifiers::NONE),
+            KeyEvent::new(KeyCode::Pause, Modifiers::NONE),
+            KeyEvent::new(KeyCode::KeypadBegin, Modifiers::NONE),
+            KeyEvent {
+                code: KeyCode::Char('a'),
+                modifiers: Modifiers::NONE,
+                kind: KeyEventKind::Release,
+                state: KeyEventState::NONE,
+            },
+            KeyEvent::new(
                 KeyCode::Modifier(ModifierKeyCode::LeftControl),
-                Modifiers::CONTROL
+                Modifiers::CONTROL,
+            ),
+        ];
+        for event in ignored {
+            assert_eq!(key_event_to_input(event), None);
+        }
+    }
+
+    #[test]
+    fn normalizes_shift_losslessly_across_modifiers_and_bare_keys() {
+        let ctrl_shift = Modifiers::CONTROL | Modifiers::SHIFT;
+        let alt_shift = Modifiers::ALT | Modifiers::SHIFT;
+
+        assert_eq!(
+            key_event_to_input(KeyEvent::new(KeyCode::Char('C'), ctrl_shift)),
+            Some(KeyInput::new(
+                Key::Char('c'),
+                KeyMods::CTRL | KeyMods::SHIFT
             ))
-            .key(),
-            Key::Ignored
+        );
+        assert_eq!(
+            key_event_to_input(KeyEvent::new(KeyCode::Char('1'), ctrl_shift)),
+            Some(KeyInput::new(
+                Key::Char('1'),
+                KeyMods::CTRL | KeyMods::SHIFT
+            ))
+        );
+        assert_eq!(
+            key_event_to_input(KeyEvent::new(KeyCode::Char('7'), alt_shift)),
+            Some(KeyInput::new(Key::Char('7'), KeyMods::ALT | KeyMods::SHIFT))
+        );
+        assert_eq!(
+            key_event_to_input(KeyEvent::new(KeyCode::Char('K'), Modifiers::ALT)),
+            Some(KeyInput::new(Key::Char('k'), KeyMods::ALT | KeyMods::SHIFT))
+        );
+        assert_eq!(
+            key_event_to_input(KeyEvent::new(KeyCode::Char('g'), Modifiers::SHIFT)),
+            Some(KeyInput::new(Key::Char('G'), KeyMods::NONE))
+        );
+        assert_eq!(
+            key_event_to_input(KeyEvent::new(KeyCode::Char('{'), Modifiers::SHIFT)),
+            Some(KeyInput::new(Key::Char('{'), KeyMods::NONE))
+        );
+        assert_eq!(
+            key_event_to_input(KeyEvent::new(KeyCode::Char('?'), Modifiers::SHIFT)),
+            Some(KeyInput::new(Key::Char('?'), KeyMods::NONE))
         );
     }
 }

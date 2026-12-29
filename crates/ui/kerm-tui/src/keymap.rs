@@ -3,7 +3,9 @@
 pub mod file;
 pub mod format;
 mod input;
+pub mod keys;
 pub mod lifecycle;
+mod parse;
 pub mod preset;
 pub mod registry;
 pub mod scaffold;
@@ -22,6 +24,7 @@ pub use file::{
 pub use format::{
     format_key_input, format_key_input_toml, format_key_inputs, format_key_seq, format_key_seq_toml,
 };
+pub use keys::{Key, KeyInput, KeyMods, KeySeq, ParseKeyError, parse_key_seq};
 pub use lifecycle::{
     KeymapBanner, KeymapFileOutcome, apply_keymap_file_outcome, create_and_open_keymap_file,
     create_keymap_file, open_existing_keymap_file,
@@ -35,7 +38,7 @@ pub use scaffold::{
     KeymapScaffoldEntry, KeymapScaffoldSection, ScaffoldAction, build_scaffold_section,
     common_scaffold_sections, render_keymap_scaffold,
 };
-pub use table::{DispatchOutcome, Keymap, parse_key_seq};
+pub use table::{DispatchOutcome, Keymap};
 pub use update::update_keymap_file;
 
 macro_rules! impl_action_names {

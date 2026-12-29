@@ -187,7 +187,7 @@ pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     }
 }
 
-fn active_pane_is_pending(state: &AppState) -> bool {
+const fn active_pane_is_pending(state: &AppState) -> bool {
     match state.focus {
         FocusPane::Sidebar => state.keymap.sidebar.is_pending(),
         FocusPane::Messages | FocusPane::ThreadMessages => state.keymap.messages.is_pending(),

@@ -1,9 +1,10 @@
 //! Compact human-readable keycap formatting for status bars, help modals, pending chords,
 //! and canonical parseable TOML key notation for custom keymap scaffolds.
 
-use keybinds::{Key, KeyInput, KeySeq, Mods};
+use super::keys::{Key, KeyInput, KeyMods, KeySeq};
 
-/// Formats a single [`KeyInput`] as a compact terminal keycap label (e.g. `↵`, `Shift+↵`, `Ctrl+K`, `Ctrl+Shift+C`, `↑`).
+/// Formats a single [`KeyInput`] as a compact terminal keycap label
+/// (e.g. `↵`, `Shift+↵`, `Ctrl+K`, `Ctrl+Shift+C`, `↑`).
 #[must_use]
 pub fn format_key_input(input: &KeyInput) -> String {
     format_input_mode(*input, false)
@@ -35,8 +36,12 @@ pub fn format_key_seq_toml(seq: &KeySeq) -> String {
 }
 
 fn format_input_mode(input: KeyInput, toml_mode: bool) -> String {
-    let mut out = format_mods_prefix(input);
-    format_key(input.key(), input.mods(), toml_mode, &mut out);
+    let mut out = String::new();
+    format_mods(input.mods, &mut out);
+    if !out.is_empty() {
+        out.push('+');
+    }
+    format_key(input.key, input.mods, toml_mode, &mut out);
     out
 }
 
@@ -51,29 +56,12 @@ fn join_inputs(inputs: &[KeyInput], format_one: impl Fn(&KeyInput) -> String) ->
     out
 }
 
-fn format_mods_prefix(input: KeyInput) -> String {
-    let mut mods = input.mods();
-    if mods.contains(Mods::CTRL)
-        && let Key::Char(ch) = input.key()
-        && ch.is_ascii_uppercase()
-    {
-        mods |= Mods::SHIFT;
-    }
-    let mut out = String::new();
-    format_mods(mods, &mut out);
-    if !out.is_empty() {
-        out.push('+');
-    }
-    out
-}
-
-fn format_mods(mods: Mods, out: &mut String) {
+fn format_mods(mods: KeyMods, out: &mut String) {
     let parts = [
-        (Mods::CTRL, "Ctrl"),
-        (Mods::CMD, "Cmd"),
-        (Mods::ALT, "Alt"),
-        (Mods::WIN, "Win"),
-        (Mods::SHIFT, "Shift"),
+        (KeyMods::CTRL, "Ctrl"),
+        (KeyMods::ALT, "Alt"),
+        (KeyMods::SUPER, "Super"),
+        (KeyMods::SHIFT, "Shift"),
     ];
     for (flag, label) in parts {
         if mods.contains(flag) {
@@ -85,7 +73,7 @@ fn format_mods(mods: Mods, out: &mut String) {
     }
 }
 
-fn format_key(key: Key, mods: Mods, toml_mode: bool, out: &mut String) {
+fn format_key(key: Key, mods: KeyMods, toml_mode: bool, out: &mut String) {
     match key {
         Key::Enter => out.push_str(if toml_mode { "Enter" } else { "↵" }),
         Key::Up => out.push_str(if toml_mode { "Up" } else { "↑" }),
@@ -94,9 +82,10 @@ fn format_key(key: Key, mods: Mods, toml_mode: bool, out: &mut String) {
         Key::Right => out.push_str(if toml_mode { "Right" } else { "→" }),
         Key::PageUp => out.push_str(if toml_mode { "PageUp" } else { "PgUp" }),
         Key::PageDown => out.push_str(if toml_mode { "PageDown" } else { "PgDn" }),
-        Key::Char(' ') => out.push_str("Space"),
-        Key::Char('+') => out.push('+'),
-        Key::Char(ch) if mods.contains(Mods::CTRL) && ch.is_ascii_lowercase() => {
+        Key::Space => out.push_str("Space"),
+        Key::Char(ch)
+            if mods.intersects(KeyMods::CTRL | KeyMods::SHIFT) && ch.is_ascii_lowercase() =>
+        {
             out.push(ch.to_ascii_uppercase());
         }
         Key::Char(ch) => out.push(ch),

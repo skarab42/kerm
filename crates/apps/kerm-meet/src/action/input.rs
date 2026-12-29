@@ -45,7 +45,7 @@ pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     }
 }
 
-fn active_room_is_pending(state: &AppState) -> bool {
+const fn active_room_is_pending(state: &AppState) -> bool {
     match state.room_focus {
         RoomFocus::Controls => state.keymap.controls.is_pending(),
         RoomFocus::Chat => {

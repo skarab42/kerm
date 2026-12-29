@@ -2,13 +2,13 @@
 
 use std::{collections::BTreeMap, fmt::Debug, hash::Hash};
 
-use keybinds::{Key, KeyInput, KeySeq, Keybind, Keybinds, Mods};
 use termina::event::KeyEvent;
 use tracing::warn;
 
 use super::{
     format::{format_key_inputs, format_key_seq, format_key_seq_toml},
     input::key_event_to_input,
+    keys::{Key, KeyInput, KeyMods, KeySeq, parse_key_seq},
 };
 
 /// Result of dispatching a [`KeyEvent`] through a [`Keymap`].
@@ -28,19 +28,14 @@ pub enum DispatchOutcome<A> {
 /// eviction, unbinding via empty lists (`[]`), and reverse lookup for help bars and modals.
 #[derive(Debug, Clone)]
 pub struct Keymap<A> {
-    inner: Keybinds<A>,
+    pending: Vec<KeyInput>,
     bindings: BTreeMap<A, Vec<KeySeq>>,
 }
 
-impl<A> Default for Keymap<A>
-where
-    A: Copy + Eq + Ord + Hash + Debug,
-{
+impl<A> Default for Keymap<A> {
     fn default() -> Self {
-        Self {
-            inner: Keybinds::default(),
-            bindings: BTreeMap::new(),
-        }
+        let (pending, bindings) = Default::default();
+        Self { pending, bindings }
     }
 }
 
@@ -56,7 +51,6 @@ where
             let seqs = parse_spec_list(specs.iter().copied(), action);
             map.insert_action_seqs(action, seqs);
         }
-        map.rebuild_dispatcher();
         map
     }
 
@@ -83,7 +77,7 @@ where
             }
             self.insert_action_seqs(action, seqs);
         }
-        self.rebuild_dispatcher();
+        self.pending.clear();
     }
 
     /// Dispatches a [`KeyEvent`] against the table.
@@ -92,40 +86,40 @@ where
     /// [`DispatchOutcome::Unmatched`]. Key-release and modifier-only events are ignored without
     /// disturbing an active pending chord.
     pub fn dispatch(&mut self, key: KeyEvent) -> DispatchOutcome<A> {
-        let input = key_event_to_input(key);
-        if input.key() == Key::Ignored {
+        let Some(input) = key_event_to_input(key) else {
+            return DispatchOutcome::Unmatched;
+        };
+        if !self.pending.is_empty() && input == KeyInput::from(Key::Esc) {
+            self.pending.clear();
             return DispatchOutcome::Unmatched;
         }
-        if self.inner.is_ongoing() && input == KeyInput::from(Key::Esc) {
-            self.inner.reset();
-            return DispatchOutcome::Unmatched;
-        }
-        if let Some(&action) = self.inner.dispatch(input) {
+        self.pending.push(input);
+        if let Some(action) = self.find_exact_match(&self.pending) {
+            self.pending.clear();
             return DispatchOutcome::Matched(action);
         }
-        if self.inner.is_ongoing() {
-            return DispatchOutcome::Pending(format_key_inputs(self.inner.ongoing_inputs()));
+        if self.has_strict_prefix(&self.pending) {
+            return DispatchOutcome::Pending(format_key_inputs(&self.pending));
         }
+        self.pending.clear();
         DispatchOutcome::Unmatched
     }
 
     /// Returns `true` when a multi-key chord prefix is currently pending.
     #[must_use]
-    pub fn is_pending(&self) -> bool {
-        self.inner.is_ongoing()
+    pub const fn is_pending(&self) -> bool {
+        !self.pending.is_empty()
     }
 
     /// Returns the formatted pending chord prefix, if any.
     #[must_use]
     pub fn pending_prefix(&self) -> Option<String> {
-        self.inner
-            .is_ongoing()
-            .then(|| format_key_inputs(self.inner.ongoing_inputs()))
+        (!self.pending.is_empty()).then(|| format_key_inputs(&self.pending))
     }
 
     /// Clears any in-progress multi-key chord state.
     pub fn reset_pending(&mut self) {
-        self.inner.reset();
+        self.pending.clear();
     }
 
     /// Returns the primary (first) formatted keycap string bound to `action`, if any.
@@ -172,6 +166,21 @@ where
         (!keys.is_empty()).then(|| keys.join(sep))
     }
 
+    fn find_exact_match(&self, candidate: &[KeyInput]) -> Option<A> {
+        self.bindings.iter().find_map(|(&action, seqs)| {
+            seqs.iter()
+                .any(|seq| seq.as_slice() == candidate)
+                .then_some(action)
+        })
+    }
+
+    fn has_strict_prefix(&self, candidate: &[KeyInput]) -> bool {
+        self.bindings.values().flatten().any(|seq| {
+            let slice = seq.as_slice();
+            slice.len() > candidate.len() && slice.starts_with(candidate)
+        })
+    }
+
     fn insert_action_seqs(&mut self, action: A, seqs: Vec<KeySeq>) {
         let mut deduped: Vec<KeySeq> = Vec::with_capacity(seqs.len());
         for seq in seqs {
@@ -203,38 +212,6 @@ where
             });
         }
     }
-
-    fn rebuild_dispatcher(&mut self) {
-        let mut binds = Vec::new();
-        for (&action, seqs) in &self.bindings {
-            for seq in seqs {
-                binds.push(Keybind::new(seq.clone(), action));
-            }
-        }
-        self.inner = Keybinds::new(binds);
-    }
-}
-
-/// Parses a human-friendly key sequence string into a normalized [`KeySeq`].
-///
-/// Normalizes `BackTab` to `Shift+Tab`, lowercases `Ctrl+<UPPER>` ASCII letters so `"Ctrl+C"`
-/// matches `KeyEvent(Char('c'), CONTROL)`, normalizes `Ctrl+Shift+<letter>` and
-/// `Shift+Alt+<letter>` (in any modifier order) to `<mods>+<UPPER>` so they stay distinct from
-/// unshifted lowercase bindings while satisfying `keybinds`'s Shift invariant, and strips `Shift`
-/// from `Shift+Alt+<digit>` / `Ctrl+Shift+<digit>` so digit shortcuts parse and dispatch cleanly.
-///
-/// # Errors
-///
-/// Returns [`keybinds::Error`] if the sequence syntax is invalid.
-pub fn parse_key_seq(raw: &str) -> Result<KeySeq, keybinds::Error> {
-    let mut rewritten = String::with_capacity(raw.len());
-    for (idx, token) in raw.split_whitespace().enumerate() {
-        if idx > 0 {
-            rewritten.push(' ');
-        }
-        rewritten.push_str(&rewrite_combo(token));
-    }
-    rewritten.parse()
 }
 
 fn parse_spec_list<'a, A: Debug>(specs: impl Iterator<Item = &'a str>, action: A) -> Vec<KeySeq> {
@@ -250,63 +227,6 @@ fn parse_spec_list<'a, A: Debug>(specs: impl Iterator<Item = &'a str>, action: A
     seqs
 }
 
-fn rewrite_combo(combo: &str) -> String {
-    let parts: Vec<&str> = combo.split('+').collect();
-    let Some((last, prefix)) = parts.split_last() else {
-        return combo.to_owned();
-    };
-    if last.eq_ignore_ascii_case("backtab") {
-        let has_shift = prefix.iter().any(|m| m.eq_ignore_ascii_case("shift"));
-        let mut out: Vec<&str> = prefix.to_vec();
-        if !has_shift {
-            out.push("Shift");
-        }
-        out.push("Tab");
-        return out.join("+");
-    }
-    let mut chars = last.chars();
-    let (Some(ch), None) = (chars.next(), chars.next()) else {
-        return combo.to_owned();
-    };
-    let has_ctrl = prefix_has_mod(prefix, Mods::CTRL);
-    let has_alt = prefix_has_mod(prefix, Mods::ALT);
-    let has_shift = prefix.iter().any(|m| m.eq_ignore_ascii_case("shift"));
-
-    if ch.is_ascii_alphabetic() && has_ctrl {
-        let target = if has_shift {
-            ch.to_ascii_uppercase()
-        } else {
-            ch.to_ascii_lowercase()
-        };
-        return rebuild_combo(prefix, has_shift, target);
-    }
-    if has_shift && (has_alt || has_ctrl) && (ch.is_ascii_alphabetic() || ch.is_ascii_digit()) {
-        let target = if ch.is_ascii_alphabetic() {
-            ch.to_ascii_uppercase()
-        } else {
-            ch
-        };
-        return rebuild_combo(prefix, true, target);
-    }
-    combo.to_owned()
-}
-
-fn prefix_has_mod(prefix: &[&str], flag: Mods) -> bool {
-    prefix
-        .iter()
-        .any(|m| m.parse::<Mods>().is_ok_and(|mods| mods.contains(flag)))
-}
-
-fn rebuild_combo(prefix: &[&str], strip_shift: bool, ch: char) -> String {
-    let mut out: Vec<String> = prefix
-        .iter()
-        .filter(|m| !strip_shift || !m.eq_ignore_ascii_case("shift"))
-        .map(|m| (*m).to_owned())
-        .collect();
-    out.push(ch.to_string());
-    out.join("+")
-}
-
 fn seqs_conflict(a: &KeySeq, b: &KeySeq) -> bool {
     let (sa, sb) = (a.as_slice(), b.as_slice());
     sa.starts_with(sb) || sb.starts_with(sa)
@@ -316,8 +236,8 @@ fn starts_with_bare_printable(seq: &KeySeq) -> bool {
     let Some(first) = seq.as_slice().first() else {
         return false;
     };
-    let mods = first.mods();
-    matches!(first.key(), Key::Char(ch) if !ch.is_control())
-        && !mods.contains(Mods::CTRL)
-        && !mods.contains(Mods::ALT)
+    matches!(first.key, Key::Char(_) | Key::Space)
+        && !first
+            .mods
+            .intersects(KeyMods::CTRL | KeyMods::ALT | KeyMods::SUPER)
 }

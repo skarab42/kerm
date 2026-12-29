@@ -1187,7 +1187,7 @@ fn slice1_presets_bind_unread_channel_navigation_cleanly() {
     let alt_shift = |code| KeyEvent::new(code, Modifiers::ALT | Modifiers::SHIFT);
     for (preset, prev_key) in [
         (KeymapPreset::Default, "Alt+Shift+↑"),
-        (KeymapPreset::Vim, "Alt+K"),
+        (KeymapPreset::Vim, "Alt+Shift+K"),
         (KeymapPreset::Vscode, "Alt+Shift+↑"),
     ] {
         let mut km = ChatKeymap::from_preset(preset);
@@ -1382,8 +1382,8 @@ fn help_modal_renders_new_slice1_shortcuts_dynamically_at_80x24()
     let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
     let vim_text = buffer_text(&terminal);
     assert!(
-        vim_text.contains("Alt+K/J") && vim_text.contains("Ctrl+Shift+K"),
-        "expected vim Alt+K/J and Ctrl+Shift+K in /help modal:\n{vim_text}"
+        vim_text.contains("Alt+Shift+K/J") && vim_text.contains("Ctrl+Shift+K"),
+        "expected vim Alt+Shift+K/J and Ctrl+Shift+K in /help modal:\n{vim_text}"
     );
 
     state.apply_keymap(KeymapPreset::Vscode);
