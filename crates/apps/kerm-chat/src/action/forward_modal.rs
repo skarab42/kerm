@@ -41,7 +41,7 @@ pub(super) fn open_forward_modal_for_selected_post(state: &mut AppState, in_thre
     let subdomain = state.active_server().map_or("", |s| s.name.as_str());
     match check_forward_eligibility(post, source_channel, subdomain) {
         ForwardEligibility::Blocked(reason) => {
-            state.set_info(forward_block_reason_message(reason));
+            state.set_info(forward_block_reason_message(state, reason));
         }
         ForwardEligibility::Allowed { privacy, permalink } => {
             let post_id = post.id;
@@ -58,18 +58,19 @@ pub(super) fn open_forward_modal_for_selected_post(state: &mut AppState, in_thre
     }
 }
 
-fn forward_block_reason_message(reason: ForwardBlockReason) -> String {
+fn forward_block_reason_message(state: &AppState, reason: ForwardBlockReason) -> String {
     match reason {
-        ForwardBlockReason::EphemeralPost => t!("messages.ephemeral_action_unsupported"),
-        ForwardBlockReason::SystemPost => t!("forward.blocked_system"),
-        ForwardBlockReason::DeletedPost => t!("forward.blocked_deleted"),
-        ForwardBlockReason::DirectOrGroupChannel => t!("forward.blocked_dm_gm"),
-        ForwardBlockReason::ArchivedPrivateChannel => t!("forward.blocked_archived_private"),
+        ForwardBlockReason::EphemeralPost => state.ephemeral_action_unsupported_notice(),
+        ForwardBlockReason::SystemPost => t!("forward.blocked_system").into_owned(),
+        ForwardBlockReason::DeletedPost => t!("forward.blocked_deleted").into_owned(),
+        ForwardBlockReason::DirectOrGroupChannel => t!("forward.blocked_dm_gm").into_owned(),
+        ForwardBlockReason::ArchivedPrivateChannel => {
+            t!("forward.blocked_archived_private").into_owned()
+        }
         ForwardBlockReason::ChannelUnavailable | ForwardBlockReason::MissingWorkspace => {
-            t!("forward.blocked_unavailable")
+            t!("forward.blocked_unavailable").into_owned()
         }
     }
-    .into_owned()
 }
 
 fn build_preview_snapshot(

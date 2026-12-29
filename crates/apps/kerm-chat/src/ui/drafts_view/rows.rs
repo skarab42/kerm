@@ -47,14 +47,14 @@ pub(super) fn build_draft_row(
     let preview_raw = format_inline_text(&draft.message);
     let preview_trimmed = preview_raw.trim();
     let preview_text = if draft.delete_failed {
-        let key = state
+        let warn = state
             .keymap
             .drafts
-            .primary_key(crate::keymap::ChatDraftsAction::Delete);
-        let warn = t!(
-            "drafts_view.delete_failed_badge",
-            key = key.as_deref().unwrap_or("d")
-        );
+            .primary_key(crate::keymap::ChatDraftsAction::Delete)
+            .map_or_else(
+                || t!("drafts_view.delete_failed_badge_no_key").into_owned(),
+                |key| t!("drafts_view.delete_failed_badge", key = key.as_str()).into_owned(),
+            );
         format!("[{warn}] {preview_trimmed}")
     } else {
         preview_trimmed.to_owned()

@@ -142,7 +142,15 @@ pub(super) fn guard_preview_mutation(state: &mut AppState) -> bool {
     if !state.is_previewing_channel() {
         return false;
     }
-    state.set_info(t!("preview.read_only_notice").into_owned());
+    let notice = state
+        .keymap
+        .composer
+        .primary_key(crate::keymap::ChatComposerAction::Send)
+        .map_or_else(
+            || t!("preview.read_only_notice_no_key").into_owned(),
+            |key| t!("preview.read_only_notice", key = key.as_str()).into_owned(),
+        );
+    state.set_info(notice);
     true
 }
 

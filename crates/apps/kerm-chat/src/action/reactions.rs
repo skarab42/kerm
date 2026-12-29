@@ -12,7 +12,7 @@ pub(super) fn open_reaction_picker_for_selected_post(state: &mut AppState, in_th
         return;
     };
     if post.is_ephemeral() {
-        state.set_info(rust_i18n::t!("messages.ephemeral_action_unsupported").into_owned());
+        state.set_info(state.ephemeral_action_unsupported_notice());
         return;
     }
     let post_id = post.id;

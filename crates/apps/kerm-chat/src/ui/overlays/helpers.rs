@@ -11,6 +11,19 @@ use ratatui::{
 
 use crate::{format::sanitize_terminal_text, state::AppState};
 
+/// Records `overlay_modal` outer bounds for outside-click dismissal hit-testing.
+pub(in crate::ui) fn record_overlay_modal(state: &AppState, modal: Rect) {
+    let mut regions = state.layout.get();
+    regions.overlay_modal = modal;
+    state.layout.set(regions);
+}
+
+/// Records modal outer/list hit-testing geometry for single-page list modals (offset `0`).
+pub(in crate::ui) fn record_modal_list_regions(state: &AppState, modal: Rect, list: Rect) {
+    record_overlay_modal(state, modal);
+    record_overlay_list_window(state, list, 0);
+}
+
 /// Records `overlay_modal` outer bounds and clears list hit-test geometry until populated.
 pub(in crate::ui) fn record_overlay_modal_reset_list(state: &AppState, modal: Rect) {
     let mut regions = state.layout.get();

@@ -182,28 +182,34 @@ fn append_detail(base: Cow<'_, str>, detail: Option<&str>) -> String {
 
 /// Renders a locale-agnostic [`ImageDecodeError`] into a localized user-facing message.
 #[must_use]
-pub(crate) fn format_image_decode_error(err: ImageDecodeError) -> String {
-    let message = match err {
-        ImageDecodeError::Unsupported => t!("media.preview_unsupported"),
-        ImageDecodeError::Failed => t!("media.preview_decode_failed"),
+pub(crate) fn format_image_decode_error(err: ImageDecodeError, open_key: Option<&str>) -> String {
+    let (with_key, without_key) = match err {
+        ImageDecodeError::Unsupported => (
+            "media.preview_unsupported",
+            "media.preview_unsupported_no_key",
+        ),
+        ImageDecodeError::Failed => (
+            "media.preview_decode_failed",
+            "media.preview_decode_failed_no_key",
+        ),
     };
-    message.into_owned()
+    open_key
+        .map_or_else(|| t!(without_key), |key| t!(with_key, key = key))
+        .into_owned()
 }
 
 /// Renders a locale-agnostic [`FileSaveError`] into a localized user-facing message.
 #[must_use]
-pub(crate) fn format_file_save_error(err: &FileSaveError) -> String {
+pub(crate) fn format_file_save_error(err: &FileSaveError, save_key: Option<&str>) -> String {
     match err {
-        FileSaveError::SaveFailed(name) => {
-            t!("media.save_failed", name = name.as_str()).into_owned()
-        }
-        FileSaveError::OpenBlocked(name) => {
-            t!("media.open_blocked", name = name.as_str()).into_owned()
-        }
-        FileSaveError::OpenFailed(name) => {
-            t!("media.open_failed", name = name.as_str()).into_owned()
-        }
+        FileSaveError::SaveFailed(name) => t!("media.save_failed", name = name.as_str()),
+        FileSaveError::OpenBlocked(name) => save_key.map_or_else(
+            || t!("media.open_blocked_no_key", name = name.as_str()),
+            |key| t!("media.open_blocked", name = name.as_str(), key = key),
+        ),
+        FileSaveError::OpenFailed(name) => t!("media.open_failed", name = name.as_str()),
     }
+    .into_owned()
 }
 
 /// Renders a locale-agnostic [`TypingIndicator`] into a localized typing banner string.

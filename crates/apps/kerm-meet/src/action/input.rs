@@ -253,7 +253,13 @@ fn toggle_local_mic(state: &mut AppState) -> Vec<Effect> {
                 return Vec::new();
             }
             Some(AudioDeviceStatus::Unavailable { .. }) => {
-                state.set_error_banner(t!("error.audio_lost").into_owned());
+                let audio_key = state
+                    .keymap
+                    .controls
+                    .primary_key(MeetControlsAction::OpenAudioPicker);
+                state.set_error_banner(super::events::format_audio_lost_banner(
+                    audio_key.as_deref(),
+                ));
                 return Vec::new();
             }
             Some(AudioDeviceStatus::Ready { .. }) | None => {}

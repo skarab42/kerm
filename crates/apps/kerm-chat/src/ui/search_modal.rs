@@ -6,7 +6,7 @@ pub(super) mod rows;
 #[cfg(test)]
 mod tests;
 
-use kerm_tui::{Theme, render_modal_frame};
+use kerm_tui::{Theme, modal_filterable_confirm_key, render_modal_frame};
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
@@ -227,7 +227,7 @@ fn render_results_body(
             let spinner = state.spinner_glyph();
             format!("  {spinner} {}", t!("search.loading_more"))
         } else {
-            format!("  {}", empty_state_message(modal))
+            format!("  {}", empty_state_message(state, modal))
         };
         let line = Line::from(Span::styled(
             text,
@@ -288,22 +288,32 @@ fn results_status_footer(state: &AppState, modal: &SearchModalState) -> Option<S
     }
 }
 
-fn empty_state_message(modal: &SearchModalState) -> String {
+fn empty_state_message(state: &AppState, modal: &SearchModalState) -> String {
     match modal.tab {
-        SearchTab::Search => empty_search_message(&modal.submitted_query),
+        SearchTab::Search => empty_search_message(state, &modal.submitted_query),
         SearchTab::Files => empty_files_message(modal),
         SearchTab::Mentions if modal.mentions.posts.is_empty() => {
             t!("search.mentions_empty").into_owned()
         }
         SearchTab::Mentions => t!("search.mentions_no_match").into_owned(),
-        SearchTab::Saved if modal.saved_posts.is_empty() => t!("search.saved_empty").into_owned(),
+        SearchTab::Saved if modal.saved_posts.is_empty() => state
+            .keymap
+            .messages
+            .primary_key(crate::keymap::ChatMessagesAction::Bookmark)
+            .map_or_else(
+                || t!("search.saved_empty_no_key").into_owned(),
+                |key| t!("search.saved_empty", key = key.as_str()).into_owned(),
+            ),
         SearchTab::Saved => t!("search.saved_no_match").into_owned(),
     }
 }
 
-fn empty_search_message(submitted: &str) -> String {
+fn empty_search_message(state: &AppState, submitted: &str) -> String {
     if submitted.is_empty() {
-        t!("search.prompt_hint").into_owned()
+        modal_filterable_confirm_key(&state.keymap.common).map_or_else(
+            || t!("search.prompt_hint_no_key").into_owned(),
+            |key| t!("search.prompt_hint", key = key.as_str()).into_owned(),
+        )
     } else {
         let query = sanitize_terminal_text(submitted);
         t!("search.no_results", query = query.as_str()).into_owned()

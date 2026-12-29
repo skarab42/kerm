@@ -32,15 +32,23 @@ pub(super) fn open_move_thread_modal_for_selected_post(state: &mut AppState, in_
     let source_channel = state.channel_or_preview(post.channel_id);
     match check_move_thread_eligibility(post, source_channel) {
         MoveThreadEligibility::Blocked(reason) => {
-            let key = match reason {
-                MoveThreadBlockReason::EphemeralPost => "messages.ephemeral_action_unsupported",
-                MoveThreadBlockReason::SystemPost => "move_thread.blocked_system",
-                MoveThreadBlockReason::DeletedPost => "move_thread.blocked_deleted",
-                MoveThreadBlockReason::DirectOrGroupChannel => "move_thread.blocked_dm_gm",
-                MoveThreadBlockReason::ArchivedChannel => "move_thread.blocked_archived",
-                MoveThreadBlockReason::ChannelUnavailable => "move_thread.blocked_unavailable",
+            let msg = match reason {
+                MoveThreadBlockReason::EphemeralPost => state.ephemeral_action_unsupported_notice(),
+                MoveThreadBlockReason::SystemPost => t!("move_thread.blocked_system").into_owned(),
+                MoveThreadBlockReason::DeletedPost => {
+                    t!("move_thread.blocked_deleted").into_owned()
+                }
+                MoveThreadBlockReason::DirectOrGroupChannel => {
+                    t!("move_thread.blocked_dm_gm").into_owned()
+                }
+                MoveThreadBlockReason::ArchivedChannel => {
+                    t!("move_thread.blocked_archived").into_owned()
+                }
+                MoveThreadBlockReason::ChannelUnavailable => {
+                    t!("move_thread.blocked_unavailable").into_owned()
+                }
             };
-            state.set_info(t!(key).into_owned());
+            state.set_info(msg);
         }
         MoveThreadEligibility::Allowed {
             root_post_id,

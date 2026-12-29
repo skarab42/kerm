@@ -133,7 +133,7 @@ fn pinned_modal_renders_populated_rows_thread_cue_and_monochrome_no_color() -> T
                 "Confirmed in staging",
                 "Release checklist 🚀",
                 "↵/g Jump",
-                "P/d Unpin",
+                "P Unpin",
                 "↑/↓ Navigate",
                 "Esc Close",
             ] {
@@ -156,7 +156,7 @@ fn pinned_modal_french_locale_fits_cleanly_at_80x24_and_120x36() -> TestResult {
         for expected in [
             "Messages épinglés — #General (2)",
             "↵/g Aller",
-            "P/d Désépingler",
+            "P Désépingler",
             "↑/↓ Naviguer",
             "Esc Fermer",
         ] {

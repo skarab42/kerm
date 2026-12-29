@@ -15,9 +15,8 @@ use ratatui::{Frame, layout::Rect, widgets::Paragraph};
 use rust_i18n::t;
 
 pub(crate) use self::modal_footer::{
-    FooterKey, ModalNavMode, push_footer_key, push_footer_literal, render_footer_spec,
-    render_nav_confirm_cancel_footer, render_nav_tab_confirm_cancel_footer,
-    render_owned_modal_footer,
+    FooterKey, ModalNavMode, push_footer_key, render_footer_spec, render_nav_confirm_cancel_footer,
+    render_nav_tab_confirm_cancel_footer, render_owned_modal_footer,
 };
 use self::{
     message_hints::{message_drop_priority, selected_message_help_entries, selected_post_for_help},

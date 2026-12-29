@@ -137,7 +137,7 @@ fn remind_key_ignores_ephemeral_post() -> TestResult {
         &state.banner,
         Some(banner)
             if banner.kind == BannerKind::Info
-                && banner.text == rust_i18n::t!("messages.ephemeral_action_unsupported")
+                && banner.text == state.ephemeral_action_unsupported_notice()
     ));
     Ok(())
 }

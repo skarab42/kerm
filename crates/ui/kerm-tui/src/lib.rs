@@ -68,9 +68,10 @@ pub use components::{
     },
     help_bar::{
         build_help_bar_line, build_responsive_help_bar, modal_cancel_key, modal_confirm_key,
-        modal_filterable_cancel_key, modal_filterable_confirm_key, modal_filterable_nav_ud_key,
-        modal_focus_next_key, modal_footer_esc_rect, modal_footer_key_rect, modal_nav_lr_key,
-        modal_nav_ud_key, modal_picker_nav_key, pair_key,
+        modal_filter_lr_key, modal_filterable_cancel_key, modal_filterable_confirm_key,
+        modal_filterable_filter_lr_key, modal_filterable_nav_ud_key, modal_focus_next_key,
+        modal_footer_esc_rect, modal_footer_key_rect, modal_nav_lr_key, modal_nav_ud_key,
+        modal_picker_nav_key, pair_key,
     },
     help_modal::{
         HelpModalLabels, HelpModalLayout, HelpModalOutcome, HelpSection, handle_help_modal_key,

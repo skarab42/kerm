@@ -37,7 +37,33 @@ pub(super) fn preview_selected_media(state: &mut AppState, in_thread: bool) -> V
 pub(super) fn preview_file_info(state: &mut AppState, file: FileInfo) -> Vec<Effect> {
     if !is_image_file(&file) && !is_text_file(&file) {
         let name = crate::format::sanitize_terminal_text(&file.name);
-        state.set_info(t!("search.file_preview_unsupported", name = name.as_str()).into_owned());
+        let open_key = if matches!(state.overlay, Overlay::Search(_)) {
+            state
+                .keymap
+                .modals
+                .primary_non_printable_key(crate::keymap::ChatModalAction::FileOpen)
+        } else {
+            state
+                .keymap
+                .modals
+                .primary_key(crate::keymap::ChatModalAction::FileOpen)
+        };
+        let msg = open_key.map_or_else(
+            || {
+                t!(
+                    "search.file_preview_unsupported_no_key",
+                    name = name.as_str()
+                )
+            },
+            |key| {
+                t!(
+                    "search.file_preview_unsupported",
+                    name = name.as_str(),
+                    key = key.as_str()
+                )
+            },
+        );
+        state.set_info(msg.into_owned());
         return Vec::new();
     }
     open_media_preview_gallery(state, vec![PreviewItem::Attachment(file)])
@@ -223,6 +249,24 @@ pub(super) fn save_selected_media(state: &mut AppState, in_thread: bool) -> Vec<
     }
 }
 
+fn handle_file_save_error(state: &mut AppState, err: &kerm_chat_core::attachments::FileSaveError) {
+    let save_key = match &state.overlay {
+        Overlay::ChannelInfo(_) => state
+            .keymap
+            .channel_info
+            .primary_key(crate::keymap::ChatChannelInfoAction::FileSave),
+        Overlay::Search(_) => None,
+        _ => state
+            .keymap
+            .messages
+            .primary_key(crate::keymap::ChatMessagesAction::SaveMedia),
+    };
+    state.set_error(crate::i18n::format_file_save_error(
+        err,
+        save_key.as_deref(),
+    ));
+}
+
 pub(super) fn reduce_media(state: &mut AppState, action: super::MediaAction) -> Vec<Effect> {
     match action {
         super::MediaAction::ClipboardImageRead { target, result } => {
@@ -234,6 +278,10 @@ pub(super) fn reduce_media(state: &mut AppState, action: super::MediaAction) -> 
             } else {
                 state.set_info(message);
             }
+            Vec::new()
+        }
+        super::MediaAction::FileSaveError(err) => {
+            handle_file_save_error(state, &err);
             Vec::new()
         }
         super::MediaAction::PreviewLoaded {

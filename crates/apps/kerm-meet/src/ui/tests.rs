@@ -1206,3 +1206,108 @@ fn monochrome_room_uses_reset_colors_vertical_divider_and_rounded_modal_fallback
     assert_eq!(buf[(modal.x, modal.y + 1)].symbol(), "│");
     assert_eq!(buf[(modal.x, modal.bottom() - 1)].symbol(), "╰");
 }
+
+#[test]
+fn help_modal_renders_page_and_vim_half_page_scroll_rows() {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.active_room = Some("standup-dev".to_owned());
+    state.connection = ConnectionState::Connected;
+    state.overlay = Overlay::Help { scroll: 0 };
+
+    let default_out = render_to_string(&state, 100, 32);
+    assert!(
+        default_out.contains("PgUp / PgDn"),
+        "default /help must include PageUp/PageDown:\n{default_out}"
+    );
+    assert!(
+        !default_out.contains("Ctrl+U / Ctrl+D"),
+        "default /help must omit unbound half-page scroll:\n{default_out}"
+    );
+
+    state.keymap = crate::keymap::MeetKeymap::from_preset(kerm_tui::KeymapPreset::Vim);
+    let vim_out = render_to_string(&state, 100, 32);
+    assert!(
+        vim_out.contains("PgUp / PgDn") && vim_out.contains("Ctrl+U / Ctrl+D"),
+        "vim /help must include PageUp/PageDown and Ctrl+U/Ctrl+D:\n{vim_out}"
+    );
+}
+
+#[test]
+fn lobby_and_room_toast_reflect_custom_confirm_and_dismiss_overrides() {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let custom = crate::keymap::MeetKeymap::load(
+        kerm_tui::KeymapPreset::Default,
+        &kerm_tui::KeymapFile::parse_toml(
+            "[common.global]\nfocus_next = [\"F6\"]\ndismiss = [\"Ctrl+Q\"]\n\
+             [common.nav]\nconfirm = [\"F2\"]\n\
+             [meet.lobby]\nrandom_room = [\"F7\"]\n",
+        ),
+    );
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
+    state.keymap = custom;
+
+    let lobby_out = render_to_string(&state, 100, 28);
+    assert!(
+        lobby_out.contains("F2 Join") && !lobby_out.contains("↵ Join"),
+        "lobby footer must reflect custom confirm key:\n{lobby_out}"
+    );
+    assert!(
+        lobby_out.contains("press F7 to generate one"),
+        "lobby empty state must reflect custom random_room key:\n{lobby_out}"
+    );
+
+    state.screen = Screen::Room;
+    state.active_room = Some("standup-dev".to_owned());
+    state.connection = ConnectionState::Connected;
+    state.set_info_banner("Audio switched".to_owned());
+    let room_out = render_to_string(&state, 100, 28);
+    assert!(
+        room_out.contains("press F6 to chat"),
+        "room empty chat must reflect custom focus_next key:\n{room_out}"
+    );
+    assert!(
+        room_out.contains("Ctrl+Q"),
+        "room toast must reflect custom dismiss key:\n{room_out}"
+    );
+
+    state.keymap = crate::keymap::MeetKeymap::load(
+        kerm_tui::KeymapPreset::Default,
+        &kerm_tui::KeymapFile::parse_toml(
+            "[common.global]\ndismiss = []\n[common.nav]\nconfirm = []\n",
+        ),
+    );
+    let unbound_room = render_to_string(&state, 100, 28);
+    assert!(
+        unbound_room.contains("Audio switched") && !unbound_room.contains("Esc"),
+        "room toast must omit dismiss key when unbound:\n{unbound_room}"
+    );
+}
+
+#[test]
+fn room_header_return_hint_omits_ctrl_c_when_quit_is_unbound() {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
+    state.screen = Screen::Room;
+    state.active_room = Some("standup-dev".to_owned());
+    state.connection = ConnectionState::Connected;
+    state.launch.from_chat = true;
+    state.keymap = crate::keymap::MeetKeymap::load(
+        kerm_tui::KeymapPreset::Default,
+        &kerm_tui::KeymapFile::parse_toml("[common.global]\nquit = []\n"),
+    );
+
+    let wide = render_to_string(&state, 120, 28);
+    assert!(
+        wide.contains("← Back to kerm-chat") && !wide.contains("Ctrl+C"),
+        "wide return hint must omit Ctrl+C when quit is unbound:\n{wide}"
+    );
+
+    state.active_room = Some("very-long-room-name-that-leaves-compact-header-space".to_owned());
+    let compact = render_to_string(&state, 80, 24);
+    assert!(
+        compact.contains("← kerm-chat") && !compact.contains("Ctrl+C"),
+        "compact return hint must fall back to from_chat without Ctrl+C:\n{compact}"
+    );
+}

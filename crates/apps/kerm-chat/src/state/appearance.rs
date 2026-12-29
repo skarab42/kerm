@@ -68,4 +68,20 @@ impl AppState {
     pub(crate) fn clear_banner(&mut self) {
         self.banner = None;
     }
+
+    /// Formats the localized notice shown when a post action is unsupported on ephemeral posts,
+    /// interpolating the active `[chat.messages] delete` binding when bound.
+    #[must_use]
+    pub(crate) fn ephemeral_action_unsupported_notice(&self) -> String {
+        self.keymap
+            .messages
+            .primary_key(crate::keymap::ChatMessagesAction::Delete)
+            .map_or_else(
+                || rust_i18n::t!("messages.ephemeral_action_unsupported_no_key").into_owned(),
+                |key| {
+                    rust_i18n::t!("messages.ephemeral_action_unsupported", key = key.as_str())
+                        .into_owned()
+                },
+            )
+    }
 }

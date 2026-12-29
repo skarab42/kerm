@@ -73,12 +73,15 @@ pub(super) fn cmd_schedule(
 ) -> Vec<Effect> {
     match parse_schedule_command_arg_now(arg.unwrap_or("")) {
         Ok(ScheduleCommandArg::Empty) => {
-            let key = state
+            let msg = state
                 .keymap
                 .composer
-                .primary_key(crate::keymap::ChatComposerAction::ScheduleMessage);
-            let key_label = key.as_deref().unwrap_or("Alt+s");
-            state.set_info(t!("scheduled.cmd_usage", key = key_label).into_owned());
+                .primary_key(crate::keymap::ChatComposerAction::ScheduleMessage)
+                .map_or_else(
+                    || t!("scheduled.cmd_usage_no_key").into_owned(),
+                    |key| t!("scheduled.cmd_usage", key = key.as_str()).into_owned(),
+                );
+            state.set_info(msg);
             Vec::new()
         }
         Ok(ScheduleCommandArg::TimeOnly { .. }) => {

@@ -37,7 +37,7 @@ pub(super) const SEARCH_PREFETCH_THRESHOLD: usize = 3;
 pub(super) fn open_search_modal(state: &mut AppState, initial: Option<String>) -> Vec<Effect> {
     let query = initial.unwrap_or_default();
     let submit = !query.trim().is_empty();
-    let modal = SearchModalState::open_search(&query, &state.theme);
+    let modal = SearchModalState::open_search(&query, &state.theme, &state.keymap.common);
     state.open_overlay(Overlay::Search(Box::new(modal)));
     if submit {
         submit_search_query(state)
@@ -48,14 +48,15 @@ pub(super) fn open_search_modal(state: &mut AppState, initial: Option<String>) -
 
 fn edit_search_input(
     state: &mut AppState,
-    mutate: impl FnOnce(&mut SearchModalState, &kerm_tui::Theme),
+    mutate: impl FnOnce(&mut SearchModalState, &kerm_tui::Theme, &kerm_tui::CommonKeymap),
 ) -> Vec<Effect> {
     let theme = state.theme;
+    let common = &state.keymap.common;
     let Overlay::Search(modal) = &mut state.overlay else {
         return Vec::new();
     };
     let before = modal.query().to_owned();
-    mutate(modal, &theme);
+    mutate(modal, &theme, common);
     if modal.query() != before {
         modal.selected = 0;
         modal.reset_operator_completion();

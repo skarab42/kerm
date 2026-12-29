@@ -96,36 +96,36 @@ pub(super) fn spawn_download_attachment(ctx: &RuntimeContext, params: DownloadAt
     });
 }
 
+fn join_open_failed(
+    err: &tokio::task::JoinError,
+    name: String,
+    context: &str,
+) -> kerm_chat_core::attachments::FileSaveError {
+    tracing::warn!(error = %err, "{context} task failed");
+    kerm_chat_core::attachments::FileSaveError::OpenFailed(name)
+}
+
 async fn finish_attachment_transfer(filename: String, bytes: Vec<u8>, open_after: bool) -> Action {
     let name_for_err = filename.clone();
     let res = tokio::task::spawn_blocking(move || {
         if open_after {
-            let path = save_bytes_to_temp_open(&filename, &bytes)
-                .map_err(|err| crate::i18n::format_file_save_error(&err))?;
-            open_target_in_os(&path.to_string_lossy())
-                .map_err(|err| crate::i18n::format_file_save_error(&err))?;
+            let path = save_bytes_to_temp_open(&filename, &bytes)?;
+            open_target_in_os(&path.to_string_lossy())?;
             Ok(t!("media.opened", name = filename.as_str()).into_owned())
         } else {
-            let path = save_bytes_to_downloads(&filename, &bytes)
-                .map_err(|err| crate::i18n::format_file_save_error(&err))?;
+            let path = save_bytes_to_downloads(&filename, &bytes)?;
             Ok(t!("media.saved", path = path.display().to_string()).into_owned())
         }
     })
     .await
-    .unwrap_or_else(|err| {
-        tracing::warn!(error = %err, filename = %name_for_err, "attachment save/open task failed");
-        Err(t!("media.open_failed", name = name_for_err.as_str()).into_owned())
-    });
+    .unwrap_or_else(|err| Err(join_open_failed(&err, name_for_err, "attachment save/open")));
 
     match res {
         Ok(message) => Action::Media(MediaAction::Notice {
             is_error: false,
             message,
         }),
-        Err(message) => Action::Media(MediaAction::Notice {
-            is_error: true,
-            message,
-        }),
+        Err(err) => Action::Media(MediaAction::FileSaveError(err)),
     }
 }
 
@@ -133,23 +133,15 @@ pub(super) fn spawn_open_url(ctx: &RuntimeContext, url: String) {
     let tx = ctx.tx.clone();
     tokio::spawn(async move {
         let name = url.clone();
-        let res = tokio::task::spawn_blocking(move || {
-            open_target_in_os(&url).map_err(|err| crate::i18n::format_file_save_error(&err))
-        })
-        .await
-        .unwrap_or_else(|err| {
-            tracing::warn!(error = %err, "OS URL open task failed");
-            Err(t!("media.open_failed", name = name.as_str()).into_owned())
-        });
+        let res = tokio::task::spawn_blocking(move || open_target_in_os(&url))
+            .await
+            .unwrap_or_else(|err| Err(join_open_failed(&err, name.clone(), "OS URL open")));
         let action = match res {
             Ok(()) => Action::Media(MediaAction::Notice {
                 is_error: false,
                 message: t!("media.opened", name = name.as_str()).into_owned(),
             }),
-            Err(message) => Action::Media(MediaAction::Notice {
-                is_error: true,
-                message,
-            }),
+            Err(err) => Action::Media(MediaAction::FileSaveError(err)),
         };
         send_action(&tx, action).await;
     });

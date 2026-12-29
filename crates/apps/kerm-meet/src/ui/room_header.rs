@@ -65,17 +65,28 @@ fn select_return_hint(state: &AppState, avail: usize) -> Option<String> {
     if !state.launch.from_chat {
         return None;
     }
-    let key = state
+    let (full, short) = state
         .keymap
         .common
         .global
         .primary_key(CommonGlobalAction::Quit)
-        .unwrap_or_else(|| "Ctrl+C".to_owned());
-    let full = t!("room.return_hint", key = key.as_str()).into_owned();
+        .map_or_else(
+            || {
+                (
+                    t!("room.return_hint_no_key").into_owned(),
+                    t!("room.from_chat").into_owned(),
+                )
+            },
+            |key| {
+                (
+                    t!("room.return_hint", key = key.as_str()).into_owned(),
+                    t!("room.return_hint_short", key = key.as_str()).into_owned(),
+                )
+            },
+        );
     if avail >= Span::raw(&full).width() + 2 {
         return Some(full);
     }
-    let short = t!("room.return_hint_short", key = key.as_str()).into_owned();
     (avail >= Span::raw(&short).width() + 2).then_some(short)
 }
 

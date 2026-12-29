@@ -214,12 +214,20 @@ fn format_load_error_delegates_to_reason() {
 fn format_image_decode_error_covers_all_variants() {
     let _locale = TestLocaleGuard::set("en");
     assert_eq!(
-        format_image_decode_error(ImageDecodeError::Unsupported),
+        format_image_decode_error(ImageDecodeError::Unsupported, Some("o")),
         "Preview not supported for this format — press o to open externally."
     );
     assert_eq!(
-        format_image_decode_error(ImageDecodeError::Failed),
+        format_image_decode_error(ImageDecodeError::Unsupported, None),
+        "Preview not supported for this format."
+    );
+    assert_eq!(
+        format_image_decode_error(ImageDecodeError::Failed, Some("o")),
         "Unable to decode media — press o to open externally."
+    );
+    assert_eq!(
+        format_image_decode_error(ImageDecodeError::Failed, None),
+        "Unable to decode media."
     );
 }
 
@@ -227,15 +235,19 @@ fn format_image_decode_error_covers_all_variants() {
 fn format_file_save_error_covers_all_variants() {
     let _locale = TestLocaleGuard::set("en");
     assert_eq!(
-        format_file_save_error(&FileSaveError::SaveFailed("report.pdf".into())),
+        format_file_save_error(&FileSaveError::SaveFailed("report.pdf".into()), Some("s")),
         "Unable to save report.pdf."
     );
     assert_eq!(
-        format_file_save_error(&FileSaveError::OpenBlocked("run.sh".into())),
+        format_file_save_error(&FileSaveError::OpenBlocked("run.sh".into()), Some("s")),
         "Refused to execute run.sh — press s to save it instead."
     );
     assert_eq!(
-        format_file_save_error(&FileSaveError::OpenFailed("photo.png".into())),
+        format_file_save_error(&FileSaveError::OpenBlocked("run.sh".into()), None),
+        "Refused to execute run.sh — save it instead."
+    );
+    assert_eq!(
+        format_file_save_error(&FileSaveError::OpenFailed("photo.png".into()), Some("s")),
         "Unable to open photo.png."
     );
 }

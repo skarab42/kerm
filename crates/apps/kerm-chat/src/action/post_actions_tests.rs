@@ -424,7 +424,7 @@ fn ephemeral_posts_reject_mark_unread_copy_permalink_and_copy_post_id() -> TestR
     state.stream.buffer.posts = vec![root.clone(), channel_ephemeral.clone()];
     state.stream.selected_post_id = Some(channel_ephemeral.id);
 
-    let expected = t!("messages.ephemeral_action_unsupported").into_owned();
+    let expected = state.ephemeral_action_unsupported_notice();
     state.focus = FocusPane::Messages;
     assert_ephemeral_post_actions_rejected(&mut state, &expected);
 

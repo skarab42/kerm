@@ -95,19 +95,31 @@ fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &Me
             }
         }
         MediaPreviewContent::Text { .. } => render_text_body(frame, area, state, preview),
+        MediaPreviewContent::DecodeError(err) => {
+            let open_key = state
+                .keymap
+                .messages
+                .primary_key(ChatMessagesAction::OpenMedia);
+            let msg = crate::i18n::format_image_decode_error(*err, open_key.as_deref());
+            render_error_body(frame, area, &msg, state.theme.error);
+        }
         MediaPreviewContent::Error(msg) => {
-            let line = Line::from(Span::styled(
-                sanitize_terminal_text(msg),
-                Style::default().fg(state.theme.error),
-            ));
-            frame.render_widget(
-                Paragraph::new(line)
-                    .wrap(Wrap { trim: false })
-                    .alignment(Alignment::Center),
-                area,
-            );
+            render_error_body(frame, area, msg, state.theme.error);
         }
     }
+}
+
+fn render_error_body(frame: &mut Frame<'_>, area: Rect, msg: &str, color: ratatui::style::Color) {
+    let line = Line::from(Span::styled(
+        sanitize_terminal_text(msg),
+        Style::default().fg(color),
+    ));
+    frame.render_widget(
+        Paragraph::new(line)
+            .wrap(Wrap { trim: false })
+            .alignment(Alignment::Center),
+        area,
+    );
 }
 
 fn render_loading_body(frame: &mut Frame<'_>, area: Rect, state: &AppState) {

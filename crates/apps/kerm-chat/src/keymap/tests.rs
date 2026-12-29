@@ -1001,7 +1001,7 @@ fn search_modal_unsave_post_chord_holds_pending_without_typing_and_triggers_on_s
     let post = make_post(20, ch_id, "saved note", 1_000);
     state.flagged_post_ids.insert(post.id);
 
-    let mut modal = crate::state::SearchModalState::open_saved(&state.theme);
+    let mut modal = crate::state::SearchModalState::open_saved(&state.theme, &state.keymap.common);
     modal.saved_loaded = true;
     modal.saved_posts = vec![post.clone()];
     state.open_overlay(Overlay::Search(Box::new(modal)));
@@ -1747,7 +1747,7 @@ fn jumping_to_post_in_read_channel_reanchors_filtered_sidebar() {
 
     // Jump to a post in read channel `gamma` via Saved modal confirm (`jump_to_post`).
     let post = make_post(77, gamma, "target in gamma", 2000);
-    let mut search = crate::state::SearchModalState::open_saved(&state.theme);
+    let mut search = crate::state::SearchModalState::open_saved(&state.theme, &state.keymap.common);
     search.saved_posts = vec![post];
     state.open_overlay(Overlay::Search(Box::new(search)));
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
@@ -2589,7 +2589,11 @@ fn aborted_vim_g_chord_in_schedule_sidebar_move_and_focus_lost() {
 fn search_modal_vim_ctrl_u_clears_entire_input_from_mid_line() {
     let mut state = AppState::new(ThemePreset::default());
     state.apply_keymap(KeymapPreset::Vim);
-    let mut modal = crate::state::SearchModalState::open_search("hello world", &state.theme);
+    let mut modal = crate::state::SearchModalState::open_search(
+        "hello world",
+        &state.theme,
+        &state.keymap.common,
+    );
     // Move cursor to mid-line so a line-kill-to-start would leave `"world"` behind,
     // whereas `[chat.composer]` `ClearInput` clears the entire query.
     modal.input.move_cursor(ratatui_textarea::CursorMove::Head);
@@ -2650,7 +2654,7 @@ fn saved_tab_unrelated_modal_chord_does_not_hijack_clear_input() {
     let mut state = AppState::new(ThemePreset::default());
     state.keymap = ChatKeymap::load(KeymapPreset::Vim, &file);
 
-    let mut modal = crate::state::SearchModalState::open_saved(&state.theme);
+    let mut modal = crate::state::SearchModalState::open_saved(&state.theme, &state.keymap.common);
     modal.input.insert_str("filter");
     state.open_overlay(Overlay::Search(Box::new(modal)));
 
@@ -2757,7 +2761,7 @@ fn slice6_custom_overrides_drive_search_modal() {
     state.reload_keymap(&KeymapFile::parse_toml(
         "[common.modal]\nfilter_next = \"F8\"\ntab_2 = \"F2\"\ntab_4 = \"F4\"\n",
     ));
-    let modal = crate::state::SearchModalState::open_search("", &state.theme);
+    let modal = crate::state::SearchModalState::open_search("", &state.theme, &state.keymap.common);
     state.open_overlay(Overlay::Search(Box::new(modal)));
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Function(2))));
     assert!(matches!(

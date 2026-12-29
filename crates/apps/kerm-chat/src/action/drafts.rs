@@ -158,7 +158,15 @@ pub(super) fn handle_draft_delete_failed(
     };
     if state.drafts.restore_failed_delete(entry) {
         state.rebuild_sidebar();
-        state.set_error(t!("error.draft_delete_failed").into_owned());
+        let msg = state
+            .keymap
+            .drafts
+            .primary_key(crate::keymap::ChatDraftsAction::Delete)
+            .map_or_else(
+                || t!("error.draft_delete_failed_no_key").into_owned(),
+                |key| t!("error.draft_delete_failed", key = key.as_str()).into_owned(),
+            );
+        state.set_error(msg);
     }
     Vec::new()
 }

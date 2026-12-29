@@ -106,6 +106,8 @@ fn push_controls_rows(rows: &mut Vec<(String, String)>, km: &MeetKeymap) {
             &[C::MoveUp, C::MoveDown, C::JumpTop, C::JumpBottom],
             "help.key_nav",
         ),
+        (&[C::PageUp, C::PageDown], "help.key_page"),
+        (&[C::HalfPageUp, C::HalfPageDown], "help.key_half_page"),
     ];
     for &(actions, i18n_key) in CONTROL_GROUPS {
         let keys: Vec<Option<String>> = actions

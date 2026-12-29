@@ -19,8 +19,8 @@ use crate::{
 
 const REMINDERS_FOOTER: &[(FooterKey, &str)] = &[
     (FooterKey::NavUd, "reminders.footer_select"),
-    (FooterKey::ConfirmOr("o"), "reminders.footer_open"),
-    (FooterKey::Lit("d"), "reminders.footer_cancel"),
+    (FooterKey::RemindersOpen, "reminders.footer_open"),
+    (FooterKey::RemindersDelete, "reminders.footer_cancel"),
     (FooterKey::Cancel, "help_modal.close"),
 ];
 
@@ -37,12 +37,14 @@ pub(super) fn render(
         t!("reminders.modal_title").into_owned()
     };
     let loading_label = t!("reminders.loading");
-    let remind_key = state
+    let empty_label = state
         .keymap
         .messages
         .primary_key(ChatMessagesAction::Remind)
-        .unwrap_or_else(|| "m".to_owned());
-    let empty_label = t!("reminders.empty_hint", key = remind_key.as_str());
+        .map_or_else(
+            || t!("reminders.empty_hint_no_key").into_owned(),
+            |key| t!("reminders.empty_hint", key = key.as_str()).into_owned(),
+        );
     let spec = TwoLineListModalSpec {
         title: &title,
         loading: modal.loading,

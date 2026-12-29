@@ -44,17 +44,18 @@ impl SearchTab {
         Self::ALL.get(index).copied()
     }
 
-    const PLACEHOLDER_KEYS: [&'static str; 4] = [
-        "search.placeholder_search",
-        "search.placeholder_files",
-        "search.placeholder_mentions",
-        "search.placeholder_saved",
-    ];
-
-    /// Returns the i18n key for this tab's input placeholder.
+    /// Formats the localized input placeholder for this tab using the active confirm key.
     #[must_use]
-    pub(crate) const fn placeholder_key(self) -> &'static str {
-        Self::PLACEHOLDER_KEYS[self as usize]
+    pub(crate) fn format_placeholder(self, confirm_key: Option<&str>) -> String {
+        match (self, confirm_key) {
+            (Self::Search, Some(key)) => rust_i18n::t!("search.placeholder_search", key = key),
+            (Self::Search, None) => rust_i18n::t!("search.placeholder_search_no_key"),
+            (Self::Files, Some(key)) => rust_i18n::t!("search.placeholder_files", key = key),
+            (Self::Files, None) => rust_i18n::t!("search.placeholder_files_no_key"),
+            (Self::Mentions, _) => rust_i18n::t!("search.placeholder_mentions"),
+            (Self::Saved, _) => rust_i18n::t!("search.placeholder_saved"),
+        }
+        .into_owned()
     }
 }
 

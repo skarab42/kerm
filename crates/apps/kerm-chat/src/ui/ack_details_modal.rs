@@ -12,9 +12,10 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use super::help_bar::{push_footer_key, push_footer_literal, render_owned_modal_footer};
+use super::help_bar::{push_footer_key, render_owned_modal_footer};
 use crate::{
     format::{format_scheduled_timestamp, sanitize_terminal_text},
+    keymap::ChatModalAction,
     state::{AckDetailsModalState, AppState},
 };
 
@@ -144,7 +145,11 @@ fn render_ack_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, post_i
     let common = &state.keymap.common;
     let mut footer = Vec::with_capacity(3);
     if let Some(label) = ack_hint {
-        push_footer_literal(&mut footer, "a", label);
+        push_footer_key(
+            &mut footer,
+            state.keymap.modals.primary_key(ChatModalAction::AckToggle),
+            label,
+        );
     }
     push_footer_key(
         &mut footer,

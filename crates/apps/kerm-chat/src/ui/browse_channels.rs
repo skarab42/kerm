@@ -5,8 +5,9 @@ use kerm_chat_core::channel_lifecycle::{
     BrowseChannelFilter, BrowseChannelRow, channel_display_name,
 };
 use kerm_tui::{
-    Theme, format_inline_text, render_input_divider, render_modal_divider, render_modal_frame,
-    truncate_to_width,
+    Theme, format_inline_text, modal_filterable_cancel_key, modal_filterable_confirm_key,
+    modal_filterable_filter_lr_key, modal_filterable_nav_ud_key, modal_focus_next_key,
+    render_input_divider, render_modal_divider, render_modal_frame, truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -19,12 +20,13 @@ use rust_i18n::t;
 
 use super::{
     channel_info::append_right_badge,
-    help_bar::{ModalNavMode, render_nav_tab_confirm_cancel_footer},
+    help_bar::{push_footer_key, render_owned_modal_footer},
     overlays::render_filter_input,
     two_line_modal::render_two_line_modal_rows,
 };
 use crate::{
     format::sanitize_terminal_text,
+    keymap::ChatModalAction,
     state::{AppState, BrowseChannelsModalState},
 };
 
@@ -69,15 +71,12 @@ pub(super) fn render(
     render_footer(frame, chunks[5], state, modal, &rows);
 }
 
-fn filter_label(filter: BrowseChannelFilter) -> String {
-    match filter {
-        BrowseChannelFilter::All => t!("browse.filter_all"),
-        BrowseChannelFilter::Public => t!("browse.filter_public"),
-        BrowseChannelFilter::Private => t!("browse.filter_private"),
-        BrowseChannelFilter::Archived => t!("browse.filter_archived"),
-    }
-    .into_owned()
-}
+const FILTER_LABEL_KEYS: [&str; 4] = [
+    "browse.filter_all",
+    "browse.filter_public",
+    "browse.filter_private",
+    "browse.filter_archived",
+];
 
 fn render_filter_bar(
     frame: &mut Frame<'_>,
@@ -89,7 +88,17 @@ fn render_filter_bar(
         return;
     }
     let (mut spans, chip_rects) = build_filter_chip_spans(area, modal.filter, &state.theme);
-    let toggle_rect = append_hide_joined_toggle(&mut spans, area, modal.hide_joined, &state.theme);
+    let toggle_key = state
+        .keymap
+        .modals
+        .primary_non_printable_key(ChatModalAction::ToggleHideJoined);
+    let toggle_rect = append_hide_joined_toggle(
+        &mut spans,
+        area,
+        modal.hide_joined,
+        toggle_key.as_deref(),
+        &state.theme,
+    );
 
     let mut regions = state.layout.get();
     regions.browse_filter_chips = chip_rects;
@@ -114,7 +123,7 @@ fn build_filter_chip_spans(
             spans.push(Span::raw(" "));
             x = x.saturating_add(1);
         }
-        let label = format!(" {} ", filter_label(filter));
+        let label = format!(" {} ", t!(FILTER_LABEL_KEYS[idx]));
         let w = u16::try_from(Span::raw(label.as_str()).width()).unwrap_or(u16::MAX);
         let clamped = w.min(area.right().saturating_sub(x));
         if clamped > 0 {
@@ -135,16 +144,22 @@ fn append_hide_joined_toggle(
     spans: &mut Vec<Span<'static>>,
     area: Rect,
     hide_joined: bool,
+    toggle_key: Option<&str>,
     theme: &Theme,
 ) -> Rect {
     let check = if hide_joined { "[x]" } else { "[ ]" };
-    let full = format!("{check} {}", t!("browse.hide_joined"));
-    let compact = format!("{check} ^H");
+    let full = toggle_key.map_or_else(
+        || format!("{check} {}", t!("browse.hide_joined_no_key")),
+        |key| format!("{check} {}", t!("browse.hide_joined", key = key)),
+    );
+    let compact = toggle_key.map(|key| format!("{check} {key}"));
     let used_w: usize = spans.iter().map(Span::width).sum();
     let total_w = usize::from(area.width);
     let toggle = if used_w + 2 + Span::raw(&full).width() <= total_w {
         full
-    } else if used_w + 1 + Span::raw(&compact).width() <= total_w {
+    } else if let Some(compact) = compact
+        && used_w + 1 + Span::raw(&compact).width() <= total_w
+    {
         compact
     } else {
         return Rect::default();
@@ -286,22 +301,22 @@ fn build_browse_line2(
     ])
 }
 
-fn browse_primary_action_label(
+fn browse_primary_action_key(
     modal: &BrowseChannelsModalState,
     rows: &[BrowseChannelRow<'_>],
-) -> String {
+) -> &'static str {
     if modal.loading || modal.error.is_some() || rows.is_empty() {
-        return t!("help.open").into_owned();
+        return "help.open";
     }
     let row = &rows[modal.selected.min(rows.len().saturating_sub(1))];
     if row.channel.is_archived() {
-        t!("browse_channels.action_restore").into_owned()
+        "browse_channels.action_restore"
     } else if row.joined {
-        t!("help.open").into_owned()
+        "help.open"
     } else if row.channel.kind == ChannelType::Public {
-        t!("browse.action_preview").into_owned()
+        "browse.action_preview"
     } else {
-        t!("browse.action_private").into_owned()
+        "browse.action_private"
     }
 }
 
@@ -312,15 +327,20 @@ fn render_footer(
     modal: &BrowseChannelsModalState,
     rows: &[BrowseChannelRow<'_>],
 ) {
-    let nav = t!("help.nav");
-    let filter_hint = t!("browse.hint_filter");
-    let primary = browse_primary_action_label(modal, rows);
-    let close = t!("switcher.cancel");
-    render_nav_tab_confirm_cancel_footer(
-        frame,
-        area,
-        state,
-        ModalNavMode::Filterable,
-        (&nav, &filter_hint, &primary, &close),
-    );
+    let common = &state.keymap.common;
+    let filter_key =
+        modal_focus_next_key(common).or_else(|| modal_filterable_filter_lr_key(common));
+    let mut items = Vec::with_capacity(4);
+    for (key, i18n) in [
+        (modal_filterable_nav_ud_key(common), "help.nav"),
+        (filter_key, "browse.hint_filter"),
+        (
+            modal_filterable_confirm_key(common),
+            browse_primary_action_key(modal, rows),
+        ),
+        (modal_filterable_cancel_key(common), "switcher.cancel"),
+    ] {
+        push_footer_key(&mut items, key, t!(i18n));
+    }
+    render_owned_modal_footer(frame, area, &items, state);
 }

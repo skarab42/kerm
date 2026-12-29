@@ -2,7 +2,9 @@
 
 mod helpers;
 
-use kerm_tui::{Theme, UpdateOverlayRef, render_modal_frame, render_update_overlay_with};
+use kerm_tui::{
+    CommonGlobalAction, Theme, UpdateOverlayRef, render_modal_frame, render_update_overlay_with,
+};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -13,7 +15,8 @@ use ratatui::{
 use rust_i18n::t;
 
 pub(super) use self::helpers::{
-    record_overlay_list_window, record_overlay_modal_reset_list, render_modal_feedback_row,
+    record_modal_list_regions, record_overlay_list_window, record_overlay_modal,
+    record_overlay_modal_reset_list, render_modal_feedback_row,
 };
 use crate::{
     format::sanitize_terminal_text,
@@ -239,9 +242,14 @@ pub(super) fn paint_banner_toast(
         return;
     };
     let dismiss = if state.overlay == Overlay::None {
-        t!("error.dismiss_hint")
+        state
+            .keymap
+            .common
+            .global
+            .primary_key(CommonGlobalAction::Dismiss)
+            .map_or_default(|key| t!("error.dismiss_hint", key = key.as_str()).into_owned())
     } else {
-        std::borrow::Cow::Borrowed("")
+        String::new()
     };
     if let Some(toast_area) = kerm_tui::render_banner_toast(
         frame,
@@ -310,19 +318,6 @@ fn render_update_or_whats_new(
     regions.overlay_max_scroll = layout.max_scroll;
     regions.modal_cancel_btn = layout.cancel_btn.unwrap_or_default();
     state.layout.set(regions);
-}
-
-/// Records `overlay_modal` outer bounds for outside-click dismissal hit-testing.
-pub(super) fn record_overlay_modal(state: &AppState, modal: Rect) {
-    let mut regions = state.layout.get();
-    regions.overlay_modal = modal;
-    state.layout.set(regions);
-}
-
-/// Records modal outer/list hit-testing geometry for single-page list modals (offset `0`).
-pub(super) fn record_modal_list_regions(state: &AppState, modal: Rect, list: Rect) {
-    record_overlay_modal(state, modal);
-    record_overlay_list_window(state, list, 0);
 }
 
 /// Renders a centered frameless filterable picker shell, records its modal rect, renders its

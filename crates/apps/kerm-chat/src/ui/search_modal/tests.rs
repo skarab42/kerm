@@ -78,9 +78,9 @@ fn files_tab_renders_chips_highlighted_rows_and_loading_more_on_80x24_and_120x36
     let _guard = crate::i18n::TestLocaleGuard::set("en");
     let (mut state, ch_id, alice_id) = setup_files_state()?;
 
-    let mut modal = SearchModalState::open_search("deploy", &state.theme);
+    let mut modal = SearchModalState::open_search("deploy", &state.theme, &state.keymap.common);
     modal.tab = SearchTab::Files;
-    modal.configure_input(&state.theme);
+    modal.configure_input(&state.theme, &state.keymap.common);
     modal.file_search.submitted_query = "deploy".to_owned();
     modal.file_search.pagination.has_more = true;
     modal.file_search.pagination.loading_more = true;
@@ -180,9 +180,9 @@ fn files_tab_french_chips_window_safely_and_keep_esc_visible_on_80x24()
     let _guard = crate::i18n::TestLocaleGuard::set("fr");
     let (mut state, ..) = setup_files_state()?;
 
-    let mut modal = SearchModalState::open_search("rapport", &state.theme);
+    let mut modal = SearchModalState::open_search("rapport", &state.theme, &state.keymap.common);
     modal.tab = SearchTab::Files;
-    modal.configure_input(&state.theme);
+    modal.configure_input(&state.theme, &state.keymap.common);
     modal.file_search.filter = FileTypeFilter::Video;
     modal.file_search.submitted_query = "rapport".to_owned();
     modal.file_search.files = vec![FileInfo {
@@ -227,9 +227,9 @@ fn files_tab_sparse_filter_prefetch_shows_loading_more_spinner_not_empty_state()
     let _guard = crate::i18n::TestLocaleGuard::set("en");
     let (mut state, ch_id, alice_id) = setup_files_state()?;
 
-    let mut modal = SearchModalState::open_search("deploy", &state.theme);
+    let mut modal = SearchModalState::open_search("deploy", &state.theme, &state.keymap.common);
     modal.tab = SearchTab::Files;
-    modal.configure_input(&state.theme);
+    modal.configure_input(&state.theme, &state.keymap.common);
     modal.file_search.filter = FileTypeFilter::Video;
     modal.file_search.submitted_query = "deploy".to_owned();
     modal.file_search.pagination.has_more = true;
@@ -257,9 +257,9 @@ fn operator_completion_strip_renders_on_messages_and_files_tabs_and_hides_when_d
     let (mut state, ..) = setup_files_state()?;
 
     for tab in [SearchTab::Search, SearchTab::Files] {
-        let mut modal = SearchModalState::open_search("from:", &state.theme);
+        let mut modal = SearchModalState::open_search("from:", &state.theme, &state.keymap.common);
         modal.tab = tab;
-        modal.configure_input(&state.theme);
+        modal.configure_input(&state.theme, &state.keymap.common);
         state.overlay = Overlay::Search(Box::new(modal));
 
         for (w, h) in [(80, 24), (120, 36)] {
@@ -336,7 +336,7 @@ fn mentions_tab_renders_all_four_tabs_highlighted_terms_and_loading_more_en_and_
         ),
     ] {
         let _guard = crate::i18n::TestLocaleGuard::set(locale);
-        let mut modal = SearchModalState::open_mentions(&state.theme);
+        let mut modal = SearchModalState::open_mentions(&state.theme, &state.keymap.common);
         modal.mentions.query = "@me me".to_owned();
         modal.mentions.loaded = true;
         modal.mentions.posts = vec![p1.clone(), p2.clone()];

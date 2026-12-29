@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use kerm_chat_core::attachments::{DecodedImageFrame, PreviewItem};
+use kerm_chat_core::attachments::{DecodedImageFrame, ImageDecodeError, PreviewItem};
 
 /// Source for an asynchronous in-TUI media preview load (`v`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +36,7 @@ pub(crate) enum MediaPreviewContent {
         is_markdown: bool,
         truncated: bool,
     },
+    DecodeError(ImageDecodeError),
     Error(String),
 }
 

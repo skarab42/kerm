@@ -8,7 +8,7 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use crate::{CommonGlobalAction, CommonKeymap, CommonNavAction, Theme};
+use crate::{CommonGlobalAction, CommonKeymap, CommonModalAction, CommonNavAction, Keymap, Theme};
 
 const BARE_LEAD: &str = "  ";
 const BARE_GAP_WIDE: &str = "  ";
@@ -164,31 +164,48 @@ pub(crate) fn render_modal_footer_bar(
     cancel_btn
 }
 
+fn keymap_pair<A: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug>(
+    map: &Keymap<A>,
+    (first, second): (A, A),
+    non_printable: bool,
+) -> Option<String> {
+    let pick = |a| {
+        if non_printable {
+            map.primary_non_printable_key(a)
+        } else {
+            map.primary_key(a)
+        }
+    };
+    pair_key(pick(first), pick(second))
+}
+
 /// Resolves the primary vertical navigation key pair (`MoveUp`/`MoveDown`).
 #[must_use]
 pub fn modal_nav_ud_key(common: &CommonKeymap) -> Option<String> {
-    nav_pair(common, CommonNavAction::MoveUp, CommonNavAction::MoveDown)
+    use CommonNavAction::{MoveDown, MoveUp};
+    keymap_pair(&common.nav, (MoveUp, MoveDown), false)
 }
 
 /// Resolves the primary horizontal navigation key pair (`MoveLeft`/`MoveRight`).
 #[must_use]
 pub fn modal_nav_lr_key(common: &CommonKeymap) -> Option<String> {
-    nav_pair(
-        common,
-        CommonNavAction::MoveLeft,
-        CommonNavAction::MoveRight,
-    )
+    use CommonNavAction::{MoveLeft, MoveRight};
+    keymap_pair(&common.nav, (MoveLeft, MoveRight), false)
 }
 
-fn nav_pair(
-    common: &CommonKeymap,
-    first: CommonNavAction,
-    second: CommonNavAction,
-) -> Option<String> {
-    pair_key(
-        common.nav.primary_key(first),
-        common.nav.primary_key(second),
-    )
+/// Resolves the primary modal filter cycle key pair (`FilterPrev`/`FilterNext`, e.g. `Alt+←/→`).
+#[must_use]
+pub fn modal_filter_lr_key(common: &CommonKeymap) -> Option<String> {
+    use CommonModalAction::{FilterNext, FilterPrev};
+    keymap_pair(&common.modal, (FilterPrev, FilterNext), false)
+}
+
+/// Resolves the primary non-printable modal filter cycle key pair (`FilterPrev`/`FilterNext`) for
+/// filterable text-input modals where bare printable keys type into the query box.
+#[must_use]
+pub fn modal_filterable_filter_lr_key(common: &CommonKeymap) -> Option<String> {
+    use CommonModalAction::{FilterNext, FilterPrev};
+    keymap_pair(&common.modal, (FilterPrev, FilterNext), true)
 }
 
 /// Resolves the primary focus-cycle key (`FocusNext`).
@@ -202,14 +219,8 @@ pub fn modal_focus_next_key(common: &CommonKeymap) -> Option<String> {
 /// filter query box.
 #[must_use]
 pub fn modal_filterable_nav_ud_key(common: &CommonKeymap) -> Option<String> {
-    pair_key(
-        common
-            .nav
-            .primary_non_printable_key(CommonNavAction::MoveUp),
-        common
-            .nav
-            .primary_non_printable_key(CommonNavAction::MoveDown),
-    )
+    use CommonNavAction::{MoveDown, MoveUp};
+    keymap_pair(&common.nav, (MoveUp, MoveDown), true)
 }
 
 /// Resolves the primary confirm key (`Confirm`) for filterable text-input modals, skipping bare

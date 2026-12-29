@@ -1,6 +1,6 @@
 # kerm Keybindings
 
-Single source of truth for keyboard presets, named custom keymaps (`<config_dir>/kerm/keymaps/<name>.toml`), and action bindings across all `kerm` TUI applications (`kerm-chat`, `kerm-meet`, and shared modals/lists). See [ADR 0001](adr/0001-keymap-architecture-and-boundaries.md) and [ADR 0003](adr/0003-named-custom-keymaps.md) for the keymap architecture, named custom keymaps, and the boundary between configurable actions and inline text-editor primitives.
+Single source of truth for keyboard presets, named custom keymaps (`<config_dir>/kerm/keymaps/<name>.toml`), and action bindings across all `kerm` TUI applications (`kerm-chat`, `kerm-meet`, and shared modals/lists). See [ADR 0001](adr/0001-keymap-architecture-and-boundaries.md), [ADR 0003](adr/0003-named-custom-keymaps.md), and [ADR 0005](adr/0005-centralized-chord-router-and-modal-keymaps.md) for the keymap architecture, named custom keymaps, centralized chord routing, modal keymaps, and the boundary between configurable actions and inline text-editor primitives.
 
 ---
 
@@ -128,6 +128,12 @@ Each entry maps a `snake_case` action name to a single key sequence string or an
 | `test_notification` | `t`, `T` | `t`, `T` | Send a test notification from `/notify` |
 | `confirm_yes` | `y`, `Y` | `y`, `Y` | Confirm a yes/no dialog (e.g. delete or mark-all-read confirmation) |
 | `confirm_no` | `n`, `N` | `n`, `N` | Decline/cancel a yes/no dialog |
+| `filter_prev` | `Alt+Left` | `Alt+Left` | Cycle to the previous filter chip in Browse Channels, Search Files, or Channel Info Files |
+| `filter_next` | `Alt+Right` | `Alt+Right` | Cycle to the next filter chip in Browse Channels, Search Files, or Channel Info Files |
+| `tab_1` | `Alt+1` | `Alt+1` | Switch to modal tab 1 (`Search`, `Channel Info`) |
+| `tab_2` | `Alt+2` | `Alt+2` | Switch to modal tab 2 (`Files`, `Members`) |
+| `tab_3` | `Alt+3` | `Alt+3` | Switch to modal tab 3 (`Mentions`, `Files`) |
+| `tab_4` | `Alt+4` | `Alt+4` | Switch to modal tab 4 (`Saved`) |
 
 ---
 
@@ -273,8 +279,43 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right` (switch `Drafts` / `S
 | --- | --- | --- | --- |
 | `clear_custom_status` | `x`, `Delete` | `x`, `Delete` | Clear active custom status inside the status picker modal |
 | `unsave_post` | `Ctrl+D` | `Ctrl+D` | Unsave (unbookmark) the highlighted post on the Search modal's Saved tab |
+| `toggle_hide_joined` | `Ctrl+H` | `Ctrl+H` | Toggle the "Hide joined" filter inside `/browse` |
+| `file_open` | `Ctrl+O` | `Ctrl+O` | Open the highlighted file externally in Search Files or Channel Info Files |
+| `file_jump_to_post` | `Ctrl+G` | `Ctrl+G` | Jump to the parent post of the highlighted file in Search Files or Channel Info Files |
+| `ack_toggle` | `a` | `a` | Acknowledge or unacknowledge the post inside the Acknowledgements modal |
 
-*(All `kerm-chat` modal footers and the sidebar Move/Reorder help bar dynamically display the active keymap's primary bindings for navigation, confirm, cancel, and modal-specific actions, omitting unbound actions.)*
+#### `[chat.pinned]`
+
+| Action | `default` | `vim` | Description |
+| --- | --- | --- | --- |
+| `jump` | `g` | *(unbound)* | Jump to the selected pinned post (`Enter` always confirms) |
+| `unpin` | `P`, `d`, `Delete` | `P`, `d`, `Delete` | Unpin the selected post from the channel |
+
+#### `[chat.reminders]`
+
+| Action | `default` | `vim` | Description |
+| --- | --- | --- | --- |
+| `open` | `o` | `o` | Open the selected reminder's target post (`Enter` always confirms) |
+| `delete` | `d`, `Delete` | `d`, `Delete` | Cancel/delete the selected reminder |
+
+#### `[chat.channel_info]`
+
+| Action | `default` | `vim` | Description |
+| --- | --- | --- | --- |
+| `file_save` | `s` | `s` | Save the selected file to Downloads from Channel Info → Files |
+| `members_filter` | `/` | `/` | Focus the inline member filter in Channel Info → Members |
+| `members_add` | `a`, `+` | `a`, `+` | Open the Add Member picker in Channel Info → Members |
+| `members_toggle_admin` | `r` | `r` | Promote or demote the selected member as channel admin |
+| `members_remove` | `d`, `Delete` | `d`, `Delete` | Remove the selected member or cancel a pending guest invite |
+
+#### `[chat.edit_history]`
+
+| Action | `default` | `vim` | Description |
+| --- | --- | --- | --- |
+| `toggle_diff` | `d`, `D` | `d`, `D` | Toggle between Diff and Full Markdown preview |
+| `restore` | `r`, `R` | `r`, `R` | Prompt to restore the selected historical revision (`Enter` also confirms) |
+
+*(All `kerm-chat` modal footers, scroll badges, toasts, inline banners, empty-state hints, and the sidebar Move/Reorder help bar dynamically display the active keymap's primary bindings, omitting unbound actions cleanly.)*
 
 ---
 

@@ -54,7 +54,7 @@ pub(in crate::action) fn handle_search_modal_key(
         | DispatchOutcome::Matched(CommonGlobalAction::Quit | CommonGlobalAction::Redraw) => {}
     }
     if !state.keymap.common.chord.is_pending() && is_bare_printable_char(key) {
-        return edit_search_input(state, |m, _| {
+        return edit_search_input(state, |m, _, _| {
             kerm_tui::apply_composer_key(&mut m.input, key);
         });
     }
@@ -64,7 +64,7 @@ pub(in crate::action) fn handle_search_modal_key(
     if is_blocked_single_line_newline(key) {
         return Vec::new();
     }
-    edit_search_input(state, |m, _| {
+    edit_search_input(state, |m, _, _| {
         kerm_tui::apply_composer_key(&mut m.input, key);
     })
 }
@@ -73,7 +73,7 @@ pub(in crate::action) fn handle_search_modal_key(
 pub(in crate::action) fn paste_search_input(state: &mut AppState, text: &str) {
     let clean = sanitize_pasted_text(text, false);
     if !clean.is_empty() {
-        let _ = edit_search_input(state, |m, _| {
+        let _ = edit_search_input(state, |m, _, _| {
             kerm_tui::apply_composer_paste(&mut m.input, &clean);
         });
     }
@@ -266,10 +266,11 @@ fn try_search_operator_tab(state: &mut AppState, reverse: bool) -> bool {
     };
     let next_id = (!step.is_operator_prefix).then(|| state.next_search_request_id());
     let theme = state.theme;
+    let common = &state.keymap.common;
     let Overlay::Search(modal) = &mut state.overlay else {
         return false;
     };
-    let placeholder = modal.placeholder();
+    let placeholder = modal.placeholder(common);
     let style = ComposerStyle::new(&theme, &placeholder, true);
     replace_inline_token(
         &mut modal.input,

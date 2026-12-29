@@ -1,9 +1,9 @@
 //! Live-room layout built on `kerm-tui`'s shared shell, composer, completion, and toast widgets.
 
 use kerm_tui::{
-    CompletionVisibility, SlashCompletion, composer_height, header_height, render_app_shell,
-    render_banner_toast, render_completion_slot, render_composer_rule, render_ghost_text,
-    render_horizontal_divider, render_open_composer,
+    CommonGlobalAction, CompletionVisibility, SlashCompletion, composer_height, header_height,
+    render_app_shell, render_banner_toast, render_completion_slot, render_composer_rule,
+    render_ghost_text, render_horizontal_divider, render_open_composer,
 };
 use ratatui::{
     Frame,
@@ -137,8 +137,17 @@ fn render_chat_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState) -> u1
         regions.chat_max_scroll = 0;
         state.layout.set(regions);
 
+        let empty_msg = state
+            .keymap
+            .common
+            .global
+            .primary_key(CommonGlobalAction::FocusNext)
+            .map_or_else(
+                || t!("room.chat_empty_no_key").into_owned(),
+                |key| t!("room.chat_empty", key = key.as_str()).into_owned(),
+            );
         let notice = Line::from(Span::styled(
-            format!("  {}", t!("room.chat_empty")),
+            format!("  {empty_msg}"),
             Style::default().fg(state.theme.text_muted),
         ));
         let lines = if header_height(frame.area().height, &state.theme) >= 3 {
@@ -188,12 +197,17 @@ fn render_transient_overlays(
     if let Some(banner) = &state.banner
         && state.overlay == Overlay::None
     {
-        let dismiss = t!("error.dismiss");
+        let dismiss = state
+            .keymap
+            .common
+            .global
+            .primary_key(CommonGlobalAction::Dismiss)
+            .unwrap_or_default();
         render_banner_toast(
             frame,
             (stream_area, slot_area, overlay_bottom),
             state.banner_kind,
-            (banner, dismiss.as_ref()),
+            (banner, dismiss.as_str()),
             &state.theme,
         );
     }

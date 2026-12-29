@@ -109,7 +109,7 @@ fn render_thread_slot(
     completions: &[crate::command::SlashCompletion],
 ) -> u16 {
     if state.editing_post.is_some_and(|e| e.in_thread) {
-        render_editing_line(frame, slot_area, &state.theme);
+        render_editing_line(frame, slot_area, state);
     } else if let Some(entry) = state
         .editing_scheduled
         .as_ref()
@@ -118,17 +118,17 @@ fn render_thread_slot(
         super::composer::render_editing_scheduled_line(
             frame,
             slot_area,
+            state,
             entry.scheduled_at,
             kerm_chat_core::messages::ComposerPriority::default(),
-            &state.theme,
         );
     } else if !thread.session.pending_attachments.is_empty() {
         render_attachments_line(
             frame,
             slot_area,
+            state,
             &thread.session.pending_attachments,
             kerm_chat_core::messages::ComposerPriority::default(),
-            &state.theme,
         );
     } else if state.is_thread_deactivated_dm() {
         super::composer::render_deactivated_dm_line(frame, slot_area, &state.theme);

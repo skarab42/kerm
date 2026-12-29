@@ -37,7 +37,7 @@ fn selected_ack_target(
 ) -> Option<Uuid> {
     let post = state.selected_post(in_thread)?;
     if post.is_ephemeral() {
-        state.set_info(t!("messages.ephemeral_action_unsupported").into_owned());
+        state.set_info(state.ephemeral_action_unsupported_notice());
         return None;
     }
     if require_ack_or_entries

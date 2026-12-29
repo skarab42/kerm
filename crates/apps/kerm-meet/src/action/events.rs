@@ -242,9 +242,16 @@ pub(super) fn handle_voice_event(state: &mut AppState, event: VoiceEvent) -> Vec
 fn handle_device_status(state: &mut AppState, status: AudioDeviceStatus) -> Vec<Effect> {
     let was_unmuted = !state.local_media.audio_muted;
     let no_input = !status.has_input();
-    if let Some(banner) =
-        audio_degradation_banner(state.audio_status.as_ref(), &status, was_unmuted)
-    {
+    let audio_key = state
+        .keymap
+        .controls
+        .primary_key(crate::keymap::MeetControlsAction::OpenAudioPicker);
+    if let Some(banner) = audio_degradation_banner(
+        state.audio_status.as_ref(),
+        &status,
+        was_unmuted,
+        audio_key.as_deref(),
+    ) {
         state.set_error_banner(banner);
     }
     state.audio_status = Some(status);
@@ -258,10 +265,18 @@ fn handle_device_status(state: &mut AppState, status: AudioDeviceStatus) -> Vec<
     Vec::new()
 }
 
+pub(super) fn format_audio_lost_banner(audio_key: Option<&str>) -> String {
+    audio_key.map_or_else(
+        || t!("error.audio_lost_no_key").into_owned(),
+        |key| t!("error.audio_lost", key = key).into_owned(),
+    )
+}
+
 fn audio_degradation_banner(
     prev: Option<&AudioDeviceStatus>,
     next: &AudioDeviceStatus,
     was_unmuted: bool,
+    audio_key: Option<&str>,
 ) -> Option<String> {
     match next {
         AudioDeviceStatus::Unavailable { .. } => {
@@ -269,11 +284,14 @@ fn audio_degradation_banner(
                 prev,
                 Some(AudioDeviceStatus::Ready { .. } | AudioDeviceStatus::ListenOnly { .. })
             );
-            (degraded || was_unmuted).then(|| t!("error.audio_lost").into_owned())
+            (degraded || was_unmuted).then(|| format_audio_lost_banner(audio_key))
         }
         AudioDeviceStatus::ListenOnly { .. } => {
             if matches!(prev, Some(AudioDeviceStatus::Ready { .. })) {
-                Some(t!("error.mic_lost").into_owned())
+                Some(audio_key.map_or_else(
+                    || t!("error.mic_lost_no_key").into_owned(),
+                    |key| t!("error.mic_lost", key = key).into_owned(),
+                ))
             } else if was_unmuted {
                 Some(t!("error.no_mic").into_owned())
             } else {
