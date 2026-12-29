@@ -235,10 +235,22 @@ mod tests {
 
     #[test]
     fn close_keys_return_close() {
-        let mut nav = CommonKeymap::from_preset(KeymapPreset::Default).nav;
+        let mut default_nav = CommonKeymap::from_preset(KeymapPreset::Default).nav;
+        for code in [KeyCode::Escape, KeyCode::Enter] {
+            assert_eq!(
+                handle_help_modal_key(&mut default_nav, 4, 10, key(code)),
+                HelpModalOutcome::Close
+            );
+        }
+        assert_eq!(
+            handle_help_modal_key(&mut default_nav, 4, 10, key(KeyCode::Char('q'))),
+            HelpModalOutcome::Unhandled
+        );
+
+        let mut vim_nav = CommonKeymap::from_preset(KeymapPreset::Vim).nav;
         for code in [KeyCode::Escape, KeyCode::Enter, KeyCode::Char('q')] {
             assert_eq!(
-                handle_help_modal_key(&mut nav, 4, 10, key(code)),
+                handle_help_modal_key(&mut vim_nav, 4, 10, key(code)),
                 HelpModalOutcome::Close
             );
         }
@@ -246,7 +258,7 @@ mod tests {
 
     #[test]
     fn line_and_page_scroll_clamp_to_bounds() {
-        let mut nav = CommonKeymap::from_preset(KeymapPreset::Default).nav;
+        let mut nav = CommonKeymap::from_preset(KeymapPreset::Vim).nav;
         assert_eq!(
             handle_help_modal_key(&mut nav, 0, 10, key(KeyCode::Up)),
             HelpModalOutcome::Scroll(0)

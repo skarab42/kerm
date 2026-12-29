@@ -66,7 +66,7 @@ fn buffer_text(terminal: &Terminal<TestBackend>) -> String {
 }
 
 #[test]
-fn default_and_vscode_presets_expose_expected_bindings() {
+fn default_preset_exposes_expected_bindings() {
     let mut default_km = ChatKeymap::from_preset(KeymapPreset::Default);
     assert_eq!(
         default_km.global.dispatch(ctrl('k')),
@@ -80,64 +80,21 @@ fn default_and_vscode_presets_expose_expected_bindings() {
         default_km.messages.dispatch(key(KeyCode::Char('/'))),
         DispatchOutcome::Unmatched
     );
-
-    let mut vscode_km = ChatKeymap::from_preset(KeymapPreset::Vscode);
     assert_eq!(
-        vscode_km.common.global.dispatch(ctrl('q')),
-        DispatchOutcome::Matched(CommonGlobalAction::Quit)
-    );
-    assert_eq!(
-        vscode_km.global.dispatch(ctrl('p')),
-        DispatchOutcome::Matched(ChatGlobalAction::QuickSwitcher)
-    );
-    assert_eq!(
-        vscode_km.messages.dispatch(key(KeyCode::Function(2))),
-        DispatchOutcome::Matched(ChatMessagesAction::Edit)
-    );
-    assert_eq!(
-        vscode_km.messages.dispatch(key(KeyCode::Delete)),
-        DispatchOutcome::Matched(ChatMessagesAction::Delete)
-    );
-    assert_eq!(
-        vscode_km.sidebar.dispatch(key(KeyCode::Char('j'))),
+        default_km.sidebar.dispatch(key(KeyCode::Char('j'))),
         DispatchOutcome::Unmatched
     );
     assert_eq!(
-        vscode_km
+        default_km
             .global
             .dispatch(KeyEvent::new(KeyCode::Char('d'), Modifiers::ALT)),
         DispatchOutcome::Matched(ChatGlobalAction::OpenDrafts)
     );
     assert_eq!(
-        vscode_km
+        default_km
             .composer
             .dispatch(KeyEvent::new(KeyCode::Char('s'), Modifiers::ALT)),
         DispatchOutcome::Matched(ChatComposerAction::ScheduleMessage)
-    );
-}
-
-#[test]
-fn vscode_ctrl_shift_c_copies_without_triggering_quit() {
-    let mut vscode_km = ChatKeymap::from_preset(KeymapPreset::Vscode);
-    assert_eq!(
-        vscode_km
-            .messages
-            .primary_key(ChatMessagesAction::Copy)
-            .as_deref(),
-        Some("Ctrl+Shift+C")
-    );
-    let ctrl_shift_c = KeyEvent::new(KeyCode::Char('C'), Modifiers::CONTROL | Modifiers::SHIFT);
-    assert_eq!(
-        vscode_km.common.global.dispatch(ctrl_shift_c),
-        DispatchOutcome::Unmatched
-    );
-    assert_eq!(
-        vscode_km.messages.dispatch(ctrl_shift_c),
-        DispatchOutcome::Matched(ChatMessagesAction::Copy)
-    );
-    assert_eq!(
-        vscode_km.common.global.dispatch(ctrl('c')),
-        DispatchOutcome::Matched(CommonGlobalAction::Quit)
     );
 }
 
@@ -180,11 +137,7 @@ fn vim_preset_exposes_expected_bindings() {
 
 #[test]
 fn sidebar_category_actions_are_bound_across_all_presets() {
-    for preset in [
-        KeymapPreset::Default,
-        KeymapPreset::Vim,
-        KeymapPreset::Vscode,
-    ] {
+    for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
             km.sidebar.dispatch(key(KeyCode::Char('f'))),
@@ -222,11 +175,7 @@ fn sidebar_category_actions_are_bound_across_all_presets() {
 
 #[test]
 fn remind_action_is_bound_to_m_across_all_presets() {
-    for preset in [
-        KeymapPreset::Default,
-        KeymapPreset::Vim,
-        KeymapPreset::Vscode,
-    ] {
+    for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
             km.messages.dispatch(key(KeyCode::Char('m'))),
@@ -237,11 +186,7 @@ fn remind_action_is_bound_to_m_across_all_presets() {
 
 #[test]
 fn ack_actions_are_bound_across_all_presets() {
-    for preset in [
-        KeymapPreset::Default,
-        KeymapPreset::Vim,
-        KeymapPreset::Vscode,
-    ] {
+    for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
             km.messages.dispatch(key(KeyCode::Char('a'))),
@@ -261,11 +206,7 @@ fn ack_actions_are_bound_across_all_presets() {
 
 #[test]
 fn toggle_transcript_action_is_bound_to_space_across_all_presets() {
-    for preset in [
-        KeymapPreset::Default,
-        KeymapPreset::Vim,
-        KeymapPreset::Vscode,
-    ] {
+    for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
             km.messages.dispatch(key(KeyCode::Char(' '))),
@@ -728,14 +669,14 @@ fn renders_keymap_picker_help_modal_and_pending_indicator_at_80x24()
     let picker_text = buffer_text(&terminal);
     assert!(picker_text.contains("Default") && picker_text.contains("Vim"));
 
-    // Help modal renders dynamic keymap bindings (including VS Code `Ctrl+P`) at 80x24.
-    state.apply_keymap(KeymapPreset::Vscode);
+    // Help modal renders dynamic keymap bindings at 80x24.
+    state.apply_keymap(KeymapPreset::Default);
     state.open_overlay(Overlay::Help);
     let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
     let help_text = buffer_text(&terminal);
     assert!(
-        help_text.contains("Ctrl+P"),
-        "expected vscode Ctrl+P in /help modal:\n{help_text}"
+        help_text.contains("Ctrl+K"),
+        "expected default Ctrl+K in /help modal:\n{help_text}"
     );
     assert!(
         help_text.contains("/keymap"),
@@ -986,11 +927,7 @@ fn search_modal_unsave_post_chord_holds_pending_without_typing_and_triggers_on_s
 
 #[test]
 fn direct_focus_and_contextual_composer_defaults_work_across_all_presets_without_conflicts() {
-    for preset in [
-        KeymapPreset::Default,
-        KeymapPreset::Vim,
-        KeymapPreset::Vscode,
-    ] {
+    for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
 
         for (digit, expected) in [
@@ -1119,20 +1056,6 @@ fn presets_bind_scroll_left_and_scroll_right_without_conflicting_with_pane_focus
         vim_km.messages.dispatch(shift(KeyCode::Left)),
         DispatchOutcome::Matched(ChatMessagesAction::ScrollLeft)
     );
-
-    let mut vscode_km = ChatKeymap::from_preset(KeymapPreset::Vscode);
-    assert_eq!(
-        vscode_km.messages.dispatch(shift(KeyCode::Left)),
-        DispatchOutcome::Matched(ChatMessagesAction::ScrollLeft)
-    );
-    assert_eq!(
-        vscode_km.messages.dispatch(shift(KeyCode::Right)),
-        DispatchOutcome::Matched(ChatMessagesAction::ScrollRight)
-    );
-    assert_eq!(
-        vscode_km.messages.dispatch(key(KeyCode::Char('H'))),
-        DispatchOutcome::Unmatched
-    );
 }
 
 #[test]
@@ -1146,7 +1069,6 @@ fn slice1_presets_bind_help_and_dm_picker_cleanly() {
     for (preset, help_key) in [
         (KeymapPreset::Default, "Ctrl+/"),
         (KeymapPreset::Vim, "Ctrl+/"),
-        (KeymapPreset::Vscode, "F1"),
     ] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
@@ -1188,7 +1110,6 @@ fn slice1_presets_bind_unread_channel_navigation_cleanly() {
     for (preset, prev_key) in [
         (KeymapPreset::Default, "Alt+Shift+↑"),
         (KeymapPreset::Vim, "Alt+Shift+K"),
-        (KeymapPreset::Vscode, "Alt+Shift+↑"),
     ] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
@@ -1385,14 +1306,6 @@ fn help_modal_renders_new_slice1_shortcuts_dynamically_at_80x24()
         vim_text.contains("Alt+Shift+K/J") && vim_text.contains("Ctrl+Shift+K"),
         "expected vim Alt+Shift+K/J and Ctrl+Shift+K in /help modal:\n{vim_text}"
     );
-
-    state.apply_keymap(KeymapPreset::Vscode);
-    let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
-    let vscode_text = buffer_text(&terminal);
-    assert!(
-        vscode_text.contains("F1") && vscode_text.contains("Ctrl+Shift+K"),
-        "expected vscode F1 and Ctrl+Shift+K in /help modal:\n{vscode_text}"
-    );
     Ok(())
 }
 
@@ -1402,11 +1315,7 @@ fn ctrl_shift_u() -> KeyEvent {
 
 #[test]
 fn slice2_presets_bind_toggle_unread_filter_without_vim_collision() {
-    for preset in [
-        KeymapPreset::Default,
-        KeymapPreset::Vim,
-        KeymapPreset::Vscode,
-    ] {
+    for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
             km.global
@@ -1635,14 +1544,10 @@ fn sidebar_unread_filter_chip_and_help_modal_render_at_80x24_and_120x36()
         );
     }
 
-    // `/help` modal shows `Ctrl+Shift+U` dynamically across all 3 presets at 80x24.
+    // `/help` modal shows `Ctrl+Shift+U` dynamically across all presets at 80x24.
     let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
     state.open_overlay(Overlay::Help);
-    for preset in [
-        KeymapPreset::Default,
-        KeymapPreset::Vim,
-        KeymapPreset::Vscode,
-    ] {
+    for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         state.apply_keymap(preset);
         let _frame = terminal.draw(|frame| ui::draw(frame, &state))?;
         let text = buffer_text(&terminal);
@@ -1744,11 +1649,6 @@ fn sidebar_category_crud_bindings_match_all_presets() {
             &[KeyCode::Char('r')][..],
             &[KeyCode::Char('d'), KeyCode::Delete][..],
         ),
-        (
-            KeymapPreset::Vscode,
-            &[KeyCode::Function(2), KeyCode::Char('r')][..],
-            &[KeyCode::Delete, KeyCode::Char('d')][..],
-        ),
     ] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
@@ -1786,11 +1686,7 @@ fn sidebar_category_crud_bindings_match_all_presets() {
 #[test]
 fn open_mentions_is_bound_to_ctrl_shift_m_across_all_presets() {
     let ctrl_shift_m = KeyEvent::new(KeyCode::Char('M'), Modifiers::CONTROL | Modifiers::SHIFT);
-    for preset in [
-        KeymapPreset::Default,
-        KeymapPreset::Vim,
-        KeymapPreset::Vscode,
-    ] {
+    for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
             km.global.dispatch(ctrl_shift_m),
@@ -1808,11 +1704,7 @@ fn open_mentions_is_bound_to_ctrl_shift_m_across_all_presets() {
 #[test]
 fn edit_history_is_bound_to_shift_e_across_all_presets() {
     let shift_e = KeyEvent::new(KeyCode::Char('E'), Modifiers::SHIFT);
-    for preset in [
-        KeymapPreset::Default,
-        KeymapPreset::Vim,
-        KeymapPreset::Vscode,
-    ] {
+    for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
             km.messages.dispatch(shift_e),

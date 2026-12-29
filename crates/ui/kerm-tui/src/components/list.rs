@@ -6,8 +6,8 @@ use termina::event::{KeyCode, KeyEvent, Modifiers};
 use crate::{
     apply_line_key,
     keymap::{
-        CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonNavAction, DispatchOutcome,
-        Keymap,
+        CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction, CommonNavAction,
+        DispatchOutcome, Keymap,
     },
 };
 
@@ -67,10 +67,10 @@ pub trait NamedPickerRegistry {
     /// Builds the unhandled-key outcome.
     fn outcome_unhandled() -> Self::Outcome;
 
-    /// Optional domain-specific key hook invoked when neither `[common.global]` nor
-    /// `[common.nav]` matched `key` (and no chord is pending).
+    /// Optional domain-specific modal key hook invoked when neither `[common.global]` nor
+    /// `[common.nav]` matched `key` (or when `[common.modal]` has a pending chord).
     #[must_use]
-    fn outcome_unmatched_key(_key: KeyEvent) -> Self::Outcome {
+    fn outcome_modal_key(_modal: &mut Keymap<CommonModalAction>, _key: KeyEvent) -> Self::Outcome {
         Self::outcome_unhandled()
     }
 }
@@ -138,16 +138,28 @@ impl<R: NamedPickerRegistry> NamedPickerState<R> {
             .map_or_else(|| self.original.clone(), str::to_owned)
     }
 
-    /// Processes a keyboard event using `[common.nav]` and a pre-dispatched `[common.global]`
-    /// outcome.
+    /// Processes a keyboard event using `[common.nav]`, `[common.modal]`, and a pre-dispatched
+    /// `[common.global]` outcome.
     pub fn handle_key(
         &mut self,
-        nav: &mut Keymap<CommonNavAction>,
+        common: &mut CommonKeymap,
         global: &DispatchOutcome<CommonGlobalAction>,
         key: KeyEvent,
         registry: &R,
     ) -> R::Outcome {
-        match handle_list_picker_key(nav, global, key) {
+        if matches!(global, DispatchOutcome::Pending(_)) {
+            return R::outcome_unhandled();
+        }
+        if matches!(
+            global,
+            DispatchOutcome::Matched(CommonGlobalAction::Dismiss)
+        ) {
+            return R::outcome_cancel(self.original.clone());
+        }
+        if common.modal.is_pending() {
+            return R::outcome_modal_key(&mut common.modal, key);
+        }
+        match handle_list_picker_key(&mut common.nav, global, key) {
             ListPickerAction::Cancel => R::outcome_cancel(self.original.clone()),
             ListPickerAction::Confirm => R::outcome_apply(self.current_selection(registry)),
             ListPickerAction::Move(delta) => self
@@ -155,10 +167,10 @@ impl<R: NamedPickerRegistry> NamedPickerState<R> {
                 .map_or_else(R::outcome_unhandled, R::outcome_moved),
             ListPickerAction::QueryChanged => R::outcome_unhandled(),
             ListPickerAction::Unhandled => {
-                if matches!(global, DispatchOutcome::Pending(_)) || nav.is_pending() {
+                if common.nav.is_pending() {
                     R::outcome_unhandled()
                 } else {
-                    R::outcome_unmatched_key(key)
+                    R::outcome_modal_key(&mut common.modal, key)
                 }
             }
         }
@@ -409,7 +421,7 @@ mod tests {
     fn handle_list_picker_key_maps_navigation_confirm_and_cancel() {
         let none = Modifiers::NONE;
         let ctrl = Modifiers::CONTROL;
-        let mut common = CommonKeymap::from_preset(KeymapPreset::Default);
+        let mut common = CommonKeymap::from_preset(KeymapPreset::Vim);
 
         assert_eq!(
             dispatch_list_picker(&mut common, KeyEvent::new(KeyCode::Escape, none)),
@@ -455,7 +467,7 @@ mod tests {
     fn handle_filterable_picker_key_edits_query_and_handles_navigation() {
         let none = Modifiers::NONE;
         let ctrl = Modifiers::CONTROL;
-        let mut common = CommonKeymap::from_preset(KeymapPreset::Default);
+        let mut common = CommonKeymap::from_preset(KeymapPreset::Vim);
         let mut query = String::new();
         let cases = [
             (KeyCode::Char('q'), none, ListPickerAction::QueryChanged),
@@ -490,26 +502,36 @@ mod tests {
     #[test]
     fn handle_list_picker_key_respects_preset_nav_keymap() {
         let none = Modifiers::NONE;
-        let mut vscode = CommonKeymap::from_preset(KeymapPreset::Vscode);
+        let mut default = CommonKeymap::from_preset(KeymapPreset::Default);
         assert_eq!(
-            dispatch_list_picker(&mut vscode, KeyEvent::new(KeyCode::Char('j'), none)),
+            dispatch_list_picker(&mut default, KeyEvent::new(KeyCode::Char('j'), none)),
             ListPickerAction::Unhandled
         );
         assert_eq!(
-            dispatch_list_picker(&mut vscode, KeyEvent::new(KeyCode::Char('q'), none)),
+            dispatch_list_picker(&mut default, KeyEvent::new(KeyCode::Char('q'), none)),
             ListPickerAction::Unhandled
         );
         assert_eq!(
-            dispatch_list_picker(&mut vscode, KeyEvent::new(KeyCode::Down, none)),
+            dispatch_list_picker(&mut default, KeyEvent::new(KeyCode::Down, none)),
             ListPickerAction::Move(1)
         );
         assert_eq!(
-            dispatch_list_picker(&mut vscode, KeyEvent::new(KeyCode::Escape, none)),
+            dispatch_list_picker(&mut default, KeyEvent::new(KeyCode::Escape, none)),
             ListPickerAction::Cancel
         );
         assert_eq!(
-            dispatch_list_picker(&mut vscode, KeyEvent::new(KeyCode::Tab, none)),
+            dispatch_list_picker(&mut default, KeyEvent::new(KeyCode::Tab, none)),
             ListPickerAction::Move(1)
+        );
+
+        let mut vim = CommonKeymap::from_preset(KeymapPreset::Vim);
+        assert_eq!(
+            dispatch_list_picker(&mut vim, KeyEvent::new(KeyCode::Char('j'), none)),
+            ListPickerAction::Move(1)
+        );
+        assert_eq!(
+            dispatch_list_picker(&mut vim, KeyEvent::new(KeyCode::Char('q'), none)),
+            ListPickerAction::Cancel
         );
     }
 

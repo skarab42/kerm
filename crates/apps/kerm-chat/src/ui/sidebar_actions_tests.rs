@@ -135,19 +135,6 @@ fn sidebar_actions_modal_reflects_preset_and_unbound_keybindings()
         "{vim_text}"
     );
 
-    let vscode_state = state_with_actions_modal(
-        "Ops",
-        sample_custom_category_actions(),
-        KeymapPreset::Vscode,
-    );
-    let vscode_text = render_app_to_string(&vscode_state, 80, 24)?;
-    assert!(
-        vscode_text.contains("F2")
-            && vscode_text.contains("Delete")
-            && !vscode_text.contains("[F2]"),
-        "{vscode_text}"
-    );
-
     let mut custom_state = state_with_actions_modal(
         "general",
         vec![
@@ -207,11 +194,7 @@ fn sidebar_actions_modal_sanitizes_and_truncates_long_emoji_target_names()
 #[test]
 fn help_modal_includes_sidebar_open_actions_and_fits_80x24_in_en_and_fr()
 -> Result<(), std::convert::Infallible> {
-    let cases = [
-        (KeymapPreset::Default, true),
-        (KeymapPreset::Vim, true),
-        (KeymapPreset::Vscode, false),
-    ];
+    let cases = [(KeymapPreset::Default, true), (KeymapPreset::Vim, true)];
     for locale in ["en", "fr"] {
         let _guard = crate::i18n::TestLocaleGuard::set(locale);
         for (preset, check_bottom) in cases {

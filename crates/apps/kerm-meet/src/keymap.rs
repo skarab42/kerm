@@ -14,7 +14,7 @@ use kerm_tui::{
 pub(crate) use self::actions::{MeetControlsAction, MeetGlobalAction, MeetLobbyAction};
 
 /// Resolved keybinding tables for `kerm-meet` across all 3 cascade layers:
-/// 1. Built-in [`KeymapPreset`] (`default`, `vim`, `vscode`)
+/// 1. Built-in [`KeymapPreset`] (`default`, `vim`)
 /// 2. Shared `[common.*]` overrides from a custom keymap file
 /// 3. App-specific `[meet.*]` overrides from a custom keymap file
 #[derive(Debug, Clone)]
@@ -154,11 +154,7 @@ fn build_controls_defaults(preset: KeymapPreset) -> Keymap<MeetControlsAction> {
         .filter_map(|&(action, specs)| Some((nav_to_controls(action)?, specs)))
         .collect();
     entries.extend_from_slice(CONTROLS_SHARED);
-    let help_keys: &[&str] = match preset {
-        KeymapPreset::Default | KeymapPreset::Vim => &["?"],
-        KeymapPreset::Vscode => &["F1", "?"],
-    };
-    entries.push((MeetControlsAction::OpenHelp, help_keys));
+    entries.push((MeetControlsAction::OpenHelp, &["?"]));
     Keymap::from_defaults(&entries)
 }
 

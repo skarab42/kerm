@@ -16,7 +16,7 @@ pub(super) fn handle_theme_picker_key(
         return Vec::new();
     };
     match picker.handle_key(
-        &mut state.keymap.common.nav,
+        &mut state.keymap.common,
         common_outcome,
         key,
         &state.theme_registry,
@@ -49,7 +49,7 @@ pub(super) fn handle_keymap_picker_key(
         return Vec::new();
     };
     match picker.handle_key(
-        &mut state.keymap.common.nav,
+        &mut state.keymap.common,
         common_outcome,
         key,
         &state.keymap_registry,

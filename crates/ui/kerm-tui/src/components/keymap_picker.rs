@@ -71,8 +71,8 @@ pub struct KeymapPickerLabels<'a> {
     pub custom: &'a str,
     /// Label for the base preset on custom keymaps (e.g. `"base"`).
     pub base: &'a str,
-    /// Short descriptions matching [`KeymapPreset::ALL`] order (`default`, `vim`, `vscode`).
-    pub descriptions: [&'a str; 3],
+    /// Short descriptions matching [`KeymapPreset::ALL`] order (`default`, `vim`).
+    pub descriptions: [&'a str; 2],
     /// Footer label for row navigation.
     pub select: &'a str,
     /// Footer label for applying the keymap.
@@ -119,17 +119,16 @@ pub fn render_keymap_picker_modal_with(
         tr(key_labels.apply),
         tr(key_labels.cancel),
     );
-    let (desc_default, desc_vim, desc_vscode) = (
+    let (desc_default, desc_vim) = (
         tr(key_labels.descriptions[0]),
         tr(key_labels.descriptions[1]),
-        tr(key_labels.descriptions[2]),
     );
     let labels = KeymapPickerLabels {
         title: &title,
         current: &current,
         custom: &custom,
         base: &base,
-        descriptions: [&desc_default, &desc_vim, &desc_vscode],
+        descriptions: [&desc_default, &desc_vim],
         select: &select,
         apply: &apply,
         cancel: &cancel,
@@ -204,7 +203,6 @@ fn entry_description(entry: &KeymapEntry, labels: &KeymapPickerLabels<'_>) -> St
     let idx = match entry.base {
         KeymapPreset::Default => 0,
         KeymapPreset::Vim => 1,
-        KeymapPreset::Vscode => 2,
     };
     labels.descriptions[idx].to_owned()
 }
@@ -272,7 +270,7 @@ mod tests {
             current: "current",
             custom: "custom",
             base: "base",
-            descriptions: ["Balanced defaults", "Vim motions", "VS Code / arrows"],
+            descriptions: ["Intuitive defaults", "Vim motions"],
             select: "select",
             apply: "apply",
             cancel: "cancel",
@@ -310,19 +308,19 @@ mod tests {
         let j = KeyEvent::new(KeyCode::Char('j'), Modifiers::NONE);
         let j_global = common.global.dispatch(j);
         assert_eq!(
-            picker.handle_key(&mut common.nav, &j_global, j, &registry),
+            picker.handle_key(&mut common, &j_global, j, &registry),
             KeymapPickerOutcome::Moved("vim".to_owned())
         );
         let enter = KeyEvent::new(KeyCode::Enter, Modifiers::NONE);
         let enter_global = common.global.dispatch(enter);
         assert_eq!(
-            picker.handle_key(&mut common.nav, &enter_global, enter, &registry),
+            picker.handle_key(&mut common, &enter_global, enter, &registry),
             KeymapPickerOutcome::Apply("vim".to_owned())
         );
         let esc = KeyEvent::new(KeyCode::Escape, Modifiers::NONE);
         let esc_global = common.global.dispatch(esc);
         assert_eq!(
-            picker.handle_key(&mut common.nav, &esc_global, esc, &registry),
+            picker.handle_key(&mut common, &esc_global, esc, &registry),
             KeymapPickerOutcome::Cancel("default".to_owned())
         );
     }
@@ -334,7 +332,7 @@ mod tests {
         let common = CommonKeymap::from_preset(KeymapPreset::Default);
         let (rendered, layout, cancel_slice) =
             render_picker_with_keymap("vim", &registry, &default_labels(), &common)?;
-        assert!(layout.list.height >= 3);
+        assert!(layout.list.height >= 2);
         assert!(layout.cancel_btn.is_some());
         assert!(rendered.contains("Tab/↑↓ select"));
         assert!(rendered.contains("↵ apply"));
@@ -365,7 +363,7 @@ mod tests {
             fs::write(dir.join(format!("{name}.toml")), "base = \"vim\"\n")?;
         }
         let registry = KeymapRegistry::load_from_dir(dir);
-        assert_eq!(registry.entries().len(), 17);
+        assert_eq!(registry.entries().len(), 16);
 
         let common = CommonKeymap::from_preset(KeymapPreset::Default);
         let (rendered, layout, _) =
@@ -383,7 +381,7 @@ mod tests {
             registry.entries().len(),
             Position::new(layout.list.x + 1, last_row_y),
         );
-        assert_eq!(hit, Some(16));
+        assert_eq!(hit, Some(15));
 
         Ok(())
     }

@@ -27,9 +27,7 @@ fn renders_lobby_room_modals_resize_guard_and_sanitizes_remote_text() {
     assert!(small.contains("60×16"));
 
     let lobby = render_to_string(&state, 80, 24);
-    assert!(lobby.contains("kerm-meet"));
-    assert!(lobby.contains("standup-dev"));
-    assert!(lobby.contains("↵ "));
+    assert!(lobby.contains("kerm-meet") && lobby.contains("standup-dev") && lobby.contains("↵ "));
 
     state.screen = Screen::Room;
     state.active_room = Some("standup-dev".to_owned());
@@ -54,19 +52,20 @@ fn renders_lobby_room_modals_resize_guard_and_sanitizes_remote_text() {
     });
 
     let room = render_to_string(&state, 80, 24);
-    assert!(room.contains("standup-dev"));
-    assert!(room.contains("Alice"));
-    assert!(room.contains("Hello live room!"));
+    assert!(
+        room.contains("standup-dev") && room.contains("Alice") && room.contains("Hello live room!")
+    );
     assert!(!room.contains('\x1b'));
 
     state.open_theme_picker();
     let theme_modal = render_to_string(&state, 80, 24);
-    assert!(theme_modal.contains("kerm"));
-    assert!(theme_modal.contains("kerm-light"));
+    assert!(theme_modal.contains("kerm") && theme_modal.contains("kerm-light"));
 
     state.overlay = Overlay::Help { scroll: 0 };
-    let help_modal = render_to_string(&state, 80, 24);
-    assert!(help_modal.contains("/theme"));
+    let _ = render_to_string(&state, 80, 24);
+    let scroll = state.layout.get().help_max_scroll;
+    state.overlay = Overlay::Help { scroll };
+    assert!(render_to_string(&state, 80, 24).contains("/theme"));
 
     // Slash completion strip + inline ghost text render cleanly in the composer slot
     state.overlay = Overlay::None;
@@ -826,6 +825,7 @@ fn sidebar_keyboard_scroll_reveals_25th_attendee_with_scroll_cues() {
 
     let _locale = crate::i18n::TestLocaleGuard::set("en");
     let mut state = room_with_participants(25);
+    state.apply_keymap(kerm_tui::KeymapPreset::Vim);
     for idx in 0..12 {
         state.push_message(make_wrapped_message(idx, "CHAT"));
     }

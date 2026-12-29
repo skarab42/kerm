@@ -497,9 +497,8 @@ custom = "perso"
 base = "base"
 select = "Choisir"
 apply = "Appliquer"
-desc_default = "Flèches + Vim j/k/h/l, Ctrl+C quitter"
+desc_default = "Flèches, Début/Fin, Échap, Ctrl+C quitter"
 desc_vim = "Mouvements Vim (g g / G / Ctrl+U/D / /)"
-desc_vscode = "Flèches, Ctrl+P switcher, F2/Suppr"
 
 [status_picker]
 title = "Statut"

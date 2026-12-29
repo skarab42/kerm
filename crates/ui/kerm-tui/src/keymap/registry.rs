@@ -24,7 +24,7 @@ impl NamedEntry for KeymapEntry {
 pub struct KeymapEntry {
     /// Canonical lowercase identifier (preset name or lowercase `.toml` file stem).
     pub name: String,
-    /// Human-readable display label (e.g. `"Default"`, `"Vim"`, `"VS Code"`, or custom stem).
+    /// Human-readable display label (e.g. `"Default"`, `"Vim"`, or custom stem).
     pub display_name: String,
     /// Base built-in preset inherited by this entry.
     pub base: KeymapPreset,

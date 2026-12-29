@@ -93,11 +93,7 @@ fn open_populated_modal(state: &mut AppState, posts: Vec<Post>) {
 
 #[test]
 fn open_pinned_keymap_is_bound_to_alt_p_in_all_presets() {
-    for preset in [
-        KeymapPreset::Default,
-        KeymapPreset::Vim,
-        KeymapPreset::Vscode,
-    ] {
+    for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let km = ChatKeymap::from_preset(preset);
         assert_eq!(
             km.global.primary_key(ChatGlobalAction::OpenPinned),

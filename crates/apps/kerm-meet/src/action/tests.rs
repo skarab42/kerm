@@ -1645,6 +1645,7 @@ fn device_pickers_support_ctrl_n_ctrl_p_and_q_cancel() {
         let _ = reduce(state, Action::Key(KeyEvent::new(code, mods)));
     };
     let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
+    state.apply_keymap(kerm_tui::KeymapPreset::Vim);
     state.screen = Screen::Room;
 
     state.overlay =

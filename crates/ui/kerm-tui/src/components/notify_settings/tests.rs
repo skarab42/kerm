@@ -28,7 +28,7 @@ fn state_navigation_wraps_and_select_bounds_checks() {
 
 #[test]
 fn key_handler_maps_navigation_activation_test_and_close() {
-    let mut common = CommonKeymap::from_preset(KeymapPreset::Default);
+    let mut common = CommonKeymap::from_preset(KeymapPreset::Vim);
     let mut state = NotifySettingsState::open(1);
     assert_eq!(
         handle_notify_settings_key(&mut common, &mut state, key(KeyCode::Down)),

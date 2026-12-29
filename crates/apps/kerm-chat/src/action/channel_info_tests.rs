@@ -214,11 +214,7 @@ fn open_with_snapshot(state: &mut AppState, tab: ChannelInfoTab, has_more: bool)
 
 #[test]
 fn toggle_channel_info_is_bound_across_all_presets_and_toggles_modal() {
-    for preset in [
-        KeymapPreset::Default,
-        KeymapPreset::Vim,
-        KeymapPreset::Vscode,
-    ] {
+    for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
             km.global.dispatch(ctrl_alt('i')),

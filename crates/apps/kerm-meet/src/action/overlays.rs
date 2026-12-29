@@ -86,7 +86,7 @@ fn handle_theme_picker_key(
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
     match picker.handle_key(
-        &mut state.keymap.common.nav,
+        &mut state.keymap.common,
         common_outcome,
         key,
         &state.theme_registry,
@@ -115,7 +115,7 @@ fn handle_keymap_picker_key(
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
     match picker.handle_key(
-        &mut state.keymap.common.nav,
+        &mut state.keymap.common,
         common_outcome,
         key,
         &state.keymap_registry,

@@ -196,6 +196,8 @@ impl_action_names!(
 pub enum CommonModalAction {
     /// Toggle a checkbox, radio option, or boolean control.
     Toggle,
+    /// Toggle automatic light/dark theme switching in `/theme`.
+    ToggleAutoTheme,
     /// Send a test notification from the `/notify` settings modal.
     TestNotification,
     /// Confirm a yes/no modal dialog.
@@ -208,6 +210,11 @@ impl_action_names!(
     CommonModalAction,
     [
         (Toggle, "toggle", "Toggle checkbox or radio option"),
+        (
+            ToggleAutoTheme,
+            "toggle_auto_theme",
+            "Toggle automatic light/dark theme"
+        ),
         (
             TestNotification,
             "test_notification",

@@ -26,15 +26,11 @@ fn preset_parsing_and_display_names() {
         Some(KeymapPreset::Default)
     );
     assert_eq!(KeymapPreset::parse_name("VIM"), Some(KeymapPreset::Vim));
-    assert_eq!(
-        KeymapPreset::parse_name(" VsCode "),
-        Some(KeymapPreset::Vscode)
-    );
+    assert_eq!(KeymapPreset::parse_name("vscode"), None);
     assert_eq!(KeymapPreset::parse_name("emacs"), None);
     assert_eq!(KeymapPreset::Default.display_name(), "Default");
     assert_eq!(KeymapPreset::Vim.display_name(), "Vim");
-    assert_eq!(KeymapPreset::Vscode.display_name(), "VS Code");
-    assert_eq!(KeymapPreset::available_names(), "default, vim, vscode");
+    assert_eq!(KeymapPreset::available_names(), "default, vim");
 }
 
 #[test]
@@ -75,6 +71,7 @@ fn semantic_actions_roundtrip_as_str_and_from_str() {
     }
     for action in [
         CommonModalAction::Toggle,
+        CommonModalAction::ToggleAutoTheme,
         CommonModalAction::TestNotification,
         CommonModalAction::ConfirmYes,
         CommonModalAction::ConfirmNo,
@@ -169,9 +166,30 @@ fn default_preset_dispatches_expected_keys() {
         DispatchOutcome::Matched(CommonGlobalAction::FocusPrev)
     );
     assert_eq!(
-        def.nav.dispatch(key(KeyCode::Char('G'))),
+        def.nav.dispatch(key(KeyCode::Down)),
+        DispatchOutcome::Matched(CommonNavAction::MoveDown)
+    );
+    assert_eq!(
+        def.nav.dispatch(key(KeyCode::End)),
         DispatchOutcome::Matched(CommonNavAction::JumpBottom)
     );
+    // Default preset uses pure arrows/Home/End/Esc (no Vim single-letter nav or Ctrl+P/N).
+    for vim_key in [
+        key(KeyCode::Char('h')),
+        key(KeyCode::Char('j')),
+        key(KeyCode::Char('k')),
+        key(KeyCode::Char('l')),
+        key(KeyCode::Char('G')),
+        key(KeyCode::Char('q')),
+        ctrl('p'),
+        ctrl('n'),
+    ] {
+        assert_eq!(
+            def.nav.dispatch(vim_key),
+            DispatchOutcome::Unmatched,
+            "default nav must not bind {vim_key:?}"
+        );
+    }
     assert_eq!(
         def.composer
             .dispatch(KeyEvent::new(KeyCode::Enter, Modifiers::SHIFT)),
@@ -181,11 +199,23 @@ fn default_preset_dispatches_expected_keys() {
         def.composer.dispatch(ctrl('j')),
         DispatchOutcome::Matched(CommonComposerAction::Newline)
     );
+    assert_eq!(
+        def.modal.dispatch(key(KeyCode::Char('a'))),
+        DispatchOutcome::Matched(CommonModalAction::ToggleAutoTheme)
+    );
 }
 
 #[test]
-fn vim_and_vscode_presets_dispatch_expected_keys() {
+fn vim_preset_dispatches_expected_keys_and_removed_vscode_falls_back_to_default() {
     let mut vim = CommonKeymap::from_preset(KeymapPreset::Vim);
+    assert_eq!(
+        vim.nav.dispatch(key(KeyCode::Char('j'))),
+        DispatchOutcome::Matched(CommonNavAction::MoveDown)
+    );
+    assert_eq!(
+        vim.nav.dispatch(key(KeyCode::Char('q'))),
+        DispatchOutcome::Matched(CommonNavAction::Cancel)
+    );
     assert_eq!(
         vim.nav.dispatch(ctrl('u')),
         DispatchOutcome::Matched(CommonNavAction::HalfPageUp)
@@ -207,23 +237,19 @@ fn vim_and_vscode_presets_dispatch_expected_keys() {
         DispatchOutcome::Matched(CommonNavAction::JumpBottom)
     );
 
-    let mut vscode = CommonKeymap::from_preset(KeymapPreset::Vscode);
-    assert_eq!(
-        vscode.global.dispatch(ctrl('q')),
-        DispatchOutcome::Matched(CommonGlobalAction::Quit)
-    );
-    assert_eq!(
-        vscode.nav.dispatch(key(KeyCode::Char('j'))),
-        DispatchOutcome::Unmatched
-    );
-    assert_eq!(
-        vscode.nav.dispatch(key(KeyCode::Char('q'))),
-        DispatchOutcome::Unmatched
-    );
-    assert_eq!(
-        vscode.nav.dispatch(key(KeyCode::Down)),
-        DispatchOutcome::Matched(CommonNavAction::MoveDown)
-    );
+    // Removed/unknown preset name ("vscode") falls back cleanly to Default in file & registry.
+    let legacy_file = KeymapFile::parse_toml("base = \"vscode\"\n");
+    assert_eq!(legacy_file.base(), KeymapPreset::Default);
+
+    let registry = KeymapRegistry::built_in();
+    let (resolved_preset, resolved_file) = registry.resolve("vscode");
+    assert_eq!(resolved_preset, KeymapPreset::Default);
+    assert!(resolved_file.is_empty());
+
+    let (canonical, named_preset, named_file) = registry.resolve_named("vscode");
+    assert_eq!(canonical, "default");
+    assert_eq!(named_preset, KeymapPreset::Default);
+    assert!(named_file.is_empty());
 }
 
 #[test]
@@ -459,8 +485,7 @@ fn keymap_name_validation_and_target_resolution_work() {
         Some("my-vim")
     );
     for invalid in [
-        "", "default", "vim", "vscode", "new", "edit", "reload", "update", "../x", ".hidden",
-        "a/b", "a b",
+        "", "default", "vim", "new", "edit", "reload", "update", "../x", ".hidden", "a/b", "a b",
     ] {
         assert_eq!(
             normalize_custom_keymap_name(invalid),
@@ -503,7 +528,7 @@ fn keymap_registry_loads_builtins_and_valid_custom_files() -> Result<(), std::io
 
     let registry = KeymapRegistry::load_from_dir(dir);
     assert_eq!(registry.custom_count(), 1);
-    assert_eq!(registry.names(), vec!["default", "vim", "vscode", "ergo"]);
+    assert_eq!(registry.names(), vec!["default", "vim", "ergo"]);
 
     let (base, file) = registry.resolve("ergo");
     assert_eq!(base, KeymapPreset::Vim);

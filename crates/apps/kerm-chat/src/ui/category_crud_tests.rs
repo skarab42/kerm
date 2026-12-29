@@ -106,7 +106,6 @@ fn help_modal_shows_category_crud_bindings_and_fits_80x24_in_en_and_fr()
     for (preset, expected_crud) in [
         (KeymapPreset::Default, "c/r/d"),
         (KeymapPreset::Vim, "c/r/d"),
-        (KeymapPreset::Vscode, "c/F2/Delete"),
     ] {
         for locale in ["en", "fr"] {
             let _locale = crate::i18n::TestLocaleGuard::set(locale);
@@ -118,14 +117,12 @@ fn help_modal_shows_category_crud_bindings_and_fits_80x24_in_en_and_fr()
                 text.contains(expected_crud) && text.contains("s/R/u") && text.contains("/unreads"),
                 "missing category CRUD/ops keys ({preset:?}, {locale}):\n{text}"
             );
-            if preset != KeymapPreset::Vscode {
-                state.help_scroll = state.layout.get().overlay_max_scroll;
-                let bottom = render_app_to_string(&state, 80, 24)?;
-                assert!(
-                    bottom.contains("/quit | /q"),
-                    "/help modal missing /quit | /q ({preset:?}, {locale}):\n{bottom}"
-                );
-            }
+            state.help_scroll = state.layout.get().overlay_max_scroll;
+            let bottom = render_app_to_string(&state, 80, 24)?;
+            assert!(
+                bottom.contains("/quit | /q"),
+                "/help modal missing /quit | /q ({preset:?}, {locale}):\n{bottom}"
+            );
         }
     }
     Ok(())

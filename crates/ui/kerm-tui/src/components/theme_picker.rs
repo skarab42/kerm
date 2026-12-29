@@ -6,7 +6,7 @@ use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
 };
-use termina::event::{KeyCode, KeyEvent, Modifiers};
+use termina::event::KeyEvent;
 
 use super::{
     list::{
@@ -14,7 +14,10 @@ use super::{
     },
     modal::{PickerFooterLabels, PickerShellLayout, PickerShellSpec, render_picker_modal_shell},
 };
-use crate::{CommonKeymap, Theme, ThemeEntry, ThemeRegistry, truncate_to_width};
+use crate::{
+    CommonKeymap, CommonModalAction, DispatchOutcome, Keymap, Theme, ThemeEntry, ThemeRegistry,
+    truncate_to_width,
+};
 
 /// Maximum display width for a theme name column inside the picker modal.
 const THEME_NAME_COL_WIDTH: usize = 18;
@@ -53,14 +56,14 @@ impl NamedPickerRegistry for ThemeRegistry {
         ThemePickerOutcome::Unhandled
     }
 
-    fn outcome_unmatched_key(key: KeyEvent) -> Self::Outcome {
-        if matches!(key.code, KeyCode::Char('a'))
-            && !key.modifiers.contains(Modifiers::CONTROL)
-            && !key.modifiers.contains(Modifiers::ALT)
-        {
-            ThemePickerOutcome::ToggleAuto
-        } else {
-            ThemePickerOutcome::Unhandled
+    fn outcome_modal_key(modal: &mut Keymap<CommonModalAction>, key: KeyEvent) -> Self::Outcome {
+        match modal.dispatch(key) {
+            DispatchOutcome::Matched(CommonModalAction::ToggleAutoTheme) => {
+                ThemePickerOutcome::ToggleAuto
+            }
+            DispatchOutcome::Matched(_)
+            | DispatchOutcome::Pending(_)
+            | DispatchOutcome::Unmatched => ThemePickerOutcome::Unhandled,
         }
     }
 }
@@ -183,6 +186,7 @@ pub fn render_theme_picker_modal(
     } else {
         labels.auto_off
     };
+    let toggle_auto_key = common.modal.primary_key(CommonModalAction::ToggleAutoTheme);
     let PickerShellLayout {
         modal,
         list,
@@ -199,7 +203,7 @@ pub fn render_theme_picker_modal(
                 navigate: labels.preview,
                 confirm: labels.apply,
                 cancel: labels.cancel,
-                extra: Some(("a", auto_label)),
+                extra: toggle_auto_key.as_deref().map(|key| (key, auto_label)),
             },
         },
         (theme, common),
@@ -620,22 +624,67 @@ mod tests {
         let bare_a = KeyEvent::new(KeyCode::Char('a'), Modifiers::NONE);
         let global = common.global.dispatch(bare_a);
         assert_eq!(
-            picker.handle_key(&mut common.nav, &global, bare_a, &registry),
+            picker.handle_key(&mut common, &global, bare_a, &registry),
+            ThemePickerOutcome::ToggleAuto
+        );
+
+        let upper_a = KeyEvent::new(KeyCode::Char('A'), Modifiers::SHIFT);
+        let global_upper = common.global.dispatch(upper_a);
+        assert_eq!(
+            picker.handle_key(&mut common, &global_upper, upper_a, &registry),
             ThemePickerOutcome::ToggleAuto
         );
 
         let ctrl_a = KeyEvent::new(KeyCode::Char('a'), Modifiers::CONTROL);
         let global_ctrl = common.global.dispatch(ctrl_a);
         assert_eq!(
-            picker.handle_key(&mut common.nav, &global_ctrl, ctrl_a, &registry),
+            picker.handle_key(&mut common, &global_ctrl, ctrl_a, &registry),
             ThemePickerOutcome::Unhandled
         );
 
         let alt_a = KeyEvent::new(KeyCode::Char('a'), Modifiers::ALT);
         let global_alt = common.global.dispatch(alt_a);
         assert_eq!(
-            picker.handle_key(&mut common.nav, &global_alt, alt_a, &registry),
+            picker.handle_key(&mut common, &global_alt, alt_a, &registry),
             ThemePickerOutcome::Unhandled
         );
+    }
+
+    #[test]
+    fn theme_picker_toggle_auto_respects_custom_override_and_unbinding()
+    -> Result<(), std::convert::Infallible> {
+        let registry = ThemeRegistry::builtin();
+        let mut picker = ThemePickerState::open("kerm", &registry);
+
+        let custom_file =
+            crate::KeymapFile::parse_toml("[common.modal]\ntoggle_auto_theme = \"t\"\n");
+        let mut custom = CommonKeymap::load(KeymapPreset::Default, &custom_file);
+        let bare_a = KeyEvent::new(KeyCode::Char('a'), Modifiers::NONE);
+        let global_a = custom.global.dispatch(bare_a);
+        assert_eq!(
+            picker.handle_key(&mut custom, &global_a, bare_a, &registry),
+            ThemePickerOutcome::Unhandled
+        );
+        let bare_t = KeyEvent::new(KeyCode::Char('t'), Modifiers::NONE);
+        let global_t = custom.global.dispatch(bare_t);
+        assert_eq!(
+            picker.handle_key(&mut custom, &global_t, bare_t, &registry),
+            ThemePickerOutcome::ToggleAuto
+        );
+        let (rendered, _, _) = render_theme_with_keymap(&custom)?;
+        assert!(rendered.contains("t Auto: on"));
+        assert!(!rendered.contains("a Auto: on"));
+
+        let unbound_file =
+            crate::KeymapFile::parse_toml("[common.modal]\ntoggle_auto_theme = []\n");
+        let mut unbound = CommonKeymap::load(KeymapPreset::Default, &unbound_file);
+        let global_u = unbound.global.dispatch(bare_a);
+        assert_eq!(
+            picker.handle_key(&mut unbound, &global_u, bare_a, &registry),
+            ThemePickerOutcome::Unhandled
+        );
+        let (unbound_rendered, _, _) = render_theme_with_keymap(&unbound)?;
+        assert!(!unbound_rendered.contains("Auto: on"));
+        Ok(())
     }
 }

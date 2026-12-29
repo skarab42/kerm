@@ -2354,7 +2354,7 @@ fn sidebar_section_folding_hides_rows_persists_and_auto_expands_on_jump()
 
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('h'), Modifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Left, Modifiers::NONE)),
     );
     assert_eq!(state.selected_section_id(), Some("channels"));
 

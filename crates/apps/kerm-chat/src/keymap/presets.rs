@@ -1,4 +1,4 @@
-//! Built-in `kerm-chat` preset binding matrices (`default`, `vim`, `vscode`) and inheritance helpers.
+//! Built-in `kerm-chat` preset binding matrices (`default`, `vim`) and inheritance helpers.
 
 use std::collections::BTreeMap;
 
@@ -56,14 +56,6 @@ pub(super) fn build_global_defaults(preset: KeymapPreset) -> Keymap<ChatGlobalAc
                 &["Alt+J", "Alt+Shift+Down"],
             ),
         ]),
-        KeymapPreset::Vscode => entries.extend_from_slice(&[
-            (ChatGlobalAction::QuickSwitcher, &["Ctrl+P", "Ctrl+K"]),
-            (ChatGlobalAction::ToggleHelp, &["F1", "Ctrl+/"]),
-            (ChatGlobalAction::PrevChannel, &["Alt+Up"]),
-            (ChatGlobalAction::NextChannel, &["Alt+Down"]),
-            (ChatGlobalAction::PrevUnreadChannel, &["Alt+Shift+Up"]),
-            (ChatGlobalAction::NextUnreadChannel, &["Alt+Shift+Down"]),
-        ]),
     }
     Keymap::from_defaults(&entries)
 }
@@ -92,15 +84,6 @@ const SIDEBAR_DEFAULT: &[(ChatSidebarAction, &[&str])] = &[
     (ChatSidebarAction::SearchLocal, &[]),
 ];
 
-const SIDEBAR_VSCODE: &[(ChatSidebarAction, &[&str])] = &[
-    (ChatSidebarAction::ToggleSection, &["Space"]),
-    (ChatSidebarAction::ReorderCategoryUp, &["Shift+Up"]),
-    (ChatSidebarAction::ReorderCategoryDown, &["Shift+Down"]),
-    (ChatSidebarAction::RenameCategory, &["F2", "r"]),
-    (ChatSidebarAction::DeleteCategory, &["Delete", "d"]),
-    (ChatSidebarAction::SearchLocal, &[]),
-];
-
 const SIDEBAR_VIM: &[(ChatSidebarAction, &[&str])] = &[
     (ChatSidebarAction::ToggleSection, &["Space", "z a"]),
     (ChatSidebarAction::ReorderCategoryUp, &["K", "Shift+Up"]),
@@ -110,8 +93,7 @@ const SIDEBAR_VIM: &[(ChatSidebarAction, &[&str])] = &[
     (ChatSidebarAction::SearchLocal, &["/"]),
 ];
 
-const SIDEBAR_VARIANTS: [BindingList<ChatSidebarAction>; 3] =
-    [SIDEBAR_DEFAULT, SIDEBAR_VIM, SIDEBAR_VSCODE];
+const SIDEBAR_VARIANTS: [BindingList<ChatSidebarAction>; 2] = [SIDEBAR_DEFAULT, SIDEBAR_VIM];
 
 pub(super) fn build_sidebar_defaults(preset: KeymapPreset) -> Keymap<ChatSidebarAction> {
     build_nav_pane_defaults(preset, nav_to_sidebar, SIDEBAR_SHARED, &SIDEBAR_VARIANTS)
@@ -159,18 +141,7 @@ const MESSAGES_VIM: &[(ChatMessagesAction, &[&str])] = &[
     (ChatMessagesAction::SearchLocal, &["/"]),
 ];
 
-const MESSAGES_VSCODE: &[(ChatMessagesAction, &[&str])] = &[
-    (ChatMessagesAction::ScrollLeft, &["Shift+Left"]),
-    (ChatMessagesAction::ScrollRight, &["Shift+Right"]),
-    (ChatMessagesAction::JumpPermalink, &["g"]),
-    (ChatMessagesAction::Edit, &["F2", "e"]),
-    (ChatMessagesAction::Delete, &["Delete", "d"]),
-    (ChatMessagesAction::Copy, &["Ctrl+Shift+C", "y"]),
-    (ChatMessagesAction::SearchLocal, &[]),
-];
-
-const MESSAGES_VARIANTS: [BindingList<ChatMessagesAction>; 3] =
-    [MESSAGES_DEFAULT, MESSAGES_VIM, MESSAGES_VSCODE];
+const MESSAGES_VARIANTS: [BindingList<ChatMessagesAction>; 2] = [MESSAGES_DEFAULT, MESSAGES_VIM];
 
 pub(super) fn build_messages_defaults(preset: KeymapPreset) -> Keymap<ChatMessagesAction> {
     build_nav_pane_defaults(preset, nav_to_messages, MESSAGES_SHARED, &MESSAGES_VARIANTS)
@@ -182,12 +153,11 @@ fn build_nav_pane_defaults<A: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debu
     preset: KeymapPreset,
     convert: impl Fn(CommonNavAction) -> Option<A>,
     shared: BindingList<A>,
-    variants: &[BindingList<A>; 3],
+    variants: &[BindingList<A>; 2],
 ) -> Keymap<A> {
     let idx = match preset {
         KeymapPreset::Default => 0,
         KeymapPreset::Vim => 1,
-        KeymapPreset::Vscode => 2,
     };
     let mut entries = inherit_defaults(common_nav_defaults(preset), convert);
     entries.extend_from_slice(shared);

@@ -79,11 +79,6 @@ fn presets_preserve_meet_controls_without_h_or_l_collisions() {
             );
         }
     }
-    let mut vscode = MeetKeymap::from_preset(KeymapPreset::Vscode);
-    assert_eq!(
-        vscode.controls.dispatch(key(KeyCode::Function(1))),
-        DispatchOutcome::Matched(MeetControlsAction::OpenHelp),
-    );
 }
 
 #[test]
@@ -185,12 +180,8 @@ fn slash_keymap_picker_and_mouse_click_switch_preset() {
     assert!(matches!(state.overlay, Overlay::KeymapPicker(_)));
 
     let picker_frame = render_to_string(&state, 80, 24);
-    assert!(
-        picker_frame.contains("Default")
-            && picker_frame.contains("Vim")
-            && picker_frame.contains("VS Code")
-    );
-    assert!(state.layout.get().keymap_list.height >= 3);
+    assert!(picker_frame.contains("Default") && picker_frame.contains("Vim"));
+    assert!(state.layout.get().keymap_list.height >= 2);
 
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Down)));
     let effects = reduce(&mut state, Action::Key(key(KeyCode::Enter)));
@@ -205,14 +196,14 @@ fn slash_keymap_picker_and_mouse_click_switch_preset() {
     let click = MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
         column: list.x.saturating_add(1),
-        row: list.y.saturating_add(2),
+        row: list.y,
         modifiers: Modifiers::NONE,
     };
     let effects = reduce(&mut state, Action::Mouse(click));
     assert_eq!(state.overlay, Overlay::None);
-    assert_eq!(state.keymap.preset, KeymapPreset::Vscode);
-    assert_eq!(state.keymap_name, "vscode");
-    assert_eq!(effects, vec![Effect::SaveKeymap("vscode".to_owned())]);
+    assert_eq!(state.keymap.preset, KeymapPreset::Default);
+    assert_eq!(state.keymap_name, "default");
+    assert_eq!(effects, vec![Effect::SaveKeymap("default".to_owned())]);
 }
 
 #[test]
@@ -483,6 +474,10 @@ fn reducer_routes_vim_gg_chord_esc_cancel_and_renders_pending_and_dynamic_help()
     state.overlay = Overlay::Help { scroll: 0 };
     let help_frame = render_to_string(&state, 80, 24);
     assert!(help_frame.contains("Space / v / h"));
+    assert!(help_frame.contains("↵ / Shift+↵ / Ctrl+U"));
+    assert!(help_frame.contains("Ctrl+N"));
+    assert!(help_frame.contains("F5"));
+    assert!(help_frame.contains('?'));
     state.overlay = Overlay::Help {
         scroll: state.layout.get().help_max_scroll,
     };

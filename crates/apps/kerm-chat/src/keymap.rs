@@ -20,7 +20,7 @@ use self::presets::{
 };
 
 /// Resolved keybinding tables for `kerm-chat` across all 3 cascade layers:
-/// 1. Built-in [`KeymapPreset`] (`default`, `vim`, `vscode`)
+/// 1. Built-in [`KeymapPreset`] (`default`, `vim`)
 /// 2. Shared `[common.*]` overrides from a custom keymap file
 /// 3. App-specific `[chat.*]` overrides from a custom keymap file
 #[derive(Debug, Clone)]

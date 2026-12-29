@@ -497,9 +497,8 @@ custom = "custom"
 base = "base"
 select = "Select"
 apply = "Apply"
-desc_default = "Arrows + Vim j/k/h/l, Ctrl+C quit"
+desc_default = "Arrows, Home/End, Esc, Ctrl+C quit"
 desc_vim = "Vim motions (g g / G / Ctrl+U/D / /)"
-desc_vscode = "Arrows, Ctrl+P switcher, F2/Del"
 
 [status_picker]
 title = "Status"

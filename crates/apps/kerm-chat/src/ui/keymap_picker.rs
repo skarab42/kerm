@@ -7,11 +7,7 @@ pub(super) const CHAT_KEYMAP_KEYS: KeymapPickerLabels<'static> = KeymapPickerLab
     current: "keymap_picker.current",
     custom: "keymap_picker.custom",
     base: "keymap_picker.base",
-    descriptions: [
-        "keymap_picker.desc_default",
-        "keymap_picker.desc_vim",
-        "keymap_picker.desc_vscode",
-    ],
+    descriptions: ["keymap_picker.desc_default", "keymap_picker.desc_vim"],
     select: "keymap_picker.select",
     apply: "keymap_picker.apply",
     cancel: "switcher.cancel",
