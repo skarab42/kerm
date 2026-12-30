@@ -1,41 +1,30 @@
-//! Generic [`Keymap`] dispatcher, conflict eviction, and reverse key-label lookup.
+//! Generic immutable [`Keymap`] lookup table, conflict eviction, and reverse key-label lookup.
 
 use std::{collections::BTreeMap, fmt::Debug, hash::Hash};
 
-use termina::event::KeyEvent;
 use tracing::warn;
 
 use super::{
-    format::{format_key_inputs, format_key_seq, format_key_seq_toml},
-    input::key_event_to_input,
+    chord::LayerMatch,
+    format::{format_key_seq, format_key_seq_toml},
     keys::{Key, KeyInput, KeyMods, KeySeq, parse_key_seq},
 };
 
-/// Result of dispatching a [`KeyEvent`] through a [`Keymap`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DispatchOutcome<A> {
-    /// Complete match against a bound key sequence.
-    Matched(A),
-    /// Partial prefix of a multi-key chord (carries the formatted prefix, e.g. `"g"`).
-    Pending(String),
-    /// Key event did not match any binding (or canceled a pending chord via `Esc`).
-    Unmatched,
-}
-
-/// Generic keybinding table mapping key sequences to semantic actions `A`.
+/// Generic immutable keybinding lookup table mapping key sequences to semantic actions `A`.
 ///
-/// Supports multi-key chords (e.g. `g g`), layered user overrides with automatic conflict
-/// eviction, unbinding via empty lists (`[]`), and reverse lookup for help bars and modals.
+/// Supports multi-key chords (e.g. `g g`) via [`super::ChordState`], layered user overrides with
+/// automatic conflict eviction, unbinding via empty lists (`[]`), and reverse lookup for help bars
+/// and modals.
 #[derive(Debug, Clone)]
 pub struct Keymap<A> {
-    pending: Vec<KeyInput>,
     bindings: BTreeMap<A, Vec<KeySeq>>,
 }
 
 impl<A> Default for Keymap<A> {
     fn default() -> Self {
-        let (pending, bindings) = Default::default();
-        Self { pending, bindings }
+        Self {
+            bindings: BTreeMap::new(),
+        }
     }
 }
 
@@ -77,49 +66,61 @@ where
             }
             self.insert_action_seqs(action, seqs);
         }
-        self.pending.clear();
     }
 
-    /// Dispatches a [`KeyEvent`] against the table.
-    ///
-    /// Pressing `Esc` while a multi-key chord is pending cancels the pending state and returns
-    /// [`DispatchOutcome::Unmatched`]. Key-release and modifier-only events are ignored without
-    /// disturbing an active pending chord.
-    pub fn dispatch(&mut self, key: KeyEvent) -> DispatchOutcome<A> {
-        let Some(input) = key_event_to_input(key) else {
-            return DispatchOutcome::Unmatched;
-        };
-        if !self.pending.is_empty() && input == KeyInput::from(Key::Esc) {
-            self.pending.clear();
-            return DispatchOutcome::Unmatched;
-        }
-        self.pending.push(input);
-        if let Some(action) = self.find_exact_match(&self.pending) {
-            self.pending.clear();
-            return DispatchOutcome::Matched(action);
-        }
-        if self.has_strict_prefix(&self.pending) {
-            return DispatchOutcome::Pending(format_key_inputs(&self.pending));
-        }
-        self.pending.clear();
-        DispatchOutcome::Unmatched
-    }
-
-    /// Returns `true` when a multi-key chord prefix is currently pending.
+    /// Evaluates `candidate` against this table without mutating any state.
     #[must_use]
-    pub const fn is_pending(&self) -> bool {
-        !self.pending.is_empty()
+    pub fn probe(&self, candidate: &[KeyInput]) -> LayerMatch<A> {
+        self.probe_filtered(candidate, |_| true)
     }
 
-    /// Returns the formatted pending chord prefix, if any.
+    /// Evaluates `candidate` against only the actions satisfying `pred`, checking both exact
+    /// matches and strict chord prefixes within that subset.
     #[must_use]
-    pub fn pending_prefix(&self) -> Option<String> {
-        (!self.pending.is_empty()).then(|| format_key_inputs(&self.pending))
+    pub fn probe_filtered(
+        &self,
+        candidate: &[KeyInput],
+        mut pred: impl FnMut(&A) -> bool,
+    ) -> LayerMatch<A> {
+        let mut is_prefix = false;
+        for (&action, seqs) in &self.bindings {
+            if !pred(&action) {
+                continue;
+            }
+            for seq in seqs {
+                let slice = seq.as_slice();
+                if slice == candidate {
+                    return LayerMatch::Exact(action);
+                }
+                if slice.len() > candidate.len() && slice.starts_with(candidate) {
+                    is_prefix = true;
+                }
+            }
+        }
+        if is_prefix {
+            LayerMatch::Prefix
+        } else {
+            LayerMatch::None
+        }
     }
 
-    /// Clears any in-progress multi-key chord state.
-    pub fn reset_pending(&mut self) {
-        self.pending.clear();
+    /// Returns the action bound to `candidate` when an exact sequence match exists.
+    #[must_use]
+    pub fn find_exact_match(&self, candidate: &[KeyInput]) -> Option<A> {
+        self.bindings.iter().find_map(|(&action, seqs)| {
+            seqs.iter()
+                .any(|seq| seq.as_slice() == candidate)
+                .then_some(action)
+        })
+    }
+
+    /// Returns `true` when `candidate` is a strict prefix of at least one bound multi-key chord.
+    #[must_use]
+    pub fn has_strict_prefix(&self, candidate: &[KeyInput]) -> bool {
+        self.bindings.values().flatten().any(|seq| {
+            let slice = seq.as_slice();
+            slice.len() > candidate.len() && slice.starts_with(candidate)
+        })
     }
 
     /// Returns the primary (first) formatted keycap string bound to `action`, if any.
@@ -164,21 +165,6 @@ where
     pub fn formatted_keys(&self, action: A, sep: &str) -> Option<String> {
         let keys = self.display_keys(action);
         (!keys.is_empty()).then(|| keys.join(sep))
-    }
-
-    fn find_exact_match(&self, candidate: &[KeyInput]) -> Option<A> {
-        self.bindings.iter().find_map(|(&action, seqs)| {
-            seqs.iter()
-                .any(|seq| seq.as_slice() == candidate)
-                .then_some(action)
-        })
-    }
-
-    fn has_strict_prefix(&self, candidate: &[KeyInput]) -> bool {
-        self.bindings.values().flatten().any(|seq| {
-            let slice = seq.as_slice();
-            slice.len() > candidate.len() && slice.starts_with(candidate)
-        })
     }
 
     fn insert_action_seqs(&mut self, action: A, seqs: Vec<KeySeq>) {

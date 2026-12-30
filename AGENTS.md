@@ -66,7 +66,7 @@ Consult only the document relevant to your current task:
 | Workspace layers, TEA architecture & adding TUIs | [`docs/architecture.md`](docs/architecture.md) |
 | Architecture Decision Records (keymap boundaries, headless chat core & 4-layer workspace) | [`docs/adr/README.md`](docs/adr/README.md) |
 | Brand system, 7×7 glyphs, SVG assets & module codes | [`docs/brand.md`](docs/brand.md) |
-| Keybinding presets (`default`/`vim`/`vscode`) & custom `keymaps/*.toml` | [`docs/keybindings.md`](docs/keybindings.md) |
+| Keybinding presets (`default`/`vim`) & custom `keymaps/*.toml` | [`docs/keybindings.md`](docs/keybindings.md) |
 | Chat REST API & Pusher v7 protocol | [`docs/services/chat/api.md`](docs/services/chat/api.md) |
 | Official kChat feature reference & `kerm-chat` parity matrix | [`docs/services/chat/kchat-parity.md`](docs/services/chat/kchat-parity.md) |
 | Headless chat core (`kerm-chat-core`) & workspace boundaries | [`docs/services/chat/headless-core.md`](docs/services/chat/headless-core.md) |

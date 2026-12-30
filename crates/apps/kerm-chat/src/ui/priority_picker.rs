@@ -25,7 +25,7 @@ const MODAL_WIDTH: u16 = 54;
 const MODAL_HEIGHT: u16 = 14;
 const FOOTER: &[(FooterKey, &str)] = &[
     (FooterKey::NavUd, "help.nav"),
-    (FooterKey::Lit("Space"), "priority.footer_select"),
+    (FooterKey::Toggle, "priority.footer_select"),
     (FooterKey::Confirm, "priority.footer_apply"),
     (FooterKey::Cancel, "priority.footer_cancel"),
 ];
@@ -224,8 +224,7 @@ pub(super) fn render_composer_priority_line(frame: &mut Frame<'_>, area: Rect, s
     let hint = state
         .keymap
         .composer
-        .primary_key(ChatComposerAction::MessagePriority)
-        .unwrap_or_else(|| "Alt+m".to_owned());
+        .primary_key(ChatComposerAction::MessagePriority);
 
     let mut flags = Vec::new();
     if priority.requested_ack {
@@ -238,12 +237,12 @@ pub(super) fn render_composer_priority_line(frame: &mut Frame<'_>, area: Rect, s
 
     let width = usize::from(area.width);
     let pill_w = pill.width();
-    let hint_w = Span::raw(&hint).width();
+    let hint_reserve = hint.as_deref().map_or(0, |h| Span::raw(h).width() + 2);
     let mut spans = vec![Span::raw("  "), pill];
     let mut used = 2 + pill_w;
 
     if !flags_text.is_empty() {
-        let budget = width.saturating_sub(used + hint_w + 4);
+        let budget = width.saturating_sub(used + hint_reserve + 2);
         if budget > 0 {
             let trimmed = truncate_to_width(&flags_text, budget);
             used += 2 + Span::raw(&trimmed).width();
@@ -255,7 +254,9 @@ pub(super) fn render_composer_priority_line(frame: &mut Frame<'_>, area: Rect, s
         }
     }
 
-    if used + 2 + hint_w <= width {
+    if let Some(hint) = hint
+        && used + 2 + Span::raw(&hint).width() <= width
+    {
         spans.push(Span::raw("  "));
         spans.push(Span::styled(hint, Style::default().fg(theme.text_muted)));
     }

@@ -1,5 +1,6 @@
 //! Thread panel chrome: header bar, close button hit-rect, and dedicated reply composer.
 
+use kerm_tui::CommonGlobalAction;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -9,7 +10,7 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-use super::sidebar::truncate_to_width;
+use super::{messages_header::format_scroll_badge, sidebar::truncate_to_width};
 use crate::{
     format::sanitize_terminal_text,
     state::{AppState, FocusPane, Overlay, ThreadState},
@@ -25,14 +26,9 @@ pub(super) fn render_header(
 ) {
     let focused = state.focus == FocusPane::ThreadMessages && state.overlay == Overlay::None;
     let text_row = prepare_header_row(frame, area, state, is_narrow, focused);
-    let hint = if is_narrow {
-        t!("thread.back_hint").into_owned()
-    } else {
-        t!("thread.close_hint").into_owned()
-    };
+    let hint = thread_close_hint(state, is_narrow);
     let scroll = thread.stream.scroll_from_bottom.get();
-    let scroll_badge =
-        (scroll > 0).then(|| t!("messages.scroll_badge", lines = scroll).into_owned());
+    let scroll_badge = (scroll > 0).then(|| format_scroll_badge(state, scroll));
     let right_text = scroll_badge
         .as_deref()
         .map_or_else(|| hint.clone(), |badge| format!("{badge}  {hint}"));
@@ -71,6 +67,23 @@ pub(super) fn render_header(
         Style::default().fg(state.theme.text_muted),
     ));
     frame.render_widget(Paragraph::new(Line::from(header_spans)), text_row);
+}
+
+fn thread_close_hint(state: &AppState, is_narrow: bool) -> String {
+    let (with_key, without_key) = if is_narrow {
+        ("thread.back_hint", "thread.back_hint_no_key")
+    } else {
+        ("thread.close_hint", "thread.close_hint_no_key")
+    };
+    state
+        .keymap
+        .common
+        .global
+        .primary_key(CommonGlobalAction::Dismiss)
+        .map_or_else(
+            || t!(without_key).into_owned(),
+            |key| t!(with_key, key = key.as_str()).into_owned(),
+        )
 }
 
 fn prepare_header_row(

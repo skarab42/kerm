@@ -5,7 +5,9 @@ use kerm_chat_core::channel_lifecycle::{
     ChannelValidationError, CreateChannelDraft, build_create_channel_request,
     build_patch_channel_request,
 };
-use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
+use kerm_tui::{
+    CommonGlobalAction, CommonModalAction, CommonNavAction, DispatchOutcome, event::KeyEvent,
+};
 use rust_i18n::t;
 
 use super::{convert_gm::confirm_convert_gm, emit_patch_channel};
@@ -21,55 +23,74 @@ use crate::{
 pub(in crate::action) fn handle_create_channel_key(
     state: &mut AppState,
     key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
-    if matches!(&state.overlay, Overlay::CreateChannel(m) if m.submitting) {
-        return Vec::new();
-    }
-    match (key.code, key.modifiers) {
-        (KeyCode::Tab, Modifiers::NONE) => {
+    let focus = match &state.overlay {
+        Overlay::CreateChannel(m) if !m.submitting => m.focus,
+        _ => return Vec::new(),
+    };
+    match common_outcome {
+        DispatchOutcome::Matched(CommonGlobalAction::FocusNext) => {
             if let Overlay::CreateChannel(modal) = &mut state.overlay {
                 modal.focus = modal.focus.next();
             }
+            state.keymap.reset_pending();
             return Vec::new();
         }
-        (KeyCode::BackTab, _) => {
+        DispatchOutcome::Matched(CommonGlobalAction::FocusPrev) => {
             if let Overlay::CreateChannel(modal) = &mut state.overlay {
                 modal.focus = modal.focus.prev();
             }
+            state.keymap.reset_pending();
             return Vec::new();
         }
         _ => {}
     }
-    match dispatch_text_input_modal_nav(&mut state.keymap.common.nav, key) {
+    if focus == CreateChannelField::Kind {
+        return handle_create_channel_kind_key(state, key);
+    }
+    match dispatch_text_input_modal_nav(&mut state.keymap.common, key) {
         TextInputModalNav::Confirm => return confirm_create_channel(state),
         TextInputModalNav::Cancel => {
             state.dismiss_overlay();
             return Vec::new();
         }
         TextInputModalNav::Pending => return Vec::new(),
-        TextInputModalNav::NotMatched => {}
+        TextInputModalNav::MoveUp | TextInputModalNav::NotMatched => {}
     }
 
     let Overlay::CreateChannel(modal) = &mut state.overlay else {
         return Vec::new();
     };
-    if modal.focus == CreateChannelField::Kind {
-        if matches!(
-            (key.code, key.modifiers),
-            (
-                KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right,
-                Modifiers::NONE
-            )
-        ) {
-            modal.toggle_kind();
-            modal.error = None;
-        }
-        return Vec::new();
-    }
     if let (Some(buf), error) = modal.focused_text_and_error_mut() {
         apply_line_modal_key(buf, error, key);
     }
     Vec::new()
+}
+
+fn handle_create_channel_kind_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    match state.keymap.common.dispatch_modal_nav(key) {
+        DispatchOutcome::Matched(
+            kerm_tui::TwoLayerAction::First(CommonModalAction::Toggle)
+            | kerm_tui::TwoLayerAction::Second(
+                CommonNavAction::MoveLeft | CommonNavAction::MoveRight,
+            ),
+        ) => {
+            if let Overlay::CreateChannel(modal) = &mut state.overlay {
+                modal.toggle_kind();
+                modal.error = None;
+            }
+            Vec::new()
+        }
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(CommonNavAction::Confirm)) => {
+            confirm_create_channel(state)
+        }
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(CommonNavAction::Cancel)) => {
+            state.dismiss_overlay();
+            Vec::new()
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// Handles bracketed paste while [`Overlay::CreateChannel`] is open.
@@ -149,7 +170,7 @@ pub(in crate::action) fn handle_channel_single_line_modal_key(
     if submitting {
         return Vec::new();
     }
-    match dispatch_text_input_modal_nav(&mut state.keymap.common.nav, key) {
+    match dispatch_text_input_modal_nav(&mut state.keymap.common, key) {
         TextInputModalNav::Confirm => {
             return if is_convert {
                 confirm_convert_gm(state)
@@ -162,7 +183,7 @@ pub(in crate::action) fn handle_channel_single_line_modal_key(
             return Vec::new();
         }
         TextInputModalNav::Pending => return Vec::new(),
-        TextInputModalNav::NotMatched => {}
+        TextInputModalNav::MoveUp | TextInputModalNav::NotMatched => {}
     }
     if let Some((_, input, error)) = single_line_modal_fields_mut(&mut state.overlay) {
         apply_line_modal_key(input, error, key);

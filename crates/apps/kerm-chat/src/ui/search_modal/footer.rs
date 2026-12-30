@@ -1,8 +1,8 @@
 //! Contextual keycap footer rendering for the Search, Files & Saved modal.
 
 use kerm_tui::{
-    modal_filterable_cancel_key, modal_filterable_confirm_key, modal_filterable_nav_ud_key,
-    modal_focus_next_key,
+    modal_filterable_cancel_key, modal_filterable_confirm_key, modal_filterable_filter_lr_key,
+    modal_filterable_nav_ud_key, modal_focus_next_key,
 };
 use ratatui::{Frame, layout::Rect};
 use rust_i18n::t;
@@ -10,7 +10,7 @@ use rust_i18n::t;
 use crate::{
     keymap::ChatModalAction,
     state::{AppState, SearchModalState, SearchTab},
-    ui::help_bar::{push_footer_key, push_footer_literal, render_owned_modal_footer},
+    ui::help_bar::{push_footer_key, render_owned_modal_footer},
 };
 
 pub(super) fn render_footer(
@@ -94,9 +94,27 @@ fn render_files_footer(
     if has_completion {
         push_footer_key(&mut items, modal_focus_next_key(common), tab_action.clone());
     }
-    push_footer_literal(&mut items, "Ctrl+O", t!("search.action_open"));
-    push_footer_literal(&mut items, "Ctrl+G", t!("search.action_post"));
-    push_footer_literal(&mut items, "Alt+←/→", t!("search.action_filter"));
+    push_footer_key(
+        &mut items,
+        state
+            .keymap
+            .modals
+            .primary_non_printable_key(ChatModalAction::FileOpen),
+        t!("search.action_open"),
+    );
+    push_footer_key(
+        &mut items,
+        state
+            .keymap
+            .modals
+            .primary_non_printable_key(ChatModalAction::FileJumpToPost),
+        t!("search.action_post"),
+    );
+    push_footer_key(
+        &mut items,
+        modal_filterable_filter_lr_key(common),
+        t!("search.action_filter"),
+    );
     push_footer_key(
         &mut items,
         modal_filterable_nav_ud_key(common),

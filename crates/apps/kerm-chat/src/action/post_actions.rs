@@ -118,7 +118,7 @@ pub(super) fn mark_selected_post_unread(state: &mut AppState, in_thread: bool) -
 fn selected_non_ephemeral_meta(state: &mut AppState, in_thread: bool) -> Option<(Uuid, Uuid, u64)> {
     let post = state.selected_post(in_thread)?;
     if post.is_ephemeral() {
-        state.set_info(t!("messages.ephemeral_action_unsupported").into_owned());
+        state.set_info(state.ephemeral_action_unsupported_notice());
         return None;
     }
     Some((post.id, post.channel_id, post.create_at))
@@ -189,12 +189,20 @@ pub(super) fn toggle_pin_selected_post(
 ) -> Vec<Effect> {
     let Some(post) = state.selected_post(in_thread) else {
         if show_no_selection_hint {
-            state.set_info(t!("messages.pin_no_selection").into_owned());
+            let msg = state
+                .keymap
+                .messages
+                .primary_key(crate::keymap::ChatMessagesAction::PinPost)
+                .map_or_else(
+                    || t!("messages.pin_no_selection_no_key").into_owned(),
+                    |key| t!("messages.pin_no_selection", key = key.as_str()).into_owned(),
+                );
+            state.set_info(msg);
         }
         return Vec::new();
     };
     if post.is_ephemeral() {
-        state.set_info(t!("messages.ephemeral_action_unsupported").into_owned());
+        state.set_info(state.ephemeral_action_unsupported_notice());
         return Vec::new();
     }
     let post_id = post.id;

@@ -1,15 +1,25 @@
 //! Keyboard handlers for modal overlays (Help, Delete Confirm, Workspace/Status/Theme pickers).
 
 mod list_nav;
+mod paged_picker;
+mod status_picker;
 
-use kerm_chat_api::models::user::PresenceState;
 use kerm_tui::{
     CommonGlobalAction, DispatchOutcome, ListPickerAction, event::KeyEvent, wrap_index,
 };
 
-pub(super) use self::list_nav::{
-    ListModalNav, TextInputModalNav, dispatch_list_modal_nav, dispatch_text_input_modal_nav,
-    dispatch_yes_no_confirm, step_picker_selection,
+use self::status_picker::handle_status_picker_key;
+pub(super) use self::{
+    list_nav::{
+        TextInputModalNav, apply_list_modal_nav, dispatch_list_modal_pair,
+        dispatch_text_input_modal_nav, dispatch_two_pane_modal_key, dispatch_yes_no_confirm,
+        dispatch_yes_no_confirm_with_cancel, try_apply_list_modal_nav,
+    },
+    paged_picker::{
+        PagedPickerOr, PagedPickerOutcome, dispatch_paged_filterable_picker_key,
+        dispatch_paged_filterable_picker_key_with, step_picker_selection,
+    },
+    status_picker::{confirm_status_picker, move_status_picker},
 };
 use super::{
     Effect, PostEffect, QueryEffect,
@@ -28,24 +38,20 @@ use super::{
     channel_notify::handle_channel_notify_key,
     dm::handle_dm_picker_key,
     edit_history::handle_edit_history_key,
-    forward_modal::handle_forward_modal_key,
     mark_all_read::handle_mark_all_read_confirm_key,
     media::handle_media_preview_key,
     move_thread_modal::handle_move_thread_modal_key,
     notify::handle_notify_settings_key,
-    pinned_modal::handle_pinned_modal_key,
+    pinned_modal::{jump_to_selected_pinned_post, unpin_selected_pinned_post},
     post_items_picker::{
         confirm_post_items_picker, dispatch_simple_list_picker, move_post_items_picker,
     },
     preset_pickers::{handle_keymap_picker_key, handle_theme_picker_key},
     priority::handle_priority_picker_key,
     reactions::{confirm_reaction_picker, move_reaction_picker},
-    remind_picker::handle_remind_picker_key,
-    reminders_modal::handle_reminders_modal_key,
-    schedule_modal::handle_schedule_modal_key,
+    reminders_modal::{delete_selected_reminder, open_selected_reminder},
     search::handle_search_modal_key,
     sidebar_actions::handle_sidebar_actions_key,
-    status_cmd::{emit_clear_custom_status, emit_status_update},
     update::{handle_update_modal_key, handle_whats_new_modal_key},
     workspace::switch_to_workspace,
 };
@@ -56,7 +62,7 @@ pub(super) use super::{
     },
 };
 use crate::{
-    keymap::ChatModalAction,
+    keymap::{ChatPinnedAction, ChatRemindersAction},
     state::{AppState, Overlay},
 };
 
@@ -136,8 +142,8 @@ pub(super) fn handle_overlay_key(
         Overlay::QuickSwitcher(_) | Overlay::ReactionPicker(_) => {
             handle_simple_filterable_picker_key(state, key)
         }
-        Overlay::BrowseChannels(_) => handle_browse_channels_key(state, key),
-        Overlay::CreateChannel(_) => handle_create_channel_key(state, key),
+        Overlay::BrowseChannels(_) => handle_browse_channels_key(state, key, common_outcome),
+        Overlay::CreateChannel(_) => handle_create_channel_key(state, key, common_outcome),
         Overlay::ChannelEdit(_) | Overlay::ConvertGm(_) => {
             handle_channel_single_line_modal_key(state, key)
         }
@@ -191,21 +197,39 @@ fn handle_secondary_overlay_key(
             confirm_category_sort_picker,
             move_category_sort_picker,
         ),
-        Overlay::SidebarActions(_) => handle_sidebar_actions_key(state, key, common_outcome),
+        Overlay::SidebarActions(_) => handle_sidebar_actions_key(state, key),
         Overlay::CategoryMarkReadConfirm(_) => {
             dispatch_yes_no_confirm(state, key, confirm_mark_category_read)
         }
         Overlay::ChannelArchiveConfirm(_) | Overlay::ChannelPrivacyConfirm(_) => {
             dispatch_yes_no_confirm(state, key, confirm_channel_lifecycle_modal)
         }
-        Overlay::DmPicker(_) => handle_dm_picker_key(state, key),
-        Overlay::ScheduleModal(_) => handle_schedule_modal_key(state, key),
-        Overlay::RemindPicker(_) => handle_remind_picker_key(state, key),
-        Overlay::ForwardPost(_) => handle_forward_modal_key(state, key),
+        Overlay::DmPicker(_) => handle_dm_picker_key(state, key, common_outcome),
+        Overlay::ScheduleModal(_) | Overlay::RemindPicker(_) | Overlay::ForwardPost(_) => {
+            dispatch_two_pane_modal_key(state, key, common_outcome)
+        }
         Overlay::MoveThread(_) => handle_move_thread_modal_key(state, key),
-        Overlay::EditHistory(_) => handle_edit_history_key(state, key),
-        Overlay::RemindersModal(_) => handle_reminders_modal_key(state, key),
-        Overlay::PinnedPosts(_) => handle_pinned_modal_key(state, key),
+        Overlay::EditHistory(_) => handle_edit_history_key(state, key, common_outcome),
+        Overlay::RemindersModal(_) => dispatch_list_modal_pair(
+            state,
+            key,
+            |km| &km.reminders,
+            |s, a| match a {
+                ChatRemindersAction::Open => open_selected_reminder(s),
+                ChatRemindersAction::Delete => delete_selected_reminder(s),
+            },
+            open_selected_reminder,
+        ),
+        Overlay::PinnedPosts(_) => dispatch_list_modal_pair(
+            state,
+            key,
+            |km| &km.pinned,
+            |s, a| match a {
+                ChatPinnedAction::Jump => jump_to_selected_pinned_post(s),
+                ChatPinnedAction::Unpin => unpin_selected_pinned_post(s),
+            },
+            jump_to_selected_pinned_post,
+        ),
         Overlay::AckDetails(_) => handle_ack_details_modal_key(state, key),
         Overlay::PriorityPicker(_) => handle_priority_picker_key(state, key),
         Overlay::ChannelInfo(_) => {
@@ -222,12 +246,9 @@ fn handle_overlay_global_dismiss(
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Option<Vec<Effect>> {
     match common_outcome {
-        DispatchOutcome::Pending(_) => Some(Vec::new()),
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => Some(Vec::new()),
         DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => {
-            if state.keymap.pending_prefix().is_some() {
-                state.keymap.reset_pending();
-                Some(Vec::new())
-            } else if matches!(
+            if matches!(
                 state.overlay,
                 Overlay::Search(_) | Overlay::ChannelInfo(_) | Overlay::EditHistory(_)
             ) {
@@ -249,7 +270,7 @@ fn handle_help_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     }
     let max_scroll = state.layout.get().overlay_max_scroll;
     match kerm_tui::handle_help_modal_key(
-        &mut state.keymap.common.nav,
+        &mut state.keymap.common,
         state.help_scroll,
         max_scroll,
         key,
@@ -299,46 +320,4 @@ pub(super) fn confirm_workspace_picker(state: &mut AppState) -> Vec<Effect> {
     let subdomain = server.name.clone();
     let display_name = server.display_name.clone();
     switch_to_workspace(state, subdomain, &display_name)
-}
-
-fn handle_status_picker_key(
-    state: &mut AppState,
-    key: KeyEvent,
-    common_outcome: &DispatchOutcome<CommonGlobalAction>,
-) -> Vec<Effect> {
-    if state.my_custom_status.is_some() {
-        match state.keymap.modals.dispatch(key) {
-            DispatchOutcome::Matched(ChatModalAction::ClearCustomStatus) => {
-                state.dismiss_overlay();
-                return emit_clear_custom_status(state);
-            }
-            DispatchOutcome::Pending(_) => return Vec::new(),
-            DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {}
-        }
-    }
-    dispatch_simple_list_picker(
-        state,
-        key,
-        common_outcome,
-        confirm_status_picker,
-        move_status_picker,
-    )
-}
-
-pub(super) fn move_status_picker(state: &mut AppState, delta: isize) {
-    if let Overlay::StatusPicker(picker) = &mut state.overlay
-        && let Some(idx) = wrap_index(picker.selected, delta, PresenceState::STANDARD.len())
-    {
-        picker.selected = idx;
-    }
-}
-
-pub(super) fn confirm_status_picker(state: &mut AppState) -> Vec<Effect> {
-    let Overlay::StatusPicker(picker) = state.take_overlay() else {
-        return Vec::new();
-    };
-    let Some(status) = PresenceState::STANDARD.get(picker.selected).cloned() else {
-        return Vec::new();
-    };
-    emit_status_update(state, status)
 }

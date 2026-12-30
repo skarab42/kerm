@@ -237,7 +237,7 @@ pub(crate) fn render_picker_modal_shell(
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Min(3),
+            Constraint::Min(1),
             Constraint::Length(1),
             Constraint::Length(1),
         ])

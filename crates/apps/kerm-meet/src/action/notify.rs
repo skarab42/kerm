@@ -35,6 +35,7 @@ pub(super) fn handle_focus_changed(state: &mut AppState, focused: bool) -> Vec<E
         state.unread_unfocused_chat = 0;
         sync_window_title(state).into_iter().collect()
     } else {
+        state.keymap.reset_pending();
         Vec::new()
     }
 }
@@ -199,6 +200,7 @@ fn format_chat_notification_body(msg: &RoomMessage, show_preview: bool) -> Strin
 pub(super) fn cmd_notify(state: &mut AppState, arg: &str) -> Vec<Effect> {
     let trimmed = arg.trim();
     if trimmed.is_empty() {
+        state.keymap.reset_pending();
         state.overlay = Overlay::NotifySettings(NotifySettingsState::open(
             state.notifications.mode.as_index(),
         ));

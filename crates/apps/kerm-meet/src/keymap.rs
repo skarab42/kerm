@@ -14,7 +14,7 @@ use kerm_tui::{
 pub(crate) use self::actions::{MeetControlsAction, MeetGlobalAction, MeetLobbyAction};
 
 /// Resolved keybinding tables for `kerm-meet` across all 3 cascade layers:
-/// 1. Built-in [`KeymapPreset`] (`default`, `vim`, `vscode`)
+/// 1. Built-in [`KeymapPreset`] (`default`, `vim`)
 /// 2. Shared `[common.*]` overrides from a custom keymap file
 /// 3. App-specific `[meet.*]` overrides from a custom keymap file
 #[derive(Debug, Clone)]
@@ -89,18 +89,10 @@ impl MeetKeymap {
         }
     }
 
-    /// Returns the formatted pending chord prefix from any active keymap table, if any.
+    /// Returns the formatted pending chord prefix from the centralized [`kerm_tui::ChordState`].
     #[must_use]
     pub(crate) fn pending_prefix(&self) -> Option<String> {
-        self.controls
-            .pending_prefix()
-            .or_else(|| self.composer.pending_prefix())
-            .or_else(|| self.lobby.pending_prefix())
-            .or_else(|| self.global.pending_prefix())
-            .or_else(|| self.common.nav.pending_prefix())
-            .or_else(|| self.common.global.pending_prefix())
-            .or_else(|| self.common.composer.pending_prefix())
-            .or_else(|| self.common.modal.pending_prefix())
+        self.common.chord.pending_prefix()
     }
 
     define_scaffold_sections!(
@@ -123,15 +115,8 @@ impl MeetKeymap {
         ]
     );
 
-    /// Clears any in-progress multi-key chord state across all meet and common keymaps.
+    /// Clears any in-progress multi-key chord state.
     pub(crate) fn reset_pending(&mut self) {
-        if self.pending_prefix().is_none() {
-            return;
-        }
-        self.controls.reset_pending();
-        self.composer.reset_pending();
-        self.lobby.reset_pending();
-        self.global.reset_pending();
         self.common.reset_pending();
     }
 }
@@ -154,11 +139,7 @@ fn build_controls_defaults(preset: KeymapPreset) -> Keymap<MeetControlsAction> {
         .filter_map(|&(action, specs)| Some((nav_to_controls(action)?, specs)))
         .collect();
     entries.extend_from_slice(CONTROLS_SHARED);
-    let help_keys: &[&str] = match preset {
-        KeymapPreset::Default | KeymapPreset::Vim => &["?"],
-        KeymapPreset::Vscode => &["F1", "?"],
-    };
-    entries.push((MeetControlsAction::OpenHelp, help_keys));
+    entries.push((MeetControlsAction::OpenHelp, &["?"]));
     Keymap::from_defaults(&entries)
 }
 

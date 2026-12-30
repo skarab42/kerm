@@ -92,7 +92,7 @@ fn build_welcome_post() -> PostRecord {
         "### 🚀 Welcome to Acme Engineering\n\n\
          Good morning team! Key highlights for the **v0.2 sprint**:\n\
          - Zero-latency viewport rendering in `kerm-chat`\n\
-         - Named custom keymaps (`default`, `vim`, `vscode`)\n\
+         - Named custom keymaps (`default`, `vim`)\n\
          - Full docs at https://github.com/skarab42/kerm",
     );
     welcome.edit_at = BASE_TS_MS + 660_000;
@@ -301,7 +301,7 @@ pub(crate) fn seed_post_edit_history() -> BTreeMap<Uuid, Vec<PostRecord>> {
         "### 🚀 Welcome to Acme Engineering\n\n\
          Good morning team! Key highlights for the **v0.2 sprint**:\n\
          - Zero-latency viewport rendering in `kerm-chat`\n\
-         - Named custom keymaps (`default`, `vim`, `vscode`)",
+         - Named custom keymaps (`default`, `vim`)",
     );
     rev2.original_id = POST_GENERAL_WELCOME.to_string();
     rev2.edit_at = BASE_TS_MS + 630_000;

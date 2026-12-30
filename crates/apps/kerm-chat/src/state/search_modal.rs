@@ -11,10 +11,10 @@ use kerm_chat_api::models::{
 };
 use kerm_chat_core::search::{SearchOperatorCompletion, complete_search_operator};
 use kerm_tui::{
-    ComposerStyle, InlineCycleState, Theme, configure_composer_textarea, new_composer_textarea,
+    CommonKeymap, ComposerStyle, InlineCycleState, Theme, configure_composer_textarea,
+    modal_filterable_confirm_key, new_composer_textarea,
 };
 use ratatui_textarea::{CursorMove, TextArea};
-use rust_i18n::t;
 use uuid::Uuid;
 
 use self::tabs::slices_equal_by;
@@ -50,24 +50,25 @@ pub(crate) struct SearchModalState {
 impl SearchModalState {
     /// Creates a new modal opened on the Search tab with an optional initial query.
     #[must_use]
-    pub(crate) fn open_search(query: &str, theme: &Theme) -> Self {
-        Self::new_with_tab(SearchTab::Search, query, theme)
+    pub(crate) fn open_search(query: &str, theme: &Theme, common: &CommonKeymap) -> Self {
+        Self::new_with_tab(SearchTab::Search, query, theme, common)
     }
 
     /// Creates a new modal opened on the Recent Mentions tab.
     #[must_use]
-    pub(crate) fn open_mentions(theme: &Theme) -> Self {
-        Self::new_with_tab(SearchTab::Mentions, "", theme)
+    pub(crate) fn open_mentions(theme: &Theme, common: &CommonKeymap) -> Self {
+        Self::new_with_tab(SearchTab::Mentions, "", theme, common)
     }
 
     /// Creates a new modal opened on the Saved (flagged posts) tab.
     #[must_use]
-    pub(crate) fn open_saved(theme: &Theme) -> Self {
-        Self::new_with_tab(SearchTab::Saved, "", theme)
+    pub(crate) fn open_saved(theme: &Theme, common: &CommonKeymap) -> Self {
+        Self::new_with_tab(SearchTab::Saved, "", theme, common)
     }
 
-    fn new_with_tab(tab: SearchTab, query: &str, theme: &Theme) -> Self {
-        let placeholder = t!(tab.placeholder_key()).into_owned();
+    fn new_with_tab(tab: SearchTab, query: &str, theme: &Theme, common: &CommonKeymap) -> Self {
+        let confirm = modal_filterable_confirm_key(common);
+        let placeholder = tab.format_placeholder(confirm.as_deref());
         let mut input = new_composer_textarea(ComposerStyle::new(theme, &placeholder, true));
         let clean_query = crate::format::sanitize_terminal_text(query);
         if !clean_query.is_empty() {
@@ -113,8 +114,9 @@ impl SearchModalState {
 
     /// Returns the localized input placeholder for the currently active tab.
     #[must_use]
-    pub(crate) fn placeholder(&self) -> String {
-        t!(self.tab.placeholder_key()).into_owned()
+    pub(crate) fn placeholder(&self, common: &CommonKeymap) -> String {
+        let confirm = modal_filterable_confirm_key(common);
+        self.tab.format_placeholder(confirm.as_deref())
     }
 
     /// Resets any active operator completion cycle and dismissal flag.
@@ -124,8 +126,8 @@ impl SearchModalState {
     }
 
     /// Updates the input textarea styling and tab-specific placeholder.
-    pub(crate) fn configure_input(&mut self, theme: &Theme) {
-        let placeholder = self.placeholder();
+    pub(crate) fn configure_input(&mut self, theme: &Theme, common: &CommonKeymap) {
+        let placeholder = self.placeholder(common);
         configure_composer_textarea(
             &mut self.input,
             ComposerStyle::new(theme, &placeholder, true),
@@ -133,8 +135,8 @@ impl SearchModalState {
     }
 
     /// Clears the input textarea while preserving theme styling and placeholder.
-    pub(crate) fn clear_input(&mut self, theme: &Theme) {
-        let placeholder = self.placeholder();
+    pub(crate) fn clear_input(&mut self, theme: &Theme, common: &CommonKeymap) {
+        let placeholder = self.placeholder(common);
         self.input = new_composer_textarea(ComposerStyle::new(theme, &placeholder, true));
         self.reset_operator_completion();
     }

@@ -2,7 +2,7 @@
 
 use kerm_chat_api::models::channel::{Channel, ChannelType};
 use kerm_chat_core::channel_lifecycle::channel_display_name;
-use kerm_tui::{Theme, format_inline_text, prepare_pane_header};
+use kerm_tui::{CommonGlobalAction, Theme, format_inline_text, prepare_pane_header};
 use ratatui::{
     Frame,
     layout::Rect,
@@ -15,6 +15,7 @@ use rust_i18n::t;
 use super::sidebar::truncate_to_width;
 use crate::{
     format::sanitize_terminal_text,
+    keymap::{ChatComposerAction, ChatMessagesAction},
     state::{AppState, ChannelEntry, FocusPane, Overlay, channel_kind_glyph},
 };
 
@@ -103,12 +104,32 @@ fn build_preview_title_spans(
     ]
 }
 
+/// Formats the stream scroll-position badge using the active `JumpBottom` binding (or omitting
+/// the key suffix when unbound).
+pub(super) fn format_scroll_badge(state: &AppState, scroll: u16) -> String {
+    state
+        .keymap
+        .messages
+        .primary_key(ChatMessagesAction::JumpBottom)
+        .map_or_else(
+            || t!("messages.scroll_badge_no_key", lines = scroll).into_owned(),
+            |key| t!("messages.scroll_badge", lines = scroll, key = key.as_str()).into_owned(),
+        )
+}
+
 fn build_scroll_badge(state: &AppState) -> Option<Span<'static>> {
     let scroll = state.stream.scroll_from_bottom.get();
     let text = if scroll > 0 {
-        t!("messages.scroll_badge", lines = scroll).into_owned()
+        format_scroll_badge(state, scroll)
     } else if state.is_detached_from_live_tail() {
-        t!("messages.detached_badge").into_owned()
+        state
+            .keymap
+            .messages
+            .primary_key(ChatMessagesAction::JumpBottom)
+            .map_or_else(
+                || t!("messages.detached_badge_no_key").into_owned(),
+                |key| t!("messages.detached_badge", key = key.as_str()).into_owned(),
+            )
     } else {
         return None;
     };
@@ -193,7 +214,7 @@ pub(super) fn render_preview_banner(
         ),
     ]);
 
-    let hint = t!("preview.banner_actions").into_owned();
+    let hint = build_preview_action_hint(state);
     let line2 = Line::from(vec![
         bar,
         Span::styled(
@@ -203,4 +224,20 @@ pub(super) fn render_preview_banner(
     ]);
 
     frame.render_widget(Paragraph::new(vec![line1, line2]), area);
+}
+
+fn build_preview_action_hint(state: &AppState) -> String {
+    let mut parts = Vec::with_capacity(2);
+    if let Some(key) = state.keymap.composer.primary_key(ChatComposerAction::Send) {
+        parts.push(t!("preview.banner_action_join", key = key.as_str()).into_owned());
+    }
+    if let Some(key) = state
+        .keymap
+        .common
+        .global
+        .primary_key(CommonGlobalAction::Dismiss)
+    {
+        parts.push(t!("preview.banner_action_close", key = key.as_str()).into_owned());
+    }
+    parts.join("   ")
 }

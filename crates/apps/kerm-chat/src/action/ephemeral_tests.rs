@@ -15,7 +15,6 @@ use kerm_tui::{
     ThemePreset,
     event::{KeyCode, KeyEvent, Modifiers},
 };
-use rust_i18n::t;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -250,7 +249,7 @@ fn ephemeral_post_actions_dismiss_guard_and_copy() -> Result<(), serde_json::Err
             if text.contains("Reminder Card")
     ));
 
-    let expected_msg = t!("messages.ephemeral_action_unsupported").into_owned();
+    let expected_msg = state.ephemeral_action_unsupported_notice();
     for key in [
         KeyCode::Char('e'),
         KeyCode::Char('r'),

@@ -1,7 +1,7 @@
 //! Centered frameless surface-elevated schedule time-picker modal (`Alt+S` / reschedule `r`).
 
 use kerm_chat_core::scheduled::{SchedulePreset, SchedulePresetKind};
-use kerm_tui::{Theme, render_modal_divider, render_modal_frame};
+use kerm_tui::{Theme, modal_focus_next_key, render_modal_divider, render_modal_frame};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -59,12 +59,7 @@ pub(super) fn render(
 
     render_presets(frame, chunks[0], modal, &state.theme);
     render_modal_divider(frame, chunks[1], &state.theme);
-    render_custom_section(
-        frame,
-        (chunks[2], chunks[3], chunks[4]),
-        modal,
-        &state.theme,
-    );
+    render_custom_section(frame, (chunks[2], chunks[3], chunks[4]), state, modal);
 
     render_nav_tab_confirm_cancel_footer(
         frame,
@@ -141,9 +136,10 @@ fn build_preset_row(
 fn render_custom_section(
     frame: &mut Frame<'_>,
     (label_area, input_area, hint_area): (Rect, Rect, Rect),
+    state: &AppState,
     modal: &ScheduleModalState,
-    theme: &Theme,
 ) {
+    let theme = &state.theme;
     let custom_focused = modal.focus == ScheduleModalFocus::CustomInput;
     let label_style = if custom_focused {
         Style::default()
@@ -152,11 +148,12 @@ fn render_custom_section(
     } else {
         Style::default().fg(theme.text_muted)
     };
+    let custom_label = modal_focus_next_key(&state.keymap.common).map_or_else(
+        || t!("scheduled.custom_label_no_key").into_owned(),
+        |key| t!("scheduled.custom_label", key = key.as_str()).into_owned(),
+    );
     frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            t!("scheduled.custom_label").into_owned(),
-            label_style,
-        ))),
+        Paragraph::new(Line::from(Span::styled(custom_label, label_style))),
         label_area,
     );
     render_custom_input(

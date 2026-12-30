@@ -255,6 +255,7 @@ fn favorite_toggle_rollback_and_stale_failure_ignored() {
 fn move_channel_modal_keyboard_flow_same_category_noop_and_rollback() {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
     let (mut state, gen_id, _rnd_id) = state_with_categories();
+    state.apply_keymap(KeymapPreset::Vim);
 
     let effects = reduce(&mut state, Action::Key(shift_key(KeyCode::Char('M'))));
     assert_eq!(effects, Vec::new());

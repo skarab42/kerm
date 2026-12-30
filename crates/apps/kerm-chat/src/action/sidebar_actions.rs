@@ -5,10 +5,7 @@ use kerm_chat_core::{
     channel_lifecycle::ChannelEditField,
     sidebar::{SidebarMenuAction, available_sidebar_actions, resolve_sidebar_row_context},
 };
-use kerm_tui::{
-    CommonGlobalAction, DispatchOutcome,
-    event::{KeyCode, KeyEvent, Modifiers},
-};
+use kerm_tui::event::KeyEvent;
 use uuid::Uuid;
 
 use super::{
@@ -30,7 +27,7 @@ use super::{
     channel_notify::open_selected_sidebar_channel_notify,
     dm_visibility::close_selected_sidebar_conversation,
     mute::{channel_display_label, toggle_selected_sidebar_mute},
-    post_items_picker::dispatch_simple_list_picker,
+    overlays::try_apply_list_modal_nav,
     sidebar_move::enter_sidebar_move_mode,
 };
 use crate::state::{AppState, Overlay, SidebarActionsModalState, SidebarRow};
@@ -76,35 +73,8 @@ pub(super) fn open_sidebar_actions_modal(state: &mut AppState) -> Vec<Effect> {
 }
 
 /// Handles keyboard input while [`Overlay::SidebarActions`] is open.
-pub(super) fn handle_sidebar_actions_key(
-    state: &mut AppState,
-    key: KeyEvent,
-    common_outcome: &DispatchOutcome<CommonGlobalAction>,
-) -> Vec<Effect> {
-    if key.modifiers == Modifiers::NONE {
-        match key.code {
-            KeyCode::Home => {
-                if let Overlay::SidebarActions(modal) = &mut state.overlay {
-                    modal.jump_edge(true);
-                }
-                return Vec::new();
-            }
-            KeyCode::End => {
-                if let Overlay::SidebarActions(modal) = &mut state.overlay {
-                    modal.jump_edge(false);
-                }
-                return Vec::new();
-            }
-            _ => {}
-        }
-    }
-    dispatch_simple_list_picker(
-        state,
-        key,
-        common_outcome,
-        confirm_sidebar_actions_picker,
-        move_sidebar_actions_picker,
-    )
+pub(super) fn handle_sidebar_actions_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    try_apply_list_modal_nav(state, key, confirm_sidebar_actions_picker).unwrap_or_default()
 }
 
 /// Moves the highlighted row in [`Overlay::SidebarActions`] by `delta` with wrap-around.

@@ -1,7 +1,10 @@
 //! Shared Markdown formatting action handler and composer buffer accessors.
 
 use kerm_chat_core::composer_format::{MarkdownFormatAction, apply_markdown_format};
-use kerm_tui::{ComposerStyle, DispatchOutcome, InlineCycleState, InputHistory, event::KeyEvent};
+use kerm_tui::{
+    CommonNavAction, ComposerStyle, DispatchOutcome, InlineCycleState, InputHistory, LayerMatch,
+    event::KeyEvent, is_bare_printable_char,
+};
 use ratatui_textarea::TextArea;
 
 use super::{
@@ -9,8 +12,13 @@ use super::{
 };
 use crate::{
     keymap::ChatComposerAction,
-    state::{AppState, CompletionVisibility},
+    state::{AppState, CompletionVisibility, MessageStreamState},
 };
+
+enum ComposerKey {
+    Composer(ChatComposerAction),
+    ThreadNav(CommonNavAction),
+}
 
 /// Shared top-level composer key dispatcher for main (`in_thread = false`) and thread
 /// (`in_thread = true`) composers, handling preview guards and Markdown formatting shortcuts.
@@ -29,18 +37,63 @@ pub(super) fn dispatch_composer_key(
     if previewing {
         return handle_preview_composer_key(state, key);
     }
-    match state.keymap.composer.dispatch(key) {
-        DispatchOutcome::Matched(ChatComposerAction::ToggleMarkdownPreview) => {
+    match dispatch_composer_layers(state, in_thread, key) {
+        DispatchOutcome::Matched(ComposerKey::Composer(
+            ChatComposerAction::ToggleMarkdownPreview,
+        )) => {
             toggle_composer_preview(state, in_thread);
             Vec::new()
         }
-        DispatchOutcome::Matched(action) => match action.markdown_format_action() {
-            Some(fmt) => apply_composer_markdown_format(state, in_thread, fmt),
-            None => on_action(state, action, key),
-        },
-        DispatchOutcome::Pending(_) => Vec::new(),
+        DispatchOutcome::Matched(ComposerKey::Composer(action)) => {
+            match action.markdown_format_action() {
+                Some(fmt) => apply_composer_markdown_format(state, in_thread, fmt),
+                None => on_action(state, action, key),
+            }
+        }
+        DispatchOutcome::Matched(ComposerKey::ThreadNav(CommonNavAction::PageUp)) => {
+            let page = MessageStreamState::page_step(state.layout.get().thread_stream.height);
+            state.scroll_thread_up(page);
+            super::thread::maybe_prefetch_older_thread_posts(state)
+        }
+        DispatchOutcome::Matched(ComposerKey::ThreadNav(CommonNavAction::PageDown)) => {
+            let page = MessageStreamState::page_step(state.layout.get().thread_stream.height);
+            state.scroll_thread_down(page);
+            Vec::new()
+        }
+        DispatchOutcome::Matched(ComposerKey::ThreadNav(_))
+        | DispatchOutcome::Pending(_)
+        | DispatchOutcome::Aborted => Vec::new(),
         DispatchOutcome::Unmatched => on_fallback(state, key),
     }
+}
+
+fn dispatch_composer_layers(
+    state: &mut AppState,
+    in_thread: bool,
+    key: KeyEvent,
+) -> DispatchOutcome<ComposerKey> {
+    let allow_thread_nav =
+        in_thread && (state.keymap.common.chord.is_pending() || !is_bare_printable_char(key));
+    state.keymap.common.chord.dispatch_layers(key, |seq| {
+        state
+            .keymap
+            .composer
+            .probe(seq)
+            .map(ComposerKey::Composer)
+            .or_else(|| {
+                if !allow_thread_nav {
+                    return LayerMatch::None;
+                }
+                state
+                    .keymap
+                    .common
+                    .nav
+                    .probe_filtered(seq, |a| {
+                        matches!(a, CommonNavAction::PageUp | CommonNavAction::PageDown)
+                    })
+                    .map(ComposerKey::ThreadNav)
+            })
+    })
 }
 
 fn toggle_composer_preview(state: &mut AppState, in_thread: bool) {

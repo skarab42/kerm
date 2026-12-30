@@ -10,7 +10,7 @@ use crate::{
 
 /// Opens the global Search modal on the Recent Mentions tab and loads page 0 of mentions.
 pub(in crate::action) fn open_mentions_modal(state: &mut AppState) -> Vec<Effect> {
-    let modal = SearchModalState::open_mentions(&state.theme);
+    let modal = SearchModalState::open_mentions(&state.theme, &state.keymap.common);
     state.open_overlay(Overlay::Search(Box::new(modal)));
     load_mentions_effect(state)
 }

@@ -177,6 +177,7 @@ fn search_schedule_and_remind_modal_inputs_paint_surface_input_and_accent_bar() 
     state.overlay = Overlay::Search(Box::new(SearchModalState::open_search(
         "hello",
         &state.theme,
+        &state.keymap.common,
     )));
     let search_buf = draw_buffer(&state, 80, 24)?;
     let search_modal = state.layout.get().overlay_modal;
@@ -365,7 +366,7 @@ fn thread_split_pane_and_files_search_spacer_align_with_tonal_surfaces() -> Test
 
     // Search modal Files tab has a 1-row blank spacer between surface_input and filter chips.
     state.thread = None;
-    let mut search = SearchModalState::open_search("", &state.theme);
+    let mut search = SearchModalState::open_search("", &state.theme, &state.keymap.common);
     search.tab = crate::state::SearchTab::Files;
     state.overlay = Overlay::Search(Box::new(search));
     let sbuf = draw_buffer(&state, 80, 24)?;

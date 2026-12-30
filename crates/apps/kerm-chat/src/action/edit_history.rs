@@ -7,17 +7,20 @@ use kerm_chat_core::edit_history::{
     check_edit_history_eligibility,
 };
 use kerm_tui::{
-    CommonModalAction, CommonNavAction, DispatchOutcome,
-    event::{KeyCode, KeyEvent, Modifiers},
+    CommonGlobalAction, CommonNavAction, DispatchOutcome, TwoLayerAction, event::KeyEvent,
 };
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
     Effect, PostAction, PostEffect, QueryEffect,
+    overlays::dispatch_yes_no_confirm_with_cancel,
     params::{LoadPostEditHistoryParams, RestorePostVersionParams},
 };
-use crate::state::{AppState, EditHistoryModalState, Overlay};
+use crate::{
+    keymap::ChatEditHistoryAction,
+    state::{AppState, EditHistoryModalState, Overlay},
+};
 
 /// Opens `Overlay::EditHistory` for the selected post in the channel or thread stream,
 /// or displays a localized info notice when the post has no inspectable edit history.
@@ -81,50 +84,48 @@ pub(crate) fn can_restore_selected_revision(
 }
 
 /// Handles keyboard input inside `Overlay::EditHistory`.
-pub(super) fn handle_edit_history_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+pub(super) fn handle_edit_history_key(
+    state: &mut AppState,
+    key: KeyEvent,
+    common_outcome: &DispatchOutcome<CommonGlobalAction>,
+) -> Vec<Effect> {
     let (restoring, confirming) = match &state.overlay {
         Overlay::EditHistory(modal) => (modal.restoring, modal.confirming_restore),
         _ => return Vec::new(),
     };
+    if matches!(
+        common_outcome,
+        DispatchOutcome::Matched(CommonGlobalAction::Dismiss)
+    ) {
+        if confirming {
+            cancel_restore_confirm(state);
+        } else {
+            state.dismiss_overlay();
+        }
+        return Vec::new();
+    }
     if restoring {
-        if is_dismiss_key(key) {
+        if matches!(
+            state
+                .keymap
+                .common
+                .chord
+                .dispatch_one(&state.keymap.common.nav, key),
+            DispatchOutcome::Matched(CommonNavAction::Cancel)
+        ) {
             state.dismiss_overlay();
         }
         return Vec::new();
     }
     if confirming {
-        return handle_confirm_restore_key(state, key);
+        return dispatch_yes_no_confirm_with_cancel(
+            state,
+            key,
+            submit_restore_version,
+            cancel_restore_confirm,
+        );
     }
     handle_browse_key(state, key)
-}
-
-fn is_dismiss_key(key: KeyEvent) -> bool {
-    matches!(key.code, KeyCode::Escape) && key.modifiers == Modifiers::NONE
-}
-
-fn handle_confirm_restore_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if is_dismiss_key(key) {
-        cancel_restore_confirm(state);
-        return Vec::new();
-    }
-    if let DispatchOutcome::Matched(modal_act) = state.keymap.common.modal.dispatch(key) {
-        return match modal_act {
-            CommonModalAction::ConfirmYes => submit_restore_version(state),
-            CommonModalAction::ConfirmNo => {
-                cancel_restore_confirm(state);
-                Vec::new()
-            }
-            _ => Vec::new(),
-        };
-    }
-    match state.keymap.common.nav.dispatch(key) {
-        DispatchOutcome::Matched(CommonNavAction::Confirm) => submit_restore_version(state),
-        DispatchOutcome::Matched(CommonNavAction::Cancel) => {
-            cancel_restore_confirm(state);
-            Vec::new()
-        }
-        _ => Vec::new(),
-    }
 }
 
 fn cancel_restore_confirm(state: &mut AppState) {
@@ -134,25 +135,23 @@ fn cancel_restore_confirm(state: &mut AppState) {
 }
 
 fn handle_browse_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if is_dismiss_key(key) {
-        state.dismiss_overlay();
-        return Vec::new();
-    }
-    match (key.code, key.modifiers) {
-        (KeyCode::Char('d' | 'D'), Modifiers::NONE | Modifiers::SHIFT) => {
+    match state.keymap.common.chord.dispatch_pair(
+        &state.keymap.edit_history,
+        &state.keymap.common.nav,
+        key,
+    ) {
+        DispatchOutcome::Matched(TwoLayerAction::First(ChatEditHistoryAction::ToggleDiff)) => {
             if let Overlay::EditHistory(modal) = &mut state.overlay {
                 modal.toggle_preview_mode();
             }
-            return Vec::new();
         }
-        (KeyCode::Char('r' | 'R'), Modifiers::NONE | Modifiers::SHIFT) => {
+        DispatchOutcome::Matched(TwoLayerAction::First(ChatEditHistoryAction::Restore)) => {
             begin_restore_confirm(state);
-            return Vec::new();
+        }
+        DispatchOutcome::Matched(TwoLayerAction::Second(nav)) => {
+            dispatch_browse_nav(state, nav);
         }
         _ => {}
-    }
-    if let DispatchOutcome::Matched(nav) = state.keymap.common.nav.dispatch(key) {
-        dispatch_browse_nav(state, nav);
     }
     Vec::new()
 }

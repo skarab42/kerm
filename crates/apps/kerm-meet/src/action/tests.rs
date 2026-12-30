@@ -1645,6 +1645,7 @@ fn device_pickers_support_ctrl_n_ctrl_p_and_q_cancel() {
         let _ = reduce(state, Action::Key(KeyEvent::new(code, mods)));
     };
     let mut state = AppState::new(ThemePreset::Kerm, "Alice".to_owned(), Vec::new());
+    state.apply_keymap(kerm_tui::KeymapPreset::Vim);
     state.screen = Screen::Room;
 
     state.overlay =
@@ -2000,7 +2001,9 @@ fn mid_call_audio_degradation_mutes_and_surfaces_banner() {
         ]
     );
     assert!(state.local_media.audio_muted);
-    assert_eq!(state.banner, Some(t!("error.mic_lost").into_owned()));
+    let expected_mic = t!("error.mic_lost", key = "a").into_owned();
+    let expected_audio = t!("error.audio_lost", key = "a").into_owned();
+    assert_eq!(state.banner.as_deref(), Some(expected_mic.as_str()));
 
     state.banner = None;
     let unavail = AudioDeviceStatus::Unavailable {
@@ -2008,13 +2011,13 @@ fn mid_call_audio_degradation_mutes_and_surfaces_banner() {
     };
     assert_eq!(reduce(&mut state, status_action(unavail)), Vec::new());
     assert!(state.local_media.audio_muted);
-    assert_eq!(state.banner, Some(t!("error.audio_lost").into_owned()));
+    assert_eq!(state.banner.as_deref(), Some(expected_audio.as_str()));
 
     state.banner = None;
     let m_key = Action::Key(KeyEvent::new(KeyCode::Char('m'), Modifiers::NONE));
     assert_eq!(reduce(&mut state, m_key), Vec::new());
     assert!(state.local_media.audio_muted);
-    assert_eq!(state.banner, Some(t!("error.audio_lost").into_owned()));
+    assert_eq!(state.banner.as_deref(), Some(expected_audio.as_str()));
 }
 
 #[test]

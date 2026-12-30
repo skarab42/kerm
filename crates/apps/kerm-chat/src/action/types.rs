@@ -127,6 +127,7 @@ pub(crate) enum MediaAction {
         is_error: bool,
         message: String,
     },
+    FileSaveError(kerm_chat_core::attachments::FileSaveError),
     PreviewLoaded {
         request_id: u64,
         content: MediaPreviewContent,

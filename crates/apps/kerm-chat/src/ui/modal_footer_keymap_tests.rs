@@ -221,7 +221,7 @@ fn search_saved_tab_footer_resolves_unsave_post_focus_and_dismiss_in_en_and_fr()
         let _locale = TestLocaleGuard::set(locale);
         let mut state = AppState::new(ThemePreset::Kerm);
         state.keymap = custom.clone();
-        let modal = SearchModalState::open_saved(&state.theme);
+        let modal = SearchModalState::open_saved(&state.theme, &state.keymap.common);
         state.open_overlay(Overlay::Search(Box::new(modal)));
 
         let (text, cancel_slice) = draw_and_capture(&state)?;
@@ -287,7 +287,7 @@ fn filterable_and_channel_info_confirm_footers_resolve_vim_keymap() -> TestResul
         assert!(sw_ctrl.contains("↑/↓ ") && sw_ctrl.contains("Ctrl+Y "));
         assert_eq!(sw_ctrl_cancel, format!("Ctrl+Q {cancel_lbl}"));
 
-        // ChannelInfo (inline pending_confirm): dynamic CancelOr("n") -> n/Ctrl+Q
+        // ChannelInfo (inline pending_confirm): dynamic ConfirmNoOrCancel -> n/Ctrl+Q
         let mut info_confirm =
             ChannelInfoModalState::open(Uuid::from_u128(1), ChannelInfoTab::Members);
         info_confirm.pending_confirm = Some(ChannelInfoConfirm::RemoveMember {
@@ -401,4 +401,218 @@ fn non_filterable_modal_footers_retain_vim_nav_and_bare_confirm_in_en_and_fr() -
         assert_eq!(ws_cancel, format!("q {cancel_lbl}"));
     }
     Ok(())
+}
+
+#[test]
+fn scroll_badge_renders_vim_g_and_omits_key_when_unbound() -> TestResult {
+    let _locale = TestLocaleGuard::set("en");
+    let ch_id = Uuid::from_u128(10);
+    let mut state = AppState::new(ThemePreset::Kerm);
+    state
+        .channels
+        .push(kerm_chat_api::models::channel::Channel {
+            id: ch_id,
+            team_id: Some(Uuid::from_u128(1)),
+            kind: ChannelType::Public,
+            name: "general".to_owned(),
+            display_name: "General".to_owned(),
+            header: None,
+            purpose: None,
+            creator_id: None,
+            last_post_at: 0,
+            last_root_post_at: 0,
+            total_msg_count: 0,
+            total_msg_count_root: 0,
+            delete_at: 0,
+        });
+    state.rebuild_sidebar();
+    state.active_channel_id = Some(ch_id);
+    state.stream.scroll_from_bottom.set(5);
+
+    let (default_out, _) = draw_and_capture(&state)?;
+    assert!(
+        default_out.contains("↑ 5l · End"),
+        "default scroll badge:\n{default_out}"
+    );
+
+    state.keymap = ChatKeymap::from_preset(KeymapPreset::Vim);
+    let (vim_out, _) = draw_and_capture(&state)?;
+    assert!(vim_out.contains("↑ 5l · G"), "vim scroll badge:\n{vim_out}");
+
+    state.keymap = load_keymap(KeymapPreset::Default, "[chat.messages]\njump_bottom = []\n");
+    let (unbound_out, _) = draw_and_capture(&state)?;
+    assert!(
+        unbound_out.contains("↑ 5l") && !unbound_out.contains("↑ 5l ·"),
+        "unbound scroll badge must omit key suffix:\n{unbound_out}"
+    );
+    Ok(())
+}
+
+#[test]
+fn dynamic_toasts_and_modal_footers_reflect_custom_overrides() -> TestResult {
+    let _locale = TestLocaleGuard::set("en");
+    let custom = load_keymap(
+        KeymapPreset::Default,
+        "[common.global]\nfocus_next = [\"F6\"]\ndismiss = [\"Ctrl+Q\"]\n\
+         [common.modal]\nfilter_prev = [\"Ctrl+Left\"]\nfilter_next = [\"Ctrl+Right\"]\n\
+         [chat.modals]\nfile_open = [\"F8\"]\nfile_jump_to_post = [\"F9\"]\n\
+         [chat.channel_info]\nfile_save = [\"w\"]\n",
+    );
+
+    let mut state = AppState::new(ThemePreset::Kerm);
+    state.keymap = custom.clone();
+    state.set_info("Saved!".to_owned());
+    let (toast_custom, _) = draw_and_capture(&state)?;
+    assert!(toast_custom.contains("Ctrl+Q Dismiss"), "{toast_custom}");
+
+    state.keymap = load_keymap(KeymapPreset::Default, "[common.global]\ndismiss = []\n");
+    let (toast_unbound, _) = draw_and_capture(&state)?;
+    assert!(
+        toast_unbound.contains("Saved!") && !toast_unbound.contains("Esc Dismiss"),
+        "{toast_unbound}"
+    );
+
+    state.clear_banner();
+    state.keymap = custom;
+    state.open_overlay(Overlay::ScheduleModal(Box::new(
+        crate::state::ScheduleModalState::open_create(crate::state::ScheduleModalMode::Create {
+            channel_id: Uuid::from_u128(1),
+            root_id: None,
+            message: "hi".to_owned(),
+            attachments: Vec::new(),
+            priority: None,
+            source: crate::state::ScheduleSource::ChannelComposer,
+        }),
+    )));
+    let (sched_out, _) = draw_and_capture(&state)?;
+    assert!(
+        sched_out.contains("F6 Custom") && !sched_out.contains("Tab Custom"),
+        "{sched_out}"
+    );
+
+    let info = ChannelInfoModalState::open(Uuid::from_u128(1), ChannelInfoTab::Files);
+    state.open_overlay(Overlay::ChannelInfo(Box::new(info)));
+    let (files_out, _) = draw_and_capture(&state)?;
+    assert!(
+        files_out.contains("Ctrl+←/→")
+            && files_out.contains("F8 Open")
+            && files_out.contains("w Save")
+            && files_out.contains("F9 Post"),
+        "{files_out}"
+    );
+    Ok(())
+}
+
+#[test]
+fn unbound_drafts_and_priority_omit_literal_keycaps() -> TestResult {
+    let _locale = TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::Kerm);
+    state.keymap = load_keymap(
+        KeymapPreset::Default,
+        "[chat.composer]\nschedule_message = []\nmessage_priority = []\n",
+    );
+
+    state.main_view = crate::state::MainView::Drafts;
+    state.drafts_view.tab = crate::state::DraftsTab::Scheduled;
+    let (drafts_out, _) = draw_and_capture(&state)?;
+    assert!(
+        !drafts_out.contains("Alt+Shift+S") && drafts_out.contains("/schedule"),
+        "{drafts_out}"
+    );
+
+    state.main_view = crate::state::MainView::Channel;
+    state.composer_priority = kerm_chat_core::messages::ComposerPriority {
+        level: kerm_chat_api::models::post::PostPriorityLevel::Urgent,
+        requested_ack: true,
+        persistent_notifications: false,
+    };
+    let (prio_out, _) = draw_and_capture(&state)?;
+    assert!(
+        prio_out.contains("URGENT") && !prio_out.contains("Alt+m"),
+        "{prio_out}"
+    );
+    Ok(())
+}
+
+#[test]
+fn schedule_usage_and_draft_delete_badge_omit_literals_when_unbound() -> TestResult {
+    let _locale = TestLocaleGuard::set("en");
+    let ch_id = Uuid::from_u128(11);
+    let mut state = AppState::new(ThemePreset::Kerm);
+    state.keymap = load_keymap(
+        KeymapPreset::Default,
+        "[chat.composer]\nschedule_message = []\n[chat.drafts]\ndelete = []\n",
+    );
+    state.active_channel_id = Some(ch_id);
+    state.focus = crate::state::FocusPane::Composer;
+    state.composer.insert_str("/schedule");
+    let _ = crate::action::reduce(
+        &mut state,
+        crate::action::Action::Key(kerm_tui::event::KeyEvent::new(
+            kerm_tui::event::KeyCode::Enter,
+            kerm_tui::event::Modifiers::NONE,
+        )),
+    );
+    let banner = state.banner.as_ref().map(|b| b.text.as_str());
+    assert_eq!(banner, Some("Usage: /schedule <when> <message>."));
+
+    state.clear_banner();
+    state
+        .drafts
+        .restore_failed_delete(crate::state::DraftEntry {
+            channel_id: ch_id,
+            root_id: None,
+            message: "unsent draft".to_owned(),
+            priority: None,
+            update_at: 1_700_000_000_000,
+            delete_failed: true,
+        });
+    state.main_view = crate::state::MainView::Drafts;
+    state.drafts_view.tab = crate::state::DraftsTab::Drafts;
+    let (drafts_out, _) = draw_and_capture(&state)?;
+    assert!(
+        drafts_out.contains("[delete failed]") && !drafts_out.contains("press d to retry"),
+        "{drafts_out}"
+    );
+    Ok(())
+}
+
+#[test]
+fn file_save_error_open_blocked_resolves_key_by_active_overlay() {
+    use kerm_chat_core::attachments::FileSaveError;
+
+    let _locale = TestLocaleGuard::set("en");
+    let mut state = AppState::new(ThemePreset::Kerm);
+    state.keymap = load_keymap(
+        KeymapPreset::Default,
+        "[chat.messages]\nsave_media = [\"S\"]\n[chat.channel_info]\nfile_save = [\"w\"]\n",
+    );
+    let trigger = |s: &mut AppState| {
+        let _ = crate::action::reduce(
+            s,
+            crate::action::Action::Media(crate::action::MediaAction::FileSaveError(
+                FileSaveError::OpenBlocked("run.sh".to_owned()),
+            )),
+        );
+        s.banner.as_ref().map(|b| b.text.clone())
+    };
+
+    assert_eq!(
+        trigger(&mut state).as_deref(),
+        Some("Refused to execute run.sh — press S to save it instead.")
+    );
+
+    let info = ChannelInfoModalState::open(Uuid::from_u128(1), ChannelInfoTab::Files);
+    state.open_overlay(Overlay::ChannelInfo(Box::new(info)));
+    assert_eq!(
+        trigger(&mut state).as_deref(),
+        Some("Refused to execute run.sh — press w to save it instead.")
+    );
+
+    let search = SearchModalState::open_search("", &state.theme, &state.keymap.common);
+    state.open_overlay(Overlay::Search(Box::new(search)));
+    assert_eq!(
+        trigger(&mut state).as_deref(),
+        Some("Refused to execute run.sh — save it instead.")
+    );
 }

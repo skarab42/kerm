@@ -104,28 +104,25 @@ fn delete_category_confirm_modal_renders_and_sanitizes_at_80x24_and_120x36()
 fn help_modal_shows_category_crud_bindings_and_fits_80x24_in_en_and_fr()
 -> Result<(), std::convert::Infallible> {
     for (preset, expected_crud) in [
-        (KeymapPreset::Default, "c/r/d"),
-        (KeymapPreset::Vim, "c/r/d"),
-        (KeymapPreset::Vscode, "c/F2/Delete"),
+        (KeymapPreset::Default, "c / r / d"),
+        (KeymapPreset::Vim, "c / r / d"),
     ] {
         for locale in ["en", "fr"] {
             let _locale = crate::i18n::TestLocaleGuard::set(locale);
             let mut state = AppState::new(ThemePreset::default());
             state.apply_keymap(preset);
             state.open_overlay(Overlay::Help);
-            let text = render_app_to_string(&state, 80, 24)?;
+            let text = crate::test_helpers::render_full_help_modal(&mut state, 80, 24)?;
             assert!(
-                text.contains(expected_crud) && text.contains("s/R/u") && text.contains("/unreads"),
+                text.contains(expected_crud)
+                    && text.contains("s / R / u")
+                    && text.contains("/unreads"),
                 "missing category CRUD/ops keys ({preset:?}, {locale}):\n{text}"
             );
-            if preset != KeymapPreset::Vscode {
-                state.help_scroll = state.layout.get().overlay_max_scroll;
-                let bottom = render_app_to_string(&state, 80, 24)?;
-                assert!(
-                    bottom.contains("/quit | /q"),
-                    "/help modal missing /quit | /q ({preset:?}, {locale}):\n{bottom}"
-                );
-            }
+            assert!(
+                text.contains("/quit | /q"),
+                "/help modal missing /quit | /q ({preset:?}, {locale}):\n{text}"
+            );
         }
     }
     Ok(())

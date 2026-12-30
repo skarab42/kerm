@@ -13,8 +13,7 @@ use kerm_chat_core::{
     messages::resolve_author,
 };
 use kerm_tui::{
-    ListPickerAction,
-    event::{KeyCode, KeyEvent, Modifiers},
+    CommonComposerAction, CommonNavAction, DispatchOutcome, ListPickerAction, event::KeyEvent,
     handle_filterable_picker_key,
 };
 use rust_i18n::t;
@@ -42,7 +41,7 @@ pub(super) fn open_forward_modal_for_selected_post(state: &mut AppState, in_thre
     let subdomain = state.active_server().map_or("", |s| s.name.as_str());
     match check_forward_eligibility(post, source_channel, subdomain) {
         ForwardEligibility::Blocked(reason) => {
-            state.set_info(forward_block_reason_message(reason));
+            state.set_info(forward_block_reason_message(state, reason));
         }
         ForwardEligibility::Allowed { privacy, permalink } => {
             let post_id = post.id;
@@ -59,18 +58,19 @@ pub(super) fn open_forward_modal_for_selected_post(state: &mut AppState, in_thre
     }
 }
 
-fn forward_block_reason_message(reason: ForwardBlockReason) -> String {
+fn forward_block_reason_message(state: &AppState, reason: ForwardBlockReason) -> String {
     match reason {
-        ForwardBlockReason::EphemeralPost => t!("messages.ephemeral_action_unsupported"),
-        ForwardBlockReason::SystemPost => t!("forward.blocked_system"),
-        ForwardBlockReason::DeletedPost => t!("forward.blocked_deleted"),
-        ForwardBlockReason::DirectOrGroupChannel => t!("forward.blocked_dm_gm"),
-        ForwardBlockReason::ArchivedPrivateChannel => t!("forward.blocked_archived_private"),
+        ForwardBlockReason::EphemeralPost => state.ephemeral_action_unsupported_notice(),
+        ForwardBlockReason::SystemPost => t!("forward.blocked_system").into_owned(),
+        ForwardBlockReason::DeletedPost => t!("forward.blocked_deleted").into_owned(),
+        ForwardBlockReason::DirectOrGroupChannel => t!("forward.blocked_dm_gm").into_owned(),
+        ForwardBlockReason::ArchivedPrivateChannel => {
+            t!("forward.blocked_archived_private").into_owned()
+        }
         ForwardBlockReason::ChannelUnavailable | ForwardBlockReason::MissingWorkspace => {
-            t!("forward.blocked_unavailable")
+            t!("forward.blocked_unavailable").into_owned()
         }
     }
-    .into_owned()
 }
 
 fn build_preview_snapshot(
@@ -125,33 +125,7 @@ pub(super) fn build_preview_text(post: &kerm_chat_api::models::post::Post) -> St
     }
 }
 
-/// Handles keyboard input inside `Overlay::ForwardPost`.
-pub(super) fn handle_forward_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Escape {
-        state.dismiss_overlay();
-        return Vec::new();
-    }
-    let (focus, submitting) = match &state.overlay {
-        Overlay::ForwardPost(modal) => (modal.focus, modal.submitting),
-        _ => return Vec::new(),
-    };
-    if submitting {
-        return Vec::new();
-    }
-    if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
-        let theme = state.theme;
-        if let Overlay::ForwardPost(modal) = &mut state.overlay {
-            modal.toggle_focus(&theme);
-        }
-        return Vec::new();
-    }
-    match focus {
-        ForwardModalFocus::Target => handle_target_key(state, key),
-        ForwardModalFocus::Comment => handle_comment_key(state, key),
-    }
-}
-
-fn handle_target_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+pub(super) fn handle_forward_target_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     let Overlay::ForwardPost(modal) = &mut state.overlay else {
         return Vec::new();
     };
@@ -177,19 +151,45 @@ fn handle_target_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     }
 }
 
-fn handle_comment_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Enter && key.modifiers == Modifiers::NONE {
-        return submit_forward_post(state);
-    }
-    let is_newline = (key.code == KeyCode::Enter
-        && (key.modifiers.contains(Modifiers::SHIFT) || key.modifiers.contains(Modifiers::ALT)))
-        || (key.code == KeyCode::Char('j') && key.modifiers == Modifiers::CONTROL);
-    if is_newline {
-        if let Overlay::ForwardPost(modal) = &mut state.overlay {
-            modal.comment.insert_newline();
-            modal.error = None;
+pub(super) fn handle_forward_comment_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    use kerm_tui::TwoLayerAction::{First, Second};
+
+    if state.keymap.common.chord.is_pending() || !kerm_tui::is_bare_printable_char(key) {
+        let common = &mut state.keymap.common;
+        match common.chord.dispatch_layers(key, |seq| {
+            common
+                .composer
+                .probe_filtered(seq, |a| {
+                    matches!(
+                        a,
+                        CommonComposerAction::Send | CommonComposerAction::Newline
+                    )
+                })
+                .map(First)
+                .or_else(|| {
+                    common
+                        .nav
+                        .probe_filtered(seq, |a| matches!(a, CommonNavAction::Cancel))
+                        .map(Second)
+                })
+        }) {
+            DispatchOutcome::Matched(First(CommonComposerAction::Send)) => {
+                return submit_forward_post(state);
+            }
+            DispatchOutcome::Matched(First(CommonComposerAction::Newline)) => {
+                if let Overlay::ForwardPost(modal) = &mut state.overlay {
+                    modal.comment.insert_newline();
+                    modal.error = None;
+                }
+                return Vec::new();
+            }
+            DispatchOutcome::Matched(Second(CommonNavAction::Cancel)) => {
+                state.dismiss_overlay();
+                return Vec::new();
+            }
+            DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => return Vec::new(),
+            DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {}
         }
-        return Vec::new();
     }
     if let Overlay::ForwardPost(modal) = &mut state.overlay {
         let before = modal.comment_text();

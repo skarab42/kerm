@@ -137,7 +137,7 @@ fn remind_key_ignores_ephemeral_post() -> TestResult {
         &state.banner,
         Some(banner)
             if banner.kind == BannerKind::Info
-                && banner.text == rust_i18n::t!("messages.ephemeral_action_unsupported")
+                && banner.text == state.ephemeral_action_unsupported_notice()
     ));
     Ok(())
 }
@@ -159,8 +159,10 @@ fn open_from_channel_and_thread_stream_sanitizes_preview_and_handles_attachments
                 && modal.custom_enabled
     ));
 
-    // Close via 'q' in Presets focus
+    // Default preset ignores 'q' in Presets focus; closes via Esc.
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('q'))));
+    assert!(matches!(state.overlay, Overlay::RemindPicker(_)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Escape)));
     assert_eq!(state.overlay, Overlay::None);
 
     // Open from ThreadMessages on an attachment-only post
@@ -195,6 +197,7 @@ fn open_from_channel_and_thread_stream_sanitizes_preview_and_handles_attachments
 #[test]
 fn preset_navigation_submit_and_duplicate_guard() -> TestResult {
     let (mut state, _, post_id) = seeded_state(true)?;
+    state.apply_keymap(kerm_tui::KeymapPreset::Vim);
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('m'))));
 
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Down)));
@@ -431,5 +434,38 @@ fn mouse_click_preset_scroll_and_outside_dismiss() -> TestResult {
         }),
     );
     assert_eq!(state.overlay, Overlay::None);
+    Ok(())
+}
+
+#[test]
+fn remind_picker_custom_input_moves_back_to_presets_via_common_nav_move_up() -> TestResult {
+    let (mut state, _, _) = seeded_state(true)?;
+    state.apply_keymap(kerm_tui::KeymapPreset::Vim);
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('m'))));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::RemindPicker(m) if m.focus == RemindPickerFocus::Custom
+    ));
+
+    // In Vim preset, Ctrl+P (`MoveUp`) moves focus from custom input back to presets.
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('p'), Modifiers::CONTROL)),
+    );
+    assert!(matches!(
+        &state.overlay,
+        Overlay::RemindPicker(m) if m.focus == RemindPickerFocus::Presets
+    ));
+
+    // When `Up` is unbound from `[common.nav] move_up`, pressing `Up` keeps focus in Custom.
+    let custom = kerm_tui::KeymapFile::parse_toml("[common.nav]\nmove_up = [\"Ctrl+P\"]\n");
+    state.keymap = crate::keymap::ChatKeymap::load(kerm_tui::KeymapPreset::Default, &custom);
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Tab)));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Up)));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::RemindPicker(m) if m.focus == RemindPickerFocus::Custom
+    ));
     Ok(())
 }

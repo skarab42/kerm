@@ -2,8 +2,9 @@
 
 use kerm_tui::{
     BrandIcon, CommonGlobalAction, InputBoxProps, build_help_bar_line, centered_rect,
-    render_brand_card_header, render_input_box as render_shared_input_box, sanitize_terminal_text,
-    split_brand_card, truncate_to_width,
+    modal_confirm_key, modal_filterable_confirm_key, render_brand_card_header,
+    render_input_box as render_shared_input_box, sanitize_terminal_text, split_brand_card,
+    truncate_to_width,
 };
 use ratatui::{
     Frame,
@@ -32,27 +33,44 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let stage_height = 12 + recent_rows + error_rows;
     let stage_area = centered_rect(vertical[0], 82, stage_height);
     render_card(frame, stage_area, state);
+    render_lobby_help_bar(frame, vertical[1], state);
+}
 
+fn render_lobby_help_bar(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     let km = &state.keymap;
-    let mut entries = vec![("↵".to_owned(), t!("lobby.help_join").into_owned())];
-    if let Some(k) = km.common.global.primary_key(CommonGlobalAction::FocusNext) {
-        entries.push((k, t!("lobby.help_next").into_owned()));
-    }
-    if let Some(k) = km.lobby.primary_key(MeetLobbyAction::RandomRoom) {
-        entries.push((k, t!("lobby.help_random").into_owned()));
-    }
-    if let Some(k) = km.global.primary_key(MeetGlobalAction::OpenThemePicker) {
-        entries.push((k, t!("lobby.help_theme").into_owned()));
-    }
-    if let Some(k) = km.common.global.primary_key(CommonGlobalAction::Quit) {
-        entries.push((k, t!("lobby.help_quit").into_owned()));
-    }
+    let join_key = if state.lobby_field == LobbyField::Recent {
+        modal_confirm_key(&km.common)
+    } else {
+        modal_filterable_confirm_key(&km.common)
+    };
+    let entries: Vec<(String, String)> = [
+        (join_key, "lobby.help_join"),
+        (
+            km.common.global.primary_key(CommonGlobalAction::FocusNext),
+            "lobby.help_next",
+        ),
+        (
+            km.lobby.primary_key(MeetLobbyAction::RandomRoom),
+            "lobby.help_random",
+        ),
+        (
+            km.global.primary_key(MeetGlobalAction::OpenThemePicker),
+            "lobby.help_theme",
+        ),
+        (
+            km.common.global.primary_key(CommonGlobalAction::Quit),
+            "lobby.help_quit",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(key, i18n)| key.map(|k| (k, t!(i18n).into_owned())))
+    .collect();
     let pairs: Vec<(&str, &str)> = entries
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
     let help = build_help_bar_line(&pairs, &state.theme);
-    frame.render_widget(Paragraph::new(help), vertical[1]);
+    frame.render_widget(Paragraph::new(help), area);
 }
 
 fn render_card(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
@@ -157,30 +175,55 @@ fn render_recent_rooms(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
     state.layout.set(regions);
 
     if state.recent_rooms.is_empty() {
+        let empty = state
+            .keymap
+            .lobby
+            .primary_key(MeetLobbyAction::RandomRoom)
+            .map_or_else(
+                || t!("lobby.recent_empty_no_key").into_owned(),
+                |key| t!("lobby.recent_empty", key = key.as_str()).into_owned(),
+            );
         lines.push(Line::from(Span::styled(
-            t!("lobby.recent_empty").into_owned(),
+            empty,
             Style::default().fg(theme.text_muted),
         )));
     } else {
-        let budget = usize::from(area.width).saturating_sub(3);
-        for (idx, room) in state
-            .recent_rooms
-            .iter()
-            .enumerate()
-            .skip(scroll_offset)
-            .take(max_rows)
-        {
-            let selected = focused && idx == state.recent_selected;
-            let prefix = if selected { "▎ " } else { "  " };
-            let label = truncate_to_width(&sanitize_terminal_text(room), budget);
-            let style = if selected {
-                theme.selection_style().add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().fg(theme.text)
-            };
-            lines.push(Line::from(Span::styled(format!("{prefix}{label}"), style)));
-        }
+        append_recent_room_rows(
+            &mut lines,
+            state,
+            focused,
+            (scroll_offset, max_rows),
+            area.width,
+        );
     }
 
     frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn append_recent_room_rows(
+    lines: &mut Vec<Line<'static>>,
+    state: &AppState,
+    focused: bool,
+    (scroll_offset, max_rows): (usize, usize),
+    width: u16,
+) {
+    let theme = &state.theme;
+    let budget = usize::from(width).saturating_sub(3);
+    for (idx, room) in state
+        .recent_rooms
+        .iter()
+        .enumerate()
+        .skip(scroll_offset)
+        .take(max_rows)
+    {
+        let selected = focused && idx == state.recent_selected;
+        let prefix = if selected { "▎ " } else { "  " };
+        let label = truncate_to_width(&sanitize_terminal_text(room), budget);
+        let style = if selected {
+            theme.selection_style().add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(theme.text)
+        };
+        lines.push(Line::from(Span::styled(format!("{prefix}{label}"), style)));
+    }
 }

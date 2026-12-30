@@ -141,14 +141,17 @@ fn help_modal_displays_composer_formatting_and_preview_shortcuts() -> TestResult
     let (mut state, _) = ready_general_state();
     state.open_overlay(Overlay::Help);
 
-    let out = render_app_to_string(&state, 120, 36)?;
+    let out = crate::test_helpers::render_full_help_modal(&mut state, 120, 36)?;
     assert!(
-        out.contains("Ctrl+B/I") && out.contains("Ctrl+Alt+K/C/P"),
+        out.contains("Ctrl+B/I")
+            && out.contains("Ctrl+Shift+X")
+            && out.contains("Ctrl+Alt+K/C")
+            && out.contains("Ctrl+Alt+P"),
         "expected composer formatting & preview shortcuts in /help modal:\n{out}"
     );
     assert!(
-        out.contains("Bold/Ital·Lnk/Code/Preview"),
-        "expected composer formatting label in /help modal:\n{out}"
+        out.contains("Bold · Italic · Strikethrough") && out.contains("Toggle Markdown preview"),
+        "expected composer formatting labels in /help modal:\n{out}"
     );
     Ok(())
 }

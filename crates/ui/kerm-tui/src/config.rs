@@ -18,7 +18,7 @@ pub const SECTION_TUI: &str = "tui";
 /// Shared `[tui]` section in `<config_dir>/kerm/config.toml`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TuiConfig {
-    /// Selected keybinding preset or custom `.toml` stem (e.g. `"default"`, `"vim"`, `"vscode"`).
+    /// Selected keybinding preset or custom `.toml` stem (e.g. `"default"`, `"vim"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keymap: Option<String>,
     /// Whether terminal mouse capture is enabled on startup (defaults to `true` when omitted).
@@ -272,11 +272,11 @@ mod tests {
         let mut prefs = TuiPreferences::default();
         assert!(!prefs.apply_cli_overrides(&empty_cli()));
         let cli = CommonCliArgs {
-            keymap: Some("  VSCode  ".to_owned()),
+            keymap: Some("  Vim  ".to_owned()),
             ..empty_cli()
         };
         assert!(prefs.apply_cli_overrides(&cli));
-        assert_eq!(prefs.keymap, "vscode");
+        assert_eq!(prefs.keymap, "vim");
 
         let tmp = tempfile::tempdir()?;
         let dir = tmp.path();

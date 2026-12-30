@@ -8,17 +8,14 @@ use kerm_chat_core::move_thread::{
     MoveThreadBlockReason, MoveThreadEligibility, check_move_thread_eligibility,
     filtered_move_thread_targets,
 };
-use kerm_tui::{
-    event::{KeyCode, KeyEvent, Modifiers},
-    handle_filterable_picker_key,
-};
+use kerm_tui::event::KeyEvent;
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
     Effect, PostAction, PostEffect, QueryEffect,
     forward_modal::build_preview_text,
-    overlays::{apply_filterable_picker_outcome, step_picker_selection},
+    overlays::{PagedPickerOutcome, dispatch_paged_filterable_picker_key, step_picker_selection},
     params::{MoveThreadParams, PostLoadParams},
 };
 use crate::{
@@ -35,15 +32,23 @@ pub(super) fn open_move_thread_modal_for_selected_post(state: &mut AppState, in_
     let source_channel = state.channel_or_preview(post.channel_id);
     match check_move_thread_eligibility(post, source_channel) {
         MoveThreadEligibility::Blocked(reason) => {
-            let key = match reason {
-                MoveThreadBlockReason::EphemeralPost => "messages.ephemeral_action_unsupported",
-                MoveThreadBlockReason::SystemPost => "move_thread.blocked_system",
-                MoveThreadBlockReason::DeletedPost => "move_thread.blocked_deleted",
-                MoveThreadBlockReason::DirectOrGroupChannel => "move_thread.blocked_dm_gm",
-                MoveThreadBlockReason::ArchivedChannel => "move_thread.blocked_archived",
-                MoveThreadBlockReason::ChannelUnavailable => "move_thread.blocked_unavailable",
+            let msg = match reason {
+                MoveThreadBlockReason::EphemeralPost => state.ephemeral_action_unsupported_notice(),
+                MoveThreadBlockReason::SystemPost => t!("move_thread.blocked_system").into_owned(),
+                MoveThreadBlockReason::DeletedPost => {
+                    t!("move_thread.blocked_deleted").into_owned()
+                }
+                MoveThreadBlockReason::DirectOrGroupChannel => {
+                    t!("move_thread.blocked_dm_gm").into_owned()
+                }
+                MoveThreadBlockReason::ArchivedChannel => {
+                    t!("move_thread.blocked_archived").into_owned()
+                }
+                MoveThreadBlockReason::ChannelUnavailable => {
+                    t!("move_thread.blocked_unavailable").into_owned()
+                }
             };
-            state.set_info(t!(key).into_owned());
+            state.set_info(msg);
         }
         MoveThreadEligibility::Allowed {
             root_post_id,
@@ -94,61 +99,54 @@ fn find_root_post(state: &AppState, root_post_id: Uuid) -> Option<&Post> {
 
 /// Handles keyboard input inside `Overlay::MoveThread`.
 pub(super) fn handle_move_thread_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Escape {
-        state.dismiss_overlay();
-        return Vec::new();
-    }
-    if matches!(&state.overlay, Overlay::MoveThread(m) if m.submitting) {
-        return Vec::new();
-    }
-    if key.modifiers == Modifiers::NONE && handle_list_jump_key(state, key.code) {
-        return Vec::new();
-    }
-    let Overlay::MoveThread(modal) = &mut state.overlay else {
-        return Vec::new();
+    let outcome = {
+        let Overlay::MoveThread(modal) = &mut state.overlay else {
+            return Vec::new();
+        };
+        if modal.submitting {
+            return Vec::new();
+        }
+        dispatch_paged_filterable_picker_key(&mut state.keymap.common, &mut modal.query, key)
     };
-    let action = handle_filterable_picker_key(&mut state.keymap.common, &mut modal.query, key);
-    apply_filterable_picker_outcome(
-        state,
-        action,
-        submit_move_thread,
-        move_move_thread_modal_target,
-        |s| {
-            if let Overlay::MoveThread(m) = &mut s.overlay {
-                m.selected = 0;
-                m.error = None;
+    match outcome {
+        PagedPickerOutcome::Cancel => state.dismiss_overlay(),
+        PagedPickerOutcome::Confirm => return submit_move_thread(state),
+        PagedPickerOutcome::Move(delta) => move_move_thread_modal_target(state, delta),
+        PagedPickerOutcome::Page(dir) => step_move_thread_clamped(state, dir, false),
+        PagedPickerOutcome::HalfPage(dir) => step_move_thread_clamped(state, dir, true),
+        PagedPickerOutcome::JumpTop | PagedPickerOutcome::QueryChanged => {
+            if let Overlay::MoveThread(modal) = &mut state.overlay {
+                modal.selected = 0;
+                modal.error = None;
             }
-            Vec::new()
-        },
-    )
+        }
+        PagedPickerOutcome::JumpBottom => {
+            let last = move_thread_modal_target_len(state).saturating_sub(1);
+            if let Overlay::MoveThread(modal) = &mut state.overlay {
+                modal.selected = last;
+                modal.error = None;
+            }
+        }
+        PagedPickerOutcome::Handled => {}
+    }
+    Vec::new()
 }
 
-fn handle_list_jump_key(state: &mut AppState, code: KeyCode) -> bool {
+fn step_move_thread_clamped(state: &mut AppState, dir: isize, half: bool) {
     let len = move_thread_modal_target_len(state);
+    if len == 0 {
+        return;
+    }
     let page = usize::from(state.layout.get().overlay_list.height).max(5);
-    let Overlay::MoveThread(modal) = &mut state.overlay else {
-        return false;
-    };
-    let next = match code {
-        KeyCode::PageUp => Some(modal.selected.saturating_sub(page)),
-        KeyCode::PageDown => Some(
-            modal
-                .selected
-                .saturating_add(page)
-                .min(len.saturating_sub(1)),
-        ),
-        KeyCode::Home => Some(0),
-        KeyCode::End => Some(len.saturating_sub(1)),
-        _ => None,
-    };
-    let Some(next_idx) = next else {
-        return false;
-    };
-    if len > 0 {
-        modal.selected = next_idx;
+    let step = if half { (page / 2).max(1) } else { page };
+    if let Overlay::MoveThread(modal) = &mut state.overlay {
+        modal.selected = if dir < 0 {
+            modal.selected.saturating_sub(step)
+        } else {
+            modal.selected.saturating_add(step).min(len - 1)
+        };
         modal.error = None;
     }
-    true
 }
 
 /// Handles bracketed paste while `Overlay::MoveThread` is open.

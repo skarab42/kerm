@@ -227,12 +227,11 @@ fn help_modal_includes_drafts_schedule_and_alt_s() -> Result<(), Box<dyn std::er
     let _guard = TestLocaleGuard::set("en");
     let (mut state, _) = setup_state()?;
     state.open_overlay(Overlay::Help);
-    // Scroll down to cover both keybindings and slash commands sections in 80x24.
-    let top = render_to_string(&state, 80, 24)?;
-    state.help_scroll = 20;
-    let bottom = render_to_string(&state, 80, 24)?;
-    let combined = format!("{top}\n{bottom}");
-    assert!(combined.contains("Alt+s"), "missing Alt+s:\n{combined}");
+    let combined = crate::test_helpers::render_full_help_modal(&mut state, 80, 24)?;
+    assert!(
+        combined.contains("Alt+Shift+S"),
+        "missing Alt+Shift+S:\n{combined}"
+    );
     assert!(combined.contains("/drafts"), "missing /drafts:\n{combined}");
     assert!(
         combined.contains("/schedule"),

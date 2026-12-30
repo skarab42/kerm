@@ -43,10 +43,22 @@ fn wheel_event(kind: MouseEventKind) -> MouseEvent {
 
 #[test]
 fn strips_ctrl_alt_from_printable_altgr_characters() {
-    let key = KeyEvent::new(KeyCode::Char('\\'), Modifiers::CONTROL | Modifiers::ALT);
-    let normalized = normalize_altgr_key(key);
-    assert_eq!(normalized.code, KeyCode::Char('\\'));
-    assert_eq!(normalized.modifiers, Modifiers::NONE);
+    for ch in ['\\', '@', '{', '}', '[', ']', '#', '|', '~', '€', 'é'] {
+        let key = KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL | Modifiers::ALT);
+        let normalized = normalize_altgr_key(key);
+        assert_eq!(normalized.code, KeyCode::Char(ch));
+        assert_eq!(normalized.modifiers, Modifiers::NONE);
+    }
+}
+
+#[test]
+fn preserves_ctrl_alt_alphanumeric_shortcuts() {
+    for ch in ['k', 'c', 'p', 'i', 'K', 'C', 'P', 'I', '1'] {
+        let key = KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL | Modifiers::ALT);
+        let normalized = normalize_altgr_key(key);
+        assert_eq!(normalized.code, KeyCode::Char(ch));
+        assert_eq!(normalized.modifiers, Modifiers::CONTROL | Modifiers::ALT);
+    }
 }
 
 #[test]

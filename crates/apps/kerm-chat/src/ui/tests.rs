@@ -110,7 +110,7 @@ fn help_and_quick_switcher_modals_render_cleanly_on_80x24() -> Result<(), Box<dy
     state.rebuild_sidebar();
 
     state.overlay = Overlay::Help;
-    let help_out = render_to_string(&state, 80, 24)?;
+    let help_out = crate::test_helpers::render_full_help_modal(&mut state, 80, 24)?;
     assert!(help_out.contains("/join"));
     assert!(help_out.contains("Ctrl+K"));
 
@@ -235,30 +235,30 @@ fn help_modal_fits_all_commands_on_80x24_in_en_and_fr() -> Result<(), Box<dyn st
 
     for locale in ["en", "fr"] {
         let _guard = crate::i18n::TestLocaleGuard::set(locale);
-        let out = render_to_string(&state, 80, 24)?;
+        let combined = crate::test_helpers::render_full_help_modal(&mut state, 80, 24)?;
         assert!(
-            out.contains("/mute | /unmute"),
+            combined.contains("/mute | /unmute"),
             "missing /mute | /unmute in locale {locale}"
         );
         assert!(
-            out.contains("/help | /?"),
+            combined.contains("Esc Close") || combined.contains("Esc Fermer"),
+            "missing close footer in locale {locale}"
+        );
+        assert!(
+            combined.contains("/help | /?"),
             "missing /help in locale {locale}"
         );
         assert!(
-            out.contains("Esc Close") || out.contains("Esc Fermer"),
-            "missing close footer in locale {locale}"
-        );
-        state.help_scroll = state.layout.get().overlay_max_scroll;
-        let scrolled = render_to_string(&state, 80, 24)?;
-        assert!(
-            scrolled.contains("/quit | /q"),
+            combined.contains("/quit | /q"),
             "missing /quit after scroll in locale {locale}"
         );
         state.help_scroll = 0;
+        let _ = render_to_string(&state, 120, 36)?;
+        state.help_scroll = state.layout.get().overlay_max_scroll;
         let wide = render_to_string(&state, 120, 36)?;
         assert!(
-            wide.contains("/quit | /q") && state.layout.get().overlay_max_scroll == 0,
-            "missing /quit without scroll at 120x36 in locale {locale}"
+            wide.contains("/quit | /q"),
+            "missing /quit at 120x36 in locale {locale}"
         );
     }
     Ok(())
@@ -2620,6 +2620,7 @@ fn search_modal_empty_search_tab_shows_search_footer_on_80x24()
     state.overlay = Overlay::Search(Box::new(crate::state::SearchModalState::open_search(
         "",
         &state.theme,
+        &state.keymap.common,
     )));
     let out = render_to_string(&state, 80, 24)?;
     assert!(
@@ -2632,11 +2633,11 @@ fn search_modal_empty_search_tab_shows_search_footer_on_80x24()
 #[test]
 fn search_modal_renders_search_loading_results_and_saved_tabs_on_80x24()
 -> Result<(), Box<dyn std::error::Error>> {
+    use crate::state::SearchModalState;
     let _guard = crate::i18n::TestLocaleGuard::set("en");
     let (mut state, ch_id, alice_id) = setup_channel_with_alice()?;
 
-    // Loading state on Search tab
-    let mut modal = crate::state::SearchModalState::open_search("deploy", &state.theme);
+    let mut modal = SearchModalState::open_search("deploy", &state.theme, &state.keymap.common);
     modal.submitted_query = "deploy".to_owned();
     modal.loading = true;
     state.overlay = Overlay::Search(Box::new(modal.clone()));
@@ -2677,7 +2678,7 @@ fn search_modal_renders_search_loading_results_and_saved_tabs_on_80x24()
 
     // Saved tab renders [Ctrl+D] Unsave footer
     reply.root_id = None;
-    let mut saved_modal = crate::state::SearchModalState::open_saved(&state.theme);
+    let mut saved_modal = SearchModalState::open_saved(&state.theme, &state.keymap.common);
     saved_modal.saved_loaded = true;
     saved_modal.saved_posts = vec![reply];
     state.overlay = Overlay::Search(Box::new(saved_modal));
@@ -2695,7 +2696,8 @@ fn search_modal_french_saved_tab_fits_footer_and_empty_state_on_80x24()
     let _guard = crate::i18n::TestLocaleGuard::set("fr");
     let (mut state, ..) = setup_channel_with_alice()?;
 
-    let mut saved_modal = crate::state::SearchModalState::open_saved(&state.theme);
+    let mut saved_modal =
+        crate::state::SearchModalState::open_saved(&state.theme, &state.keymap.common);
     saved_modal.saved_loaded = true;
     saved_modal.limitations.search = true; // must NOT leak onto Saved tab
     state.overlay = Overlay::Search(Box::new(saved_modal));
@@ -2738,7 +2740,8 @@ fn search_modal_trailing_blank_row_on_odd_height_does_not_jump_on_click()
             }))
         })
         .collect::<Result<_, _>>()?;
-    let mut modal = crate::state::SearchModalState::open_search("result", &state.theme);
+    let mut modal =
+        crate::state::SearchModalState::open_search("result", &state.theme, &state.keymap.common);
     modal.submitted_query = "result".to_owned();
     modal.results = posts;
     state.overlay = Overlay::Search(Box::new(modal));
@@ -2783,7 +2786,8 @@ fn search_modal_renders_highlighted_snippets_count_badge_and_loading_more_footer
         "create_at": 1_700_000_010_000_u64
     }))?;
 
-    let mut modal = crate::state::SearchModalState::open_search("deploy", &state.theme);
+    let mut modal =
+        crate::state::SearchModalState::open_search("deploy", &state.theme, &state.keymap.common);
     modal.submitted_query = "deploy".to_owned();
     modal.results = vec![p1.clone(), p2];
     modal.matches.insert(p1.id, vec!["Deploy".to_owned()]);

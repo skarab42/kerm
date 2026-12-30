@@ -221,6 +221,7 @@ fn slash_priority_handles_bare_valid_invalid_and_thread() -> TestResult {
 fn priority_picker_keyboard_cancel_leaves_composer_unchanged() -> TestResult {
     let _locale = TestLocaleGuard::set("en");
     let (mut state, _, _) = setup_state()?;
+    state.apply_keymap(kerm_tui::KeymapPreset::Vim);
 
     let _ = press(&mut state, KeyCode::Char('m'), Modifiers::ALT);
     for code in [
@@ -402,7 +403,7 @@ fn channel_draft_saves_and_restores_priority_without_textless_drafts() -> TestRe
     };
 
     let _ = press(&mut state, KeyCode::Char('m'), Modifiers::ALT);
-    for code in [KeyCode::Char('j'), KeyCode::Char(' '), KeyCode::Enter] {
+    for code in [KeyCode::Down, KeyCode::Char(' '), KeyCode::Enter] {
         let fx = press(&mut state, code, Modifiers::NONE);
         assert!(
             !fx.iter()
@@ -414,7 +415,7 @@ fn channel_draft_saves_and_restores_priority_without_textless_drafts() -> TestRe
     state.replace_composer_text("Deploy checklist");
     let _ = press(&mut state, KeyCode::Char('m'), Modifiers::ALT);
     for code in [
-        KeyCode::Char('j'),
+        KeyCode::Down,
         KeyCode::Char(' '),
         KeyCode::Down,
         KeyCode::Char(' '),

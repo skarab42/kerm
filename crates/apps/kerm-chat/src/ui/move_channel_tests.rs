@@ -103,16 +103,16 @@ fn help_modal_displays_category_reorder_and_sidebar_actions_at_80x24()
             let mut state = AppState::new(ThemePreset::default());
             state.apply_keymap(preset);
             state.open_overlay(Overlay::Help);
-            let text = render_app_to_string(&state, 80, 24)?;
+            let text = crate::test_helpers::render_full_help_modal(&mut state, 80, 24)?;
             assert!(
-                text.contains("f/M") && text.contains(expected_reorder),
+                text.contains("f / m / n")
+                    && text.contains("M / x")
+                    && text.contains(expected_reorder),
                 "missing sidebar category bindings ({preset:?}, {locale}):\n{text}"
             );
-            state.help_scroll = state.layout.get().overlay_max_scroll;
-            let bottom = render_app_to_string(&state, 80, 24)?;
             assert!(
-                bottom.contains("/quit | /q"),
-                "/help modal missing /quit | /q ({preset:?}, {locale}):\n{bottom}"
+                text.contains("/quit | /q"),
+                "/help modal missing /quit | /q ({preset:?}, {locale}):\n{text}"
             );
         }
     }

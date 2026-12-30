@@ -2,9 +2,8 @@
 
 use kerm_chat_core::channel_info::ChannelInfoTab;
 use kerm_tui::{
-    CommonGlobalAction, CommonNavAction, DispatchOutcome, ListPickerAction,
-    event::{KeyCode, KeyEvent, Modifiers},
-    handle_filterable_picker_key,
+    CommonGlobalAction, CommonModalAction, CommonNavAction, DispatchOutcome, LayerMatch,
+    ListPickerAction, event::KeyEvent, handle_filterable_picker_key,
 };
 
 use super::{
@@ -24,7 +23,7 @@ use super::{
 };
 use crate::{
     action::Effect,
-    keymap::ChatGlobalAction,
+    keymap::{ChatChannelInfoAction, ChatGlobalAction, ChatModalAction},
     state::{AppState, Overlay},
 };
 
@@ -58,18 +57,14 @@ pub(in crate::action) fn handle_channel_info_key(
     common_outcome: &DispatchOutcome<CommonGlobalAction>,
 ) -> Vec<Effect> {
     match common_outcome {
-        DispatchOutcome::Pending(_) => return Vec::new(),
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => return Vec::new(),
         DispatchOutcome::Matched(CommonGlobalAction::Dismiss) => {
             dismiss_channel_info_layer(state);
             return Vec::new();
         }
         DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {}
     }
-    if matches!(
-        state.keymap.global.dispatch(key),
-        DispatchOutcome::Matched(ChatGlobalAction::ToggleChannelInfo)
-    ) {
-        state.dismiss_overlay();
+    if dispatch_toggle_channel_info(state, key) {
         return Vec::new();
     }
 
@@ -92,164 +87,196 @@ pub(in crate::action) fn handle_channel_info_key(
     if tab == ChannelInfoTab::Members && filter_focused {
         return handle_filter_input_key(state, key);
     }
-    if let Some(effects) = handle_tab_switch_key(state, key) {
-        return effects;
-    }
-    match tab {
-        ChannelInfoTab::Info => handle_info_tab_key(state, key),
-        ChannelInfoTab::Members => handle_members_tab_key(state, key),
-        ChannelInfoTab::Files => handle_files_tab_key(state, key),
-    }
-}
-
-fn handle_tab_switch_key(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effect>> {
-    enum TabSwitch {
-        Direct(ChannelInfoTab),
-        Cycle(bool),
-    }
-    let switch = match (key.code, key.modifiers) {
-        (KeyCode::Tab | KeyCode::Right, Modifiers::NONE) => TabSwitch::Cycle(true),
-        (KeyCode::BackTab | KeyCode::Left, Modifiers::NONE)
-        | (KeyCode::BackTab, Modifiers::SHIFT) => TabSwitch::Cycle(false),
-        (KeyCode::Char('1'), Modifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Info),
-        (KeyCode::Char('2'), Modifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Members),
-        (KeyCode::Char('3'), Modifiers::ALT) => TabSwitch::Direct(ChannelInfoTab::Files),
-        _ => return None,
-    };
-    if let Overlay::ChannelInfo(modal) = &mut state.overlay {
-        match switch {
-            TabSwitch::Direct(tab) => modal.set_tab(tab),
-            TabSwitch::Cycle(forward) => modal.cycle_tab(forward),
+    match common_outcome {
+        DispatchOutcome::Matched(CommonGlobalAction::FocusNext) => {
+            return update_channel_info_tab(state, |m| m.cycle_tab(true));
         }
-    }
-    Some(ensure_channel_files_loaded(state))
-}
-
-fn handle_files_tab_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Escape {
-        state.dismiss_overlay();
-        return Vec::new();
-    }
-    if key.modifiers == Modifiers::ALT {
-        match key.code {
-            KeyCode::Left => return cycle_channel_file_filter(state, false),
-            KeyCode::Right => return cycle_channel_file_filter(state, true),
-            _ => {}
+        DispatchOutcome::Matched(CommonGlobalAction::FocusPrev) => {
+            return update_channel_info_tab(state, |m| m.cycle_tab(false));
         }
+        _ => {}
     }
-    if key.modifiers == Modifiers::CONTROL {
-        match key.code {
-            KeyCode::Char('o' | 'O') => return open_selected_channel_file(state),
-            KeyCode::Char('g' | 'G') => return jump_to_selected_channel_file_post(state),
-            _ => {}
-        }
-    }
-    if key.modifiers == Modifiers::NONE && matches!(key.code, KeyCode::Char('s')) {
-        return save_selected_channel_file(state);
-    }
-    dispatch_tab_nav(state, key, preview_selected_channel_file)
+    dispatch_channel_info_tab_key(state, tab, key)
 }
 
-fn handle_info_tab_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Escape {
-        state.dismiss_overlay();
-        return Vec::new();
-    }
-    dispatch_tab_nav(state, key, |s| {
-        let idx = match &s.overlay {
-            Overlay::ChannelInfo(modal) => modal.info_selected,
-            _ => return Vec::new(),
-        };
-        activate_quick_action(s, idx)
-    })
-}
-
-fn handle_members_tab_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Escape {
-        let cleared_filter = if let Overlay::ChannelInfo(modal) = &mut state.overlay
-            && !modal.filter_query.is_empty()
-        {
-            modal.filter_query.clear();
-            modal.members_selected = 0;
+fn dispatch_toggle_channel_info(state: &mut AppState, key: KeyEvent) -> bool {
+    match state
+        .keymap
+        .common
+        .chord
+        .dispatch_layers_with(key, false, |seq| {
+            state
+                .keymap
+                .global
+                .probe_filtered(seq, |a| matches!(a, ChatGlobalAction::ToggleChannelInfo))
+        }) {
+        DispatchOutcome::Matched(_) => {
+            state.dismiss_overlay();
             true
-        } else {
-            false
-        };
-        if !cleared_filter {
-            state.dismiss_overlay();
         }
-        return Vec::new();
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => true,
+        DispatchOutcome::Unmatched => false,
     }
-
-    let no_ctrl_alt = !key
-        .modifiers
-        .intersects(Modifiers::CONTROL | Modifiers::ALT);
-    if no_ctrl_alt {
-        match key.code {
-            KeyCode::Char('/') => {
-                if let Overlay::ChannelInfo(modal) = &mut state.overlay {
-                    modal.filter_focused = true;
-                }
-                return Vec::new();
-            }
-            KeyCode::Char('+') => return open_add_member_mode(state),
-            _ => {}
-        }
-    }
-    if key.modifiers == Modifiers::NONE {
-        match key.code {
-            KeyCode::Char('a') => return open_add_member_mode(state),
-            KeyCode::Char('r') => return trigger_toggle_selected_admin(state),
-            KeyCode::Char('d') | KeyCode::Delete => {
-                return trigger_remove_or_cancel_selected(state);
-            }
-            _ => {}
-        }
-    }
-
-    dispatch_tab_nav(state, key, confirm_selected_member_row)
 }
 
-fn dispatch_tab_nav(
+#[derive(Clone, Copy)]
+enum ChannelInfoKey {
+    CommonModal(CommonModalAction),
+    ChatModal(ChatModalAction),
+    Local(ChatChannelInfoAction),
+    Nav(CommonNavAction),
+}
+
+fn probe_channel_info_layers(
+    km: &crate::keymap::ChatKeymap,
+    tab: ChannelInfoTab,
+    seq: &[kerm_tui::KeyInput],
+) -> LayerMatch<ChannelInfoKey> {
+    use ChatModalAction::{FileJumpToPost, FileOpen};
+    use CommonNavAction::{JumpBottom, JumpTop};
+    let is_files = tab == ChannelInfoTab::Files;
+    km.common
+        .modal
+        .probe_filtered(seq, |a| match a {
+            CommonModalAction::Tab1 | CommonModalAction::Tab2 | CommonModalAction::Tab3 => true,
+            CommonModalAction::FilterPrev | CommonModalAction::FilterNext => is_files,
+            _ => false,
+        })
+        .map(ChannelInfoKey::CommonModal)
+        .or_else(|| {
+            km.modals
+                .probe_filtered(seq, |a| is_files && matches!(a, FileOpen | FileJumpToPost))
+                .map(ChannelInfoKey::ChatModal)
+        })
+        .or_else(|| {
+            km.channel_info
+                .probe_filtered(seq, |a| match a {
+                    ChatChannelInfoAction::FileSave => is_files,
+                    ChatChannelInfoAction::MembersFilter
+                    | ChatChannelInfoAction::MembersAdd
+                    | ChatChannelInfoAction::MembersToggleAdmin
+                    | ChatChannelInfoAction::MembersRemove => tab == ChannelInfoTab::Members,
+                })
+                .map(ChannelInfoKey::Local)
+        })
+        .or_else(|| {
+            km.common
+                .nav
+                .probe_filtered(seq, |a| !matches!(a, JumpTop | JumpBottom))
+                .map(ChannelInfoKey::Nav)
+        })
+}
+
+fn dispatch_channel_info_tab_key(
     state: &mut AppState,
+    tab: ChannelInfoTab,
     key: KeyEvent,
-    on_confirm: fn(&mut AppState) -> Vec<Effect>,
 ) -> Vec<Effect> {
-    match state.keymap.common.nav.dispatch(key) {
-        DispatchOutcome::Matched(CommonNavAction::Cancel) => {
-            state.dismiss_overlay();
-            Vec::new()
+    let mut chord = std::mem::take(&mut state.keymap.common.chord);
+    let outcome = chord.dispatch_layers(key, |seq| {
+        probe_channel_info_layers(&state.keymap, tab, seq)
+    });
+    state.keymap.common.chord = chord;
+    match outcome {
+        DispatchOutcome::Matched(ChannelInfoKey::CommonModal(action)) => {
+            apply_channel_info_common_modal(state, action)
         }
-        DispatchOutcome::Matched(CommonNavAction::MoveUp) => move_channel_info_selection(state, -1),
-        DispatchOutcome::Matched(CommonNavAction::MoveDown) => {
-            move_channel_info_selection(state, 1)
+        DispatchOutcome::Matched(ChannelInfoKey::ChatModal(ChatModalAction::FileOpen)) => {
+            open_selected_channel_file(state)
         }
-        DispatchOutcome::Matched(CommonNavAction::PageUp) => move_channel_info_selection(state, -6),
-        DispatchOutcome::Matched(CommonNavAction::PageDown) => {
-            move_channel_info_selection(state, 6)
+        DispatchOutcome::Matched(ChannelInfoKey::ChatModal(ChatModalAction::FileJumpToPost)) => {
+            jump_to_selected_channel_file_post(state)
         }
-        DispatchOutcome::Matched(CommonNavAction::Confirm) => on_confirm(state),
+        DispatchOutcome::Matched(ChannelInfoKey::Local(action)) => {
+            apply_channel_info_local_action(state, action)
+        }
+        DispatchOutcome::Matched(ChannelInfoKey::Nav(nav)) => {
+            apply_channel_info_nav(state, tab, nav)
+        }
         _ => Vec::new(),
     }
 }
 
-fn handle_filter_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.code == KeyCode::Escape {
-        if let Overlay::ChannelInfo(modal) = &mut state.overlay {
-            modal.filter_focused = false;
-            if !modal.filter_query.is_empty() {
-                modal.filter_query.clear();
-                modal.members_selected = 0;
+fn apply_channel_info_common_modal(state: &mut AppState, action: CommonModalAction) -> Vec<Effect> {
+    match action {
+        CommonModalAction::Tab1 => {
+            update_channel_info_tab(state, |m| m.set_tab(ChannelInfoTab::Info))
+        }
+        CommonModalAction::Tab2 => {
+            update_channel_info_tab(state, |m| m.set_tab(ChannelInfoTab::Members))
+        }
+        CommonModalAction::Tab3 => {
+            update_channel_info_tab(state, |m| m.set_tab(ChannelInfoTab::Files))
+        }
+        CommonModalAction::FilterPrev => cycle_channel_file_filter(state, false),
+        CommonModalAction::FilterNext => cycle_channel_file_filter(state, true),
+        _ => Vec::new(),
+    }
+}
+
+fn apply_channel_info_local_action(
+    state: &mut AppState,
+    action: ChatChannelInfoAction,
+) -> Vec<Effect> {
+    match action {
+        ChatChannelInfoAction::FileSave => save_selected_channel_file(state),
+        ChatChannelInfoAction::MembersFilter => {
+            if let Overlay::ChannelInfo(modal) = &mut state.overlay {
+                modal.filter_focused = true;
             }
+            Vec::new()
         }
-        return Vec::new();
+        ChatChannelInfoAction::MembersAdd => open_add_member_mode(state),
+        ChatChannelInfoAction::MembersToggleAdmin => trigger_toggle_selected_admin(state),
+        ChatChannelInfoAction::MembersRemove => trigger_remove_or_cancel_selected(state),
     }
-    if key.code == KeyCode::Enter {
-        if let Overlay::ChannelInfo(modal) = &mut state.overlay {
-            modal.filter_focused = false;
+}
+
+fn apply_channel_info_nav(
+    state: &mut AppState,
+    tab: ChannelInfoTab,
+    nav: CommonNavAction,
+) -> Vec<Effect> {
+    match nav {
+        CommonNavAction::Cancel => {
+            dismiss_channel_info_layer(state);
+            Vec::new()
         }
-        return Vec::new();
+        CommonNavAction::MoveLeft => update_channel_info_tab(state, |m| m.cycle_tab(false)),
+        CommonNavAction::MoveRight => update_channel_info_tab(state, |m| m.cycle_tab(true)),
+        CommonNavAction::MoveUp => move_channel_info_selection(state, -1),
+        CommonNavAction::MoveDown => move_channel_info_selection(state, 1),
+        CommonNavAction::PageUp => move_channel_info_selection(state, -6),
+        CommonNavAction::PageDown => move_channel_info_selection(state, 6),
+        CommonNavAction::HalfPageUp => move_channel_info_selection(state, -3),
+        CommonNavAction::HalfPageDown => move_channel_info_selection(state, 3),
+        CommonNavAction::Confirm => match tab {
+            ChannelInfoTab::Info => {
+                let idx = match &state.overlay {
+                    Overlay::ChannelInfo(modal) => modal.info_selected,
+                    _ => return Vec::new(),
+                };
+                activate_quick_action(state, idx)
+            }
+            ChannelInfoTab::Members => confirm_selected_member_row(state),
+            ChannelInfoTab::Files => preview_selected_channel_file(state),
+        },
+        CommonNavAction::JumpTop | CommonNavAction::JumpBottom => Vec::new(),
     }
+}
+
+fn update_channel_info_tab(
+    state: &mut AppState,
+    update: impl FnOnce(&mut crate::state::ChannelInfoModalState),
+) -> Vec<Effect> {
+    if let Overlay::ChannelInfo(modal) = &mut state.overlay {
+        update(modal);
+    }
+    state.keymap.reset_pending();
+    ensure_channel_files_loaded(state)
+}
+
+fn handle_filter_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     let Overlay::ChannelInfo(modal) = &mut state.overlay else {
         return Vec::new();
     };
@@ -263,9 +290,17 @@ fn handle_filter_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         ListPickerAction::Move(delta) => move_channel_info_selection(state, delta),
         ListPickerAction::Cancel => {
             modal.filter_focused = false;
+            if !modal.filter_query.is_empty() {
+                modal.filter_query.clear();
+                modal.members_selected = 0;
+            }
             Vec::new()
         }
-        ListPickerAction::Confirm | ListPickerAction::Unhandled => Vec::new(),
+        ListPickerAction::Confirm => {
+            modal.filter_focused = false;
+            Vec::new()
+        }
+        ListPickerAction::Unhandled => Vec::new(),
     }
 }
 

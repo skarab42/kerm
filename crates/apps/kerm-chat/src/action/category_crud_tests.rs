@@ -3,7 +3,7 @@
 
 use kerm_chat_api::models::channel::ChannelMember;
 use kerm_chat_core::sidebar::{SECTION_CHANNELS, SECTION_FAVORITES, custom_section_id};
-use kerm_tui::{BannerKind, KeymapPreset, event::KeyCode};
+use kerm_tui::{BannerKind, event::KeyCode};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -188,9 +188,8 @@ fn rename_category_ignores_non_custom_and_handles_noop() {
     assert_eq!(state.overlay, Overlay::None);
 
     select_header(&mut state, &custom_section_id("cat_ops"));
-    state.apply_keymap(KeymapPreset::Vscode);
     assert_eq!(
-        reduce(&mut state, Action::Key(key(KeyCode::Function(2)))),
+        reduce(&mut state, Action::Key(key(KeyCode::Char('r')))),
         vec![]
     );
     assert!(matches!(

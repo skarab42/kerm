@@ -136,11 +136,8 @@ fn help_modal_includes_priority_and_ack_shortcuts_at_80x24() -> TestResult {
     let _locale = TestLocaleGuard::set("en");
     let mut state = sample_state();
     state.open_overlay(Overlay::Help);
-    let top = render_app_to_string(&state, 80, 24)?;
-    state.help_scroll = 20;
-    let bottom = render_app_to_string(&state, 80, 24)?;
-    let combined = format!("{top}\n{bottom}");
-    for expected in ["Alt+s/m", "/priority", "/a/A"] {
+    let combined = crate::test_helpers::render_full_help_modal(&mut state, 80, 24)?;
+    for expected in ["Alt+Shift+S · Alt+m", "/priority", "a / A"] {
         assert!(
             combined.contains(expected),
             "missing {expected} in /help modal:\n{combined}"

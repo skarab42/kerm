@@ -135,19 +135,6 @@ fn sidebar_actions_modal_reflects_preset_and_unbound_keybindings()
         "{vim_text}"
     );
 
-    let vscode_state = state_with_actions_modal(
-        "Ops",
-        sample_custom_category_actions(),
-        KeymapPreset::Vscode,
-    );
-    let vscode_text = render_app_to_string(&vscode_state, 80, 24)?;
-    assert!(
-        vscode_text.contains("F2")
-            && vscode_text.contains("Delete")
-            && !vscode_text.contains("[F2]"),
-        "{vscode_text}"
-    );
-
     let mut custom_state = state_with_actions_modal(
         "general",
         vec![
@@ -207,28 +194,25 @@ fn sidebar_actions_modal_sanitizes_and_truncates_long_emoji_target_names()
 #[test]
 fn help_modal_includes_sidebar_open_actions_and_fits_80x24_in_en_and_fr()
 -> Result<(), std::convert::Infallible> {
-    let cases = [
-        (KeymapPreset::Default, true),
-        (KeymapPreset::Vim, true),
-        (KeymapPreset::Vscode, false),
-    ];
-    for locale in ["en", "fr"] {
+    let cases = [(KeymapPreset::Default, true), (KeymapPreset::Vim, true)];
+    for (locale, actions_label) in [
+        ("en", "Open channel actions menu"),
+        ("fr", "Ouvrir le menu d'actions du canal"),
+    ] {
         let _guard = crate::i18n::TestLocaleGuard::set(locale);
         for (preset, check_bottom) in cases {
             let mut state = AppState::new(ThemePreset::default());
             state.apply_keymap(preset);
             state.open_overlay(Overlay::Help);
-            let rendered = render_app_to_string(&state, 80, 24)?;
+            let rendered = crate::test_helpers::render_full_help_modal(&mut state, 80, 24)?;
             assert!(
-                rendered.contains("a/m/n") && rendered.contains("·Ord"),
-                "missing 'a/m/n' or '·Ord' ({preset:?}, {locale}):\n{rendered}"
+                rendered.contains("f / m / n") && rendered.contains(actions_label),
+                "missing sidebar actions in /help ({preset:?}, {locale}):\n{rendered}"
             );
             if check_bottom {
-                state.help_scroll = state.layout.get().overlay_max_scroll;
-                let bottom = render_app_to_string(&state, 80, 24)?;
                 assert!(
-                    bottom.contains("/quit | /q"),
-                    "missing /quit | /q at 80x24 ({preset:?}, {locale}):\n{bottom}"
+                    rendered.contains("/quit | /q"),
+                    "missing /quit | /q at 80x24 ({preset:?}, {locale}):\n{rendered}"
                 );
             }
         }

@@ -2,7 +2,9 @@
 
 use kerm_core::parse_meeting_code;
 use kerm_meet_rt::{DisplayName, EndpointId, RoomName, extract_room_from_input};
-use kerm_tui::{CommonNavAction, DispatchOutcome, event::KeyEvent, is_bare_printable_char};
+use kerm_tui::{
+    CommonNavAction, DispatchOutcome, LayerMatch, event::KeyEvent, is_bare_printable_char,
+};
 use rust_i18n::t;
 
 use super::Effect;
@@ -20,26 +22,41 @@ pub(super) const fn cycle_lobby_field(state: &mut AppState, reverse: bool) {
     };
 }
 
+enum LobbyKey {
+    Nav(CommonNavAction),
+    Lobby(MeetLobbyAction),
+}
+
 pub(super) fn handle_lobby_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match state.keymap.lobby.dispatch(key) {
-        DispatchOutcome::Matched(MeetLobbyAction::RandomRoom) => {
+    let in_recent = state.lobby_field == LobbyField::Recent;
+    match dispatch_lobby_layers(state, key, in_recent) {
+        DispatchOutcome::Matched(LobbyKey::Lobby(MeetLobbyAction::RandomRoom)) => {
             state.room_input = format!("kerm-{}", EndpointId::generate().as_str());
             state.lobby_field = LobbyField::Room;
             state.clear_banner();
             return Vec::new();
         }
-        DispatchOutcome::Pending(_) => return Vec::new(),
-        DispatchOutcome::Unmatched => {}
-    }
-    if state.lobby_field == LobbyField::Recent {
-        return handle_recent_list_key(state, key);
-    }
-    if state.keymap.common.nav.is_pending() || !is_bare_printable_char(key) {
-        match state.keymap.common.nav.dispatch(key) {
-            DispatchOutcome::Matched(CommonNavAction::Confirm) => return try_join_room(state),
-            DispatchOutcome::Pending(_) => return Vec::new(),
-            _ => {}
+        DispatchOutcome::Matched(LobbyKey::Nav(CommonNavAction::Confirm)) => {
+            if in_recent && let Some(room) = state.recent_rooms.get(state.recent_selected) {
+                state.room_input.clone_from(room);
+            }
+            return try_join_room(state);
         }
+        DispatchOutcome::Matched(LobbyKey::Nav(CommonNavAction::MoveUp)) if in_recent => {
+            state.recent_selected = state.recent_selected.saturating_sub(1);
+            return Vec::new();
+        }
+        DispatchOutcome::Matched(LobbyKey::Nav(CommonNavAction::MoveDown)) if in_recent => {
+            let max = state.recent_rooms.len().saturating_sub(1);
+            state.recent_selected = (state.recent_selected + 1).min(max);
+            return Vec::new();
+        }
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => return Vec::new(),
+        DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {}
+    }
+
+    if in_recent {
+        return Vec::new();
     }
     let is_nick = state.lobby_field == LobbyField::Nick;
     if let Some(buf) = active_lobby_buf(state) {
@@ -52,25 +69,52 @@ pub(super) fn handle_lobby_key(state: &mut AppState, key: KeyEvent) -> Vec<Effec
     Vec::new()
 }
 
-fn handle_recent_list_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match state.keymap.common.nav.dispatch(key) {
-        DispatchOutcome::Matched(CommonNavAction::Confirm) => {
-            if let Some(room) = state.recent_rooms.get(state.recent_selected) {
-                state.room_input.clone_from(room);
-            }
-            try_join_room(state)
+fn dispatch_lobby_layers(
+    state: &mut AppState,
+    key: KeyEvent,
+    in_recent: bool,
+) -> DispatchOutcome<LobbyKey> {
+    let allow_nav =
+        in_recent || state.keymap.common.chord.is_pending() || !is_bare_printable_char(key);
+    state.keymap.common.chord.dispatch_layers(key, |seq| {
+        if in_recent {
+            probe_recent_nav(&state.keymap.common.nav, seq)
+                .map(LobbyKey::Nav)
+                .or_else(|| state.keymap.lobby.probe(seq).map(LobbyKey::Lobby))
+        } else {
+            state
+                .keymap
+                .lobby
+                .probe(seq)
+                .map(LobbyKey::Lobby)
+                .or_else(|| {
+                    if allow_nav {
+                        probe_input_nav(&state.keymap.common.nav, seq).map(LobbyKey::Nav)
+                    } else {
+                        LayerMatch::None
+                    }
+                })
         }
-        DispatchOutcome::Matched(CommonNavAction::MoveUp) => {
-            state.recent_selected = state.recent_selected.saturating_sub(1);
-            Vec::new()
-        }
-        DispatchOutcome::Matched(CommonNavAction::MoveDown) => {
-            let max = state.recent_rooms.len().saturating_sub(1);
-            state.recent_selected = (state.recent_selected + 1).min(max);
-            Vec::new()
-        }
-        _ => Vec::new(),
-    }
+    })
+}
+
+fn probe_recent_nav(
+    nav: &kerm_tui::Keymap<CommonNavAction>,
+    seq: &[kerm_tui::KeyInput],
+) -> LayerMatch<CommonNavAction> {
+    nav.probe_filtered(seq, |a| {
+        matches!(
+            a,
+            CommonNavAction::Confirm | CommonNavAction::MoveUp | CommonNavAction::MoveDown
+        )
+    })
+}
+
+fn probe_input_nav(
+    nav: &kerm_tui::Keymap<CommonNavAction>,
+    seq: &[kerm_tui::KeyInput],
+) -> LayerMatch<CommonNavAction> {
+    nav.probe_filtered(seq, |a| matches!(a, CommonNavAction::Confirm))
 }
 
 pub(super) fn try_join_room(state: &mut AppState) -> Vec<Effect> {

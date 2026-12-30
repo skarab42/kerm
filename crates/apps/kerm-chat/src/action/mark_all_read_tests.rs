@@ -143,12 +143,7 @@ fn alt_esc_collects_unread_channels_and_threads_and_handles_confirm_cancel_keys(
         })
     );
 
-    for cancel_key in [
-        KeyCode::Escape,
-        KeyCode::Char('q'),
-        KeyCode::Char('n'),
-        KeyCode::Char('N'),
-    ] {
+    for cancel_key in [KeyCode::Escape, KeyCode::Char('n'), KeyCode::Char('N')] {
         state.open_overlay(Overlay::MarkAllReadConfirm(MarkAllReadConfirmState {
             channel_ids: expected_ids.clone(),
             include_threads: true,
@@ -157,6 +152,17 @@ fn alt_esc_collects_unread_channels_and_threads_and_handles_confirm_cancel_keys(
         assert_eq!(effects, Vec::new());
         assert_eq!(state.overlay, Overlay::None);
     }
+
+    // In Vim preset, `q` also cancels the confirm modal.
+    state.apply_keymap(kerm_tui::KeymapPreset::Vim);
+    state.open_overlay(Overlay::MarkAllReadConfirm(MarkAllReadConfirmState {
+        channel_ids: expected_ids.clone(),
+        include_threads: true,
+    }));
+    let effects = send_key(&mut state, KeyCode::Char('q'), Modifiers::NONE);
+    assert_eq!(effects, Vec::new());
+    assert_eq!(state.overlay, Overlay::None);
+    state.apply_keymap(kerm_tui::KeymapPreset::Default);
 
     for confirm_key in [KeyCode::Enter, KeyCode::Char('y'), KeyCode::Char('Y')] {
         state.open_overlay(Overlay::MarkAllReadConfirm(MarkAllReadConfirmState {

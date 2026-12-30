@@ -66,7 +66,7 @@ Start at the [Documentation Portal](docs/README.md). Each document has a single 
 | [docs/roadmap.md](docs/roadmap.md) | Suite status, active parity waves (`P1`/`P2`/`P3`), and GitHub Issues backlog filters |
 | [docs/architecture.md](docs/architecture.md) | 4-layer Cargo workspace (`core` / `services` / `ui` / `apps`), TEA model, and guide to adding new TUIs |
 | [docs/adr/README.md](docs/adr/README.md) | Architecture Decision Records (keymap boundaries, headless chat core & 4-layer workspace) |
-| [docs/keybindings.md](docs/keybindings.md) | Configurable keybinding presets (`default`, `vim`, `vscode`), custom `keymaps/*.toml` profiles, and action reference |
+| [docs/keybindings.md](docs/keybindings.md) | Configurable keybinding presets (`default`, `vim`), custom `keymaps/*.toml` profiles, and action reference |
 | [docs/brand.md](docs/brand.md) | 7×7 dot-matrix brand system, SVG assets, module codes, and TUI glyph conventions |
 | [docs/services/chat/api.md](docs/services/chat/api.md) | Standalone team-chat HTTP API & Pusher v7 real-time protocol specification |
 | [docs/services/chat/kchat-parity.md](docs/services/chat/kchat-parity.md) | Official kChat feature reference & `kerm-chat` parity matrix |

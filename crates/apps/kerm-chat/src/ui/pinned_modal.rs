@@ -17,8 +17,8 @@ use crate::{
 };
 
 const PINNED_FOOTER: &[(FooterKey, &str)] = &[
-    (FooterKey::ConfirmOr("g"), "pinned.footer_jump"),
-    (FooterKey::Lit("P/d"), "pinned.footer_unpin"),
+    (FooterKey::PinnedJump, "pinned.footer_jump"),
+    (FooterKey::PinnedUnpin, "pinned.footer_unpin"),
     (FooterKey::NavUd, "pinned.footer_navigate"),
     (FooterKey::Cancel, "help_modal.close"),
 ];

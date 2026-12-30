@@ -26,6 +26,7 @@ use super::{
 };
 use crate::{
     format::sanitize_terminal_text,
+    keymap::{ChatChannelInfoAction, ChatModalAction},
     state::{AppState, ChannelInfoConfirm, ChannelInfoModalState, channel_kind_glyph},
 };
 
@@ -215,6 +216,24 @@ fn render_confirm_banner(
     frame.render_widget(Paragraph::new(line), area);
 }
 
+const FILES_FOOTER: &[(FooterKey, &str)] = &[
+    (FooterKey::FilterLr, "channel_info.footer_filter"),
+    (FooterKey::Confirm, "search.action_preview"),
+    (
+        FooterKey::Modal(ChatModalAction::FileOpen),
+        "search.action_open",
+    ),
+    (
+        FooterKey::ChannelInfo(ChatChannelInfoAction::FileSave),
+        "channel_info.footer_save",
+    ),
+    (
+        FooterKey::Modal(ChatModalAction::FileJumpToPost),
+        "search.action_post",
+    ),
+    (FooterKey::Cancel, "help_modal.close"),
+];
+
 fn render_footer(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -237,26 +256,22 @@ fn render_footer(
     }
     let spec: &[(FooterKey, &str)] = if modal.pending_confirm.is_some() {
         &[
-            (FooterKey::Lit("y/↵"), "channel_info.footer_confirm"),
-            (FooterKey::CancelOr("n"), "switcher.cancel"),
+            (
+                FooterKey::ConfirmYesOrConfirm,
+                "channel_info.footer_confirm",
+            ),
+            (FooterKey::ConfirmNoOrCancel, "switcher.cancel"),
         ]
     } else {
         match modal.active_tab {
             ChannelInfoTab::Info => &[
-                (FooterKey::Lit("Tab"), "channel_info.footer_tab"),
+                (FooterKey::FocusNext, "channel_info.footer_tab"),
                 (FooterKey::NavUd, "help.nav"),
                 (FooterKey::Confirm, "sidebar_actions.confirm"),
                 (FooterKey::Cancel, "help_modal.close"),
             ],
             ChannelInfoTab::Members => members_footer_spec(state, modal),
-            ChannelInfoTab::Files => &[
-                (FooterKey::Lit("Alt+←/→"), "channel_info.footer_filter"),
-                (FooterKey::Confirm, "search.action_preview"),
-                (FooterKey::Lit("Ctrl+O"), "search.action_open"),
-                (FooterKey::Lit("s"), "channel_info.footer_save"),
-                (FooterKey::Lit("Ctrl+G"), "search.action_post"),
-                (FooterKey::Cancel, "help_modal.close"),
-            ],
+            ChannelInfoTab::Files => FILES_FOOTER,
         }
     };
     render_footer_spec(frame, area, state, spec);
@@ -269,23 +284,38 @@ fn members_footer_spec(
     if modal.filter_focused {
         return &[
             (FooterKey::FilterableNavUd, "help.nav"),
-            (FooterKey::Lit("↵"), "channel_info.footer_done"),
+            (FooterKey::FilterableConfirm, "channel_info.footer_done"),
             (FooterKey::FilterableCancel, "channel_info.footer_clear"),
         ];
     }
     if state.can_manage_channel_members(modal.channel_id) {
         &[
-            (FooterKey::Lit("Tab"), "channel_info.footer_tab"),
-            (FooterKey::Lit("/"), "channel_info.footer_filter"),
-            (FooterKey::Lit("a"), "channel_info.footer_add"),
-            (FooterKey::Lit("r"), "channel_info.footer_role"),
-            (FooterKey::Lit("d"), "channel_info.footer_remove"),
+            (FooterKey::FocusNext, "channel_info.footer_tab"),
+            (
+                FooterKey::ChannelInfo(ChatChannelInfoAction::MembersFilter),
+                "channel_info.footer_filter",
+            ),
+            (
+                FooterKey::ChannelInfo(ChatChannelInfoAction::MembersAdd),
+                "channel_info.footer_add",
+            ),
+            (
+                FooterKey::ChannelInfo(ChatChannelInfoAction::MembersToggleAdmin),
+                "channel_info.footer_role",
+            ),
+            (
+                FooterKey::ChannelInfo(ChatChannelInfoAction::MembersRemove),
+                "channel_info.footer_remove",
+            ),
             (FooterKey::Cancel, "help_modal.close"),
         ]
     } else {
         &[
-            (FooterKey::Lit("Tab"), "channel_info.footer_tab"),
-            (FooterKey::Lit("/"), "channel_info.footer_filter"),
+            (FooterKey::FocusNext, "channel_info.footer_tab"),
+            (
+                FooterKey::ChannelInfo(ChatChannelInfoAction::MembersFilter),
+                "channel_info.footer_filter",
+            ),
             (FooterKey::Cancel, "help_modal.close"),
         ]
     }

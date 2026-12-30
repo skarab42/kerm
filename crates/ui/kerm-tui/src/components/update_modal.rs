@@ -164,11 +164,17 @@ pub fn handle_update_modal_key(
 ) -> UpdateModalOutcome {
     if matches!(
         global,
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted
+    ) {
+        return UpdateModalOutcome::Unhandled;
+    }
+    if matches!(
+        global,
         DispatchOutcome::Matched(CommonGlobalAction::Dismiss)
     ) {
         return UpdateModalOutcome::Close;
     }
-    let DispatchOutcome::Matched(action) = common.nav.dispatch(key) else {
+    let DispatchOutcome::Matched(action) = common.chord.dispatch_one(&common.nav, key) else {
         return UpdateModalOutcome::Unhandled;
     };
     match action {
@@ -190,11 +196,17 @@ pub fn handle_whats_new_modal_key(
 ) -> WhatsNewModalOutcome {
     if matches!(
         global,
+        DispatchOutcome::Pending(_) | DispatchOutcome::Aborted
+    ) {
+        return WhatsNewModalOutcome::Unhandled;
+    }
+    if matches!(
+        global,
         DispatchOutcome::Matched(CommonGlobalAction::Dismiss)
     ) {
         return WhatsNewModalOutcome::Close;
     }
-    let DispatchOutcome::Matched(action) = common.nav.dispatch(key) else {
+    let DispatchOutcome::Matched(action) = common.chord.dispatch_one(&common.nav, key) else {
         return WhatsNewModalOutcome::Unhandled;
     };
     match action {

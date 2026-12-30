@@ -12,7 +12,7 @@ use termina::event::KeyEvent;
 use crate::{
     CommonKeymap, ModalFrame, ModalFrameSpec, Theme,
     components::help_bar::render_modal_footer_bar,
-    keymap::{CommonNavAction, DispatchOutcome, Keymap},
+    keymap::{CommonNavAction, DispatchOutcome},
     modal_cancel_key, modal_confirm_key, modal_nav_ud_key, render_modal_frame_with_padding,
 };
 
@@ -47,14 +47,14 @@ pub enum HelpModalOutcome {
     Unhandled,
 }
 
-/// Processes a keyboard event for the `/help` modal using the active [`CommonNavAction`] keymap.
+/// Processes a keyboard event for the `/help` modal using the active [`CommonKeymap`].
 pub fn handle_help_modal_key(
-    nav: &mut Keymap<CommonNavAction>,
+    common: &mut CommonKeymap,
     scroll: u16,
     max_scroll: u16,
     key: KeyEvent,
 ) -> HelpModalOutcome {
-    match nav.dispatch(key) {
+    match common.chord.dispatch_one(&common.nav, key) {
         DispatchOutcome::Matched(CommonNavAction::Cancel | CommonNavAction::Confirm) => {
             HelpModalOutcome::Close
         }
@@ -80,9 +80,10 @@ pub fn handle_help_modal_key(
         DispatchOutcome::Matched(CommonNavAction::JumpBottom) => {
             HelpModalOutcome::Scroll(max_scroll)
         }
-        DispatchOutcome::Matched(_) | DispatchOutcome::Pending(_) | DispatchOutcome::Unmatched => {
-            HelpModalOutcome::Unhandled
-        }
+        DispatchOutcome::Matched(_)
+        | DispatchOutcome::Pending(_)
+        | DispatchOutcome::Aborted
+        | DispatchOutcome::Unmatched => HelpModalOutcome::Unhandled,
     }
 }
 
@@ -235,10 +236,22 @@ mod tests {
 
     #[test]
     fn close_keys_return_close() {
-        let mut nav = CommonKeymap::from_preset(KeymapPreset::Default).nav;
+        let mut default_km = CommonKeymap::from_preset(KeymapPreset::Default);
+        for code in [KeyCode::Escape, KeyCode::Enter] {
+            assert_eq!(
+                handle_help_modal_key(&mut default_km, 4, 10, key(code)),
+                HelpModalOutcome::Close
+            );
+        }
+        assert_eq!(
+            handle_help_modal_key(&mut default_km, 4, 10, key(KeyCode::Char('q'))),
+            HelpModalOutcome::Unhandled
+        );
+
+        let mut vim_km = CommonKeymap::from_preset(KeymapPreset::Vim);
         for code in [KeyCode::Escape, KeyCode::Enter, KeyCode::Char('q')] {
             assert_eq!(
-                handle_help_modal_key(&mut nav, 4, 10, key(code)),
+                handle_help_modal_key(&mut vim_km, 4, 10, key(code)),
                 HelpModalOutcome::Close
             );
         }
@@ -246,33 +259,33 @@ mod tests {
 
     #[test]
     fn line_and_page_scroll_clamp_to_bounds() {
-        let mut nav = CommonKeymap::from_preset(KeymapPreset::Default).nav;
+        let mut km = CommonKeymap::from_preset(KeymapPreset::Vim);
         assert_eq!(
-            handle_help_modal_key(&mut nav, 0, 10, key(KeyCode::Up)),
+            handle_help_modal_key(&mut km, 0, 10, key(KeyCode::Up)),
             HelpModalOutcome::Scroll(0)
         );
         assert_eq!(
-            handle_help_modal_key(&mut nav, 3, 10, key(KeyCode::Char('k'))),
+            handle_help_modal_key(&mut km, 3, 10, key(KeyCode::Char('k'))),
             HelpModalOutcome::Scroll(2)
         );
         assert_eq!(
-            handle_help_modal_key(&mut nav, 9, 10, key(KeyCode::Down)),
+            handle_help_modal_key(&mut km, 9, 10, key(KeyCode::Down)),
             HelpModalOutcome::Scroll(10)
         );
         assert_eq!(
-            handle_help_modal_key(&mut nav, 10, 10, key(KeyCode::Char('j'))),
+            handle_help_modal_key(&mut km, 10, 10, key(KeyCode::Char('j'))),
             HelpModalOutcome::Scroll(10)
         );
         assert_eq!(
-            handle_help_modal_key(&mut nav, 4, 10, key(KeyCode::PageUp)),
+            handle_help_modal_key(&mut km, 4, 10, key(KeyCode::PageUp)),
             HelpModalOutcome::Scroll(0)
         );
         assert_eq!(
-            handle_help_modal_key(&mut nav, 7, 10, key(KeyCode::PageDown)),
+            handle_help_modal_key(&mut km, 7, 10, key(KeyCode::PageDown)),
             HelpModalOutcome::Scroll(10)
         );
         assert_eq!(
-            handle_help_modal_key(&mut nav, 4, 10, key(KeyCode::Char('x'))),
+            handle_help_modal_key(&mut km, 4, 10, key(KeyCode::Char('x'))),
             HelpModalOutcome::Unhandled
         );
     }
@@ -291,7 +304,7 @@ mod tests {
         let mut vim = CommonKeymap::from_preset(KeymapPreset::Vim);
         assert_eq!(
             handle_help_modal_key(
-                &mut vim.nav,
+                &mut vim,
                 5,
                 20,
                 KeyEvent::new(KeyCode::Char('d'), Modifiers::CONTROL)
@@ -300,7 +313,7 @@ mod tests {
         );
         assert_eq!(
             handle_help_modal_key(
-                &mut vim.nav,
+                &mut vim,
                 5,
                 20,
                 KeyEvent::new(KeyCode::Char('u'), Modifiers::CONTROL)
@@ -308,15 +321,15 @@ mod tests {
             HelpModalOutcome::Scroll(2)
         );
         assert_eq!(
-            handle_help_modal_key(&mut vim.nav, 5, 20, key(KeyCode::Char('g'))),
+            handle_help_modal_key(&mut vim, 5, 20, key(KeyCode::Char('g'))),
             HelpModalOutcome::Unhandled
         );
         assert_eq!(
-            handle_help_modal_key(&mut vim.nav, 5, 20, key(KeyCode::Char('g'))),
+            handle_help_modal_key(&mut vim, 5, 20, key(KeyCode::Char('g'))),
             HelpModalOutcome::Scroll(0)
         );
         assert_eq!(
-            handle_help_modal_key(&mut vim.nav, 5, 20, key(KeyCode::Char('G'))),
+            handle_help_modal_key(&mut vim, 5, 20, key(KeyCode::Char('G'))),
             HelpModalOutcome::Scroll(20)
         );
     }

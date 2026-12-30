@@ -2354,7 +2354,7 @@ fn sidebar_section_folding_hides_rows_persists_and_auto_expands_on_jump()
 
     reduce(
         &mut state,
-        Action::Key(KeyEvent::new(KeyCode::Char('h'), Modifiers::NONE)),
+        Action::Key(KeyEvent::new(KeyCode::Left, Modifiers::NONE)),
     );
     assert_eq!(state.selected_section_id(), Some("channels"));
 
@@ -8487,7 +8487,8 @@ fn reduced_motion_preserves_functional_typing_and_debounce_ticks()
     assert_eq!(state.spinner_frame, 3);
     state.typing.clear();
 
-    let mut search = crate::state::SearchModalState::open_search("deploy", &state.theme);
+    let mut search =
+        crate::state::SearchModalState::open_search("deploy", &state.theme, &state.keymap.common);
     search.debounce_ticks = crate::state::SEARCH_DEBOUNCE_TICKS;
     state.overlay = Overlay::Search(Box::new(search));
     assert!(state.needs_tick());

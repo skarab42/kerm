@@ -1,4 +1,4 @@
-//! Built-in `kerm-chat` preset binding matrices (`default`, `vim`, `vscode`) and inheritance helpers.
+//! Built-in `kerm-chat` preset binding matrices (`default`, `vim`) and inheritance helpers.
 
 use std::collections::BTreeMap;
 
@@ -8,10 +8,14 @@ use kerm_tui::{
 };
 
 use super::{
-    ChatComposerAction, ChatGlobalAction, ChatMessagesAction, ChatModalAction, ChatSidebarAction,
+    ChatChannelInfoAction, ChatComposerAction, ChatDraftsAction, ChatEditHistoryAction,
+    ChatGlobalAction, ChatMessagesAction, ChatModalAction, ChatPinnedAction, ChatRemindersAction,
+    ChatSidebarAction, ChatThreadsAction,
 };
 
 const GLOBAL_SHARED: &[(ChatGlobalAction, &[&str])] = &[
+    (ChatGlobalAction::QuickSwitcher, &["Ctrl+K"]),
+    (ChatGlobalAction::ToggleHelp, &["Ctrl+/", "F1"]),
     (ChatGlobalAction::OpenDmPicker, &["Ctrl+Shift+K"]),
     (ChatGlobalAction::Search, &["Ctrl+F"]),
     (ChatGlobalAction::OpenMentions, &["Ctrl+Shift+M"]),
@@ -26,7 +30,7 @@ const GLOBAL_SHARED: &[(ChatGlobalAction, &[&str])] = &[
     (ChatGlobalAction::MarkAllRead, &["Alt+Esc"]),
     (ChatGlobalAction::FocusSidebar, &["Alt+1"]),
     (ChatGlobalAction::FocusMessages, &["Alt+2"]),
-    (ChatGlobalAction::FocusComposer, &["Alt+3"]),
+    (ChatGlobalAction::FocusComposer, &["Alt+3", "Ctrl+Shift+L"]),
     (ChatGlobalAction::FocusThreadMessages, &["Alt+4"]),
     (ChatGlobalAction::FocusThreadComposer, &["Alt+5"]),
 ];
@@ -35,16 +39,12 @@ pub(super) fn build_global_defaults(preset: KeymapPreset) -> Keymap<ChatGlobalAc
     let mut entries = GLOBAL_SHARED.to_vec();
     match preset {
         KeymapPreset::Default => entries.extend_from_slice(&[
-            (ChatGlobalAction::QuickSwitcher, &["Ctrl+K"]),
-            (ChatGlobalAction::ToggleHelp, &["Ctrl+/", "F1"]),
             (ChatGlobalAction::PrevChannel, &["Alt+Up"]),
             (ChatGlobalAction::NextChannel, &["Alt+Down"]),
             (ChatGlobalAction::PrevUnreadChannel, &["Alt+Shift+Up"]),
             (ChatGlobalAction::NextUnreadChannel, &["Alt+Shift+Down"]),
         ]),
         KeymapPreset::Vim => entries.extend_from_slice(&[
-            (ChatGlobalAction::QuickSwitcher, &["Ctrl+K"]),
-            (ChatGlobalAction::ToggleHelp, &["Ctrl+/", "F1"]),
             (ChatGlobalAction::PrevChannel, &["Alt+k", "Alt+Up"]),
             (ChatGlobalAction::NextChannel, &["Alt+j", "Alt+Down"]),
             (
@@ -55,14 +55,6 @@ pub(super) fn build_global_defaults(preset: KeymapPreset) -> Keymap<ChatGlobalAc
                 ChatGlobalAction::NextUnreadChannel,
                 &["Alt+J", "Alt+Shift+Down"],
             ),
-        ]),
-        KeymapPreset::Vscode => entries.extend_from_slice(&[
-            (ChatGlobalAction::QuickSwitcher, &["Ctrl+P", "Ctrl+K"]),
-            (ChatGlobalAction::ToggleHelp, &["F1", "Ctrl+/"]),
-            (ChatGlobalAction::PrevChannel, &["Alt+Up"]),
-            (ChatGlobalAction::NextChannel, &["Alt+Down"]),
-            (ChatGlobalAction::PrevUnreadChannel, &["Alt+Shift+Up"]),
-            (ChatGlobalAction::NextUnreadChannel, &["Alt+Shift+Down"]),
         ]),
     }
     Keymap::from_defaults(&entries)
@@ -75,6 +67,8 @@ const SIDEBAR_SHARED: &[(ChatSidebarAction, &[&str])] = &[
     (ChatSidebarAction::Favorite, &["f"]),
     (ChatSidebarAction::MoveChannel, &["M"]),
     (ChatSidebarAction::CreateCategory, &["c"]),
+    (ChatSidebarAction::RenameCategory, &["r"]),
+    (ChatSidebarAction::DeleteCategory, &["d", "Delete"]),
     (ChatSidebarAction::SortCategory, &["s"]),
     (ChatSidebarAction::MarkCategoryRead, &["R"]),
     (ChatSidebarAction::ToggleUnreadsSection, &["u"]),
@@ -87,17 +81,6 @@ const SIDEBAR_DEFAULT: &[(ChatSidebarAction, &[&str])] = &[
     (ChatSidebarAction::ToggleSection, &["Space"]),
     (ChatSidebarAction::ReorderCategoryUp, &["Shift+Up"]),
     (ChatSidebarAction::ReorderCategoryDown, &["Shift+Down"]),
-    (ChatSidebarAction::RenameCategory, &["r"]),
-    (ChatSidebarAction::DeleteCategory, &["d", "Delete"]),
-    (ChatSidebarAction::SearchLocal, &[]),
-];
-
-const SIDEBAR_VSCODE: &[(ChatSidebarAction, &[&str])] = &[
-    (ChatSidebarAction::ToggleSection, &["Space"]),
-    (ChatSidebarAction::ReorderCategoryUp, &["Shift+Up"]),
-    (ChatSidebarAction::ReorderCategoryDown, &["Shift+Down"]),
-    (ChatSidebarAction::RenameCategory, &["F2", "r"]),
-    (ChatSidebarAction::DeleteCategory, &["Delete", "d"]),
     (ChatSidebarAction::SearchLocal, &[]),
 ];
 
@@ -105,13 +88,10 @@ const SIDEBAR_VIM: &[(ChatSidebarAction, &[&str])] = &[
     (ChatSidebarAction::ToggleSection, &["Space", "z a"]),
     (ChatSidebarAction::ReorderCategoryUp, &["K", "Shift+Up"]),
     (ChatSidebarAction::ReorderCategoryDown, &["J", "Shift+Down"]),
-    (ChatSidebarAction::RenameCategory, &["r"]),
-    (ChatSidebarAction::DeleteCategory, &["d", "Delete"]),
     (ChatSidebarAction::SearchLocal, &["/"]),
 ];
 
-const SIDEBAR_VARIANTS: [BindingList<ChatSidebarAction>; 3] =
-    [SIDEBAR_DEFAULT, SIDEBAR_VIM, SIDEBAR_VSCODE];
+const SIDEBAR_VARIANTS: [BindingList<ChatSidebarAction>; 2] = [SIDEBAR_DEFAULT, SIDEBAR_VIM];
 
 pub(super) fn build_sidebar_defaults(preset: KeymapPreset) -> Keymap<ChatSidebarAction> {
     build_nav_pane_defaults(preset, nav_to_sidebar, SIDEBAR_SHARED, &SIDEBAR_VARIANTS)
@@ -119,7 +99,10 @@ pub(super) fn build_sidebar_defaults(preset: KeymapPreset) -> Keymap<ChatSidebar
 
 const MESSAGES_SHARED: &[(ChatMessagesAction, &[&str])] = &[
     (ChatMessagesAction::OpenThread, &["t"]),
+    (ChatMessagesAction::Edit, &["e"]),
+    (ChatMessagesAction::Copy, &["y"]),
     (ChatMessagesAction::EditHistory, &["E"]),
+    (ChatMessagesAction::Delete, &["d", "Delete"]),
     (ChatMessagesAction::React, &["r"]),
     (ChatMessagesAction::Bookmark, &["b"]),
     (ChatMessagesAction::PinPost, &["P"]),
@@ -140,12 +123,9 @@ const MESSAGES_SHARED: &[(ChatMessagesAction, &[&str])] = &[
 ];
 
 const MESSAGES_DEFAULT: &[(ChatMessagesAction, &[&str])] = &[
-    (ChatMessagesAction::ScrollLeft, &["Shift+Left", "H"]),
-    (ChatMessagesAction::ScrollRight, &["Shift+Right", "L"]),
+    (ChatMessagesAction::ScrollLeft, &["Shift+Left"]),
+    (ChatMessagesAction::ScrollRight, &["Shift+Right"]),
     (ChatMessagesAction::JumpPermalink, &["g"]),
-    (ChatMessagesAction::Edit, &["e"]),
-    (ChatMessagesAction::Delete, &["d"]),
-    (ChatMessagesAction::Copy, &["y"]),
     (ChatMessagesAction::SearchLocal, &[]),
 ];
 
@@ -153,27 +133,50 @@ const MESSAGES_VIM: &[(ChatMessagesAction, &[&str])] = &[
     (ChatMessagesAction::ScrollLeft, &["H", "Shift+Left"]),
     (ChatMessagesAction::ScrollRight, &["L", "Shift+Right"]),
     (ChatMessagesAction::JumpPermalink, &["g f"]),
-    (ChatMessagesAction::Edit, &["e"]),
-    (ChatMessagesAction::Delete, &["d"]),
-    (ChatMessagesAction::Copy, &["y"]),
     (ChatMessagesAction::SearchLocal, &["/"]),
 ];
 
-const MESSAGES_VSCODE: &[(ChatMessagesAction, &[&str])] = &[
-    (ChatMessagesAction::ScrollLeft, &["Shift+Left"]),
-    (ChatMessagesAction::ScrollRight, &["Shift+Right"]),
-    (ChatMessagesAction::JumpPermalink, &["g"]),
-    (ChatMessagesAction::Edit, &["F2", "e"]),
-    (ChatMessagesAction::Delete, &["Delete", "d"]),
-    (ChatMessagesAction::Copy, &["Ctrl+Shift+C", "y"]),
-    (ChatMessagesAction::SearchLocal, &[]),
-];
-
-const MESSAGES_VARIANTS: [BindingList<ChatMessagesAction>; 3] =
-    [MESSAGES_DEFAULT, MESSAGES_VIM, MESSAGES_VSCODE];
+const MESSAGES_VARIANTS: [BindingList<ChatMessagesAction>; 2] = [MESSAGES_DEFAULT, MESSAGES_VIM];
 
 pub(super) fn build_messages_defaults(preset: KeymapPreset) -> Keymap<ChatMessagesAction> {
     build_nav_pane_defaults(preset, nav_to_messages, MESSAGES_SHARED, &MESSAGES_VARIANTS)
+}
+
+const THREADS_SHARED: &[(ChatThreadsAction, &[&str])] = &[
+    (ChatThreadsAction::OpenInChannel, &["o"]),
+    (ChatThreadsAction::ToggleRead, &["m"]),
+    (ChatThreadsAction::MarkAllRead, &["a"]),
+    (ChatThreadsAction::Unfollow, &["f"]),
+    (ChatThreadsAction::CopyPermalink, &["K"]),
+    (ChatThreadsAction::FocusComposer, &["i"]),
+    (ChatThreadsAction::OpenHelp, &["?"]),
+];
+
+const THREADS_VARIANTS: [BindingList<ChatThreadsAction>; 2] = [
+    &[(ChatThreadsAction::SearchLocal, &[])],
+    &[(ChatThreadsAction::SearchLocal, &["/"])],
+];
+
+pub(super) fn build_threads_defaults(preset: KeymapPreset) -> Keymap<ChatThreadsAction> {
+    build_nav_pane_defaults(preset, nav_to_threads, THREADS_SHARED, &THREADS_VARIANTS)
+}
+
+const DRAFTS_SHARED: &[(ChatDraftsAction, &[&str])] = &[
+    (ChatDraftsAction::Edit, &["e"]),
+    (ChatDraftsAction::Reschedule, &["r"]),
+    (ChatDraftsAction::SendNow, &["s"]),
+    (ChatDraftsAction::Delete, &["d", "Delete"]),
+    (ChatDraftsAction::Open, &["o"]),
+    (ChatDraftsAction::OpenHelp, &["?"]),
+];
+
+const DRAFTS_VARIANTS: [BindingList<ChatDraftsAction>; 2] = [
+    &[(ChatDraftsAction::SearchLocal, &[])],
+    &[(ChatDraftsAction::SearchLocal, &["/"])],
+];
+
+pub(super) fn build_drafts_defaults(preset: KeymapPreset) -> Keymap<ChatDraftsAction> {
+    build_nav_pane_defaults(preset, nav_to_drafts, DRAFTS_SHARED, &DRAFTS_VARIANTS)
 }
 
 type BindingList<A> = &'static [(A, &'static [&'static str])];
@@ -182,12 +185,11 @@ fn build_nav_pane_defaults<A: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debu
     preset: KeymapPreset,
     convert: impl Fn(CommonNavAction) -> Option<A>,
     shared: BindingList<A>,
-    variants: &[BindingList<A>; 3],
+    variants: &[BindingList<A>; 2],
 ) -> Keymap<A> {
     let idx = match preset {
         KeymapPreset::Default => 0,
         KeymapPreset::Vim => 1,
-        KeymapPreset::Vscode => 2,
     };
     let mut entries = inherit_defaults(common_nav_defaults(preset), convert);
     entries.extend_from_slice(shared);
@@ -202,28 +204,65 @@ pub(super) fn build_composer_defaults(preset: KeymapPreset) -> Keymap<ChatCompos
     entries.extend_from_slice(&[
         (ChatComposerAction::EditLastPost, &["Ctrl+E"]),
         (ChatComposerAction::PasteAttachment, &["Ctrl+V"]),
-        (ChatComposerAction::ScheduleMessage, &["Alt+s"]),
+        (
+            ChatComposerAction::ScheduleMessage,
+            &["Alt+Shift+S", "Alt+s"],
+        ),
         (ChatComposerAction::MessagePriority, &["Alt+m"]),
         (ChatComposerAction::FormatBold, &["Ctrl+B"]),
         (ChatComposerAction::FormatItalic, &["Ctrl+I"]),
         (ChatComposerAction::FormatLink, &["Ctrl+Alt+K"]),
         (ChatComposerAction::FormatCode, &["Ctrl+Alt+C"]),
-        (ChatComposerAction::FormatStrikethrough, &["Shift+Alt+X"]),
-        (ChatComposerAction::FormatOrderedList, &["Shift+Alt+7"]),
-        (ChatComposerAction::FormatUnorderedList, &["Shift+Alt+8"]),
-        (ChatComposerAction::FormatBlockquote, &["Shift+Alt+9"]),
+        (ChatComposerAction::FormatStrikethrough, &["Ctrl+Shift+X"]),
+        (ChatComposerAction::FormatOrderedList, &["Alt+Shift+7"]),
+        (ChatComposerAction::FormatUnorderedList, &["Alt+Shift+8"]),
+        (ChatComposerAction::FormatBlockquote, &["Alt+Shift+9"]),
         (ChatComposerAction::ToggleMarkdownPreview, &["Ctrl+Alt+P"]),
     ]);
     Keymap::from_defaults(&entries)
 }
 
-pub(super) const fn chat_modals_defaults() -> &'static [(ChatModalAction, &'static [&'static str])]
-{
-    &[
-        (ChatModalAction::ClearCustomStatus, &["x", "Delete"]),
-        (ChatModalAction::UnsavePost, &["Ctrl+D"]),
-    ]
+pub(super) const CHAT_MODALS_DEFAULTS: &[(ChatModalAction, &[&str])] = &[
+    (ChatModalAction::ClearCustomStatus, &["x", "Delete"]),
+    (ChatModalAction::UnsavePost, &["Ctrl+D"]),
+    (ChatModalAction::ToggleHideJoined, &["Ctrl+H"]),
+    (ChatModalAction::FileOpen, &["Ctrl+O"]),
+    (ChatModalAction::FileJumpToPost, &["Ctrl+G"]),
+    (ChatModalAction::AckToggle, &["a"]),
+];
+
+pub(super) const fn chat_pinned_defaults(
+    preset: KeymapPreset,
+) -> &'static [(ChatPinnedAction, &'static [&'static str])] {
+    match preset {
+        KeymapPreset::Default => &[
+            (ChatPinnedAction::Jump, &["g"]),
+            (ChatPinnedAction::Unpin, &["P", "d", "Delete"]),
+        ],
+        KeymapPreset::Vim => &[
+            (ChatPinnedAction::Jump, &[]),
+            (ChatPinnedAction::Unpin, &["P", "d", "Delete"]),
+        ],
+    }
 }
+
+pub(super) const CHAT_REMINDERS_DEFAULTS: &[(ChatRemindersAction, &[&str])] = &[
+    (ChatRemindersAction::Open, &["o"]),
+    (ChatRemindersAction::Delete, &["d", "Delete"]),
+];
+
+pub(super) const CHAT_CHANNEL_INFO_DEFAULTS: &[(ChatChannelInfoAction, &[&str])] = &[
+    (ChatChannelInfoAction::FileSave, &["s"]),
+    (ChatChannelInfoAction::MembersFilter, &["/"]),
+    (ChatChannelInfoAction::MembersAdd, &["a", "+"]),
+    (ChatChannelInfoAction::MembersToggleAdmin, &["r"]),
+    (ChatChannelInfoAction::MembersRemove, &["d", "Delete"]),
+];
+
+pub(super) const CHAT_EDIT_HISTORY_DEFAULTS: &[(ChatEditHistoryAction, &[&str])] = &[
+    (ChatEditHistoryAction::ToggleDiff, &["d", "D"]),
+    (ChatEditHistoryAction::Restore, &["r", "R"]),
+];
 
 fn inherit_defaults<S: Copy, D>(
     source: &'static [(S, &'static [&'static str])],
@@ -245,22 +284,30 @@ pub(super) fn map_overrides<S: Copy, D: Ord>(
         .collect()
 }
 
-pub(super) const fn nav_to_sidebar(action: CommonNavAction) -> Option<ChatSidebarAction> {
-    match action {
-        CommonNavAction::MoveUp => Some(ChatSidebarAction::MoveUp),
-        CommonNavAction::MoveDown => Some(ChatSidebarAction::MoveDown),
-        CommonNavAction::MoveLeft => Some(ChatSidebarAction::MoveLeft),
-        CommonNavAction::MoveRight => Some(ChatSidebarAction::MoveRight),
-        CommonNavAction::JumpTop => Some(ChatSidebarAction::JumpTop),
-        CommonNavAction::JumpBottom => Some(ChatSidebarAction::JumpBottom),
-        CommonNavAction::Confirm => Some(ChatSidebarAction::Confirm),
-        CommonNavAction::PageUp
-        | CommonNavAction::PageDown
-        | CommonNavAction::HalfPageUp
-        | CommonNavAction::HalfPageDown
-        | CommonNavAction::Cancel => None,
-    }
+macro_rules! define_basic_nav_converter {
+    ($fn_name:ident, $target:ty) => {
+        pub(super) const fn $fn_name(action: CommonNavAction) -> Option<$target> {
+            match action {
+                CommonNavAction::MoveUp => Some(<$target>::MoveUp),
+                CommonNavAction::MoveDown => Some(<$target>::MoveDown),
+                CommonNavAction::MoveLeft => Some(<$target>::MoveLeft),
+                CommonNavAction::MoveRight => Some(<$target>::MoveRight),
+                CommonNavAction::JumpTop => Some(<$target>::JumpTop),
+                CommonNavAction::JumpBottom => Some(<$target>::JumpBottom),
+                CommonNavAction::Confirm => Some(<$target>::Confirm),
+                CommonNavAction::PageUp
+                | CommonNavAction::PageDown
+                | CommonNavAction::HalfPageUp
+                | CommonNavAction::HalfPageDown
+                | CommonNavAction::Cancel => None,
+            }
+        }
+    };
 }
+
+define_basic_nav_converter!(nav_to_sidebar, ChatSidebarAction);
+define_basic_nav_converter!(nav_to_threads, ChatThreadsAction);
+define_basic_nav_converter!(nav_to_drafts, ChatDraftsAction);
 
 pub(super) const fn nav_to_messages(action: CommonNavAction) -> Option<ChatMessagesAction> {
     match action {

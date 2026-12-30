@@ -104,31 +104,28 @@ fn help_modal_shows_mark_unread_permalink_and_post_id_at_80x24() -> TestResult {
     for (locale, msg_label, extra_label) in [
         (
             "en",
-            "Thr·Edit/Hist/Del/Rct/Cpy/Sav/Pin/Rem/Ack",
-            "Fwd/Mv/Jmp/Unr/Lnk/ID/V·DM·?",
+            "Edit · Edit history · Delete",
+            "Mark unread · Copy · Link · Post ID",
         ),
         (
             "fr",
-            "Fil·Éd/Hist/Sup/Rct/Cop/Sv/Ép/Rap/Ack",
-            "Tf/Dp/Alr/NL/Lien/ID/V·DM·?",
+            "Éditer · Historique · Supprimer",
+            "Non lu · Copier · Lien · ID message",
         ),
     ] {
         let _guard = crate::i18n::TestLocaleGuard::set(locale);
-        let out = render_to_string(&state, 80, 24)?;
+        let out = crate::test_helpers::render_full_help_modal(&mut state, 80, 24)?;
         assert!(
-            out.contains("e/E/d/r/y/b/P/m") && out.contains(msg_label),
+            out.contains("e / E / d") && out.contains(msg_label),
             "missing primary message actions row in /help modal ({locale}):\n{out}"
         );
         assert!(
-            out.contains("F/W/g/U/K/I") && out.contains(extra_label),
-            "missing F/W/g/U/K/I row in /help modal ({locale}):\n{out}"
+            out.contains("F / W / g") && out.contains("U / y / K / I") && out.contains(extra_label),
+            "missing F / W / g and U / y / K / I rows in /help modal ({locale}):\n{out}"
         );
-        state.help_scroll = state.layout.get().overlay_max_scroll;
-        let bottom = render_to_string(&state, 80, 24)?;
-        state.help_scroll = 0;
         assert!(
-            bottom.contains("/quit | /q"),
-            "missing /quit | /q in /help modal ({locale}):\n{bottom}"
+            out.contains("/quit | /q"),
+            "missing /quit | /q in /help modal ({locale}):\n{out}"
         );
     }
     Ok(())

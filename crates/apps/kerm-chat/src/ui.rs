@@ -161,7 +161,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &AppState) {
     }
 
     if let Screen::Onboarding(onboarding_state) = &state.screen {
-        onboarding::render(frame, area, onboarding_state, &state.theme);
+        onboarding::render(frame, area, onboarding_state, &state.theme, &state.keymap);
         return;
     }
 

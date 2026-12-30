@@ -2,7 +2,10 @@
 
 use kerm_chat_api::models::{channel::Channel, post::Post, server::Server, user::User};
 use kerm_chat_core::loader::{LoadError, LoadErrorKind, LoadErrorReason};
-use kerm_tui::event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind};
+use kerm_tui::{
+    KeymapFile, KeymapPreset,
+    event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
+};
 use ratatui::layout::Rect;
 use serde_json::json;
 use uuid::Uuid;
@@ -12,6 +15,7 @@ use super::{
 };
 use crate::{
     i18n::TestLocaleGuard,
+    keymap::ChatKeymap,
     runtime::format_move_thread_error,
     state::{AppState, BannerKind, FocusPane, LoadStatus, MainView, Overlay},
 };
@@ -336,5 +340,84 @@ fn mouse_wheel_and_click_operate_move_thread_list() -> TestResult {
     );
     let params = expect_move_effect(&effects)?;
     assert!(params.target_channel_id == target_id || params.target_channel_id == priv_id);
+    Ok(())
+}
+
+#[test]
+fn move_thread_respects_custom_dismiss_and_ignores_unbound_escape() -> TestResult {
+    let (mut state, _, _, _, _) = build_state()?;
+    let custom = KeymapFile::parse_toml(
+        "[common.global]\ndismiss = [\"Ctrl+Q\"]\n[common.nav]\ncancel = []\n",
+    );
+    state.keymap = ChatKeymap::load(KeymapPreset::Default, &custom);
+
+    reduce(&mut state, Action::Key(shift_w()));
+    assert!(matches!(state.overlay, Overlay::MoveThread(_)));
+
+    // Unbound Escape must not dismiss the modal.
+    reduce(&mut state, Action::Key(plain_key(KeyCode::Escape)));
+    assert!(matches!(state.overlay, Overlay::MoveThread(_)));
+
+    // Custom `[common.global] dismiss` dismisses the modal, including while submitting.
+    if let Overlay::MoveThread(m) = &mut state.overlay {
+        m.submitting = true;
+    }
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('q'), Modifiers::CONTROL)),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+
+    // When `[common.global] dismiss` is unbound, `[common.nav] cancel` still dismisses.
+    let nav_cancel = KeymapFile::parse_toml(
+        "[common.global]\ndismiss = []\n[common.nav]\ncancel = [\"Ctrl+G\"]\n",
+    );
+    state.keymap = ChatKeymap::load(KeymapPreset::Default, &nav_cancel);
+    reduce(&mut state, Action::Key(shift_w()));
+    reduce(&mut state, Action::Key(plain_key(KeyCode::Escape)));
+    assert!(matches!(state.overlay, Overlay::MoveThread(_)));
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('g'), Modifiers::CONTROL)),
+    );
+    assert_eq!(state.overlay, Overlay::None);
+    Ok(())
+}
+
+#[test]
+fn move_thread_routes_paging_and_jump_through_common_nav() -> TestResult {
+    let (mut state, _, _, _, _) = build_state()?;
+    state.apply_keymap(KeymapPreset::Vim);
+    reduce(&mut state, Action::Key(shift_w()));
+    assert!(matches!(&state.overlay, Overlay::MoveThread(m) if m.selected == 0));
+
+    // In Vim preset, Ctrl+D (`HalfPageDown`) advances selection and Ctrl+U (`HalfPageUp`) pages
+    // back up when `query` is empty.
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('d'), Modifiers::CONTROL)),
+    );
+    assert!(matches!(&state.overlay, Overlay::MoveThread(m) if m.selected == 1));
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('u'), Modifiers::CONTROL)),
+    );
+    assert!(matches!(&state.overlay, Overlay::MoveThread(m) if m.selected == 0));
+    reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('d'), Modifiers::CONTROL)),
+    );
+    assert!(matches!(&state.overlay, Overlay::MoveThread(m) if m.selected == 1));
+
+    // Custom `[common.nav]` jump_top (`F6`) and jump_bottom (`F7`) override hardcoded Home/End.
+    let custom =
+        KeymapFile::parse_toml("[common.nav]\njump_top = [\"F6\"]\njump_bottom = [\"F7\"]\n");
+    state.keymap = ChatKeymap::load(KeymapPreset::Default, &custom);
+    reduce(&mut state, Action::Key(plain_key(KeyCode::Home)));
+    assert!(matches!(&state.overlay, Overlay::MoveThread(m) if m.selected == 1));
+    reduce(&mut state, Action::Key(plain_key(KeyCode::Function(6))));
+    assert!(matches!(&state.overlay, Overlay::MoveThread(m) if m.selected == 0));
+    reduce(&mut state, Action::Key(plain_key(KeyCode::Function(7))));
+    assert!(matches!(&state.overlay, Overlay::MoveThread(m) if m.selected == 1));
     Ok(())
 }

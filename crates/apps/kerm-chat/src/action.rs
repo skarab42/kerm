@@ -188,6 +188,7 @@ pub(crate) fn reduce(state: &mut AppState, action: Action) -> Vec<Effect> {
             if focused {
                 focus_regained_effects(state)
             } else {
+                state.keymap.reset_pending();
                 sidebar_move::cancel_sidebar_move(state)
             }
         }

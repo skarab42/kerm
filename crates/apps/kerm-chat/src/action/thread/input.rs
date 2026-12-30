@@ -48,7 +48,8 @@ pub(in crate::action) fn handle_thread_messages_key(
     state: &mut AppState,
     key: KeyEvent,
 ) -> Vec<Effect> {
-    let DispatchOutcome::Matched(action) = state.keymap.messages.dispatch(key) else {
+    let km = &mut state.keymap;
+    let DispatchOutcome::Matched(action) = km.common.chord.dispatch_one(&km.messages, key) else {
         return Vec::new();
     };
     let page = MessageStreamState::page_step(state.layout.get().thread_stream.height);
@@ -89,11 +90,8 @@ pub(in crate::action) fn handle_thread_messages_key(
             state.open_overlay(Overlay::Help);
             Vec::new()
         }
-        other
-            if state.is_thread_previewing()
-                && is_preview_blocked_message_action(other)
-                && guard_preview_mutation(state) =>
-        {
+        other if state.is_thread_previewing() && is_preview_blocked_message_action(other) => {
+            let _ = guard_preview_mutation(state);
             Vec::new()
         }
         other => handle_thread_post_action(state, other),

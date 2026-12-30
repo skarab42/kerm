@@ -119,7 +119,7 @@ fn public_channel_preview_renders_header_badge_banner_and_joining_spinner()
         assert!(out.contains("Design Reviews"));
         assert!(out.contains("Preview"));
         assert!(out.contains("Previewing #Design Reviews"));
-        assert!(out.contains("Enter Join channel"));
+        assert!(out.contains("↵ Join channel"));
         assert!(out.contains("┃"));
     }
 
@@ -169,7 +169,43 @@ fn thread_pane_in_preview_renders_join_banner_at_80x24() -> Result<(), std::conv
 
     let out = render_screen(&state, 80, 24)?;
     assert!(out.contains("Previewing #Announcements"));
-    assert!(out.contains("Enter Join channel"));
+    assert!(out.contains("↵ Join channel"));
     assert!(!out.contains("Reply to thread"));
+    Ok(())
+}
+
+#[test]
+fn preview_banner_and_read_only_toast_reflect_custom_composer_send_override()
+-> Result<(), std::convert::Infallible> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let (mut state, _, preview) = seeded_browse_state();
+    state.keymap = crate::keymap::ChatKeymap::load(
+        kerm_tui::KeymapPreset::Default,
+        &kerm_tui::KeymapFile::parse_toml("[chat.composer]\nsend = [\"Ctrl+Enter\"]\n"),
+    );
+    state.preview_channel = Some(preview.clone());
+    state.active_channel_id = Some(preview.id);
+    state.focus = FocusPane::Composer;
+
+    let out = render_screen(&state, 100, 24)?;
+    assert!(
+        out.contains("Ctrl+↵ Join channel"),
+        "preview banner must reflect [chat.composer] send override:\n{out}"
+    );
+
+    // Triggering a mutating action in preview mode surfaces the read-only toast with Ctrl+↵.
+    state.focus = FocusPane::Messages;
+    let _ = crate::action::reduce(
+        &mut state,
+        crate::action::Action::Key(kerm_tui::event::KeyEvent::new(
+            kerm_tui::event::KeyCode::Char('r'),
+            kerm_tui::event::Modifiers::NONE,
+        )),
+    );
+    let toast_out = render_screen(&state, 100, 24)?;
+    assert!(
+        toast_out.contains("press Ctrl+↵ to join this channel"),
+        "read-only preview toast must reflect [chat.composer] send override:\n{toast_out}"
+    );
     Ok(())
 }

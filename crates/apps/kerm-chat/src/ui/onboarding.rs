@@ -1,7 +1,8 @@
 //! Centered onboarding screen for API token setup and live verification.
 
 use kerm_tui::{
-    BrandIcon, Theme, render_brand_card_header, shorten_path_display, split_brand_card,
+    BrandIcon, CommonComposerAction, CommonGlobalAction, CommonNavAction, Theme,
+    render_brand_card_header, shorten_path_display, split_brand_card,
 };
 use ratatui::{
     Frame,
@@ -14,6 +15,7 @@ use rust_i18n::t;
 
 use crate::{
     format::sanitize_terminal_text,
+    keymap::ChatKeymap,
     state::{OnboardingFeedback, OnboardingFocus, OnboardingSaveMode, OnboardingState},
     ui::build_help_bar_line,
 };
@@ -24,6 +26,7 @@ pub(crate) fn render(
     area: Rect,
     onboarding: &OnboardingState,
     theme: &Theme,
+    keymap: &ChatKeymap,
 ) {
     kerm_tui::fill_surface(frame, area, theme.surface_base);
     let vertical = Layout::default()
@@ -34,25 +37,45 @@ pub(crate) fn render(
     let has_feedback = onboarding.feedback.is_some();
     let stage_height = if has_feedback { 17 } else { 14 };
     let stage_area = kerm_tui::centered_rect(vertical[0], 82, stage_height);
-    render_card(frame, stage_area, onboarding, theme);
+    render_card(frame, stage_area, onboarding, theme, keymap);
 
     let connect = t!("onboarding.help_connect");
     let focus = t!("onboarding.help_focus");
     let clear = t!("onboarding.help_clear");
     let quit = t!("onboarding.help_quit");
-    let help = build_help_bar_line(
-        &[
-            ("↵", &connect),
-            ("Tab", &focus),
-            ("Ctrl+U", &clear),
-            ("Ctrl+C", &quit),
-        ],
-        theme,
-    );
+    let mut items: Vec<(String, &str)> = Vec::new();
+    if let Some(k) = keymap.common.nav.primary_key(CommonNavAction::Confirm) {
+        items.push((k, connect.as_ref()));
+    }
+    if let Some(k) = keymap
+        .common
+        .global
+        .primary_key(CommonGlobalAction::FocusNext)
+    {
+        items.push((k, focus.as_ref()));
+    }
+    if let Some(k) = keymap
+        .common
+        .composer
+        .primary_key(CommonComposerAction::ClearInput)
+    {
+        items.push((k, clear.as_ref()));
+    }
+    if let Some(k) = keymap.common.global.primary_key(CommonGlobalAction::Quit) {
+        items.push((k, quit.as_ref()));
+    }
+    let refs: Vec<(&str, &str)> = items.iter().map(|(k, l)| (k.as_str(), *l)).collect();
+    let help = build_help_bar_line(&refs, theme);
     frame.render_widget(Paragraph::new(help), vertical[1]);
 }
 
-fn render_card(frame: &mut Frame<'_>, area: Rect, onboarding: &OnboardingState, theme: &Theme) {
+fn render_card(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    onboarding: &OnboardingState,
+    theme: &Theme,
+    keymap: &ChatKeymap,
+) {
     let form_area = split_brand_card(frame, area, BrandIcon::Chat, theme);
     let has_feedback = onboarding.feedback.is_some();
 
@@ -76,7 +99,7 @@ fn render_card(frame: &mut Frame<'_>, area: Rect, onboarding: &OnboardingState, 
     render_brand_card_header(frame, chunks[0], &brand, &title, theme);
     render_intro(frame, chunks[2], theme);
     render_token_input(frame, chunks[4], onboarding, theme);
-    render_storage_radio_group(frame, chunks[6], onboarding, theme);
+    render_storage_radio_group(frame, chunks[6], onboarding, theme, keymap);
     if has_feedback {
         render_feedback(frame, chunks[8], onboarding, theme);
     }
@@ -177,11 +200,31 @@ fn keyring_option_line(
     radio_option_line(is_keyring, focused, label.as_ref(), hint.as_ref(), theme)
 }
 
+fn storage_focus_hint(focused: bool, keymap: &ChatKeymap) -> String {
+    if !focused {
+        return keymap
+            .common
+            .global
+            .primary_key(CommonGlobalAction::FocusNext)
+            .map_or_else(String::new, |k| format!("  {k}"));
+    }
+    match (
+        keymap.common.nav.primary_key(CommonNavAction::MoveUp),
+        keymap.common.nav.primary_key(CommonNavAction::MoveDown),
+    ) {
+        (Some(u), Some(d)) => format!("  {u}/{d}"),
+        (Some(u), None) => format!("  {u}"),
+        (None, Some(d)) => format!("  {d}"),
+        (None, None) => String::new(),
+    }
+}
+
 fn render_storage_radio_group(
     frame: &mut Frame<'_>,
     area: Rect,
     onboarding: &OnboardingState,
     theme: &Theme,
+    keymap: &ChatKeymap,
 ) {
     let focused = !onboarding.is_verifying() && onboarding.focus == OnboardingFocus::StorageMode;
     let mode = onboarding.storage.mode;
@@ -192,16 +235,14 @@ fn render_storage_radio_group(
         usize::from(area.width).saturating_sub(env_prefix_width),
     );
     let env_hint = format!("({short_env})");
-    let (header_style, hint_key) = if focused {
-        (
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
-            "  ↑/↓",
-        )
+    let header_style = if focused {
+        Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD)
     } else {
-        (Style::default().fg(theme.text_muted), "  Tab")
+        Style::default().fg(theme.text_muted)
     };
+    let hint_key = storage_focus_hint(focused, keymap);
 
     let lines = vec![
         Line::from(vec![
@@ -264,14 +305,23 @@ mod tests {
     use ratatui::{Terminal, backend::TestBackend};
 
     use super::render;
-    use crate::{i18n::TestLocaleGuard, state::OnboardingState};
+    use crate::{i18n::TestLocaleGuard, keymap::ChatKeymap, state::OnboardingState};
 
     fn render_onboarding_text(
         state: &OnboardingState,
         theme: &Theme,
     ) -> Result<String, std::convert::Infallible> {
+        let km = ChatKeymap::default();
+        render_onboarding_text_with_keymap(state, theme, &km)
+    }
+
+    fn render_onboarding_text_with_keymap(
+        state: &OnboardingState,
+        theme: &Theme,
+        km: &ChatKeymap,
+    ) -> Result<String, std::convert::Infallible> {
         let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
-        terminal.draw(|frame| render(frame, frame.area(), state, theme))?;
+        terminal.draw(|frame| render(frame, frame.area(), state, theme, km))?;
         Ok((0..24)
             .map(|y| {
                 (0..80)
@@ -316,7 +366,8 @@ mod tests {
             "Signed out — stored token removed.".to_owned(),
         );
 
-        terminal.draw(|frame| render(frame, frame.area(), &state, &theme))?;
+        let km = ChatKeymap::default();
+        terminal.draw(|frame| render(frame, frame.area(), &state, &theme, &km))?;
 
         let buffer = terminal.backend().buffer();
         let mut found_row = None;
@@ -424,7 +475,8 @@ mod tests {
         // StorageMode focused: header shows ↑/↓ in bold accent (without redundant · Tab).
         state.focus = super::OnboardingFocus::StorageMode;
         let mut terminal = Terminal::new(TestBackend::new(80, 24))?;
-        terminal.draw(|frame| render(frame, frame.area(), &state, &theme))?;
+        let km = ChatKeymap::default();
+        terminal.draw(|frame| render(frame, frame.area(), &state, &theme, &km))?;
         let buffer = terminal.backend().buffer();
         let mut header_pos = None;
         for y in 0..24 {
@@ -441,6 +493,25 @@ mod tests {
             assert_eq!(cell.fg, theme.accent);
             assert!(cell.modifier.contains(ratatui::style::Modifier::BOLD));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn renders_custom_common_keymap_hints_in_onboarding_help_bar()
+    -> Result<(), std::convert::Infallible> {
+        let _locale = TestLocaleGuard::set("en");
+        let theme = Theme::from_preset(ThemePreset::Kerm);
+        let state = OnboardingState::new("/home/alice/.config/kerm/.env".to_owned(), None);
+        let file = kerm_tui::KeymapFile::parse_toml(
+            "[common.global]\nfocus_next = [\"F6\"]\nquit = [\"Ctrl+Q\"]\n\
+             [common.composer]\nclear_input = [\"Ctrl+K\"]\n",
+        );
+        let km = ChatKeymap::load(kerm_tui::KeymapPreset::Default, &file);
+        let rendered = render_onboarding_text_with_keymap(&state, &theme, &km)?;
+        assert!(rendered.contains("F6 Focus"));
+        assert!(rendered.contains("Ctrl+K Clear"));
+        assert!(rendered.contains("Ctrl+Q Quit"));
+        assert!(rendered.contains("Token storage  F6"));
         Ok(())
     }
 }

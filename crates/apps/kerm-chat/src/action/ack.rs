@@ -2,20 +2,18 @@
 
 use kerm_chat_api::models::post::PostAcknowledgement;
 use kerm_chat_core::messages::{AckActionState, resolve_ack_action};
-use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
+use kerm_tui::{DispatchOutcome, TwoLayerAction, event::KeyEvent};
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
-    Effect, PostEffect, QueryEffect,
-    channel_preview::guard_preview_mutation,
-    overlays::{ListModalNav, dispatch_list_modal_nav},
-    params::SetPostAcknowledgementParams,
+    Effect, PostEffect, QueryEffect, channel_preview::guard_preview_mutation,
+    overlays::apply_list_modal_nav, params::SetPostAcknowledgementParams,
 };
-use crate::state::{AckDetailsModalState, AppState, Overlay};
-
-/// Page step for `PageUp` / `PageDown` inside `Overlay::AckDetails`.
-const ACK_MODAL_PAGE_STEP: isize = 8;
+use crate::{
+    keymap::ChatModalAction,
+    state::{AckDetailsModalState, AppState, Overlay},
+};
 
 /// Acknowledges or unacknowledges the selected post in `Messages` or `ThreadMessages`.
 pub(super) fn acknowledge_selected_post(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
@@ -39,7 +37,7 @@ fn selected_ack_target(
 ) -> Option<Uuid> {
     let post = state.selected_post(in_thread)?;
     if post.is_ephemeral() {
-        state.set_info(t!("messages.ephemeral_action_unsupported").into_owned());
+        state.set_info(state.ephemeral_action_unsupported_notice());
         return None;
     }
     if require_ack_or_entries
@@ -190,8 +188,13 @@ pub(super) fn handle_ack_details_modal_key(state: &mut AppState, key: KeyEvent) 
         return Vec::new();
     };
     let post_id = modal.post_id;
-    match (key.code, key.modifiers) {
-        (KeyCode::Char('a'), Modifiers::NONE) => {
+    match state.keymap.common.chord.dispatch_pair_probe(
+        &state.keymap.modals,
+        &state.keymap.common.nav,
+        key,
+        |m, seq| m.probe_filtered(seq, |a| matches!(a, ChatModalAction::AckToggle)),
+    ) {
+        DispatchOutcome::Matched(TwoLayerAction::First(ChatModalAction::AckToggle)) => {
             if state
                 .find_post_by_id(post_id)
                 .is_some_and(|p| state.is_channel_previewed(p.channel_id))
@@ -199,35 +202,13 @@ pub(super) fn handle_ack_details_modal_key(state: &mut AppState, key: KeyEvent) 
             {
                 return Vec::new();
             }
-            return acknowledge_post_by_id(state, post_id);
+            acknowledge_post_by_id(state, post_id)
         }
-        (KeyCode::PageUp, Modifiers::NONE) => {
-            move_ack_details_selection(state, -ACK_MODAL_PAGE_STEP);
-            return Vec::new();
+        DispatchOutcome::Matched(TwoLayerAction::Second(nav)) => {
+            apply_list_modal_nav(state, nav, |_| Vec::new())
         }
-        (KeyCode::PageDown, Modifiers::NONE) => {
-            move_ack_details_selection(state, ACK_MODAL_PAGE_STEP);
-            return Vec::new();
-        }
-        _ => {}
+        _ => Vec::new(),
     }
-    match dispatch_list_modal_nav(&mut state.keymap.common.nav, key) {
-        ListModalNav::Dismiss => state.dismiss_overlay(),
-        ListModalNav::Move(delta) => move_ack_details_selection(state, delta),
-        ListModalNav::First => {
-            if let Overlay::AckDetails(m) = &mut state.overlay {
-                m.selected = 0;
-            }
-        }
-        ListModalNav::Last => {
-            let len = state.sorted_acknowledgements_for_post(post_id).len();
-            if let Overlay::AckDetails(m) = &mut state.overlay {
-                m.selected = len.saturating_sub(1);
-            }
-        }
-        ListModalNav::Confirm | ListModalNav::Unhandled => {}
-    }
-    Vec::new()
 }
 
 /// Moves the selection cursor inside `Overlay::AckDetails` by `delta`, clamped to list bounds.

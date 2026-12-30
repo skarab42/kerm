@@ -287,7 +287,7 @@ fn emoji_added_refreshes_custom_emojis_without_refreshing_channels() -> Result<(
 fn preference_events_emit_channel_and_flagged_refreshes_without_clobbering_search_tab()
 -> Result<(), serde_json::Error> {
     let (mut state, ..) = seeded_state()?;
-    let mut modal = SearchModalState::open_search("deploy", &state.theme);
+    let mut modal = SearchModalState::open_search("deploy", &state.theme, &state.keymap.common);
     let search_req_id = state.next_search_request_id();
     modal.request_id = search_req_id;
     modal.loading = true;
@@ -323,7 +323,7 @@ fn background_flagged_loaded_survives_search_edits_and_completes_both()
 -> Result<(), serde_json::Error> {
     let (mut state, _, me_id, _) = seeded_state()?;
     let ch_id = Uuid::from_u128(20);
-    let mut modal = SearchModalState::open_search("deploy", &state.theme);
+    let mut modal = SearchModalState::open_search("deploy", &state.theme, &state.keymap.common);
     modal.request_id = state.next_search_request_id();
     modal.loading = true;
     state.open_overlay(Overlay::Search(Box::new(modal)));
@@ -398,7 +398,7 @@ fn background_flagged_preserves_saved_selection_and_suppresses_error_banner()
     let mk = |id, body| crate::test_helpers::test_post(Uuid::from_u128(id), ch_id, me_id, body);
     let (p1, p2, p3) = (mk(701, "first"), mk(702, "second"), mk(703, "third"));
 
-    let mut saved_modal = SearchModalState::open_saved(&state.theme);
+    let mut saved_modal = SearchModalState::open_saved(&state.theme, &state.keymap.common);
     saved_modal.saved_posts = vec![p1.clone(), p2.clone(), p3];
     saved_modal.saved_loaded = true;
     saved_modal.selected = 2;
@@ -458,7 +458,7 @@ fn background_flagged_started_on_search_tab_still_updates_after_switching_to_sav
     let (p1, p2) = (mk(801, "old saved"), mk(802, "new saved"));
 
     // Start on SearchTab::Search with saved_loaded == true and a higher search request_id
-    let mut modal = SearchModalState::open_search("deploy", &state.theme);
+    let mut modal = SearchModalState::open_search("deploy", &state.theme, &state.keymap.common);
     for _ in 0..4 {
         let _ = state.next_search_request_id();
     }

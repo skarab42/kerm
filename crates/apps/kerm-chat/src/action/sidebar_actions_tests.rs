@@ -113,14 +113,12 @@ fn open_actions_on(
 
 #[test]
 fn open_actions_is_bound_to_a_across_all_presets() {
-    for preset in [
-        KeymapPreset::Default,
-        KeymapPreset::Vim,
-        KeymapPreset::Vscode,
-    ] {
+    for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
-            km.sidebar.dispatch(key(KeyCode::Char('a'))),
+            km.common
+                .chord
+                .dispatch_one(&km.sidebar, key(KeyCode::Char('a'))),
             DispatchOutcome::Matched(ChatSidebarAction::OpenActions)
         );
         assert_eq!(
@@ -230,6 +228,7 @@ fn open_actions_is_noop_on_threads_drafts_show_more_and_empty_sidebar()
 fn sidebar_actions_navigation_home_end_and_esc_dismiss() -> Result<(), Box<dyn std::error::Error>> {
     let _locale = crate::i18n::TestLocaleGuard::set("en");
     let mut state = setup_state()?;
+    state.apply_keymap(KeymapPreset::Vim);
     let len = open_actions_on(
         &mut state,
         |r| matches!(r, SidebarRow::Channel(e) if e.channel.id == Uuid::from_u128(4)),
@@ -247,6 +246,15 @@ fn sidebar_actions_navigation_home_end_and_esc_dismiss() -> Result<(), Box<dyn s
     let _ = reduce(&mut state, Action::Key(key(KeyCode::End)));
     assert!(matches!(&state.overlay, Overlay::SidebarActions(m) if m.selected == len - 1));
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Home)));
+    assert!(matches!(&state.overlay, Overlay::SidebarActions(m) if m.selected == 0));
+    let _ = reduce(
+        &mut state,
+        Action::Key(KeyEvent::new(KeyCode::Char('G'), Modifiers::SHIFT)),
+    );
+    assert!(matches!(&state.overlay, Overlay::SidebarActions(m) if m.selected == len - 1));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert!(matches!(&state.overlay, Overlay::SidebarActions(m) if m.selected == len - 1));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
     assert!(matches!(&state.overlay, Overlay::SidebarActions(m) if m.selected == 0));
     let _ = reduce(&mut state, Action::Key(key(KeyCode::Up)));
     assert!(matches!(&state.overlay, Overlay::SidebarActions(m) if m.selected == len - 1));

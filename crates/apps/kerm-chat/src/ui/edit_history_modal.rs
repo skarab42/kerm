@@ -19,7 +19,7 @@ use rust_i18n::t;
 
 use self::preview::render_preview_pane;
 use super::{
-    help_bar::{push_footer_key, push_footer_literal, render_owned_modal_footer},
+    help_bar::{push_footer_key, render_owned_modal_footer},
     overlays::{
         record_overlay_list_window, record_overlay_modal_reset_list, render_modal_feedback_row,
     },
@@ -27,6 +27,7 @@ use super::{
 use crate::{
     action::can_restore_selected_revision,
     format::format_scheduled_timestamp,
+    keymap::ChatEditHistoryAction,
     state::{AppState, EditHistoryModalState, EditHistoryPreviewMode},
 };
 
@@ -312,14 +313,27 @@ fn render_footer(
         t!("edit_history.footer_select"),
     );
     if !modal.confirming_restore && can_restore_selected_revision(state, modal) {
-        let restore_key = pair_key(Some("r".to_owned()), modal_confirm_key(common));
+        let restore_key = pair_key(
+            state
+                .keymap
+                .edit_history
+                .primary_key(ChatEditHistoryAction::Restore),
+            modal_confirm_key(common),
+        );
         push_footer_key(&mut items, restore_key, t!("edit_history.footer_restore"));
     }
     let mode_label = match modal.preview_mode {
         EditHistoryPreviewMode::Diff => t!("edit_history.footer_mode_full"),
         EditHistoryPreviewMode::Full => t!("edit_history.footer_mode_diff"),
     };
-    push_footer_literal(&mut items, "d", mode_label);
+    push_footer_key(
+        &mut items,
+        state
+            .keymap
+            .edit_history
+            .primary_key(ChatEditHistoryAction::ToggleDiff),
+        mode_label,
+    );
     if !modal.loading && !modal.revisions.is_empty() {
         let scroll_key = pair_key(
             common.nav.primary_key(CommonNavAction::PageUp),

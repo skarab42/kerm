@@ -73,12 +73,15 @@ pub(super) fn cmd_schedule(
 ) -> Vec<Effect> {
     match parse_schedule_command_arg_now(arg.unwrap_or("")) {
         Ok(ScheduleCommandArg::Empty) => {
-            let key = state
+            let msg = state
                 .keymap
                 .composer
-                .primary_key(crate::keymap::ChatComposerAction::ScheduleMessage);
-            let key_label = key.as_deref().unwrap_or("Alt+s");
-            state.set_info(t!("scheduled.cmd_usage", key = key_label).into_owned());
+                .primary_key(crate::keymap::ChatComposerAction::ScheduleMessage)
+                .map_or_else(
+                    || t!("scheduled.cmd_usage_no_key").into_owned(),
+                    |key| t!("scheduled.cmd_usage", key = key.as_str()).into_owned(),
+                );
+            state.set_info(msg);
             Vec::new()
         }
         Ok(ScheduleCommandArg::TimeOnly { .. }) => {
@@ -142,27 +145,6 @@ fn build_slash_schedule_effect(
     )))]
 }
 
-/// Handles keyboard input inside `Overlay::ScheduleModal`.
-pub(super) fn handle_schedule_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
-        if let Overlay::ScheduleModal(modal) = &mut state.overlay {
-            modal.toggle_focus();
-        }
-        return Vec::new();
-    }
-    if key.code == KeyCode::Enter && key.modifiers == Modifiers::NONE {
-        return confirm_schedule_modal(state);
-    }
-    let focus = match &state.overlay {
-        Overlay::ScheduleModal(modal) => modal.focus,
-        _ => return Vec::new(),
-    };
-    match focus {
-        ScheduleModalFocus::Presets => handle_presets_key(state, key),
-        ScheduleModalFocus::CustomInput => handle_custom_input_key(state, key),
-    }
-}
-
 /// Handles bracketed paste while `Overlay::ScheduleModal` is open.
 pub(super) fn paste_schedule_modal_input(state: &mut AppState, text: &str) {
     if let Overlay::ScheduleModal(modal) = &mut state.overlay {
@@ -172,24 +154,38 @@ pub(super) fn paste_schedule_modal_input(state: &mut AppState, text: &str) {
     }
 }
 
-fn handle_presets_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if let kerm_tui::DispatchOutcome::Matched(nav) = state.keymap.common.nav.dispatch(key) {
-        match nav {
-            CommonNavAction::MoveUp => {
-                if let Overlay::ScheduleModal(modal) = &mut state.overlay {
-                    modal.move_preset(-1);
-                }
-            }
-            CommonNavAction::MoveDown => {
-                if let Overlay::ScheduleModal(modal) = &mut state.overlay {
-                    modal.move_preset(1);
-                }
-            }
-            CommonNavAction::Confirm => return confirm_schedule_modal(state),
-            CommonNavAction::Cancel => state.dismiss_overlay(),
-            _ => {}
+pub(super) fn handle_schedule_presets_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    match state
+        .keymap
+        .common
+        .chord
+        .dispatch_one(&state.keymap.common.nav, key)
+    {
+        kerm_tui::DispatchOutcome::Matched(CommonNavAction::Confirm) => {
+            return confirm_schedule_modal(state);
         }
-        return Vec::new();
+        kerm_tui::DispatchOutcome::Matched(CommonNavAction::Cancel) => {
+            state.dismiss_overlay();
+            return Vec::new();
+        }
+        kerm_tui::DispatchOutcome::Matched(nav) => {
+            if let Overlay::ScheduleModal(modal) = &mut state.overlay {
+                match nav {
+                    CommonNavAction::MoveUp => modal.move_preset(-1),
+                    CommonNavAction::MoveDown => modal.move_preset(1),
+                    CommonNavAction::JumpTop => modal.selected_preset = 0,
+                    CommonNavAction::JumpBottom => {
+                        modal.selected_preset = modal.presets.len().saturating_sub(1);
+                    }
+                    _ => {}
+                }
+            }
+            return Vec::new();
+        }
+        kerm_tui::DispatchOutcome::Pending(_) | kerm_tui::DispatchOutcome::Aborted => {
+            return Vec::new();
+        }
+        kerm_tui::DispatchOutcome::Unmatched => {}
     }
     if let KeyCode::Char(c) = key.code
         && (key.modifiers == Modifiers::NONE || key.modifiers == Modifiers::SHIFT)
@@ -203,16 +199,27 @@ fn handle_presets_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     Vec::new()
 }
 
-fn handle_custom_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if let Overlay::ScheduleModal(modal) = &mut state.overlay {
-        if key.code == KeyCode::Up && key.modifiers == Modifiers::NONE {
-            modal.focus = ScheduleModalFocus::Presets;
-            modal.error = None;
+pub(super) fn handle_schedule_custom_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    match super::overlays::dispatch_text_input_modal_nav(&mut state.keymap.common, key) {
+        super::overlays::TextInputModalNav::Confirm => return confirm_schedule_modal(state),
+        super::overlays::TextInputModalNav::Cancel => {
+            state.dismiss_overlay();
             return Vec::new();
         }
-        if kerm_tui::apply_line_key(&mut modal.custom_input, key) {
-            modal.error = None;
+        super::overlays::TextInputModalNav::MoveUp => {
+            if let Overlay::ScheduleModal(modal) = &mut state.overlay {
+                modal.focus = ScheduleModalFocus::Presets;
+                modal.error = None;
+            }
+            return Vec::new();
         }
+        super::overlays::TextInputModalNav::Pending => return Vec::new(),
+        super::overlays::TextInputModalNav::NotMatched => {}
+    }
+    if let Overlay::ScheduleModal(modal) = &mut state.overlay
+        && kerm_tui::apply_line_key(&mut modal.custom_input, key)
+    {
+        modal.error = None;
     }
     Vec::new()
 }

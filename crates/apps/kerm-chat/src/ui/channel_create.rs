@@ -2,7 +2,9 @@
 
 use kerm_chat_api::models::channel::ChannelType;
 use kerm_chat_core::channel_lifecycle::slugify_channel_name;
-use kerm_tui::{InputBoxProps, render_input_box, truncate_to_width};
+use kerm_tui::{
+    CommonGlobalAction, CommonModalAction, InputBoxProps, render_input_box, truncate_to_width,
+};
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -57,15 +59,27 @@ pub(super) fn render(
     );
 
     let submitting_label = t!("channel_create.submitting").into_owned();
-    let nav_hint = t!("channel_create.nav_hint").into_owned();
+    let nav_hint = build_nav_hint(state);
     render_modal_feedback(
         frame,
         chunks[5],
         state,
         (modal.submitting, &submitting_label),
-        (modal.error.as_deref(), Some(nav_hint.as_str())),
+        (modal.error.as_deref(), nav_hint.as_deref()),
     );
     render_form_confirm_footer(frame, chunks[6], state, &confirm_label, state.theme.accent);
+}
+
+fn build_nav_hint(state: &AppState) -> Option<String> {
+    let global = &state.keymap.common.global;
+    let mut parts = Vec::with_capacity(2);
+    if let Some(key) = global.primary_key(CommonGlobalAction::FocusNext) {
+        parts.push(t!("channel_create.nav_next", key = key.as_str()).into_owned());
+    }
+    if let Some(key) = global.primary_key(CommonGlobalAction::FocusPrev) {
+        parts.push(t!("channel_create.nav_prev", key = key.as_str()).into_owned());
+    }
+    (!parts.is_empty()).then(|| parts.join("   "))
 }
 
 fn render_kind_radio(
@@ -102,9 +116,15 @@ fn render_kind_radio(
             theme,
         ),
     ];
-    if focused {
+    if focused
+        && let Some(toggle_key) = state
+            .keymap
+            .common
+            .modal
+            .primary_key(CommonModalAction::Toggle)
+    {
         spans.push(Span::styled(
-            format!("  {}", t!("channel_create.kind_toggle_hint")),
+            format!("  {toggle_key}"),
             Style::default().fg(theme.accent_secondary),
         ));
     }

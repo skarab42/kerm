@@ -1,14 +1,14 @@
 //! Dynamic `/help` modal and `/keymap` preset picker rendering driven by [`MeetKeymap`].
 
 use kerm_tui::{
-    CommonGlobalAction, HelpModalLabels, HelpSection, KeymapPickerLabels, KeymapPickerState,
-    KeymapPreset, render_help_modal, render_keymap_picker_modal_with,
+    CommonComposerAction, CommonGlobalAction, HelpModalLabels, HelpSection, KeymapPickerLabels,
+    KeymapPickerState, KeymapPreset, render_help_modal, render_keymap_picker_modal_with,
 };
 use ratatui::{Frame, layout::Rect};
 use rust_i18n::t;
 
 use crate::{
-    keymap::{MeetControlsAction, MeetGlobalAction, MeetKeymap},
+    keymap::{MeetControlsAction, MeetGlobalAction, MeetKeymap, MeetLobbyAction},
     state::AppState,
 };
 
@@ -17,11 +17,7 @@ const MEET_KEYMAP_KEYS: KeymapPickerLabels<'static> = KeymapPickerLabels {
     current: "keymap_picker.current",
     custom: "keymap_picker.custom",
     base: "keymap_picker.base",
-    descriptions: [
-        "keymap_picker.desc_default",
-        "keymap_picker.desc_vim",
-        "keymap_picker.desc_vscode",
-    ],
+    descriptions: ["keymap_picker.desc_default", "keymap_picker.desc_vim"],
     select: "keymap_picker.select",
     apply: "keymap_picker.apply",
     cancel: "keymap_picker.cancel",
@@ -87,53 +83,86 @@ pub(super) fn render_help(frame: &mut Frame<'_>, area: Rect, state: &AppState, s
     state.layout.set(regions);
 }
 
-fn build_shortcut_rows(km: &MeetKeymap) -> Vec<(String, String)> {
+fn push_shortcut_row(rows: &mut Vec<(String, String)>, keys: &[Option<String>], i18n_key: &str) {
+    let parts: Vec<&str> = keys.iter().flatten().map(String::as_str).collect();
+    if !parts.is_empty() {
+        rows.push((parts.join(" / "), t!(i18n_key).into_owned()));
+    }
+}
+
+fn push_controls_rows(rows: &mut Vec<(String, String)>, km: &MeetKeymap) {
     use MeetControlsAction as C;
-    let c = |a| km.controls.primary_key(a);
-    let g = |a| km.common.global.primary_key(a);
-    let groups: [(&[Option<String>], &str); 8] = [
+    const CONTROL_GROUPS: &[(&[C], &str)] = &[
         (
-            &[c(C::ToggleMic), c(C::ToggleCamera), c(C::ToggleHand)],
+            &[C::ToggleMic, C::ToggleCamera, C::ToggleHand],
             "help.key_controls",
         ),
         (
-            &[c(C::ToggleVideoStage), c(C::NextSpeaker), c(C::PrevSpeaker)],
+            &[C::ToggleVideoStage, C::NextSpeaker, C::PrevSpeaker],
             "help.key_video",
         ),
+        (&[C::OpenAudioPicker, C::OpenCameraPicker], "help.key_audio"),
         (
-            &[c(C::OpenAudioPicker), c(C::OpenCameraPicker)],
-            "help.key_audio",
-        ),
-        (
-            &[
-                c(C::MoveUp),
-                c(C::MoveDown),
-                c(C::JumpTop),
-                c(C::JumpBottom),
-            ],
+            &[C::MoveUp, C::MoveDown, C::JumpTop, C::JumpBottom],
             "help.key_nav",
         ),
-        (
-            &[
-                g(CommonGlobalAction::FocusNext),
-                g(CommonGlobalAction::FocusPrev),
-            ],
-            "help.key_focus",
-        ),
-        (
-            &[km.global.primary_key(MeetGlobalAction::OpenThemePicker)],
-            "help.key_theme",
-        ),
-        (&[c(C::LeaveRoom)], "help.key_leave"),
-        (&[g(CommonGlobalAction::Quit)], "help.key_quit"),
+        (&[C::PageUp, C::PageDown], "help.key_page"),
+        (&[C::HalfPageUp, C::HalfPageDown], "help.key_half_page"),
     ];
-    groups
-        .into_iter()
-        .filter_map(|(keys, i18n_key)| {
-            let parts: Vec<&str> = keys.iter().flatten().map(String::as_str).collect();
-            (!parts.is_empty()).then(|| (parts.join(" / "), t!(i18n_key).into_owned()))
-        })
-        .collect()
+    for &(actions, i18n_key) in CONTROL_GROUPS {
+        let keys: Vec<Option<String>> = actions
+            .iter()
+            .map(|&a| km.controls.primary_key(a))
+            .collect();
+        push_shortcut_row(rows, &keys, i18n_key);
+    }
+}
+
+fn build_shortcut_rows(km: &MeetKeymap) -> Vec<(String, String)> {
+    use CommonComposerAction as Comp;
+    use CommonGlobalAction as G;
+    use MeetControlsAction as C;
+    let g = |a| km.common.global.primary_key(a);
+    let comp = |a| km.composer.primary_key(a);
+    let mut rows = Vec::with_capacity(12);
+    push_controls_rows(&mut rows, km);
+    push_shortcut_row(
+        &mut rows,
+        &[g(G::FocusNext), g(G::FocusPrev)],
+        "help.key_focus",
+    );
+    push_shortcut_row(
+        &mut rows,
+        &[
+            comp(Comp::Send),
+            comp(Comp::Newline),
+            comp(Comp::ClearInput),
+        ],
+        "help.key_composer",
+    );
+    push_shortcut_row(
+        &mut rows,
+        &[km.lobby.primary_key(MeetLobbyAction::RandomRoom)],
+        "help.key_lobby",
+    );
+    push_shortcut_row(
+        &mut rows,
+        &[km.global.primary_key(MeetGlobalAction::OpenThemePicker)],
+        "help.key_theme",
+    );
+    push_shortcut_row(
+        &mut rows,
+        &[km.controls.primary_key(C::OpenHelp)],
+        "help.key_help",
+    );
+    push_shortcut_row(&mut rows, &[g(G::Redraw)], "help.key_redraw");
+    push_shortcut_row(
+        &mut rows,
+        &[km.controls.primary_key(C::LeaveRoom)],
+        "help.key_leave",
+    );
+    push_shortcut_row(&mut rows, &[g(G::Quit)], "help.key_quit");
+    rows
 }
 
 fn build_command_rows() -> Vec<(String, String)> {

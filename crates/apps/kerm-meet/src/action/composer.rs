@@ -2,36 +2,33 @@
 
 use kerm_meet_rt::MeetCommand;
 use kerm_tui::{
-    CommonComposerAction, CompletionVisibility, ComposerContext, ComposerStyle, DispatchOutcome,
-    SlashInput, event::KeyEvent, parse_slash_input,
+    CommonComposerAction, CompletionVisibility, ComposerContext, ComposerStyle, SlashInput,
+    event::KeyEvent, parse_slash_input,
 };
 use rust_i18n::t;
 
 use super::{Effect, leave_room, notify, video};
 use crate::state::{AppState, Overlay};
 
-pub(super) fn handle_room_chat_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let outcome = state.keymap.composer.dispatch(key);
-    match outcome {
-        DispatchOutcome::Pending(_) => Vec::new(),
-        DispatchOutcome::Unmatched => apply_composer_edit(state, key),
-        DispatchOutcome::Matched(CommonComposerAction::Send) => submit_chat_input(state),
-        DispatchOutcome::Matched(CommonComposerAction::Newline) => {
+pub(super) fn apply_room_composer_action(
+    state: &mut AppState,
+    action: CommonComposerAction,
+    key: KeyEvent,
+) -> Vec<Effect> {
+    match action {
+        CommonComposerAction::Send => submit_chat_input(state),
+        CommonComposerAction::Newline => {
             state.input_history.reset_navigation();
             state.composer.insert_newline();
             Vec::new()
         }
-        DispatchOutcome::Matched(CommonComposerAction::ClearInput) => {
+        CommonComposerAction::ClearInput => {
             state.input_history.reset_navigation();
             state.clear_composer();
             Vec::new()
         }
-        DispatchOutcome::Matched(CommonComposerAction::HistoryPrev) => {
-            step_composer_history(state, true, key)
-        }
-        DispatchOutcome::Matched(CommonComposerAction::HistoryNext) => {
-            step_composer_history(state, false, key)
-        }
+        CommonComposerAction::HistoryPrev => step_composer_history(state, true, key),
+        CommonComposerAction::HistoryNext => step_composer_history(state, false, key),
     }
 }
 
@@ -58,7 +55,7 @@ fn step_composer_history(state: &mut AppState, older: bool, key: KeyEvent) -> Ve
     }
 }
 
-fn apply_composer_edit(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+pub(super) fn apply_composer_edit(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     let completions = state.slash_completions();
     with_composer_ctx(state, |ctx| {
         kerm_tui::apply_composer_fallback_key(ctx, &completions, key);

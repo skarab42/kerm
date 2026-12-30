@@ -1,13 +1,24 @@
 //! Semantic action enums and `snake_case` TOML name mappings for `kerm-chat`.
 
 mod composer;
+mod drafts;
 mod messages;
+mod modals;
 mod sidebar;
+mod threads;
 
 use std::str::FromStr;
 
 pub(crate) use self::{
-    composer::ChatComposerAction, messages::ChatMessagesAction, sidebar::ChatSidebarAction,
+    composer::ChatComposerAction,
+    drafts::ChatDraftsAction,
+    messages::ChatMessagesAction,
+    modals::{
+        ChatChannelInfoAction, ChatEditHistoryAction, ChatModalAction, ChatPinnedAction,
+        ChatRemindersAction,
+    },
+    sidebar::ChatSidebarAction,
+    threads::ChatThreadsAction,
 };
 
 macro_rules! impl_chat_action_names {
@@ -181,31 +192,6 @@ impl_chat_action_names!(
             FocusThreadComposer,
             "focus_thread_composer",
             "Focus open thread reply composer"
-        ),
-    ]
-);
-
-/// Chat-specific modal actions (`[chat.modals]`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum ChatModalAction {
-    /// Clear the active custom status inside the status picker modal.
-    ClearCustomStatus,
-    /// Unsave (unbookmark) the highlighted post on the Search modal's Saved tab.
-    UnsavePost,
-}
-
-impl_chat_action_names!(
-    ChatModalAction,
-    [
-        (
-            ClearCustomStatus,
-            "clear_custom_status",
-            "Clear active custom status"
-        ),
-        (
-            UnsavePost,
-            "unsave_post",
-            "Unsave highlighted post in Saved tab"
         ),
     ]
 );

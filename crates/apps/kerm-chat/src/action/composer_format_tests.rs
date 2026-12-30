@@ -114,7 +114,11 @@ fn main_composer_dispatches_all_formatting_shortcuts_without_selection() -> Test
         (ctrl('i'), "**", (0, 1)),
         (ctrl_alt('k'), "[](url)", (0, 1)),
         (ctrl_alt('c'), "``", (0, 1)),
-        (shift_alt('X'), "~~~~", (0, 2)),
+        (
+            (KeyCode::Char('X'), Modifiers::CONTROL | Modifiers::SHIFT),
+            "~~~~",
+            (0, 2),
+        ),
         (shift_alt('7'), "1. ", (0, 3)),
         (shift_alt('8'), "- ", (0, 2)),
         (shift_alt('9'), "> ", (0, 2)),
@@ -163,7 +167,7 @@ fn main_composer_dispatches_inline_formatting_with_selection() -> TestResult {
     press(
         &mut state,
         KeyCode::Char('X'),
-        Modifiers::SHIFT | Modifiers::ALT,
+        Modifiers::CONTROL | Modifiers::SHIFT,
     );
     assert_eq!(state.composer.lines().join("\n"), "~~old~~");
     assert_eq!(state.composer.selection_range(), Some(((0, 2), (0, 5))));

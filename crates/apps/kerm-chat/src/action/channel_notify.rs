@@ -8,10 +8,7 @@ use kerm_chat_core::{
     notify::upsert_member_notify_props,
     sidebar::{MuteLookup, ResolvedMuteTarget, resolve_mute_target as core_resolve_mute_target},
 };
-use kerm_tui::{
-    CommonNavAction, DispatchOutcome,
-    event::{KeyCode, KeyEvent, Modifiers},
-};
+use kerm_tui::{CommonModalAction, CommonNavAction, DispatchOutcome, event::KeyEvent};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -90,28 +87,36 @@ pub(super) fn cmd_notify_channel(state: &mut AppState, target: Option<&str>) -> 
 /// Handles keyboard input while [`Overlay::ChannelNotify`] is open.
 pub(super) fn handle_channel_notify_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     let saving = matches!(&state.overlay, Overlay::ChannelNotify(modal) if modal.saving);
-    if !saving
-        && key.code == KeyCode::Char(' ')
-        && !key
-            .modifiers
-            .intersects(Modifiers::CONTROL | Modifiers::ALT)
-    {
-        if let Overlay::ChannelNotify(modal) = &mut state.overlay {
-            modal.cycle_selected(1);
+    if saving {
+        if matches!(
+            state
+                .keymap
+                .common
+                .chord
+                .dispatch_one(&state.keymap.common.nav, key),
+            DispatchOutcome::Matched(CommonNavAction::Cancel)
+        ) {
+            state.dismiss_overlay();
         }
         return Vec::new();
     }
-    let DispatchOutcome::Matched(action) = state.keymap.common.nav.dispatch(key) else {
-        return Vec::new();
-    };
-    if action == CommonNavAction::Cancel {
-        state.dismiss_overlay();
-        return Vec::new();
+    match state.keymap.common.dispatch_modal_nav(key) {
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::First(CommonModalAction::Toggle)) => {
+            if let Overlay::ChannelNotify(modal) = &mut state.overlay {
+                modal.cycle_selected(1);
+            }
+            Vec::new()
+        }
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(action)) => {
+            apply_channel_notify_nav(state, action)
+        }
+        _ => Vec::new(),
     }
-    if saving {
-        return Vec::new();
-    }
+}
+
+fn apply_channel_notify_nav(state: &mut AppState, action: CommonNavAction) -> Vec<Effect> {
     match action {
+        CommonNavAction::Cancel => state.dismiss_overlay(),
         CommonNavAction::MoveUp => move_channel_notify(state, -1),
         CommonNavAction::MoveDown => move_channel_notify(state, 1),
         CommonNavAction::MoveLeft => {

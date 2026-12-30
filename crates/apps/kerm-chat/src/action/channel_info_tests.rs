@@ -214,18 +214,16 @@ fn open_with_snapshot(state: &mut AppState, tab: ChannelInfoTab, has_more: bool)
 
 #[test]
 fn toggle_channel_info_is_bound_across_all_presets_and_toggles_modal() {
-    for preset in [
-        KeymapPreset::Default,
-        KeymapPreset::Vim,
-        KeymapPreset::Vscode,
-    ] {
+    for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
-            km.global.dispatch(ctrl_alt('i')),
+            km.common.chord.dispatch_one(&km.global, ctrl_alt('i')),
             DispatchOutcome::Matched(ChatGlobalAction::ToggleChannelInfo)
         );
         assert_eq!(
-            km.global.dispatch(alt(KeyCode::Char('i'))),
+            km.common
+                .chord
+                .dispatch_one(&km.global, alt(KeyCode::Char('i'))),
             DispatchOutcome::Matched(ChatGlobalAction::ToggleChannelInfo)
         );
     }
@@ -1260,4 +1258,63 @@ fn pending_confirm_respects_common_nav_cancel_when_global_dismiss_unbound() {
         &state.overlay,
         Overlay::ChannelInfo(m) if m.pending_confirm.is_none()
     ));
+}
+
+#[test]
+fn channel_info_tabs_and_inline_confirm_respect_custom_common_bindings() {
+    let (mut state, _, _) = open_members_ready();
+    let file = kerm_tui::KeymapFile::parse_toml(
+        "[common.global]\nfocus_next = [\"F6\"]\nfocus_prev = [\"F7\"]\n\
+         [common.modal]\nconfirm_yes = [\"k\"]\nconfirm_no = [\"x\"]\n",
+    );
+    state.keymap = ChatKeymap::load(KeymapPreset::Default, &file);
+
+    // Custom focus_next cycles Members -> Files -> Info.
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Function(6))));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelInfo(m) if m.active_tab == ChannelInfoTab::Files
+    ));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Function(7))));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelInfo(m) if m.active_tab == ChannelInfoTab::Members
+    ));
+
+    // Custom `[common.modal] confirm_no` cancels pending_confirm; unbound `n` does not.
+    if let Overlay::ChannelInfo(modal) = &mut state.overlay {
+        modal.pending_confirm = Some(ChannelInfoConfirm::RemoveMember {
+            user_id: Uuid::from_u128(99),
+            label: "bob".to_owned(),
+        });
+    }
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('n'))));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelInfo(m) if m.pending_confirm.is_some()
+    ));
+    let _ = reduce(&mut state, Action::Key(key(KeyCode::Char('x'))));
+    assert!(matches!(
+        &state.overlay,
+        Overlay::ChannelInfo(m) if m.pending_confirm.is_none()
+    ));
+}
+
+#[test]
+fn channel_info_members_tab_aborted_vim_chord_does_not_trigger_role_toggle() {
+    let (mut state, _, _) = open_members_ready();
+    state.keymap = ChatKeymap::load(
+        KeymapPreset::Vim,
+        &kerm_tui::KeymapFile::parse_toml("[common.nav]\nmove_down = \"g j\"\n"),
+    );
+
+    // `g` starts a pending handled `[common.nav]` chord (`g j`).
+    let fx_g = reduce(&mut state, Action::Key(key(KeyCode::Char('g'))));
+    assert_eq!(fx_g, Vec::new());
+    assert_eq!(state.keymap.pending_prefix().as_deref(), Some("g"));
+
+    // Following with `r` aborts the pending chord without emitting `SetChannelMemberAdmin`.
+    let fx_r = reduce(&mut state, Action::Key(key(KeyCode::Char('r'))));
+    assert_eq!(fx_r, Vec::new());
+    assert_eq!(state.keymap.pending_prefix(), None);
 }

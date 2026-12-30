@@ -133,7 +133,7 @@ fn pinned_modal_renders_populated_rows_thread_cue_and_monochrome_no_color() -> T
                 "Confirmed in staging",
                 "Release checklist 🚀",
                 "↵/g Jump",
-                "P/d Unpin",
+                "P Unpin",
                 "↑/↓ Navigate",
                 "Esc Close",
             ] {
@@ -156,7 +156,7 @@ fn pinned_modal_french_locale_fits_cleanly_at_80x24_and_120x36() -> TestResult {
         for expected in [
             "Messages épinglés — #General (2)",
             "↵/g Aller",
-            "P/d Désépingler",
+            "P Désépingler",
             "↑/↓ Naviguer",
             "Esc Fermer",
         ] {
@@ -183,18 +183,45 @@ fn pinned_modal_french_locale_fits_cleanly_at_80x24_and_120x36() -> TestResult {
 
 #[test]
 fn help_modal_includes_alt_p_and_slash_pins_at_80x24_in_en_and_fr() -> TestResult {
-    for locale in ["en", "fr"] {
+    for (locale, expected_views) in [("en", "Threads"), ("fr", "Fils")] {
         let _guard = TestLocaleGuard::set(locale);
         let mut state = AppState::new(ThemePreset::Kerm);
         state.open_overlay(Overlay::Help);
-        let out = snapshot(&state, (80, 24))?;
+        let out = crate::test_helpers::render_full_help_modal(&mut state, 80, 24)?;
         assert!(out.contains("Alt+p"), "{locale} help missing Alt+p:\n{out}");
         assert!(out.contains("/pins"), "{locale} help missing /pins:\n{out}");
-        assert!(out.contains("Thr"), "{locale} help missing Thr:\n{out}");
+        assert!(
+            out.contains(expected_views),
+            "{locale} help missing {expected_views}:\n{out}"
+        );
         assert!(
             !out.contains("help_modal."),
             "{locale} help leaked i18n key:\n{out}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn pinned_modal_footer_omits_bare_g_in_vim_preset_and_keeps_it_in_default() -> TestResult {
+    let _locale = TestLocaleGuard::set("en");
+    let mut state = populated_state(false)?;
+
+    let default_out = snapshot(&state, (120, 36))?;
+    assert!(
+        default_out.contains("↵/g Jump"),
+        "default footer should show ↵/g Jump:\n{default_out}"
+    );
+
+    state.apply_keymap(kerm_tui::KeymapPreset::Vim);
+    let vim_out = snapshot(&state, (120, 36))?;
+    assert!(
+        vim_out.contains("↵ Jump"),
+        "vim footer should show ↵ Jump:\n{vim_out}"
+    );
+    assert!(
+        !vim_out.contains("↵/g"),
+        "vim footer must not advertise ↵/g:\n{vim_out}"
+    );
     Ok(())
 }

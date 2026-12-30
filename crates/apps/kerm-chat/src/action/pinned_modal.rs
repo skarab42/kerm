@@ -3,14 +3,12 @@
 
 use kerm_chat_api::models::{post::PostList, user::User};
 use kerm_chat_core::lookup::ordered_pinned_posts;
-use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
     Effect, PostEffect, QueryEffect,
     jump::jump_to_post,
-    overlays::{ListModalNav, dispatch_list_modal_nav},
     params::{LoadPinnedPostsParams, SetPostPinnedParams},
 };
 use crate::{
@@ -172,41 +170,6 @@ fn find_cached_post(
         )
         .find(|p| p.id == post_id && p.channel_id == channel_id)
         .cloned()
-}
-
-/// Handles keyboard input inside `Overlay::PinnedPosts`.
-pub(super) fn handle_pinned_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match (key.code, key.modifiers) {
-        (KeyCode::Char('g'), Modifiers::NONE) => return jump_to_selected_pinned_post(state),
-        (KeyCode::Char('P'), Modifiers::NONE | Modifiers::SHIFT)
-        | (KeyCode::Char('d') | KeyCode::Delete, Modifiers::NONE) => {
-            return unpin_selected_pinned_post(state);
-        }
-        _ => {}
-    }
-    match dispatch_list_modal_nav(&mut state.keymap.common.nav, key) {
-        ListModalNav::Dismiss => state.dismiss_overlay(),
-        ListModalNav::Move(delta) => {
-            if let Overlay::PinnedPosts(modal) = &mut state.overlay
-                && !modal.loading
-            {
-                modal.move_selection(delta);
-            }
-        }
-        ListModalNav::First => {
-            if let Overlay::PinnedPosts(modal) = &mut state.overlay {
-                modal.select_first();
-            }
-        }
-        ListModalNav::Last => {
-            if let Overlay::PinnedPosts(modal) = &mut state.overlay {
-                modal.select_last();
-            }
-        }
-        ListModalNav::Confirm => return jump_to_selected_pinned_post(state),
-        ListModalNav::Unhandled => {}
-    }
-    Vec::new()
 }
 
 /// Jumps to the currently highlighted pinned post, closing the modal first.

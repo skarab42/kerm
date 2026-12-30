@@ -331,7 +331,7 @@ mod tests {
             .copied()
             .map(kerm_tui::ThemePreset::as_str)
             .collect();
-        let keymap_names: Vec<&str> = vec!["default", "vim", "vscode"];
+        let keymap_names: Vec<&str> = vec!["default", "vim"];
         let ctx = CompletionContext {
             channels: &["general".to_owned()],
             dm_users: &[],

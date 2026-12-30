@@ -106,11 +106,7 @@ fn assert_banner(state: &AppState, kind: BannerKind, text: &str) {
 
 #[test]
 fn pin_post_keymap_is_bound_to_shift_p_in_all_presets() {
-    for preset in [
-        KeymapPreset::Default,
-        KeymapPreset::Vim,
-        KeymapPreset::Vscode,
-    ] {
+    for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let km = ChatKeymap::from_preset(preset);
         assert_eq!(
             km.messages.primary_key(ChatMessagesAction::PinPost),
@@ -205,7 +201,11 @@ fn slash_pin_toggles_selected_post_or_shows_no_selection_hint() -> TestResult {
     state.stream.selected_post_id = None;
     let no_sel = submit_slash_pin(&mut state, false);
     assert!(!no_sel.iter().any(|e| matches!(e, Effect::Post(_))));
-    assert_banner(&state, BannerKind::Info, &t!("messages.pin_no_selection"));
+    assert_banner(
+        &state,
+        BannerKind::Info,
+        &t!("messages.pin_no_selection", key = "P"),
+    );
 
     state.stream.selected_post_id = Some(post_id);
     let main_pin = submit_slash_pin(&mut state, false);
@@ -222,7 +222,11 @@ fn slash_pin_toggles_selected_post_or_shows_no_selection_hint() -> TestResult {
     }
     let thread_no_sel = submit_slash_pin(&mut state, true);
     assert!(!thread_no_sel.iter().any(|e| matches!(e, Effect::Post(_))));
-    assert_banner(&state, BannerKind::Info, &t!("messages.pin_no_selection"));
+    assert_banner(
+        &state,
+        BannerKind::Info,
+        &t!("messages.pin_no_selection", key = "P"),
+    );
 
     if let Some(thread) = state.thread.as_deref_mut() {
         thread.stream.selected_post_id = Some(post_id);
@@ -254,7 +258,7 @@ fn pin_guards_ephemeral_posts_in_messages_and_slash_command() -> TestResult {
     assert_banner(
         &state,
         BannerKind::Info,
-        &t!("messages.ephemeral_action_unsupported"),
+        &state.ephemeral_action_unsupported_notice(),
     );
 
     state.banner = None;
@@ -263,7 +267,7 @@ fn pin_guards_ephemeral_posts_in_messages_and_slash_command() -> TestResult {
     assert_banner(
         &state,
         BannerKind::Info,
-        &t!("messages.ephemeral_action_unsupported"),
+        &state.ephemeral_action_unsupported_notice(),
     );
     Ok(())
 }

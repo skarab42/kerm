@@ -87,20 +87,24 @@ fn start_session_for_selected_row(
 /// Steps on navigation/reorder keys, commits on confirm, cancels on `Cancel`, and swallows all
 /// other non-global sidebar keys to prevent accidental mute/delete/open actions mid-move.
 pub(super) fn handle_sidebar_move_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if matches!(
-        state.keymap.common.nav.dispatch(key),
-        DispatchOutcome::Matched(CommonNavAction::Cancel)
+    match state.keymap.common.chord.dispatch_pair_probe(
+        &state.keymap.common.nav,
+        &state.keymap.sidebar,
+        key,
+        |m, seq| m.probe_filtered(seq, |a| matches!(a, CommonNavAction::Cancel)),
     ) {
-        return cancel_sidebar_move(state);
-    }
-    match state.keymap.sidebar.dispatch(key) {
-        DispatchOutcome::Matched(
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::First(CommonNavAction::Cancel)) => {
+            cancel_sidebar_move(state)
+        }
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(
             ChatSidebarAction::MoveUp | ChatSidebarAction::ReorderCategoryUp,
-        ) => step_sidebar_move(state, -1),
-        DispatchOutcome::Matched(
+        )) => step_sidebar_move(state, -1),
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(
             ChatSidebarAction::MoveDown | ChatSidebarAction::ReorderCategoryDown,
-        ) => step_sidebar_move(state, 1),
-        DispatchOutcome::Matched(ChatSidebarAction::Confirm) => commit_sidebar_move(state),
+        )) => step_sidebar_move(state, 1),
+        DispatchOutcome::Matched(kerm_tui::TwoLayerAction::Second(ChatSidebarAction::Confirm)) => {
+            commit_sidebar_move(state)
+        }
         _ => Vec::new(),
     }
 }

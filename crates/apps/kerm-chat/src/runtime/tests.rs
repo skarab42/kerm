@@ -869,7 +869,7 @@ fn collect_frame_fixes_clears_search_modal_interior_without_touching_right_borde
     let mut state = AppState::new(ThemePreset::Kerm);
     state.load_status = crate::state::LoadStatus::Ready;
     state.overlay = crate::state::Overlay::Search(Box::new(
-        crate::state::SearchModalState::open_search("release", &state.theme),
+        crate::state::SearchModalState::open_search("release", &state.theme, &state.keymap.common),
     ));
     let modal = Rect::new(3, 2, 74, 20);
     let mut regions = state.layout.get();

@@ -123,7 +123,7 @@ fn open_clean_url_in_browser(generation: u64, raw_url: &str, is_fallback: bool) 
         Err(err) => Action::Meet(MeetAction::Notice {
             generation,
             is_error: true,
-            message: crate::i18n::format_file_save_error(&err),
+            message: crate::i18n::format_file_save_error(&err, None),
         }),
     }
 }

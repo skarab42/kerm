@@ -6,14 +6,12 @@ use kerm_chat_core::{
     loader::{LoadError, LoadedReminders},
     permalink::resolve_post_jump_target,
 };
-use kerm_tui::event::{KeyCode, KeyEvent, Modifiers};
 use rust_i18n::t;
 use uuid::Uuid;
 
 use super::{
     Effect, PostEffect, QueryEffect,
     jump::apply_resolved_jump_target,
-    overlays::{ListModalNav, dispatch_list_modal_nav},
     params::{DeleteReminderParams, LoadRemindersParams},
 };
 use crate::state::{AppState, Overlay, RemindersModalState};
@@ -115,40 +113,6 @@ pub(super) fn handle_reminder_deleted(
             }
             state.set_error(msg);
         }
-    }
-    Vec::new()
-}
-
-/// Handles keyboard input inside `Overlay::RemindersModal`.
-pub(super) fn handle_reminders_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match (key.code, key.modifiers) {
-        (KeyCode::Char('o'), Modifiers::NONE) => return open_selected_reminder(state),
-        (KeyCode::Char('d') | KeyCode::Delete, Modifiers::NONE) => {
-            return delete_selected_reminder(state);
-        }
-        _ => {}
-    }
-    match dispatch_list_modal_nav(&mut state.keymap.common.nav, key) {
-        ListModalNav::Dismiss => state.dismiss_overlay(),
-        ListModalNav::Move(delta) => {
-            if let Overlay::RemindersModal(modal) = &mut state.overlay
-                && !modal.loading
-            {
-                modal.move_selection(delta);
-            }
-        }
-        ListModalNav::First => {
-            if let Overlay::RemindersModal(modal) = &mut state.overlay {
-                modal.select_first();
-            }
-        }
-        ListModalNav::Last => {
-            if let Overlay::RemindersModal(modal) = &mut state.overlay {
-                modal.select_last();
-            }
-        }
-        ListModalNav::Confirm => return open_selected_reminder(state),
-        ListModalNav::Unhandled => {}
     }
     Vec::new()
 }

@@ -28,7 +28,7 @@ fn state_navigation_wraps_and_select_bounds_checks() {
 
 #[test]
 fn key_handler_maps_navigation_activation_test_and_close() {
-    let mut common = CommonKeymap::from_preset(KeymapPreset::Default);
+    let mut common = CommonKeymap::from_preset(KeymapPreset::Vim);
     let mut state = NotifySettingsState::open(1);
     assert_eq!(
         handle_notify_settings_key(&mut common, &mut state, key(KeyCode::Down)),
@@ -64,6 +64,36 @@ fn key_handler_maps_navigation_activation_test_and_close() {
         handle_notify_settings_key(&mut common, &mut state, key(KeyCode::Char('x'))),
         NotifySettingsOutcome::Ignored
     );
+}
+
+#[test]
+fn aborted_vim_g_chord_does_not_leak_to_test_or_toggle() {
+    let mut vim = CommonKeymap::from_preset(KeymapPreset::Vim);
+    let mut state = NotifySettingsState::open(1);
+
+    // `g` starts pending chord; trailing `t` aborts without triggering TestNotification.
+    assert_eq!(
+        handle_notify_settings_key(&mut vim, &mut state, key(KeyCode::Char('g'))),
+        NotifySettingsOutcome::Ignored
+    );
+    assert!(vim.chord.is_pending());
+    assert_eq!(
+        handle_notify_settings_key(&mut vim, &mut state, key(KeyCode::Char('t'))),
+        NotifySettingsOutcome::Ignored
+    );
+    assert!(!vim.chord.is_pending());
+
+    // `g` then `Space` aborts without triggering Toggle.
+    assert_eq!(
+        handle_notify_settings_key(&mut vim, &mut state, key(KeyCode::Char('g'))),
+        NotifySettingsOutcome::Ignored
+    );
+    assert!(vim.chord.is_pending());
+    assert_eq!(
+        handle_notify_settings_key(&mut vim, &mut state, key(KeyCode::Char(' '))),
+        NotifySettingsOutcome::Ignored
+    );
+    assert!(!vim.chord.is_pending());
 }
 
 #[test]

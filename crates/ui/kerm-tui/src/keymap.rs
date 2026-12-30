@@ -1,5 +1,6 @@
 //! Configurable keybinding engine, built-in presets, custom keymap registry, and `.toml` scaffolds.
 
+pub mod chord;
 pub mod file;
 pub mod format;
 mod input;
@@ -17,6 +18,7 @@ mod tests;
 
 use std::str::FromStr;
 
+pub use chord::{ChordState, DispatchOutcome, LayerMatch, TwoLayerAction};
 pub use file::{
     KeySpec, KeymapCommandArg, KeymapFile, KeymapTargetError, normalize_custom_keymap_name,
     parse_keymap_command_arg, resolve_keymap_custom_target,
@@ -38,7 +40,7 @@ pub use scaffold::{
     KeymapScaffoldEntry, KeymapScaffoldSection, ScaffoldAction, build_scaffold_section,
     common_scaffold_sections, render_keymap_scaffold,
 };
-pub use table::{DispatchOutcome, Keymap};
+pub use table::Keymap;
 pub use update::update_keymap_file;
 
 macro_rules! impl_action_names {
@@ -165,6 +167,19 @@ impl_action_names!(
     ]
 );
 
+impl CommonNavAction {
+    /// Returns `true` for the four basic list-picker actions (`Cancel`, `Confirm`, `MoveUp`,
+    /// `MoveDown`), useful with [`LayerMatch::filter_exact`] so unhandled viewport motions do not
+    /// shadow secondary modal or composer layers.
+    #[must_use]
+    pub const fn is_basic_picker_nav(&self) -> bool {
+        matches!(
+            self,
+            Self::Cancel | Self::Confirm | Self::MoveUp | Self::MoveDown
+        )
+    }
+}
+
 /// Shared text-composer actions (`[common.composer]`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CommonComposerAction {
@@ -196,12 +211,26 @@ impl_action_names!(
 pub enum CommonModalAction {
     /// Toggle a checkbox, radio option, or boolean control.
     Toggle,
+    /// Toggle automatic light/dark theme switching in `/theme`.
+    ToggleAutoTheme,
     /// Send a test notification from the `/notify` settings modal.
     TestNotification,
     /// Confirm a yes/no modal dialog.
     ConfirmYes,
     /// Decline or cancel a yes/no modal dialog.
     ConfirmNo,
+    /// Cycle to the previous filter option in a modal.
+    FilterPrev,
+    /// Cycle to the next filter option in a modal.
+    FilterNext,
+    /// Switch to modal tab 1.
+    Tab1,
+    /// Switch to modal tab 2.
+    Tab2,
+    /// Switch to modal tab 3.
+    Tab3,
+    /// Switch to modal tab 4.
+    Tab4,
 }
 
 impl_action_names!(
@@ -209,12 +238,23 @@ impl_action_names!(
     [
         (Toggle, "toggle", "Toggle checkbox or radio option"),
         (
+            ToggleAutoTheme,
+            "toggle_auto_theme",
+            "Toggle automatic light/dark theme"
+        ),
+        (
             TestNotification,
             "test_notification",
             "Send test notification"
         ),
         (ConfirmYes, "confirm_yes", "Confirm yes/no dialog"),
         (ConfirmNo, "confirm_no", "Decline yes/no dialog"),
+        (FilterPrev, "filter_prev", "Previous filter option"),
+        (FilterNext, "filter_next", "Next filter option"),
+        (Tab1, "tab_1", "Switch to modal tab 1"),
+        (Tab2, "tab_2", "Switch to modal tab 2"),
+        (Tab3, "tab_3", "Switch to modal tab 3"),
+        (Tab4, "tab_4", "Switch to modal tab 4"),
     ]
 );
 
@@ -232,11 +272,14 @@ fn parse_action_name<A: Copy>(table: &[(A, &'static str)], raw: &str) -> Option<
         .find_map(|&(action, name)| (name == needle).then_some(action))
 }
 
-/// Resolved shared keymaps (`global`, `nav`, `composer`, `modal`) for a [`KeymapPreset`] + [`KeymapFile`].
+/// Resolved shared keymaps (`global`, `nav`, `composer`, `modal`) and centralized [`ChordState`]
+/// for a [`KeymapPreset`] + [`KeymapFile`].
 #[derive(Debug, Clone)]
 pub struct CommonKeymap {
     /// Active built-in keybinding preset.
     pub preset: KeymapPreset,
+    /// Single centralized multi-key chord state shared across all active keymap tables.
+    pub chord: ChordState,
     /// Resolved `[common.global]` bindings.
     pub global: Keymap<CommonGlobalAction>,
     /// Resolved `[common.nav]` bindings.
@@ -277,6 +320,7 @@ impl CommonKeymap {
 
         Self {
             preset,
+            chord: ChordState::default(),
             global,
             nav,
             composer,
@@ -284,11 +328,19 @@ impl CommonKeymap {
         }
     }
 
-    /// Clears any in-progress multi-key chord state across all common keymaps.
+    /// Clears any in-progress multi-key chord state.
     pub fn reset_pending(&mut self) {
-        self.global.reset_pending();
-        self.nav.reset_pending();
-        self.composer.reset_pending();
-        self.modal.reset_pending();
+        self.chord.reset();
+    }
+
+    /// Dispatches `key` across `[common.modal]` (`Toggle`) then `[common.nav]` in a single pass.
+    pub fn dispatch_modal_nav(
+        &mut self,
+        key: termina::event::KeyEvent,
+    ) -> DispatchOutcome<TwoLayerAction<CommonModalAction, CommonNavAction>> {
+        self.chord
+            .dispatch_pair_probe(&self.modal, &self.nav, key, |m, seq| {
+                m.probe_filtered(seq, |a| matches!(a, CommonModalAction::Toggle))
+            })
     }
 }

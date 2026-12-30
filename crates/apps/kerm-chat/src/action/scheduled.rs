@@ -153,7 +153,15 @@ fn apply_scheduled_sent_now(
         state.upsert_post(post);
     }
     if delete_failed {
-        state.set_error(t!("scheduled.sent_now_delete_failed").into_owned());
+        let msg = state
+            .keymap
+            .drafts
+            .primary_key(crate::keymap::ChatDraftsAction::Delete)
+            .map_or_else(
+                || t!("scheduled.sent_now_delete_failed_no_key").into_owned(),
+                |key| t!("scheduled.sent_now_delete_failed", key = key.as_str()).into_owned(),
+            );
+        state.set_error(msg);
     } else {
         state.scheduled.remove(scheduled_id);
         reconcile_editing_scheduled(state);

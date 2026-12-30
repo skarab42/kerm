@@ -144,13 +144,11 @@ async fn load_preview_content(
         }
         PreviewSource::ExternalImage { url } => {
             let Some(client) = external_http else {
-                return Ok(MediaPreviewContent::Error(
-                    t!("media.preview_decode_failed").into_owned(),
-                ));
+                return Ok(MediaPreviewContent::DecodeError(ImageDecodeError::Failed));
             };
             match client.fetch_bytes(&url, MAX_EXTERNAL_IMAGE_BYTES).await {
                 Ok(bytes) => Ok(decode_preview_image(bytes).await),
-                Err(err) => Ok(MediaPreviewContent::Error(format_external_image_error(err))),
+                Err(err) => Ok(format_external_image_error(err)),
             }
         }
     }
@@ -175,16 +173,18 @@ async fn decode_preview_image(bytes: Vec<u8>) -> MediaPreviewContent {
                 height,
             }
         }
-        Err(err) => MediaPreviewContent::Error(crate::i18n::format_image_decode_error(err)),
+        Err(err) => MediaPreviewContent::DecodeError(err),
     }
 }
 
-fn format_external_image_error(err: ExternalImageError) -> String {
+fn format_external_image_error(err: ExternalImageError) -> MediaPreviewContent {
     match err {
-        ExternalImageError::Network => t!("error.network").into_owned(),
-        ExternalImageError::TooLarge => t!("attach.too_large").into_owned(),
+        ExternalImageError::Network => MediaPreviewContent::Error(t!("error.network").into_owned()),
+        ExternalImageError::TooLarge => {
+            MediaPreviewContent::Error(t!("attach.too_large").into_owned())
+        }
         ExternalImageError::HttpStatus | ExternalImageError::ReadFailed => {
-            t!("media.preview_decode_failed").into_owned()
+            MediaPreviewContent::DecodeError(ImageDecodeError::Failed)
         }
     }
 }

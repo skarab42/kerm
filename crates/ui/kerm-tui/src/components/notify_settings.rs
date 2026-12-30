@@ -12,7 +12,7 @@ use termina::event::KeyEvent;
 pub use self::render::{render_notify_settings_modal, render_notify_settings_modal_with};
 use crate::{
     CommonKeymap, CommonModalAction, CommonNavAction, DispatchOutcome, NotifyCapabilities,
-    NotifyTerminalHint, NotifyTransport, wrap_index,
+    NotifyTerminalHint, NotifyTransport, TwoLayerAction, wrap_index,
 };
 
 /// Interactive selection state for the shared `/notify` settings modal.
@@ -129,27 +129,28 @@ pub fn handle_notify_settings_key(
     state: &mut NotifySettingsState,
     key: KeyEvent,
 ) -> NotifySettingsOutcome {
-    match common.nav.dispatch(key) {
-        DispatchOutcome::Matched(CommonNavAction::Cancel) => return NotifySettingsOutcome::Close,
-        DispatchOutcome::Matched(CommonNavAction::MoveUp) => {
+    match common.chord.dispatch_pair_filtered(
+        &common.nav,
+        CommonNavAction::is_basic_picker_nav,
+        &common.modal,
+        key,
+    ) {
+        DispatchOutcome::Matched(TwoLayerAction::First(CommonNavAction::Cancel)) => {
+            NotifySettingsOutcome::Close
+        }
+        DispatchOutcome::Matched(TwoLayerAction::First(CommonNavAction::MoveUp)) => {
             state.move_up();
-            return NotifySettingsOutcome::Move;
+            NotifySettingsOutcome::Move
         }
-        DispatchOutcome::Matched(CommonNavAction::MoveDown) => {
+        DispatchOutcome::Matched(TwoLayerAction::First(CommonNavAction::MoveDown)) => {
             state.move_down();
-            return NotifySettingsOutcome::Move;
+            NotifySettingsOutcome::Move
         }
-        DispatchOutcome::Matched(CommonNavAction::Confirm) => {
-            return NotifySettingsOutcome::Activate(state.selected);
-        }
-        DispatchOutcome::Pending(_) => return NotifySettingsOutcome::Ignored,
-        DispatchOutcome::Matched(_) | DispatchOutcome::Unmatched => {}
-    }
-    match common.modal.dispatch(key) {
-        DispatchOutcome::Matched(CommonModalAction::Toggle) => {
-            NotifySettingsOutcome::Activate(state.selected)
-        }
-        DispatchOutcome::Matched(CommonModalAction::TestNotification) => {
+        DispatchOutcome::Matched(
+            TwoLayerAction::First(CommonNavAction::Confirm)
+            | TwoLayerAction::Second(CommonModalAction::Toggle),
+        ) => NotifySettingsOutcome::Activate(state.selected),
+        DispatchOutcome::Matched(TwoLayerAction::Second(CommonModalAction::TestNotification)) => {
             NotifySettingsOutcome::Test
         }
         _ => NotifySettingsOutcome::Ignored,

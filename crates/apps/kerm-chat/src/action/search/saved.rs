@@ -16,7 +16,7 @@ use crate::{
 
 /// Opens the global Search & Saved modal on the Saved tab and loads flagged posts.
 pub(in crate::action) fn open_saved_modal(state: &mut AppState) -> Vec<Effect> {
-    let modal = SearchModalState::open_saved(&state.theme);
+    let modal = SearchModalState::open_saved(&state.theme, &state.keymap.common);
     state.open_overlay(Overlay::Search(Box::new(modal)));
     load_saved_posts_effect(state)
 }
@@ -30,7 +30,7 @@ pub(in crate::action) fn toggle_bookmark_selected_post(
         return Vec::new();
     };
     if post.is_ephemeral() {
-        state.set_info(t!("messages.ephemeral_action_unsupported").into_owned());
+        state.set_info(state.ephemeral_action_unsupported_notice());
         return Vec::new();
     }
     let post_id = post.id;
@@ -156,6 +156,7 @@ pub(in crate::action) fn switch_search_tab_to(
         _ => return Vec::new(),
     };
     let fence_id = was_any_loading.then(|| state.next_search_request_id());
+    state.keymap.reset_pending();
     let theme = state.theme;
     let Overlay::Search(modal) = &mut state.overlay else {
         return Vec::new();
@@ -175,7 +176,7 @@ pub(in crate::action) fn switch_search_tab_to(
         }
     }
     modal.tab = target;
-    modal.configure_input(&theme);
+    modal.configure_input(&theme, &state.keymap.common);
     modal.reset_operator_completion();
     modal.selected = 0;
     modal.loading = false;

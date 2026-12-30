@@ -36,7 +36,12 @@ use crate::{
 pub(super) const HORIZONTAL_SCROLL_STEP: i16 = 6;
 
 pub(super) fn handle_messages_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    let DispatchOutcome::Matched(action) = state.keymap.messages.dispatch(key) else {
+    let DispatchOutcome::Matched(action) = state
+        .keymap
+        .common
+        .chord
+        .dispatch_one(&state.keymap.messages, key)
+    else {
         return Vec::new();
     };
     let page_step = MessageStreamState::page_step(state.layout.get().messages_stream.height);
@@ -164,7 +169,7 @@ pub(super) fn begin_edit_selected_post(state: &mut AppState, in_thread: bool) ->
         return Vec::new();
     };
     if selected.is_ephemeral() {
-        state.set_info(rust_i18n::t!("messages.ephemeral_action_unsupported").into_owned());
+        state.set_info(state.ephemeral_action_unsupported_notice());
         return Vec::new();
     }
     let Some(post) = state

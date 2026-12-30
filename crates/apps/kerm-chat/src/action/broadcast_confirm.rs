@@ -136,15 +136,21 @@ pub(super) fn apply_channel_stats_loaded(
 
 /// Handles keyboard input while `Overlay::BroadcastConfirm` is open.
 pub(super) fn handle_broadcast_confirm_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match state.keymap.common.nav.dispatch(key) {
+    match state
+        .keymap
+        .common
+        .chord
+        .dispatch_one(&state.keymap.common.nav, key)
+    {
         DispatchOutcome::Matched(CommonNavAction::Confirm) => confirm_broadcast_send(state),
         DispatchOutcome::Matched(CommonNavAction::Cancel) => {
             state.dismiss_overlay();
             Vec::new()
         }
-        DispatchOutcome::Pending(_) | DispatchOutcome::Unmatched | DispatchOutcome::Matched(_) => {
-            Vec::new()
-        }
+        DispatchOutcome::Pending(_)
+        | DispatchOutcome::Aborted
+        | DispatchOutcome::Unmatched
+        | DispatchOutcome::Matched(_) => Vec::new(),
     }
 }
 
