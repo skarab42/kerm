@@ -2,7 +2,9 @@
 
 use kerm_chat_api::models::post::PostPriorityLevel;
 use kerm_chat_core::messages::{ComposerPriority, PriorityParseError, parse_priority_command_arg};
-use kerm_tui::{CommonModalAction, CommonNavAction, DispatchOutcome, event::KeyEvent};
+use kerm_tui::{
+    CommonKeymapEventExt, CommonModalAction, CommonNavAction, DispatchOutcome, event::KeyEvent,
+};
 use rust_i18n::t;
 
 use super::{Effect, composer_submit::ComposerTarget, drafts::sync_channel_draft};
@@ -64,7 +66,7 @@ pub(super) fn cmd_priority(
 
 /// Handles keyboard input while [`Overlay::PriorityPicker`] is open.
 pub(super) fn handle_priority_picker_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match state.keymap.common.dispatch_modal_nav(key) {
+    match state.keymap.common.dispatch_modal_nav_key(key) {
         DispatchOutcome::Matched(kerm_tui::TwoLayerAction::First(CommonModalAction::Toggle)) => {
             if let Overlay::PriorityPicker(modal) = &mut state.overlay {
                 modal.activate_row(modal.selected);

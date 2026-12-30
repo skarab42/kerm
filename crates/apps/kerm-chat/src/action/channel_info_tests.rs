@@ -25,7 +25,7 @@ use kerm_chat_rt::{
     EVENT_CHANNEL_UPDATED, EventScope, RealtimeEvent,
 };
 use kerm_tui::{
-    DispatchOutcome, KeymapPreset, ThemePreset,
+    ChordEventExt, DispatchOutcome, KeymapPreset, ThemePreset,
     event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
 };
 use serde_json::json;
@@ -217,13 +217,13 @@ fn toggle_channel_info_is_bound_across_all_presets_and_toggles_modal() {
     for preset in [KeymapPreset::Default, KeymapPreset::Vim] {
         let mut km = ChatKeymap::from_preset(preset);
         assert_eq!(
-            km.common.chord.dispatch_one(&km.global, ctrl_alt('i')),
+            km.common.chord.dispatch_key(&km.global, ctrl_alt('i')),
             DispatchOutcome::Matched(ChatGlobalAction::ToggleChannelInfo)
         );
         assert_eq!(
             km.common
                 .chord
-                .dispatch_one(&km.global, alt(KeyCode::Char('i'))),
+                .dispatch_key(&km.global, alt(KeyCode::Char('i'))),
             DispatchOutcome::Matched(ChatGlobalAction::ToggleChannelInfo)
         );
     }

@@ -195,9 +195,10 @@ fn apply_keymap_file_result(
         count = banner.count
     )
     .into_owned();
-    match banner.kind {
-        kerm_tui::BannerKind::Info => state.set_info_banner(text),
-        kerm_tui::BannerKind::Error => state.set_error_banner(text),
+    if banner.is_error {
+        state.set_error_banner(text);
+    } else {
+        state.set_info_banner(text);
     }
     created_name.into_iter().map(Effect::SaveKeymap).collect()
 }

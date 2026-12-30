@@ -11,6 +11,7 @@ pub mod emoji;
 pub mod fuzzy;
 pub mod history;
 pub mod i18n;
+pub mod keymap;
 pub mod logging;
 pub mod markdown_scan;
 pub mod media;
@@ -43,6 +44,18 @@ pub use history::InputHistory;
 pub use i18n::{
     FALLBACK_LOCALE, LocaleGuard, SUPPORTED_LOCALES, detect_locale, extract_toml_keys,
     find_french_formal_register_violations, normalize_locale,
+};
+pub use keymap::{
+    ChordState, CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction,
+    CommonNavAction, DispatchOutcome, Key, KeyInput, KeyMods, KeySeq, KeySpec, Keymap,
+    KeymapBanner, KeymapCommandArg, KeymapEntry, KeymapFile, KeymapFileOutcome, KeymapPreset,
+    KeymapRegistry, KeymapScaffoldEntry, KeymapScaffoldSection, KeymapTargetError, LayerMatch,
+    ParseKeyError, ScaffoldAction, TwoLayerAction, apply_keymap_file_outcome,
+    build_scaffold_section, common_scaffold_sections, create_and_open_keymap_file,
+    create_keymap_file, format_key_input, format_key_input_toml, format_key_inputs, format_key_seq,
+    format_key_seq_toml, normalize_custom_keymap_name, open_existing_keymap_file, parse_key_seq,
+    parse_keymap_command_arg, render_keymap_scaffold, resolve_keymap_custom_target,
+    update_keymap_file,
 };
 pub use markdown_scan::{ChatTokenKind, ChatTokenMatch, find_chat_tokens};
 pub use media::RgbaFrame;

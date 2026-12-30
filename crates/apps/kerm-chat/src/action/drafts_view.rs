@@ -1,7 +1,7 @@
 //! Dedicated Drafts & Scheduled view (`Drafts` / `Scheduled` tabs) action handlers.
 
 use kerm_chat_core::messages::ComposerPriority;
-use kerm_tui::{DispatchOutcome, event::KeyEvent};
+use kerm_tui::{ChordEventExt, DispatchOutcome, event::KeyEvent};
 use rust_i18n::t;
 
 use super::{
@@ -106,7 +106,7 @@ pub(super) fn handle_drafts_list_key(state: &mut AppState, key: KeyEvent) -> Vec
         .keymap
         .common
         .chord
-        .dispatch_one(&state.keymap.drafts, key)
+        .dispatch_key(&state.keymap.drafts, key)
     else {
         return Vec::new();
     };

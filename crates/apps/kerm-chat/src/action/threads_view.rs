@@ -3,7 +3,7 @@
 mod mutations;
 
 use kerm_chat_api::models::{post::Post, thread::ThreadSummary};
-use kerm_tui::{DispatchOutcome, event::KeyEvent};
+use kerm_tui::{ChordEventExt, DispatchOutcome, event::KeyEvent};
 use rust_i18n::t;
 
 use self::mutations::{
@@ -140,7 +140,7 @@ pub(super) fn handle_threads_list_key(state: &mut AppState, key: KeyEvent) -> Ve
         .keymap
         .common
         .chord
-        .dispatch_one(&state.keymap.threads, key)
+        .dispatch_key(&state.keymap.threads, key)
     else {
         return Vec::new();
     };

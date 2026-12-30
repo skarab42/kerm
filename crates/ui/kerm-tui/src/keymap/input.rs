@@ -1,21 +1,21 @@
 //! Adapter converting [`termina::event::KeyEvent`] into canonical [`KeyInput`].
 
+use kerm_app::keymap::{Key, KeyInput, KeyMods};
 use termina::event::{KeyCode, KeyEvent, KeyEventKind, MediaKeyCode, Modifiers};
-
-use super::keys::{Key, KeyInput, KeyMods, normalize_key_input};
 
 /// Converts a terminal [`KeyEvent`] into a canonical [`KeyInput`], returning `None` for
 /// release events, modifier-only keys, and unsupported/unidentified key codes.
-pub(super) fn key_event_to_input(key: KeyEvent) -> Option<KeyInput> {
+#[must_use]
+pub fn key_event_to_input(key: KeyEvent) -> Option<KeyInput> {
     if key.kind == KeyEventKind::Release {
         return None;
     }
     let mods = mods_from_termina(key.modifiers);
     if key.code == KeyCode::BackTab {
-        return Some(normalize_key_input(Key::Tab, mods | KeyMods::SHIFT));
+        return Some(KeyInput::new(Key::Tab, mods | KeyMods::SHIFT));
     }
     let logical = key_from_termina(key.code)?;
-    Some(normalize_key_input(logical, mods))
+    Some(KeyInput::new(logical, mods))
 }
 
 fn mods_from_termina(from: Modifiers) -> KeyMods {
@@ -88,12 +88,16 @@ const fn media_key(media: MediaKeyCode) -> Option<Key> {
 
 #[cfg(test)]
 mod tests {
+    use kerm_app::keymap::{
+        CommonGlobalAction, CommonKeymap, CommonNavAction, DispatchOutcome, Key, KeyInput, KeyMods,
+        KeymapPreset, TwoLayerAction,
+    };
     use termina::event::{
         KeyCode, KeyEvent, KeyEventKind, KeyEventState, MediaKeyCode, ModifierKeyCode, Modifiers,
     };
 
     use super::{
-        super::keys::{Key, KeyInput, KeyMods},
+        super::{ChordEventExt, CommonKeymapEventExt},
         key_event_to_input,
     };
 
@@ -194,6 +198,44 @@ mod tests {
         assert_eq!(
             key_event_to_input(KeyEvent::new(KeyCode::Char('?'), Modifiers::SHIFT)),
             Some(KeyInput::new(Key::Char('?'), KeyMods::NONE))
+        );
+    }
+
+    #[test]
+    fn chord_event_ext_ignores_release_and_routes_backtab_and_modal_nav() {
+        let mut vim = CommonKeymap::from_preset(KeymapPreset::Vim);
+        assert_eq!(
+            vim.chord
+                .dispatch_key(&vim.nav, KeyEvent::new(KeyCode::Char('g'), Modifiers::NONE)),
+            DispatchOutcome::Pending("g".to_owned())
+        );
+        let release = KeyEvent {
+            code: KeyCode::Char('g'),
+            modifiers: Modifiers::NONE,
+            kind: KeyEventKind::Release,
+            state: KeyEventState::NONE,
+        };
+        assert_eq!(
+            vim.chord.dispatch_key(&vim.nav, release),
+            DispatchOutcome::Unmatched
+        );
+        assert!(vim.chord.is_pending());
+        assert_eq!(
+            vim.chord
+                .dispatch_key(&vim.nav, KeyEvent::new(KeyCode::Char('g'), Modifiers::NONE)),
+            DispatchOutcome::Matched(CommonNavAction::JumpTop)
+        );
+
+        assert_eq!(
+            vim.chord.dispatch_key(
+                &vim.global,
+                KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT)
+            ),
+            DispatchOutcome::Matched(CommonGlobalAction::FocusPrev)
+        );
+        assert_eq!(
+            vim.dispatch_modal_nav_key(KeyEvent::new(KeyCode::Char('j'), Modifiers::NONE)),
+            DispatchOutcome::Matched(TwoLayerAction::Second(CommonNavAction::MoveDown))
         );
     }
 }

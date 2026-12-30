@@ -274,7 +274,7 @@ mod tests {
             assert_picker_footer_overrides_and_unbinding, render_modal_test,
         },
         hit_list_row,
-        keymap::{CommonKeymap, KeymapPreset},
+        keymap::{ChordEventExt, CommonKeymap, KeymapPreset},
     };
 
     const LABELS_EN: ThemePickerLabels<'static> = ThemePickerLabels {
@@ -612,7 +612,7 @@ mod tests {
 
         let global = |c: &mut CommonKeymap, k: KeyEvent| {
             c.chord
-                .dispatch_layers_with(k, false, |seq| c.global.probe(seq))
+                .dispatch_key_layers_with(k, false, |seq| c.global.probe(seq))
         };
         let bare_a = KeyEvent::new(KeyCode::Char('a'), Modifiers::NONE);
         let g = global(&mut common, bare_a);
@@ -652,7 +652,7 @@ mod tests {
         let g_key = KeyEvent::new(KeyCode::Char('g'), Modifiers::NONE);
         let global_g = vim
             .chord
-            .dispatch_layers_with(g_key, false, |seq| vim.global.probe(seq));
+            .dispatch_key_layers_with(g_key, false, |seq| vim.global.probe(seq));
         assert_eq!(
             picker.handle_key(&mut vim, &global_g, g_key, &registry),
             ThemePickerOutcome::Unhandled
@@ -662,7 +662,7 @@ mod tests {
         let a = KeyEvent::new(KeyCode::Char('a'), Modifiers::NONE);
         let global_a = vim
             .chord
-            .dispatch_layers_with(a, false, |seq| vim.global.probe(seq));
+            .dispatch_key_layers_with(a, false, |seq| vim.global.probe(seq));
         assert_eq!(
             picker.handle_key(&mut vim, &global_a, a, &registry),
             ThemePickerOutcome::Unhandled
@@ -672,7 +672,7 @@ mod tests {
         // Subsequent bare `a` works normally.
         let global_a2 = vim
             .chord
-            .dispatch_layers_with(a, false, |seq| vim.global.probe(seq));
+            .dispatch_key_layers_with(a, false, |seq| vim.global.probe(seq));
         assert_eq!(
             picker.handle_key(&mut vim, &global_a2, a, &registry),
             ThemePickerOutcome::ToggleAuto
@@ -691,7 +691,7 @@ mod tests {
         let bare_a = KeyEvent::new(KeyCode::Char('a'), Modifiers::NONE);
         let global_a = custom
             .chord
-            .dispatch_layers_with(bare_a, false, |seq| custom.global.probe(seq));
+            .dispatch_key_layers_with(bare_a, false, |seq| custom.global.probe(seq));
         assert_eq!(
             picker.handle_key(&mut custom, &global_a, bare_a, &registry),
             ThemePickerOutcome::Unhandled
@@ -699,7 +699,7 @@ mod tests {
         let bare_t = KeyEvent::new(KeyCode::Char('t'), Modifiers::NONE);
         let global_t = custom
             .chord
-            .dispatch_layers_with(bare_t, false, |seq| custom.global.probe(seq));
+            .dispatch_key_layers_with(bare_t, false, |seq| custom.global.probe(seq));
         assert_eq!(
             picker.handle_key(&mut custom, &global_t, bare_t, &registry),
             ThemePickerOutcome::ToggleAuto
@@ -713,7 +713,7 @@ mod tests {
         let mut unbound = CommonKeymap::load(KeymapPreset::Default, &unbound_file);
         let global_u = unbound
             .chord
-            .dispatch_layers_with(bare_a, false, |seq| unbound.global.probe(seq));
+            .dispatch_key_layers_with(bare_a, false, |seq| unbound.global.probe(seq));
         assert_eq!(
             picker.handle_key(&mut unbound, &global_u, bare_a, &registry),
             ThemePickerOutcome::Unhandled

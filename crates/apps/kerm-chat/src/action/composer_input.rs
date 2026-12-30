@@ -2,7 +2,8 @@
 
 use kerm_chat_core::typing::TypingScope;
 use kerm_tui::{
-    ComposerContext, ComposerStyle, DispatchOutcome, event::KeyEvent, is_bare_printable_char,
+    ChordEventExt, ComposerContext, ComposerStyle, DispatchOutcome, event::KeyEvent,
+    is_bare_printable_char,
 };
 use uuid::Uuid;
 
@@ -31,7 +32,7 @@ pub(super) fn handle_preview_composer_key(state: &mut AppState, key: KeyEvent) -
         .keymap
         .common
         .chord
-        .dispatch_one(&state.keymap.composer, key);
+        .dispatch_key(&state.keymap.composer, key);
     match outcome {
         DispatchOutcome::Matched(ChatComposerAction::Send) => {
             return join_previewed_channel(state);

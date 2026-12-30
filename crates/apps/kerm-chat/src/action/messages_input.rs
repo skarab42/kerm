@@ -2,7 +2,7 @@
 
 mod pagination;
 
-use kerm_tui::{DispatchOutcome, event::KeyEvent};
+use kerm_tui::{ChordEventExt, DispatchOutcome, event::KeyEvent};
 
 pub(super) use self::pagination::{
     after_scroll_down, handle_paged_posts_failed, jump_to_live_bottom, maybe_prefetch_older_posts,
@@ -40,7 +40,7 @@ pub(super) fn handle_messages_key(state: &mut AppState, key: KeyEvent) -> Vec<Ef
         .keymap
         .common
         .chord
-        .dispatch_one(&state.keymap.messages, key)
+        .dispatch_key(&state.keymap.messages, key)
     else {
         return Vec::new();
     };

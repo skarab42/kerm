@@ -2,12 +2,12 @@
 
 use std::path::Path;
 
-use kerm_app::theme::{AUTO_THEME_NAME, AutoThemeArg, ColorScheme, PaletteRegistry, ThemePalette};
+use kerm_app::{
+    custom_file::{NamedEntry, entry_names, find_named, join_entry_names, validate_cli_named},
+    theme::{AUTO_THEME_NAME, AutoThemeArg, ColorScheme, PaletteRegistry, ThemePalette},
+};
 
 use super::Theme;
-use crate::custom_file::{
-    NamedEntry, entry_names, find_named, join_entry_names, validate_cli_named,
-};
 
 impl NamedEntry for ThemeEntry {
     fn entry_name(&self) -> &str {

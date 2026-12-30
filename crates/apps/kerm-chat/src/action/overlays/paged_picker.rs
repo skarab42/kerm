@@ -2,8 +2,8 @@
 //! list pickers (`BrowseChannels`, `MoveThread`) and shared selection stepping.
 
 use kerm_tui::{
-    CommonComposerAction, CommonModalAction, CommonNavAction, DispatchOutcome, KeyInput, Keymap,
-    LayerMatch, event::KeyEvent,
+    ChordEventExt, CommonComposerAction, CommonModalAction, CommonNavAction, DispatchOutcome,
+    KeyInput, Keymap, LayerMatch, event::KeyEvent,
 };
 
 use crate::state::{AppState, Overlay};
@@ -64,7 +64,7 @@ pub(in crate::action) fn dispatch_paged_filterable_picker_key_with<E: Copy>(
         let modal = &common.modal;
         let composer = &common.composer;
         let nav = &common.nav;
-        match common.chord.dispatch_layers(key, |seq| {
+        match common.chord.dispatch_key_layers(key, |seq| {
             probe_extra(modal, seq)
                 .map(PagedKey::Extra)
                 .or_else(|| {

@@ -2,8 +2,8 @@
 
 use kerm_chat_core::channel_info::ChannelInfoTab;
 use kerm_tui::{
-    CommonGlobalAction, CommonModalAction, CommonNavAction, DispatchOutcome, LayerMatch,
-    ListPickerAction, event::KeyEvent, handle_filterable_picker_key,
+    ChordEventExt, CommonGlobalAction, CommonModalAction, CommonNavAction, DispatchOutcome,
+    LayerMatch, ListPickerAction, event::KeyEvent, handle_filterable_picker_key,
 };
 
 use super::{
@@ -104,7 +104,7 @@ fn dispatch_toggle_channel_info(state: &mut AppState, key: KeyEvent) -> bool {
         .keymap
         .common
         .chord
-        .dispatch_layers_with(key, false, |seq| {
+        .dispatch_key_layers_with(key, false, |seq| {
             state
                 .keymap
                 .global
@@ -173,7 +173,7 @@ fn dispatch_channel_info_tab_key(
     key: KeyEvent,
 ) -> Vec<Effect> {
     let mut chord = std::mem::take(&mut state.keymap.common.chord);
-    let outcome = chord.dispatch_layers(key, |seq| {
+    let outcome = chord.dispatch_key_layers(key, |seq| {
         probe_channel_info_layers(&state.keymap, tab, seq)
     });
     state.keymap.common.chord = chord;

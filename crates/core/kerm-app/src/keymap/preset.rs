@@ -1,13 +1,12 @@
 //! Built-in keybinding presets (`default`, `vim`) and shared common binding matrices.
 
-use clap::ValueEnum;
-use kerm_app::presets::{join_preset_names, parse_preset_name};
 use serde::{Deserialize, Serialize};
 
 use super::{CommonComposerAction, CommonGlobalAction, CommonModalAction, CommonNavAction};
+use crate::presets::{join_preset_names, parse_preset_name};
 
 /// Built-in keybinding presets selectable via `--keymap`, `/keymap`, or `config.toml`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, ValueEnum, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum KeymapPreset {
     /// kChat-compatible & intuitive TUI defaults (arrow navigation, `Home`/`End`, `Esc`, `Ctrl+C` quit).

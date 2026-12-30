@@ -261,7 +261,7 @@ mod tests {
             assert_picker_footer_overrides_and_unbinding, render_modal_test,
         },
         hit_list_row,
-        keymap::{CommonKeymap, KeymapPreset, KeymapRegistry},
+        keymap::{ChordEventExt, CommonKeymap, KeymapPreset, KeymapRegistry},
     };
 
     fn default_labels() -> KeymapPickerLabels<'static> {
@@ -308,7 +308,7 @@ mod tests {
         let j = KeyEvent::new(KeyCode::Char('j'), Modifiers::NONE);
         let j_global = common
             .chord
-            .dispatch_layers_with(j, false, |seq| common.global.probe(seq));
+            .dispatch_key_layers_with(j, false, |seq| common.global.probe(seq));
         assert_eq!(
             picker.handle_key(&mut common, &j_global, j, &registry),
             KeymapPickerOutcome::Moved("vim".to_owned())
@@ -316,7 +316,7 @@ mod tests {
         let enter = KeyEvent::new(KeyCode::Enter, Modifiers::NONE);
         let enter_global = common
             .chord
-            .dispatch_layers_with(enter, false, |seq| common.global.probe(seq));
+            .dispatch_key_layers_with(enter, false, |seq| common.global.probe(seq));
         assert_eq!(
             picker.handle_key(&mut common, &enter_global, enter, &registry),
             KeymapPickerOutcome::Apply("vim".to_owned())
@@ -324,7 +324,7 @@ mod tests {
         let esc = KeyEvent::new(KeyCode::Escape, Modifiers::NONE);
         let esc_global = common
             .chord
-            .dispatch_layers_with(esc, false, |seq| common.global.probe(seq));
+            .dispatch_key_layers_with(esc, false, |seq| common.global.probe(seq));
         assert_eq!(
             picker.handle_key(&mut common, &esc_global, esc, &registry),
             KeymapPickerOutcome::Cancel("default".to_owned())

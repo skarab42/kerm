@@ -3,7 +3,7 @@
 use kerm_chat_api::models::channel::ChannelType;
 pub(crate) use kerm_chat_core::format_broadcast_mentions;
 use kerm_chat_core::{channel_requires_broadcast_confirm, detect_broadcast_mentions};
-use kerm_tui::{CommonNavAction, DispatchOutcome, event::KeyEvent};
+use kerm_tui::{ChordEventExt, CommonNavAction, DispatchOutcome, event::KeyEvent};
 use uuid::Uuid;
 
 use super::{
@@ -140,7 +140,7 @@ pub(super) fn handle_broadcast_confirm_key(state: &mut AppState, key: KeyEvent) 
         .keymap
         .common
         .chord
-        .dispatch_one(&state.keymap.common.nav, key)
+        .dispatch_key(&state.keymap.common.nav, key)
     {
         DispatchOutcome::Matched(CommonNavAction::Confirm) => confirm_broadcast_send(state),
         DispatchOutcome::Matched(CommonNavAction::Cancel) => {

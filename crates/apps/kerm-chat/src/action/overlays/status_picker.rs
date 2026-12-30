@@ -2,7 +2,8 @@
 
 use kerm_chat_api::models::user::PresenceState;
 use kerm_tui::{
-    CommonGlobalAction, CommonNavAction, DispatchOutcome, LayerMatch, event::KeyEvent, wrap_index,
+    ChordEventExt, CommonGlobalAction, CommonNavAction, DispatchOutcome, LayerMatch,
+    event::KeyEvent, wrap_index,
 };
 
 use crate::{
@@ -75,7 +76,7 @@ fn handle_status_global(
 
 fn dispatch_status_layers(state: &mut AppState, key: KeyEvent) -> DispatchOutcome<StatusKey> {
     let has_custom = state.my_custom_status.is_some();
-    state.keymap.common.chord.dispatch_layers(key, |seq| {
+    state.keymap.common.chord.dispatch_key_layers(key, |seq| {
         let modal = if has_custom {
             state
                 .keymap

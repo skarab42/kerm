@@ -3,7 +3,8 @@
 use kerm_core::parse_meeting_code;
 use kerm_meet_rt::{DisplayName, EndpointId, RoomName, extract_room_from_input};
 use kerm_tui::{
-    CommonNavAction, DispatchOutcome, LayerMatch, event::KeyEvent, is_bare_printable_char,
+    ChordEventExt, CommonNavAction, DispatchOutcome, LayerMatch, event::KeyEvent,
+    is_bare_printable_char,
 };
 use rust_i18n::t;
 
@@ -76,7 +77,7 @@ fn dispatch_lobby_layers(
 ) -> DispatchOutcome<LobbyKey> {
     let allow_nav =
         in_recent || state.keymap.common.chord.is_pending() || !is_bare_printable_char(key);
-    state.keymap.common.chord.dispatch_layers(key, |seq| {
+    state.keymap.common.chord.dispatch_key_layers(key, |seq| {
         if in_recent {
             probe_recent_nav(&state.keymap.common.nav, seq)
                 .map(LobbyKey::Nav)

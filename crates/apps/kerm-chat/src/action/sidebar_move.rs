@@ -5,7 +5,7 @@ use kerm_chat_core::sidebar::{
     category_matches_section_id, parent_section_id_for_row, visible_sidebar_category_ids,
     visible_sidebar_channel_ids,
 };
-use kerm_tui::{CommonNavAction, DispatchOutcome, event::KeyEvent};
+use kerm_tui::{ChordEventExt, CommonNavAction, DispatchOutcome, event::KeyEvent};
 
 use super::{
     Effect, PostEffect,
@@ -87,7 +87,7 @@ fn start_session_for_selected_row(
 /// Steps on navigation/reorder keys, commits on confirm, cancels on `Cancel`, and swallows all
 /// other non-global sidebar keys to prevent accidental mute/delete/open actions mid-move.
 pub(super) fn handle_sidebar_move_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match state.keymap.common.chord.dispatch_pair_probe(
+    match state.keymap.common.chord.dispatch_key_pair_probe(
         &state.keymap.common.nav,
         &state.keymap.sidebar,
         key,

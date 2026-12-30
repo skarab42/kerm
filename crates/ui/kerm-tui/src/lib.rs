@@ -7,7 +7,6 @@ pub mod clipboard;
 pub mod completion;
 pub mod components;
 pub mod config;
-mod custom_file;
 pub mod emoji;
 /// Canonical terminal input, stream, and theme event types re-exported from [`termina`].
 pub mod event {
@@ -142,14 +141,15 @@ pub use kerm_app::{
     prefs, presets, update, url,
 };
 pub use keymap::{
-    ChordState, CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction,
-    CommonNavAction, DispatchOutcome, Key, KeyInput, KeyMods, KeySeq, KeySpec, Keymap,
-    KeymapBanner, KeymapCommandArg, KeymapEntry, KeymapFile, KeymapFileOutcome, KeymapPreset,
-    KeymapRegistry, KeymapScaffoldEntry, KeymapScaffoldSection, KeymapTargetError, LayerMatch,
-    ParseKeyError, ScaffoldAction, TwoLayerAction, apply_keymap_file_outcome,
-    build_scaffold_section, common_scaffold_sections, create_and_open_keymap_file,
-    create_keymap_file, format_key_input, format_key_input_toml, format_key_inputs, format_key_seq,
-    format_key_seq_toml, normalize_custom_keymap_name, open_existing_keymap_file, parse_key_seq,
+    ChordEventExt, ChordState, CommonComposerAction, CommonGlobalAction, CommonKeymap,
+    CommonKeymapEventExt, CommonModalAction, CommonNavAction, DispatchOutcome, Key, KeyInput,
+    KeyMods, KeySeq, KeySpec, Keymap, KeymapBanner, KeymapCommandArg, KeymapEntry, KeymapFile,
+    KeymapFileOutcome, KeymapPreset, KeymapRegistry, KeymapScaffoldEntry, KeymapScaffoldSection,
+    KeymapTargetError, LayerMatch, ParseKeyError, ScaffoldAction, TwoLayerAction,
+    apply_keymap_file_outcome, build_scaffold_section, common_scaffold_sections,
+    create_and_open_keymap_file, create_keymap_file, define_scaffold_sections, format_key_input,
+    format_key_input_toml, format_key_inputs, format_key_seq, format_key_seq_toml,
+    key_event_to_input, normalize_custom_keymap_name, open_existing_keymap_file, parse_key_seq,
     parse_keymap_command_arg, render_keymap_scaffold, resolve_keymap_custom_target,
     update_keymap_file,
 };

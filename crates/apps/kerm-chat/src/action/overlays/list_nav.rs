@@ -1,7 +1,8 @@
 //! Shared navigation key dispatch for non-filterable list modals (`/reminders`, `/pins`).
 
 use kerm_tui::{
-    CommonGlobalAction, CommonModalAction, CommonNavAction, DispatchOutcome, event::KeyEvent,
+    ChordEventExt, CommonGlobalAction, CommonModalAction, CommonNavAction, DispatchOutcome,
+    event::KeyEvent,
 };
 
 use super::PickerConfirmFn;
@@ -48,7 +49,7 @@ pub(in crate::action) fn dispatch_list_modal_pair<
     on_confirm: PickerConfirmFn,
 ) -> Vec<Effect> {
     let mut chord = std::mem::take(&mut state.keymap.common.chord);
-    let outcome = chord.dispatch_pair(table(&state.keymap), &state.keymap.common.nav, key);
+    let outcome = chord.dispatch_key_pair(table(&state.keymap), &state.keymap.common.nav, key);
     state.keymap.common.chord = chord;
     match outcome {
         DispatchOutcome::Matched(kerm_tui::TwoLayerAction::First(action)) => {
@@ -72,7 +73,7 @@ pub(in crate::action) fn try_apply_list_modal_nav(
         .keymap
         .common
         .chord
-        .dispatch_one(&state.keymap.common.nav, key)
+        .dispatch_key(&state.keymap.common.nav, key)
     {
         DispatchOutcome::Matched(nav) => Some(apply_list_modal_nav(state, nav, on_confirm)),
         DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => Some(Vec::new()),
@@ -136,7 +137,7 @@ pub(in crate::action) fn dispatch_text_input_modal_nav(
     if !common.chord.is_pending() && kerm_tui::is_bare_printable_char(key) {
         return TextInputModalNav::NotMatched;
     }
-    match common.chord.dispatch_one(&common.nav, key) {
+    match common.chord.dispatch_key(&common.nav, key) {
         DispatchOutcome::Matched(CommonNavAction::Confirm) => TextInputModalNav::Confirm,
         DispatchOutcome::Matched(CommonNavAction::Cancel) => TextInputModalNav::Cancel,
         DispatchOutcome::Matched(CommonNavAction::MoveUp) => TextInputModalNav::MoveUp,
@@ -163,7 +164,7 @@ pub(in crate::action) fn dispatch_yes_no_confirm_with_cancel(
     on_confirm: PickerConfirmFn,
     on_cancel: fn(&mut AppState),
 ) -> Vec<Effect> {
-    match state.keymap.common.chord.dispatch_pair_filtered(
+    match state.keymap.common.chord.dispatch_key_pair_filtered(
         &state.keymap.common.nav,
         |a| matches!(a, CommonNavAction::Confirm | CommonNavAction::Cancel),
         &state.keymap.common.modal,

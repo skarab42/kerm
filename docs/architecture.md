@@ -24,7 +24,7 @@ kerm/
 └── crates/
     ├── core/                       # 100% headless, UI-agnostic, locale-agnostic foundation
     │   ├── kerm-core/              # Auth, SecretStore, OS paths, atomic TOML helpers, HTTP/rustls policy, kMeet handoff, self-updater
-    │   └── kerm-app/               # UI-agnostic app utilities shared across all kerm apps (zero clap/ratatui/termina; see headless-core.md)
+    │   └── kerm-app/               # UI-agnostic app utilities (themes, keymap engine, fuzzy/completion, history, i18n, logging, OS helpers; zero clap/ratatui/termina; see headless-core.md)
     ├── services/                   # Pure domain clients & headless engines (0 UI, 0 i18n)
     │   ├── kerm-chat-api/          # Pure HTTP client, domain types, PHP quirk deserializers
     │   ├── kerm-chat-core/         # Headless chat domain core (config, loaders, models, completion, sync/fencing; see headless-core.md)
@@ -32,7 +32,7 @@ kerm/
     │   ├── kerm-meet-rt/           # Pure-Rust XMPP-over-WebSocket (RFC 7395), MUC & Jingle signaling, plus `meet_api`
     │   └── kerm-meet-media/        # Pure-Rust WebRTC (str0m), TURN (turns TCP:443), Colibri SCTP, Opus 48 kHz, VP8, cpal audio & nokhwa webcam
     ├── ui/                         # Shared presentation toolkits (locale-agnostic, 0 services/*)
-    │   └── kerm-tui/               # Terminal & CLI primitives (`clap`, Ratatui widgets, Termina/keymaps, OSC/graphics, VT100 FrameFixes); re-exports kerm-app
+    │   └── kerm-tui/               # Terminal & CLI primitives (`clap`, Ratatui widgets, Termina key-event adapter & keymap/theme pickers, OSC/graphics, VT100 FrameFixes); re-exports kerm-app
     └── apps/                       # Dedicated app binaries (lib.rs + thin main.rs + locales/{en,fr}.toml)
         ├── kerm-chat/              # Team-chat TUI (TEA loop, widgets, keymap, i18n)
         └── kerm-meet/              # Live conferencing TUI (Lobby, Participants, VU meters, /audio, /camera, /notify, Video Stage + Local Preview, Room Chat)

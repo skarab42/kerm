@@ -6,7 +6,8 @@ use kerm_chat_core::channel_lifecycle::{
     build_patch_channel_request,
 };
 use kerm_tui::{
-    CommonGlobalAction, CommonModalAction, CommonNavAction, DispatchOutcome, event::KeyEvent,
+    CommonGlobalAction, CommonKeymapEventExt, CommonModalAction, CommonNavAction, DispatchOutcome,
+    event::KeyEvent,
 };
 use rust_i18n::t;
 
@@ -69,7 +70,7 @@ pub(in crate::action) fn handle_create_channel_key(
 }
 
 fn handle_create_channel_kind_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match state.keymap.common.dispatch_modal_nav(key) {
+    match state.keymap.common.dispatch_modal_nav_key(key) {
         DispatchOutcome::Matched(
             kerm_tui::TwoLayerAction::First(CommonModalAction::Toggle)
             | kerm_tui::TwoLayerAction::Second(
