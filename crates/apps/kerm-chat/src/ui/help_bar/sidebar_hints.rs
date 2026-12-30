@@ -42,12 +42,8 @@ pub(super) fn sidebar_help_entries(state: &AppState) -> Vec<(String, String)> {
         "help.nav",
     );
 
-    let ctx = resolve_sidebar_row_context(
-        &state.sidebar_rows,
-        state.selected_row,
-        &state.categories,
-        &state.category_order,
-    );
+    let ctx =
+        resolve_sidebar_row_context(&state.sidebar_rows, state.selected_row, &state.categories);
     push_context_hints(&mut items, km, ctx.as_ref());
     push_key(
         &mut items,
