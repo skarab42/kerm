@@ -7,6 +7,8 @@ git_tag_enable = false
 git_release_enable = false
 changelog_update = false
 dependencies_update = false
+# Crates are unpublished pre-1.0 binaries; disable semver checks to avoid nightly rustdoc JSON version drift with cargo-semver-checks.
+semver_check = false
 pr_labels = ["release"]
 pr_name = "chore(release): v{{ version }}"
 
