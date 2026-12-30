@@ -40,12 +40,9 @@ pub(super) fn open_sidebar_actions_modal(state: &mut AppState) -> Vec<Effect> {
     let Some(row) = state.sidebar_rows.get(state.selected_row) else {
         return Vec::new();
     };
-    let Some(ctx) = resolve_sidebar_row_context(
-        &state.sidebar_rows,
-        state.selected_row,
-        &state.categories,
-        &state.category_order,
-    ) else {
+    let Some(ctx) =
+        resolve_sidebar_row_context(&state.sidebar_rows, state.selected_row, &state.categories)
+    else {
         return Vec::new();
     };
     let is_guest = state.me.as_ref().is_some_and(CurrentUser::is_guest);

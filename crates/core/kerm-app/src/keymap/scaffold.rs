@@ -71,11 +71,11 @@ macro_rules! define_scaffold_sections {
     ($vis:vis fn $fn_name:ident, $app:literal, $ctor:expr, [ $( ($section:literal, $note:expr, $field:ident) ),+ $(,)? ]) => {
         /// Builds the custom keymap scaffold sections populated with `preset` defaults.
         #[must_use]
-        $vis fn $fn_name(preset: $crate::KeymapPreset) -> Vec<$crate::KeymapScaffoldSection> {
+        $vis fn $fn_name(preset: $crate::keymap::KeymapPreset) -> Vec<$crate::keymap::KeymapScaffoldSection> {
             let map = $ctor(preset);
             vec![
                 $(
-                    $crate::build_scaffold_section($app, $section, $note, &map.$field),
+                    $crate::keymap::build_scaffold_section($app, $section, $note, &map.$field),
                 )+
             ]
         }

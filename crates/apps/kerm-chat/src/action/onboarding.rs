@@ -2,8 +2,8 @@
 
 use kerm_chat_api::BearerToken;
 use kerm_tui::{
-    CommonComposerAction, CommonGlobalAction, CommonModalAction, CommonNavAction, DispatchOutcome,
-    event::KeyEvent, is_bare_printable_char,
+    ChordEventExt, CommonComposerAction, CommonGlobalAction, CommonKeymapEventExt,
+    CommonModalAction, CommonNavAction, DispatchOutcome, event::KeyEvent, is_bare_printable_char,
 };
 use rust_i18n::t;
 
@@ -44,7 +44,7 @@ pub(super) fn handle_onboarding_key(
 
 fn handle_token_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     if state.keymap.common.chord.is_pending() || !is_bare_printable_char(key) {
-        match state.keymap.common.chord.dispatch_pair_probe(
+        match state.keymap.common.chord.dispatch_key_pair_probe(
             &state.keymap.common.composer,
             &state.keymap.common.nav,
             key,
@@ -85,7 +85,7 @@ fn handle_token_input_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 }
 
 fn handle_storage_mode_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match state.keymap.common.dispatch_modal_nav(key) {
+    match state.keymap.common.dispatch_modal_nav_key(key) {
         DispatchOutcome::Matched(
             kerm_tui::TwoLayerAction::First(CommonModalAction::Toggle)
             | kerm_tui::TwoLayerAction::Second(CommonNavAction::MoveDown),

@@ -8,7 +8,7 @@ use kerm_chat_core::{
     },
 };
 use kerm_tui::{
-    CommonNavAction,
+    ChordEventExt, CommonNavAction,
     event::{KeyCode, KeyEvent, Modifiers},
 };
 use rust_i18n::t;
@@ -159,7 +159,7 @@ pub(super) fn handle_schedule_presets_key(state: &mut AppState, key: KeyEvent) -
         .keymap
         .common
         .chord
-        .dispatch_one(&state.keymap.common.nav, key)
+        .dispatch_key(&state.keymap.common.nav, key)
     {
         kerm_tui::DispatchOutcome::Matched(CommonNavAction::Confirm) => {
             return confirm_schedule_modal(state);

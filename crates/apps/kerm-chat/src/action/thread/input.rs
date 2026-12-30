@@ -1,6 +1,6 @@
 //! Keyboard input handling for `FocusPane::ThreadMessages`.
 
-use kerm_tui::{DispatchOutcome, event::KeyEvent};
+use kerm_tui::{ChordEventExt, DispatchOutcome, event::KeyEvent};
 
 use super::maybe_prefetch_older_thread_posts;
 use crate::{
@@ -49,7 +49,7 @@ pub(in crate::action) fn handle_thread_messages_key(
     key: KeyEvent,
 ) -> Vec<Effect> {
     let km = &mut state.keymap;
-    let DispatchOutcome::Matched(action) = km.common.chord.dispatch_one(&km.messages, key) else {
+    let DispatchOutcome::Matched(action) = km.common.chord.dispatch_key(&km.messages, key) else {
         return Vec::new();
     };
     let page = MessageStreamState::page_step(state.layout.get().thread_stream.height);

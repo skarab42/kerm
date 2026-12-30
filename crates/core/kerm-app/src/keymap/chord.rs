@@ -2,16 +2,13 @@
 
 use std::{fmt::Debug, hash::Hash};
 
-use termina::event::KeyEvent;
-
 use super::{
     format::format_key_inputs,
-    input::key_event_to_input,
     keys::{Key, KeyInput},
     table::Keymap,
 };
 
-/// Result of dispatching a [`KeyEvent`] through [`ChordState`].
+/// Result of dispatching a [`KeyInput`] through [`ChordState`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DispatchOutcome<A> {
     /// Complete match against a bound key sequence; any pending chord was cleared.
@@ -70,7 +67,7 @@ impl<A> LayerMatch<A> {
     }
 }
 
-/// Result of dispatching a [`KeyEvent`] across two prioritized [`Keymap`] layers via
+/// Result of dispatching a [`KeyInput`] across two prioritized [`Keymap`] layers via
 /// [`ChordState::dispatch_pair`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TwoLayerAction<A, B> {
@@ -104,26 +101,26 @@ impl ChordState {
         self.pending.clear();
     }
 
-    /// Dispatches `key` against a single [`Keymap`].
+    /// Dispatches `input` against a single [`Keymap`].
     pub fn dispatch_one<A: Copy + Eq + Ord + Hash + Debug>(
         &mut self,
         map: &Keymap<A>,
-        key: KeyEvent,
+        input: impl Into<Option<KeyInput>>,
     ) -> DispatchOutcome<A> {
-        self.dispatch_layers(key, |seq| map.probe(seq))
+        self.dispatch_layers(input, |seq| map.probe(seq))
     }
 
-    /// Dispatches `key` across two prioritized [`Keymap`] tables in a single atomic pass.
+    /// Dispatches `input` across two prioritized [`Keymap`] tables in a single atomic pass.
     pub fn dispatch_pair<A: Copy + Eq + Ord + Hash + Debug, B: Copy + Eq + Ord + Hash + Debug>(
         &mut self,
         first: &Keymap<A>,
         second: &Keymap<B>,
-        key: KeyEvent,
+        input: impl Into<Option<KeyInput>>,
     ) -> DispatchOutcome<TwoLayerAction<A, B>> {
-        self.dispatch_pair_probe(first, second, key, Keymap::probe)
+        self.dispatch_pair_probe(first, second, input, Keymap::probe)
     }
 
-    /// Dispatches `key` across two prioritized [`Keymap`] tables in a single atomic pass, keeping
+    /// Dispatches `input` across two prioritized [`Keymap`] tables in a single atomic pass, keeping
     /// only exact matches from `first` that satisfy `first_filter` (while preserving strict chord
     /// prefixes in `first`).
     pub fn dispatch_pair_filtered<
@@ -134,14 +131,14 @@ impl ChordState {
         first: &Keymap<A>,
         mut first_filter: impl FnMut(&A) -> bool,
         second: &Keymap<B>,
-        key: KeyEvent,
+        input: impl Into<Option<KeyInput>>,
     ) -> DispatchOutcome<TwoLayerAction<A, B>> {
-        self.dispatch_pair_probe(first, second, key, |map, seq| {
+        self.dispatch_pair_probe(first, second, input, |map, seq| {
             map.probe(seq).filter_exact(&mut first_filter)
         })
     }
 
-    /// Dispatches `key` across two prioritized [`Keymap`] tables using a custom `probe_first`
+    /// Dispatches `input` across two prioritized [`Keymap`] tables using a custom `probe_first`
     /// strategy (such as [`Keymap::probe_filtered`]) for the first table.
     pub fn dispatch_pair_probe<
         A: Copy + Eq + Ord + Hash + Debug,
@@ -150,20 +147,20 @@ impl ChordState {
         &mut self,
         first: &Keymap<A>,
         second: &Keymap<B>,
-        key: KeyEvent,
+        input: impl Into<Option<KeyInput>>,
         mut probe_first: impl FnMut(&Keymap<A>, &[KeyInput]) -> LayerMatch<A>,
     ) -> DispatchOutcome<TwoLayerAction<A, B>> {
-        self.dispatch_layers(key, |seq| {
+        self.dispatch_layers(input, |seq| {
             probe_first(first, seq)
                 .map(TwoLayerAction::First)
                 .or_else(|| second.probe(seq).map(TwoLayerAction::Second))
         })
     }
 
-    /// Evaluates `key` against an arbitrary stack of keymap layers in a single atomic pass.
+    /// Evaluates `input` against an arbitrary stack of keymap layers in a single atomic pass.
     ///
-    /// 1. Non-press / modifier-only events return [`DispatchOutcome::Unmatched`] without
-    ///    disturbing any active pending chord.
+    /// 1. `None` inputs (non-press / modifier-only events) return [`DispatchOutcome::Unmatched`]
+    ///    without disturbing any active pending chord.
     /// 2. Pressing `Esc` while a chord is pending clears pending state and returns
     ///    [`DispatchOutcome::Aborted`].
     /// 3. Builds `candidate = [pending..., input]` and invokes `resolve(&candidate)`:
@@ -173,10 +170,10 @@ impl ChordState {
     ///      chord was pending, or [`DispatchOutcome::Unmatched`] otherwise.
     pub fn dispatch_layers<R>(
         &mut self,
-        key: KeyEvent,
+        input: impl Into<Option<KeyInput>>,
         resolve: impl FnMut(&[KeyInput]) -> LayerMatch<R>,
     ) -> DispatchOutcome<R> {
-        self.dispatch_layers_with(key, true, resolve)
+        self.dispatch_layers_with(input, true, resolve)
     }
 
     /// Like [`Self::dispatch_layers`], with configurable abort behavior on [`LayerMatch::None`].
@@ -187,11 +184,11 @@ impl ChordState {
     /// immediately and returns [`DispatchOutcome::Aborted`].
     pub fn dispatch_layers_with<R>(
         &mut self,
-        key: KeyEvent,
+        input: impl Into<Option<KeyInput>>,
         abort_on_miss: bool,
         mut resolve: impl FnMut(&[KeyInput]) -> LayerMatch<R>,
     ) -> DispatchOutcome<R> {
-        let Some(input) = key_event_to_input(key) else {
+        let Some(input) = input.into() else {
             return DispatchOutcome::Unmatched;
         };
         if !self.pending.is_empty() && input == KeyInput::from(Key::Esc) {

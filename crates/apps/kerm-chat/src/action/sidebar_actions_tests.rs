@@ -7,7 +7,7 @@ use kerm_chat_api::models::{
 };
 use kerm_chat_core::sidebar::SidebarMenuAction;
 use kerm_tui::{
-    DispatchOutcome, KeymapPreset, ThemePreset,
+    ChordEventExt, DispatchOutcome, KeymapPreset, ThemePreset,
     event::{KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, MouseEventKind},
 };
 use serde_json::json;
@@ -118,7 +118,7 @@ fn open_actions_is_bound_to_a_across_all_presets() {
         assert_eq!(
             km.common
                 .chord
-                .dispatch_one(&km.sidebar, key(KeyCode::Char('a'))),
+                .dispatch_key(&km.sidebar, key(KeyCode::Char('a'))),
             DispatchOutcome::Matched(ChatSidebarAction::OpenActions)
         );
         assert_eq!(

@@ -39,7 +39,12 @@ pub use self::{
         plan_reorder_category, resolve_move_target, snapshot_channel_ids,
         unread_channel_ids_in_section, validate_category_name,
     },
-    move_mode::{SidebarMoveCommit, SidebarMoveSession, SidebarMoveTarget, SidebarMoveVisibility},
+    move_mode::{
+        ChannelDropSource, ChannelDropTarget, SidebarDropPlacement, SidebarMoveCommit,
+        SidebarMoveSession, SidebarMoveTarget, SidebarMoveVisibility, apply_category_drop,
+        apply_channel_drop, can_drop_category, can_drop_channel, can_move_category,
+        can_move_channel,
+    },
     mute::{
         MuteLookup, ResolvedMuteTarget, blocking_muted_category, is_channel_muted,
         muted_category_channel_ids, muted_custom_category_channel_ids, resolve_mute_target,

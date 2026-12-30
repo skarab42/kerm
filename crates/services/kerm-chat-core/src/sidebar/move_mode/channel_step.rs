@@ -5,10 +5,10 @@ use std::{collections::HashSet, hash::BuildHasher};
 use kerm_chat_api::models::channel::{CategorySorting, ChannelCategory, ChannelType};
 use uuid::Uuid;
 
-use super::ordered_server_backed_categories;
+use super::category_step::ordered_server_backed_categories;
 use crate::sidebar::{
-    category_section_meta, default_category_kind, effective_section_sorting,
-    is_compatible_move_target,
+    SECTION_CHANNELS, SECTION_DIRECT_MESSAGES, SECTION_FAVORITES, default_category_kind,
+    effective_section_sorting, is_compatible_move_target,
 };
 
 /// Borrowed target coordinates for stepping a grabbed channel.
@@ -17,10 +17,41 @@ pub(super) struct ChannelStepTarget {
     pub(super) channel_type: ChannelType,
 }
 
-/// Resolves the effective sorting mode for a server-backed [`ChannelCategory`].
+/// Returns `true` when `cat` is a supported server-backed sidebar category.
+pub(super) fn is_server_backed_category(cat: &ChannelCategory) -> bool {
+    matches!(
+        cat.kind.as_str(),
+        "favorites" | "custom" | "channels" | "direct_messages"
+    )
+}
+
+/// Resolves the effective sorting mode for a server-backed [`ChannelCategory`] without allocating.
 pub(super) fn effective_category_sorting(cat: &ChannelCategory) -> CategorySorting {
-    let section_id = category_section_meta(cat).map_or_default(|(id, _)| id);
-    effective_section_sorting(&section_id, cat.sorting)
+    let section_id = match cat.kind.as_str() {
+        "channels" => SECTION_CHANNELS,
+        "direct_messages" => SECTION_DIRECT_MESSAGES,
+        "favorites" => SECTION_FAVORITES,
+        _ => "",
+    };
+    effective_section_sorting(section_id, cat.sorting)
+}
+
+/// Finds the server-backed category currently owning `channel_id` directly in `categories` without
+/// allocating, falling back to the channel's default standard category when uncategorized.
+pub(super) fn find_channel_category_in_slice(
+    categories: &[ChannelCategory],
+    channel_id: Uuid,
+    channel_type: ChannelType,
+) -> Option<&ChannelCategory> {
+    categories
+        .iter()
+        .find(|cat| is_server_backed_category(cat) && cat.channel_ids.contains(&channel_id))
+        .or_else(|| {
+            let fallback_kind = default_category_kind(channel_type);
+            categories
+                .iter()
+                .find(|cat| is_server_backed_category(cat) && cat.kind == fallback_kind)
+        })
 }
 
 /// Finds the server-backed category currently owning `channel_id`, falling back to the channel's

@@ -6,7 +6,7 @@ mod presets;
 mod tests;
 
 use kerm_tui::{
-    CommonKeymap, DispatchOutcome, Keymap, KeymapFile, KeymapPreset, LayerMatch,
+    ChordEventExt, CommonKeymap, DispatchOutcome, Keymap, KeymapFile, KeymapPreset, LayerMatch,
     define_scaffold_sections, event::KeyEvent,
 };
 
@@ -167,22 +167,26 @@ impl ChatKeymap {
         let messages = &self.messages;
         let threads = &self.threads;
         let drafts = &self.drafts;
-        let outcome = self.common.chord.dispatch_layers_with(key, false, |seq| {
-            global
-                .probe_filtered(seq, |a| matches!(a, ChatGlobalAction::ToggleHelp))
-                .map(|_| ())
-                .or_else(|| {
-                    let hit = sidebar.find_exact_match(seq) == Some(ChatSidebarAction::OpenHelp)
-                        || messages.find_exact_match(seq) == Some(ChatMessagesAction::OpenHelp)
-                        || threads.find_exact_match(seq) == Some(ChatThreadsAction::OpenHelp)
-                        || drafts.find_exact_match(seq) == Some(ChatDraftsAction::OpenHelp);
-                    if hit {
-                        LayerMatch::Exact(())
-                    } else {
-                        LayerMatch::None
-                    }
-                })
-        });
+        let outcome = self
+            .common
+            .chord
+            .dispatch_key_layers_with(key, false, |seq| {
+                global
+                    .probe_filtered(seq, |a| matches!(a, ChatGlobalAction::ToggleHelp))
+                    .map(|_| ())
+                    .or_else(|| {
+                        let hit = sidebar.find_exact_match(seq)
+                            == Some(ChatSidebarAction::OpenHelp)
+                            || messages.find_exact_match(seq) == Some(ChatMessagesAction::OpenHelp)
+                            || threads.find_exact_match(seq) == Some(ChatThreadsAction::OpenHelp)
+                            || drafts.find_exact_match(seq) == Some(ChatDraftsAction::OpenHelp);
+                        if hit {
+                            LayerMatch::Exact(())
+                        } else {
+                            LayerMatch::None
+                        }
+                    })
+            });
         match outcome {
             DispatchOutcome::Matched(()) => Some(true),
             DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => Some(false),

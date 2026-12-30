@@ -11,8 +11,8 @@ use termina::event::KeyEvent;
 
 pub use self::render::{render_notify_settings_modal, render_notify_settings_modal_with};
 use crate::{
-    CommonKeymap, CommonModalAction, CommonNavAction, DispatchOutcome, NotifyCapabilities,
-    NotifyTerminalHint, NotifyTransport, TwoLayerAction, wrap_index,
+    ChordEventExt, CommonKeymap, CommonModalAction, CommonNavAction, DispatchOutcome,
+    NotifyCapabilities, NotifyTerminalHint, NotifyTransport, TwoLayerAction, wrap_index,
 };
 
 /// Interactive selection state for the shared `/notify` settings modal.
@@ -129,7 +129,7 @@ pub fn handle_notify_settings_key(
     state: &mut NotifySettingsState,
     key: KeyEvent,
 ) -> NotifySettingsOutcome {
-    match common.chord.dispatch_pair_filtered(
+    match common.chord.dispatch_key_pair_filtered(
         &common.nav,
         CommonNavAction::is_basic_picker_nav,
         &common.modal,

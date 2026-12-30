@@ -2,8 +2,8 @@
 
 use kerm_chat_core::composer_format::{MarkdownFormatAction, apply_markdown_format};
 use kerm_tui::{
-    CommonNavAction, ComposerStyle, DispatchOutcome, InlineCycleState, InputHistory, LayerMatch,
-    event::KeyEvent, is_bare_printable_char,
+    ChordEventExt, CommonNavAction, ComposerStyle, DispatchOutcome, InlineCycleState, InputHistory,
+    LayerMatch, event::KeyEvent, is_bare_printable_char,
 };
 use ratatui_textarea::TextArea;
 
@@ -74,7 +74,7 @@ fn dispatch_composer_layers(
 ) -> DispatchOutcome<ComposerKey> {
     let allow_thread_nav =
         in_thread && (state.keymap.common.chord.is_pending() || !is_bare_printable_char(key));
-    state.keymap.common.chord.dispatch_layers(key, |seq| {
+    state.keymap.common.chord.dispatch_key_layers(key, |seq| {
         state
             .keymap
             .composer

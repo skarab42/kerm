@@ -10,7 +10,9 @@ use kerm_chat_api::models::channel::{ChannelCategory, ChannelType};
 use uuid::Uuid;
 
 pub use self::actions::{SidebarMenuAction, available_sidebar_actions};
-use super::{SidebarMoveSession, category_matches_section_id, is_channel_favorited};
+use super::{
+    can_move_category, can_move_channel, category_matches_section_id, is_channel_favorited,
+};
 use crate::domain::SidebarRow;
 
 /// Semantic context of the currently highlighted [`SidebarRow`].
@@ -103,28 +105,26 @@ pub fn parent_section_id_for_row(rows: &[SidebarRow], selected_row: usize) -> Op
 
 /// Resolves the semantic [`SidebarRowContext`] for `rows[selected_row]`.
 ///
-/// Reuses [`category_matches_section_id`], [`is_channel_favorited`], and
-/// [`SidebarMoveSession`] eligibility checks so favorite state and Move/Reorder eligibility stay
-/// consistent with mutation planners.
+/// Reuses [`category_matches_section_id`], [`is_channel_favorited`], [`can_move_channel`], and
+/// [`can_move_category`] so favorite state and Move/Reorder eligibility stay consistent with
+/// mutation planners without allocating move snapshots.
 #[must_use]
 pub fn resolve_sidebar_row_context(
     rows: &[SidebarRow],
     selected_row: usize,
     categories: &[ChannelCategory],
-    category_order: &[String],
 ) -> Option<SidebarRowContext> {
     match rows.get(selected_row)? {
         SidebarRow::Channel(entry) => {
             let section_id = parent_section_id_for_row(rows, selected_row).unwrap_or_default();
             let visible_channels = visible_sidebar_channel_ids(rows);
-            let can_move_reorder = SidebarMoveSession::start_channel(
+            let can_move_reorder = can_move_channel(
                 entry.channel.id,
                 entry.channel.kind,
                 section_id,
                 categories,
                 &visible_channels,
-            )
-            .is_some();
+            );
             Some(SidebarRowContext::Channel {
                 id: entry.channel.id,
                 kind: entry.channel.kind,
@@ -138,7 +138,6 @@ pub fn resolve_sidebar_row_context(
             Some(resolve_header_context(
                 &header.id,
                 categories,
-                category_order,
                 &visible_categories,
             ))
         }
@@ -153,7 +152,6 @@ pub fn resolve_sidebar_row_context(
 fn resolve_header_context(
     section_id: &str,
     categories: &[ChannelCategory],
-    category_order: &[String],
     visible_categories: &HashSet<String>,
 ) -> SidebarRowContext {
     let Some(cat) = categories
@@ -164,13 +162,7 @@ fn resolve_header_context(
             section_id: section_id.to_owned(),
         };
     };
-    let can_reorder = SidebarMoveSession::start_category(
-        &cat.id,
-        categories,
-        category_order,
-        Some(visible_categories),
-    )
-    .is_some();
+    let can_reorder = can_move_category(&cat.id, categories, Some(visible_categories));
     if cat.kind == "custom" {
         SidebarRowContext::CustomCategory {
             id: cat.id.clone(),

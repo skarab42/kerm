@@ -7,7 +7,9 @@ use kerm_chat_core::{
     messages::resolve_author,
     reminders::parse_custom_reminder_secs_now,
 };
-use kerm_tui::{CommonNavAction, DispatchOutcome, event::KeyEvent, format_inline_text};
+use kerm_tui::{
+    ChordEventExt, CommonNavAction, DispatchOutcome, event::KeyEvent, format_inline_text,
+};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -131,7 +133,7 @@ pub(super) fn handle_remind_presets_key(state: &mut AppState, key: KeyEvent) -> 
         .keymap
         .common
         .chord
-        .dispatch_one(&state.keymap.common.nav, key)
+        .dispatch_key(&state.keymap.common.nav, key)
     else {
         return Vec::new();
     };

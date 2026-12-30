@@ -13,8 +13,8 @@ use kerm_chat_core::{
     messages::resolve_author,
 };
 use kerm_tui::{
-    CommonComposerAction, CommonNavAction, DispatchOutcome, ListPickerAction, event::KeyEvent,
-    handle_filterable_picker_key,
+    ChordEventExt, CommonComposerAction, CommonNavAction, DispatchOutcome, ListPickerAction,
+    event::KeyEvent, handle_filterable_picker_key,
 };
 use rust_i18n::t;
 
@@ -156,7 +156,7 @@ pub(super) fn handle_forward_comment_key(state: &mut AppState, key: KeyEvent) ->
 
     if state.keymap.common.chord.is_pending() || !kerm_tui::is_bare_printable_char(key) {
         let common = &mut state.keymap.common;
-        match common.chord.dispatch_layers(key, |seq| {
+        match common.chord.dispatch_key_layers(key, |seq| {
             common
                 .composer
                 .probe_filtered(seq, |a| {

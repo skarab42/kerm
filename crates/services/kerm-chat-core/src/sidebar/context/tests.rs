@@ -61,23 +61,21 @@ fn sample_header(id: &str, title: SidebarSectionTitle) -> SidebarRow {
     })
 }
 
-fn sample_categories(fav_id: Uuid, muted_id: Uuid) -> (Vec<ChannelCategory>, Vec<String>) {
-    let cats = vec![
+fn sample_categories(fav_id: Uuid, muted_id: Uuid) -> Vec<ChannelCategory> {
+    vec![
         sample_cat("fav-1", "favorites", "Favorites", false, vec![fav_id]),
         sample_cat("cust-1", "custom", "Ops", true, vec![muted_id]),
         sample_cat("ch-1", "channels", "Channels", false, vec![]),
-    ];
-    let order = vec!["fav-1".to_owned(), "cust-1".to_owned(), "ch-1".to_owned()];
-    (cats, order)
+    ]
 }
 
 #[test]
 fn resolve_channel_and_utility_row_contexts() -> Result<(), serde_json::Error> {
     let fav = sample_entry(1, "FavChan", false)?;
     let muted = sample_entry(2, "MutedChan", true)?;
-    let (cats, order) = sample_categories(fav.channel.id, muted.channel.id);
+    let cats = sample_categories(fav.channel.id, muted.channel.id);
 
-    assert_eq!(resolve_sidebar_row_context(&[], 0, &cats, &order), None);
+    assert_eq!(resolve_sidebar_row_context(&[], 0, &cats), None);
     let rows = vec![
         sample_header(SECTION_FAVORITES, SidebarSectionTitle::Favorites),
         SidebarRow::Channel(Box::new(fav.clone())),
@@ -94,25 +92,25 @@ fn resolve_channel_and_utility_row_contexts() -> Result<(), serde_json::Error> {
         },
     ];
     assert!(matches!(
-        resolve_sidebar_row_context(&rows, 1, &cats, &order),
+        resolve_sidebar_row_context(&rows, 1, &cats),
         Some(SidebarRowContext::Channel { id, kind: ChannelType::Public, favorited: true, muted: false, can_move_reorder: true })
             if id == fav.channel.id
     ));
     assert!(matches!(
-        resolve_sidebar_row_context(&rows, 3, &cats, &order),
+        resolve_sidebar_row_context(&rows, 3, &cats),
         Some(SidebarRowContext::Channel { id, kind: ChannelType::Public, favorited: false, muted: true, can_move_reorder: true })
             if id == muted.channel.id
     ));
     assert_eq!(
-        resolve_sidebar_row_context(&rows, 4, &cats, &order),
+        resolve_sidebar_row_context(&rows, 4, &cats),
         Some(SidebarRowContext::ThreadsView)
     );
     assert_eq!(
-        resolve_sidebar_row_context(&rows, 5, &cats, &order),
+        resolve_sidebar_row_context(&rows, 5, &cats),
         Some(SidebarRowContext::DraftsView)
     );
     assert_eq!(
-        resolve_sidebar_row_context(&rows, 6, &cats, &order),
+        resolve_sidebar_row_context(&rows, 6, &cats),
         Some(SidebarRowContext::ShowMore {
             section_id: SECTION_CHANNELS.to_owned(),
         })
@@ -122,7 +120,7 @@ fn resolve_channel_and_utility_row_contexts() -> Result<(), serde_json::Error> {
 
 #[test]
 fn resolve_category_and_virtual_header_contexts() {
-    let (cats, order) = sample_categories(Uuid::from_u128(1), Uuid::from_u128(2));
+    let cats = sample_categories(Uuid::from_u128(1), Uuid::from_u128(2));
 
     let rows = vec![
         sample_header(SECTION_FAVORITES, SidebarSectionTitle::Favorites),
@@ -137,7 +135,7 @@ fn resolve_category_and_virtual_header_contexts() {
     ];
 
     assert_eq!(
-        resolve_sidebar_row_context(&rows, 0, &cats, &order),
+        resolve_sidebar_row_context(&rows, 0, &cats),
         Some(SidebarRowContext::StandardCategory {
             id: "fav-1".to_owned(),
             can_reorder: true,
@@ -145,7 +143,7 @@ fn resolve_category_and_virtual_header_contexts() {
     );
 
     assert_eq!(
-        resolve_sidebar_row_context(&rows, 1, &cats, &order),
+        resolve_sidebar_row_context(&rows, 1, &cats),
         Some(SidebarRowContext::CustomCategory {
             id: "cust-1".to_owned(),
             muted: true,
@@ -154,7 +152,7 @@ fn resolve_category_and_virtual_header_contexts() {
     );
 
     assert_eq!(
-        resolve_sidebar_row_context(&rows, 2, &cats, &order),
+        resolve_sidebar_row_context(&rows, 2, &cats),
         Some(SidebarRowContext::StandardCategory {
             id: "ch-1".to_owned(),
             can_reorder: true,
@@ -167,7 +165,7 @@ fn resolve_category_and_virtual_header_contexts() {
         (5, SECTION_DIRECT_MESSAGES),
     ] {
         assert_eq!(
-            resolve_sidebar_row_context(&rows, idx, &cats, &order),
+            resolve_sidebar_row_context(&rows, idx, &cats),
             Some(SidebarRowContext::VirtualSection {
                 section_id: sec_id.to_owned(),
             })
@@ -183,7 +181,7 @@ fn resolve_single_category_cannot_move_up_or_down() {
         SidebarSectionTitle::Custom("SOLO".to_owned()),
     )];
     assert_eq!(
-        resolve_sidebar_row_context(&rows, 0, &cats, &[]),
+        resolve_sidebar_row_context(&rows, 0, &cats),
         Some(SidebarRowContext::CustomCategory {
             id: "only".to_owned(),
             muted: false,

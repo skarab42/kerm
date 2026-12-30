@@ -1,6 +1,6 @@
 use kerm_meet_rt::ConnectionState;
 use kerm_tui::{
-    DispatchOutcome, KeymapPreset, ThemePreset,
+    ChordEventExt, DispatchOutcome, KeymapPreset, ThemePreset,
     event::{KeyCode, KeyEvent, Modifiers},
 };
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
@@ -25,7 +25,7 @@ fn busy_room_state(room: &str, connection: ConnectionState) -> AppState {
     state.keymap = MeetKeymap::from_preset(KeymapPreset::Vim);
     // Feed the first key of Vim's `g g` chord so `pending_prefix()` returns `Some("g")`.
     assert_eq!(
-        state.keymap.common.chord.dispatch_one(
+        state.keymap.common.chord.dispatch_key(
             &state.keymap.controls,
             KeyEvent::new(KeyCode::Char('g'), Modifiers::NONE)
         ),

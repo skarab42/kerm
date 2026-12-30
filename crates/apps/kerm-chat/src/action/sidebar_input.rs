@@ -1,6 +1,6 @@
 //! Sidebar keyboard navigation, section folding, mute/notification shortcuts, and channel activation.
 
-use kerm_tui::{DispatchOutcome, event::KeyEvent};
+use kerm_tui::{ChordEventExt, DispatchOutcome, event::KeyEvent};
 
 use super::{
     Effect,
@@ -36,7 +36,7 @@ pub(super) fn handle_sidebar_key(state: &mut AppState, key: KeyEvent) -> Vec<Eff
         .keymap
         .common
         .chord
-        .dispatch_one(&state.keymap.sidebar, key)
+        .dispatch_key(&state.keymap.sidebar, key)
     else {
         return Vec::new();
     };

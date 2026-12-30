@@ -1,22 +1,20 @@
 use std::{collections::BTreeMap, str::FromStr};
 
-use termina::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, Modifiers};
-
 use super::{
     ChordState, CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction,
-    CommonNavAction, DispatchOutcome, Keymap, KeymapCommandArg, KeymapFile, KeymapFileOutcome,
-    KeymapPreset, KeymapRegistry, KeymapScaffoldEntry, KeymapScaffoldSection, KeymapTargetError,
-    ParseKeyError, create_keymap_file, format_key_seq, format_key_seq_toml,
+    CommonNavAction, DispatchOutcome, Key, KeyInput, KeyMods, Keymap, KeymapCommandArg, KeymapFile,
+    KeymapFileOutcome, KeymapPreset, KeymapRegistry, KeymapScaffoldEntry, KeymapScaffoldSection,
+    KeymapTargetError, ParseKeyError, create_keymap_file, format_key_seq, format_key_seq_toml,
     normalize_custom_keymap_name, parse_key_seq, parse_keymap_command_arg, render_keymap_scaffold,
     resolve_keymap_custom_target, update_keymap_file,
 };
 
-const fn key(code: KeyCode) -> KeyEvent {
-    KeyEvent::new(code, Modifiers::NONE)
+fn key(code: Key) -> KeyInput {
+    KeyInput::from(code)
 }
 
-const fn ctrl(ch: char) -> KeyEvent {
-    KeyEvent::new(KeyCode::Char(ch), Modifiers::CONTROL)
+fn ctrl(ch: char) -> KeyInput {
+    KeyInput::new(Key::Char(ch), KeyMods::CTRL)
 }
 
 #[test]
@@ -146,7 +144,7 @@ fn ctrl_shift_letter_stays_distinct_from_ctrl_letter_in_dispatch() {
     assert_eq!(
         chord.dispatch_one(
             &map,
-            KeyEvent::new(KeyCode::Char('C'), Modifiers::CONTROL | Modifiers::SHIFT)
+            KeyInput::new(Key::Char('C'), KeyMods::CTRL | KeyMods::SHIFT)
         ),
         DispatchOutcome::Matched(TestAction::Copy)
     );
@@ -154,7 +152,7 @@ fn ctrl_shift_letter_stays_distinct_from_ctrl_letter_in_dispatch() {
     assert_eq!(
         chord.dispatch_one(
             &map,
-            KeyEvent::new(KeyCode::Char('c'), Modifiers::CONTROL | Modifiers::SHIFT)
+            KeyInput::new(Key::Char('c'), KeyMods::CTRL | KeyMods::SHIFT)
         ),
         DispatchOutcome::Matched(TestAction::Copy)
     );
@@ -167,27 +165,27 @@ fn default_preset_dispatches_expected_keys() {
         def.chord.dispatch_one(&def.global, ctrl('c')),
         DispatchOutcome::Matched(CommonGlobalAction::Quit)
     );
-    let back_tab = KeyEvent::new(KeyCode::BackTab, Modifiers::SHIFT);
+    let back_tab = KeyInput::new(Key::Tab, KeyMods::SHIFT);
     assert_eq!(
         def.chord.dispatch_one(&def.global, back_tab),
         DispatchOutcome::Matched(CommonGlobalAction::FocusPrev)
     );
     assert_eq!(
-        def.chord.dispatch_one(&def.nav, key(KeyCode::Down)),
+        def.chord.dispatch_one(&def.nav, key(Key::Down)),
         DispatchOutcome::Matched(CommonNavAction::MoveDown)
     );
     assert_eq!(
-        def.chord.dispatch_one(&def.nav, key(KeyCode::End)),
+        def.chord.dispatch_one(&def.nav, key(Key::End)),
         DispatchOutcome::Matched(CommonNavAction::JumpBottom)
     );
     // Default preset uses pure arrows/Home/End/Esc (no Vim single-letter nav or Ctrl+P/N).
     for vim_key in [
-        key(KeyCode::Char('h')),
-        key(KeyCode::Char('j')),
-        key(KeyCode::Char('k')),
-        key(KeyCode::Char('l')),
-        key(KeyCode::Char('G')),
-        key(KeyCode::Char('q')),
+        key(Key::Char('h')),
+        key(Key::Char('j')),
+        key(Key::Char('k')),
+        key(Key::Char('l')),
+        key(Key::Char('G')),
+        key(Key::Char('q')),
         ctrl('p'),
         ctrl('n'),
     ] {
@@ -198,10 +196,8 @@ fn default_preset_dispatches_expected_keys() {
         );
     }
     assert_eq!(
-        def.chord.dispatch_one(
-            &def.composer,
-            KeyEvent::new(KeyCode::Enter, Modifiers::SHIFT)
-        ),
+        def.chord
+            .dispatch_one(&def.composer, KeyInput::new(Key::Enter, KeyMods::SHIFT)),
         DispatchOutcome::Matched(CommonComposerAction::Newline)
     );
     assert_eq!(
@@ -209,7 +205,7 @@ fn default_preset_dispatches_expected_keys() {
         DispatchOutcome::Matched(CommonComposerAction::Newline)
     );
     assert_eq!(
-        def.chord.dispatch_one(&def.modal, key(KeyCode::Char('a'))),
+        def.chord.dispatch_one(&def.modal, key(Key::Char('a'))),
         DispatchOutcome::Matched(CommonModalAction::ToggleAutoTheme)
     );
 }
@@ -218,11 +214,11 @@ fn default_preset_dispatches_expected_keys() {
 fn vim_preset_dispatches_expected_keys_and_removed_vscode_falls_back_to_default() {
     let mut vim = CommonKeymap::from_preset(KeymapPreset::Vim);
     assert_eq!(
-        vim.chord.dispatch_one(&vim.nav, key(KeyCode::Char('j'))),
+        vim.chord.dispatch_one(&vim.nav, key(Key::Char('j'))),
         DispatchOutcome::Matched(CommonNavAction::MoveDown)
     );
     assert_eq!(
-        vim.chord.dispatch_one(&vim.nav, key(KeyCode::Char('q'))),
+        vim.chord.dispatch_one(&vim.nav, key(Key::Char('q'))),
         DispatchOutcome::Matched(CommonNavAction::Cancel)
     );
     assert_eq!(
@@ -238,11 +234,11 @@ fn vim_preset_dispatches_expected_keys_and_removed_vscode_falls_back_to_default(
         DispatchOutcome::Matched(CommonNavAction::PageUp)
     );
     assert_eq!(
-        vim.chord.dispatch_one(&vim.nav, key(KeyCode::Char('{'))),
+        vim.chord.dispatch_one(&vim.nav, key(Key::Char('{'))),
         DispatchOutcome::Matched(CommonNavAction::JumpTop)
     );
     assert_eq!(
-        vim.chord.dispatch_one(&vim.nav, key(KeyCode::Char('}'))),
+        vim.chord.dispatch_one(&vim.nav, key(Key::Char('}'))),
         DispatchOutcome::Matched(CommonNavAction::JumpBottom)
     );
 
@@ -262,56 +258,50 @@ fn vim_preset_dispatches_expected_keys_and_removed_vscode_falls_back_to_default(
 }
 
 #[test]
-fn multi_key_chord_reports_pending_ignores_release_and_resets_on_esc_or_explicit_reset() {
+fn multi_key_chord_reports_pending_ignores_none_and_resets_on_esc_or_explicit_reset() {
     let mut vim = CommonKeymap::from_preset(KeymapPreset::Vim);
     assert!(!vim.chord.is_pending());
 
     assert_eq!(
-        vim.chord.dispatch_one(&vim.nav, key(KeyCode::Char('g'))),
+        vim.chord.dispatch_one(&vim.nav, key(Key::Char('g'))),
         DispatchOutcome::Pending("g".to_owned())
     );
     assert!(vim.chord.is_pending());
     assert_eq!(vim.chord.pending_prefix().as_deref(), Some("g"));
 
-    // Key release events must not disturb the active chord.
-    let release = KeyEvent {
-        code: KeyCode::Char('g'),
-        modifiers: Modifiers::NONE,
-        kind: KeyEventKind::Release,
-        state: KeyEventState::NONE,
-    };
+    // Ignored (`None`) inputs (e.g. release/modifier-only) must not disturb the active chord.
     assert_eq!(
-        vim.chord.dispatch_one(&vim.nav, release),
+        vim.chord.dispatch_one(&vim.nav, None),
         DispatchOutcome::Unmatched
     );
     assert!(vim.chord.is_pending());
 
     // Completing the chord dispatches JumpTop and clears pending state.
     assert_eq!(
-        vim.chord.dispatch_one(&vim.nav, key(KeyCode::Char('g'))),
+        vim.chord.dispatch_one(&vim.nav, key(Key::Char('g'))),
         DispatchOutcome::Matched(CommonNavAction::JumpTop)
     );
     assert!(!vim.chord.is_pending());
 
     // Pressing Esc while pending cancels the chord with Aborted without triggering Cancel.
     assert_eq!(
-        vim.chord.dispatch_one(&vim.nav, key(KeyCode::Char('g'))),
+        vim.chord.dispatch_one(&vim.nav, key(Key::Char('g'))),
         DispatchOutcome::Pending("g".to_owned())
     );
     assert_eq!(
-        vim.chord.dispatch_one(&vim.nav, key(KeyCode::Escape)),
+        vim.chord.dispatch_one(&vim.nav, key(Key::Esc)),
         DispatchOutcome::Aborted
     );
     assert!(!vim.chord.is_pending());
     // Next Esc triggers Cancel normally.
     assert_eq!(
-        vim.chord.dispatch_one(&vim.nav, key(KeyCode::Escape)),
+        vim.chord.dispatch_one(&vim.nav, key(Key::Esc)),
         DispatchOutcome::Matched(CommonNavAction::Cancel)
     );
 
     // Explicit reset_pending clears pending state.
     assert_eq!(
-        vim.chord.dispatch_one(&vim.nav, key(KeyCode::Char('g'))),
+        vim.chord.dispatch_one(&vim.nav, key(Key::Char('g'))),
         DispatchOutcome::Pending("g".to_owned())
     );
     vim.reset_pending();
@@ -331,7 +321,7 @@ fn overrides_evict_exact_prefix_and_extension_conflicts_and_support_unbind() {
     nav.apply_overrides(&overrides);
 
     assert_eq!(
-        chord.dispatch_one(&nav, key(KeyCode::Char('g'))),
+        chord.dispatch_one(&nav, key(Key::Char('g'))),
         DispatchOutcome::Matched(CommonNavAction::MoveDown)
     );
     assert!(
@@ -340,7 +330,7 @@ fn overrides_evict_exact_prefix_and_extension_conflicts_and_support_unbind() {
     );
     assert_eq!(nav.primary_key(CommonNavAction::Cancel), None);
     assert_eq!(
-        chord.dispatch_one(&nav, key(KeyCode::Escape)),
+        chord.dispatch_one(&nav, key(Key::Esc)),
         DispatchOutcome::Unmatched
     );
 
@@ -350,11 +340,11 @@ fn overrides_evict_exact_prefix_and_extension_conflicts_and_support_unbind() {
     nav.apply_overrides(&ext_overrides);
     assert_eq!(nav.primary_key(CommonNavAction::MoveDown), None);
     assert_eq!(
-        chord.dispatch_one(&nav, key(KeyCode::Char('g'))),
+        chord.dispatch_one(&nav, key(Key::Char('g'))),
         DispatchOutcome::Pending("g".to_owned())
     );
     assert_eq!(
-        chord.dispatch_one(&nav, key(KeyCode::Char('g'))),
+        chord.dispatch_one(&nav, key(Key::Char('g'))),
         DispatchOutcome::Matched(CommonNavAction::JumpTop)
     );
 }
@@ -790,9 +780,9 @@ fn formatting_shortcut_specs_dispatch_cleanly() {
         (9, &["Ctrl+Alt+P"]),
         (10, &["Alt+7"]),
     ]);
-    let ca = Modifiers::CONTROL | Modifiers::ALT;
-    let as_mod = Modifiers::ALT | Modifiers::SHIFT;
-    let ev = |ch, m| KeyEvent::new(KeyCode::Char(ch), m);
+    let ca = KeyMods::CTRL | KeyMods::ALT;
+    let as_mod = KeyMods::ALT | KeyMods::SHIFT;
+    let ev = |ch, m| KeyInput::new(Key::Char(ch), m);
     let mut chord = ChordState::default();
     for (event, expected) in [
         (ctrl('b'), 1),
@@ -805,7 +795,7 @@ fn formatting_shortcut_specs_dispatch_cleanly() {
         (ev('8', as_mod), 7),
         (ev('9', as_mod), 8),
         (ev('p', ca), 9),
-        (ev('7', Modifiers::ALT), 10),
+        (ev('7', KeyMods::ALT), 10),
     ] {
         assert_eq!(
             chord.dispatch_one(&map, event),
@@ -813,11 +803,11 @@ fn formatting_shortcut_specs_dispatch_cleanly() {
         );
     }
     assert_eq!(
-        chord.dispatch_one(&map, ev('x', Modifiers::ALT)),
+        chord.dispatch_one(&map, ev('x', KeyMods::ALT)),
         DispatchOutcome::Unmatched
     );
     assert_eq!(
-        chord.dispatch_one(&map, ev('8', Modifiers::ALT)),
+        chord.dispatch_one(&map, ev('8', KeyMods::ALT)),
         DispatchOutcome::Unmatched
     );
 }
@@ -833,16 +823,16 @@ fn lossless_shift_digits_plus_and_space_dispatch_cleanly() {
         (6, &["Ctrl+Space"]),
     ]);
     let mut chord = ChordState::default();
-    let cs = Modifiers::CONTROL | Modifiers::SHIFT;
-    let ev = |ch, m| KeyEvent::new(KeyCode::Char(ch), m);
+    let cs = KeyMods::CTRL | KeyMods::SHIFT;
+    let ev = |ch, m| KeyInput::new(Key::Char(ch), m);
     for (event, expected) in [
-        (ev('1', Modifiers::CONTROL), 1),
+        (ev('1', KeyMods::CTRL), 1),
         (ev('1', cs), 2),
-        (ev('+', Modifiers::NONE), 3),
-        (ev('+', Modifiers::SHIFT), 3),
-        (ev('+', Modifiers::CONTROL), 4),
-        (ev(' ', Modifiers::SHIFT), 5),
-        (ev(' ', Modifiers::CONTROL), 6),
+        (ev('+', KeyMods::NONE), 3),
+        (ev('+', KeyMods::SHIFT), 3),
+        (ev('+', KeyMods::CTRL), 4),
+        (ev(' ', KeyMods::SHIFT), 5),
+        (ev(' ', KeyMods::CTRL), 6),
     ] {
         assert_eq!(
             chord.dispatch_one(&map, event),
@@ -873,11 +863,11 @@ fn parse_key_seq_rejects_invalid_specs_and_mismatched_chord_aborts_pending() {
 
     let mut vim = CommonKeymap::from_preset(KeymapPreset::Vim);
     assert_eq!(
-        vim.chord.dispatch_one(&vim.nav, key(KeyCode::Char('g'))),
+        vim.chord.dispatch_one(&vim.nav, key(Key::Char('g'))),
         DispatchOutcome::Pending("g".to_owned())
     );
     assert_eq!(
-        vim.chord.dispatch_one(&vim.nav, key(KeyCode::Char('x'))),
+        vim.chord.dispatch_one(&vim.nav, key(Key::Char('x'))),
         DispatchOutcome::Aborted
     );
     assert!(!vim.chord.is_pending());
@@ -895,7 +885,7 @@ fn chord_state_dispatch_layers_respects_priority_and_aborts_cleanly() {
     let secondary: Keymap<u8> = Keymap::from_defaults(&[(10, &["t"]), (11, &["x"])]);
     let mut chord = ChordState::default();
 
-    let dispatch = |chord: &mut ChordState, ev: KeyEvent| {
+    let dispatch = |chord: &mut ChordState, ev: KeyInput| {
         chord.dispatch_layers(ev, |seq| {
             primary
                 .probe(seq)
@@ -906,40 +896,40 @@ fn chord_state_dispatch_layers_respects_priority_and_aborts_cleanly() {
 
     // Unmatched key with empty pending returns Unmatched.
     assert_eq!(
-        dispatch(&mut chord, key(KeyCode::Char('z'))),
+        dispatch(&mut chord, key(Key::Char('z'))),
         DispatchOutcome::Unmatched
     );
 
     // Primary wins on overlapping single-key binding `x`.
     assert_eq!(
-        dispatch(&mut chord, key(KeyCode::Char('x'))),
+        dispatch(&mut chord, key(Key::Char('x'))),
         DispatchOutcome::Matched(Combined::Primary(2))
     );
 
     // Secondary matches when primary has no binding.
     assert_eq!(
-        dispatch(&mut chord, key(KeyCode::Char('t'))),
+        dispatch(&mut chord, key(Key::Char('t'))),
         DispatchOutcome::Matched(Combined::Secondary(10))
     );
 
     // Pending `g` followed by `t` (which is bound in secondary!) must return Aborted, not Secondary(10).
     assert_eq!(
-        dispatch(&mut chord, key(KeyCode::Char('g'))),
+        dispatch(&mut chord, key(Key::Char('g'))),
         DispatchOutcome::Pending("g".to_owned())
     );
     assert_eq!(
-        dispatch(&mut chord, key(KeyCode::Char('t'))),
+        dispatch(&mut chord, key(Key::Char('t'))),
         DispatchOutcome::Aborted
     );
     assert!(!chord.is_pending());
 
     // Pending `g` followed by `g` matches Primary(1).
     assert_eq!(
-        dispatch(&mut chord, key(KeyCode::Char('g'))),
+        dispatch(&mut chord, key(Key::Char('g'))),
         DispatchOutcome::Pending("g".to_owned())
     );
     assert_eq!(
-        dispatch(&mut chord, key(KeyCode::Char('g'))),
+        dispatch(&mut chord, key(Key::Char('g'))),
         DispatchOutcome::Matched(Combined::Primary(1))
     );
     assert!(!chord.is_pending());
@@ -951,7 +941,7 @@ fn dispatch_modal_nav_ignores_unrelated_modal_chord_prefixes() {
     let mut vim = CommonKeymap::load(KeymapPreset::Vim, &file);
 
     assert_eq!(
-        vim.dispatch_modal_nav(key(KeyCode::Char('j'))),
+        vim.dispatch_modal_nav(key(Key::Char('j'))),
         DispatchOutcome::Matched(super::TwoLayerAction::Second(CommonNavAction::MoveDown))
     );
     assert!(!vim.chord.is_pending());

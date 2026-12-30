@@ -1,8 +1,8 @@
 //! `/keymap` slash command dispatch, custom keymap target resolution, and file result handling.
 
 use kerm_tui::{
-    BannerKind, KeymapCommandArg, KeymapFileOutcome, KeymapTargetError,
-    normalize_custom_keymap_name, parse_keymap_command_arg, resolve_keymap_custom_target,
+    KeymapCommandArg, KeymapFileOutcome, KeymapTargetError, normalize_custom_keymap_name,
+    parse_keymap_command_arg, resolve_keymap_custom_target,
 };
 use rust_i18n::t;
 
@@ -136,10 +136,10 @@ pub(super) fn apply_keymap_file_result(
         count = banner.count
     )
     .into_owned();
-    if banner.kind == BannerKind::Info {
-        state.set_info(msg);
-    } else {
+    if banner.is_error {
         state.set_error(msg);
+    } else {
+        state.set_info(msg);
     }
     activated.map_or_else(Vec::new, |name| {
         vec![Effect::Session(SessionEffect::SaveKeymap(name))]

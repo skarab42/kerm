@@ -12,7 +12,7 @@ use termina::event::KeyEvent;
 use crate::{
     CommonKeymap, ModalFrame, ModalFrameSpec, Theme,
     components::help_bar::render_modal_footer_bar,
-    keymap::{CommonNavAction, DispatchOutcome},
+    keymap::{ChordEventExt, CommonNavAction, DispatchOutcome},
     modal_cancel_key, modal_confirm_key, modal_nav_ud_key, render_modal_frame_with_padding,
 };
 
@@ -54,7 +54,7 @@ pub fn handle_help_modal_key(
     max_scroll: u16,
     key: KeyEvent,
 ) -> HelpModalOutcome {
-    match common.chord.dispatch_one(&common.nav, key) {
+    match common.chord.dispatch_key(&common.nav, key) {
         DispatchOutcome::Matched(CommonNavAction::Cancel | CommonNavAction::Confirm) => {
             HelpModalOutcome::Close
         }

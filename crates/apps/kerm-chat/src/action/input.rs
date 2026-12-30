@@ -4,7 +4,7 @@ use kerm_chat_core::{
     attachments::parse_dropped_file_path,
     sidebar::{find_adjacent_unread_channel, muted_custom_category_channel_ids},
 };
-use kerm_tui::{CommonGlobalAction, DispatchOutcome, event::KeyEvent};
+use kerm_tui::{ChordEventExt, CommonGlobalAction, DispatchOutcome, event::KeyEvent};
 
 pub(super) use super::messages_input::maybe_prefetch_older_posts;
 use super::{
@@ -146,7 +146,7 @@ pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         .keymap
         .common
         .chord
-        .dispatch_layers_with(key, false, |seq| state.keymap.common.global.probe(seq));
+        .dispatch_key_layers_with(key, false, |seq| state.keymap.common.global.probe(seq));
     match common_outcome {
         DispatchOutcome::Matched(CommonGlobalAction::Quit) => {
             state.should_quit = true;
@@ -189,7 +189,7 @@ fn dispatch_chat_global(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effec
         .keymap
         .common
         .chord
-        .dispatch_layers_with(key, false, |seq| state.keymap.global.probe(seq))
+        .dispatch_key_layers_with(key, false, |seq| state.keymap.global.probe(seq))
     {
         DispatchOutcome::Matched(action) => Some(apply_chat_global_action(state, action)),
         DispatchOutcome::Pending(_) | DispatchOutcome::Aborted => Some(Vec::new()),

@@ -488,3 +488,41 @@ fn uncategorized_channel_in_manual_fallback_reorders_within_fallback_first() {
         assert_eq!(cats[0].channel_ids, vec![uncat_pub, a]);
     }
 }
+
+#[test]
+fn can_move_helpers_match_eligibility_without_allocating_sessions() {
+    let (a, b) = (uid(10), uid(11));
+    let cats = vec![
+        make_cat("fav", "favorites", "Fav", CategorySorting::Manual, vec![a]),
+        make_cat("ch", "channels", "Ch", CategorySorting::Default, vec![b]),
+        make_cat(
+            "weird",
+            "unknown",
+            "Unknown",
+            CategorySorting::Default,
+            vec![],
+        ),
+    ];
+    let vis_both = HashSet::from(["fav".to_owned(), "ch".to_owned()]);
+    let vis_one = HashSet::from(["fav".to_owned()]);
+
+    assert!(can_move_category("fav", &cats, None::<&HashSet<String>>));
+    assert!(can_move_category("fav", &cats, Some(&vis_both)));
+    assert!(!can_move_category("fav", &cats, Some(&vis_one)));
+    assert!(!can_move_category("weird", &cats, None::<&HashSet<String>>));
+
+    assert!(can_move_channel(
+        a,
+        ChannelType::Public,
+        SECTION_FAVORITES,
+        &cats,
+        &vis(&[a, b]),
+    ));
+    assert!(!can_move_channel(
+        a,
+        ChannelType::Public,
+        SECTION_UNREADS,
+        &cats,
+        &vis(&[a, b]),
+    ));
+}

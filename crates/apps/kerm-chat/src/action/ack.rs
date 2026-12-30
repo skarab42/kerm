@@ -2,7 +2,7 @@
 
 use kerm_chat_api::models::post::PostAcknowledgement;
 use kerm_chat_core::messages::{AckActionState, resolve_ack_action};
-use kerm_tui::{DispatchOutcome, TwoLayerAction, event::KeyEvent};
+use kerm_tui::{ChordEventExt, DispatchOutcome, TwoLayerAction, event::KeyEvent};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -188,7 +188,7 @@ pub(super) fn handle_ack_details_modal_key(state: &mut AppState, key: KeyEvent) 
         return Vec::new();
     };
     let post_id = modal.post_id;
-    match state.keymap.common.chord.dispatch_pair_probe(
+    match state.keymap.common.chord.dispatch_key_pair_probe(
         &state.keymap.modals,
         &state.keymap.common.nav,
         key,

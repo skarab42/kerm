@@ -21,7 +21,7 @@ pub use self::{
     render::{render_update_modal, render_whats_new_modal},
 };
 use crate::{
-    CommonGlobalAction, CommonKeymap, CommonNavAction, DispatchOutcome, Theme,
+    ChordEventExt, CommonGlobalAction, CommonKeymap, CommonNavAction, DispatchOutcome, Theme,
     sanitize_multiline_text, sanitize_terminal_text,
 };
 
@@ -174,7 +174,7 @@ pub fn handle_update_modal_key(
     ) {
         return UpdateModalOutcome::Close;
     }
-    let DispatchOutcome::Matched(action) = common.chord.dispatch_one(&common.nav, key) else {
+    let DispatchOutcome::Matched(action) = common.chord.dispatch_key(&common.nav, key) else {
         return UpdateModalOutcome::Unhandled;
     };
     match action {
@@ -206,7 +206,7 @@ pub fn handle_whats_new_modal_key(
     ) {
         return WhatsNewModalOutcome::Close;
     }
-    let DispatchOutcome::Matched(action) = common.chord.dispatch_one(&common.nav, key) else {
+    let DispatchOutcome::Matched(action) = common.chord.dispatch_key(&common.nav, key) else {
         return WhatsNewModalOutcome::Unhandled;
     };
     match action {

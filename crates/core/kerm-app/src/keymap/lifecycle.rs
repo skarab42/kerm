@@ -11,7 +11,6 @@ use super::{
     scaffold::{KeymapScaffoldSection, render_keymap_scaffold},
 };
 use crate::{
-    BannerKind,
     custom_file::{resolve_existing_toml_file, validated_custom_name, write_new_toml_file},
     open_file_in_os, shorten_path_display,
 };
@@ -61,8 +60,8 @@ pub enum KeymapFileOutcome {
 /// Locale-agnostic banner parts derived from [`KeymapFileOutcome`] for app i18n formatting.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeymapBanner {
-    /// Banner severity (`Info` or `Error`).
-    pub kind: BannerKind,
+    /// `true` for error/failure banners; `false` for informational banners.
+    pub is_error: bool,
     /// Locale key suffix under `cmd.keymap_<suffix>` / `keymap.<suffix>`.
     pub suffix: &'static str,
     /// Primary parameter (`name`, shortened `path`, or error `detail`).
@@ -82,12 +81,12 @@ impl KeymapFileOutcome {
     pub fn into_banner(self) -> KeymapBanner {
         match self {
             Self::Created { path, .. } => KeymapBanner::simple(
-                BannerKind::Info,
+                false,
                 "created",
                 shorten_path_display(&path.display().to_string(), 48),
             ),
             Self::Opened(path) => KeymapBanner::simple(
-                BannerKind::Info,
+                false,
                 "opened",
                 shorten_path_display(&path.display().to_string(), 48),
             ),
@@ -97,29 +96,25 @@ impl KeymapFileOutcome {
                 added_sections,
                 ..
             } => format_updated_banner(name, &added_actions, &added_sections),
-            Self::AlreadyUpToDate(name) => {
-                KeymapBanner::simple(BannerKind::Info, "up_to_date", name)
-            }
-            Self::AlreadyExists(name) => {
-                KeymapBanner::simple(BannerKind::Error, "already_exists", name)
-            }
-            Self::NotFound(name) => KeymapBanner::simple(BannerKind::Error, "not_found", name),
+            Self::AlreadyUpToDate(name) => KeymapBanner::simple(false, "up_to_date", name),
+            Self::AlreadyExists(name) => KeymapBanner::simple(true, "already_exists", name),
+            Self::NotFound(name) => KeymapBanner::simple(true, "not_found", name),
             Self::InvalidToml { name, detail } => KeymapBanner {
-                kind: BannerKind::Error,
+                is_error: true,
                 suffix: "invalid_toml",
                 value: name,
                 detail,
                 count: 0,
             },
-            Self::Failed(detail) => KeymapBanner::simple(BannerKind::Error, "open_failed", detail),
+            Self::Failed(detail) => KeymapBanner::simple(true, "open_failed", detail),
         }
     }
 }
 
 impl KeymapBanner {
-    const fn simple(kind: BannerKind, suffix: &'static str, value: String) -> Self {
+    const fn simple(is_error: bool, suffix: &'static str, value: String) -> Self {
         Self {
-            kind,
+            is_error,
             suffix,
             value,
             detail: String::new(),
@@ -135,7 +130,7 @@ fn format_updated_banner(
 ) -> KeymapBanner {
     if added_actions.len() <= 4 {
         return KeymapBanner {
-            kind: BannerKind::Info,
+            is_error: false,
             suffix: "updated_list",
             value: name,
             detail: added_actions.join(", "),
@@ -157,7 +152,7 @@ fn format_updated_banner(
         }
     }
     KeymapBanner {
-        kind: BannerKind::Info,
+        is_error: false,
         suffix: "updated_summary",
         value: name,
         detail: unique_sections.join(", "),

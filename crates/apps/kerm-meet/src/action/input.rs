@@ -3,8 +3,8 @@
 use kerm_meet_media::{AudioDeviceStatus, VoiceCommand};
 use kerm_meet_rt::MeetCommand;
 use kerm_tui::{
-    CommonComposerAction, CommonGlobalAction, CommonNavAction, ComposerContext, ComposerStyle,
-    DispatchOutcome, LayerMatch, event::KeyEvent, is_bare_printable_char,
+    ChordEventExt, CommonComposerAction, CommonGlobalAction, CommonNavAction, ComposerContext,
+    ComposerStyle, DispatchOutcome, LayerMatch, event::KeyEvent, is_bare_printable_char,
 };
 use rust_i18n::t;
 
@@ -19,7 +19,7 @@ pub(super) fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
         .keymap
         .common
         .chord
-        .dispatch_layers_with(key, false, |seq| state.keymap.common.global.probe(seq));
+        .dispatch_key_layers_with(key, false, |seq| state.keymap.common.global.probe(seq));
     match common_outcome {
         DispatchOutcome::Matched(CommonGlobalAction::Quit) => {
             state.should_quit = true;
@@ -47,7 +47,7 @@ fn dispatch_meet_global(state: &mut AppState, key: KeyEvent) -> Option<Vec<Effec
         .keymap
         .common
         .chord
-        .dispatch_layers_with(key, false, |seq| state.keymap.global.probe(seq))
+        .dispatch_key_layers_with(key, false, |seq| state.keymap.global.probe(seq))
     {
         DispatchOutcome::Matched(MeetGlobalAction::OpenThemePicker) => {
             state.open_theme_picker();
@@ -154,7 +154,7 @@ fn handle_room_chat_pane_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect>
     }
 
     let allow_nav = state.keymap.common.chord.is_pending() || !is_bare_printable_char(key);
-    match state.keymap.common.chord.dispatch_layers(key, |seq| {
+    match state.keymap.common.chord.dispatch_key_layers(key, |seq| {
         let nav = if allow_nav {
             state
                 .keymap
@@ -192,7 +192,7 @@ fn handle_room_controls_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> 
         .keymap
         .common
         .chord
-        .dispatch_one(&state.keymap.controls, key)
+        .dispatch_key(&state.keymap.controls, key)
     else {
         return Vec::new();
     };

@@ -1,6 +1,6 @@
 //! Keyboard, gallery, and vertical/horizontal scroll handlers for the `MediaPreview` overlay.
 
-use kerm_tui::{CommonNavAction, DispatchOutcome, event::KeyEvent};
+use kerm_tui::{ChordEventExt, CommonNavAction, DispatchOutcome, event::KeyEvent};
 use rust_i18n::t;
 
 use super::{build_preview_item_spec, trigger_preview_open};
@@ -15,7 +15,7 @@ pub(in crate::action) fn handle_media_preview_key(
     state: &mut AppState,
     key: KeyEvent,
 ) -> Vec<Effect> {
-    match state.keymap.common.chord.dispatch_pair(
+    match state.keymap.common.chord.dispatch_key_pair(
         &state.keymap.common.nav,
         &state.keymap.messages,
         key,

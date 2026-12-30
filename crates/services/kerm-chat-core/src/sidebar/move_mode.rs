@@ -5,24 +5,92 @@
 //! categories), stepping up/down with live optimistic mutation, canceling with zero network calls,
 //! and committing minimal server update payloads.
 
+mod category_step;
 mod channel_step;
+mod drop;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashSet;
+use std::{collections::HashSet, hash::BuildHasher};
 
 use kerm_chat_api::models::channel::{
     CategorySorting, ChannelCategory, ChannelType, UpdateChannelCategoryRequest,
 };
 use uuid::Uuid;
 
-use self::channel_step::{
-    ChannelStepTarget, effective_category_sorting, find_channel_category, step_channel_position,
+pub use self::drop::{
+    ChannelDropSource, ChannelDropTarget, SidebarDropPlacement, apply_category_drop,
+    apply_channel_drop, can_drop_category, can_drop_channel,
 };
-use super::{
-    SECTION_MUTED, SECTION_UNREADS, category_section_meta, is_compatible_move_target,
-    ordered_categories, plan_reorder_category,
+use self::{
+    category_step::{normalized_category_order, step_category_order},
+    channel_step::{
+        ChannelStepTarget, effective_category_sorting, find_channel_category_in_slice,
+        is_server_backed_category, step_channel_position,
+    },
 };
+use super::{SECTION_MUTED, SECTION_UNREADS, is_compatible_move_target};
+
+/// Returns `true` when `category_id` is a visible server-backed category and at least one other
+/// visible server-backed category exists to reorder against.
+#[must_use]
+pub fn can_move_category<S: BuildHasher>(
+    category_id: &str,
+    categories: &[ChannelCategory],
+    visible_categories: Option<&HashSet<String, S>>,
+) -> bool {
+    let mut eligible_count = 0usize;
+    let mut target_eligible = false;
+    for cat in categories {
+        if is_server_backed_category(cat)
+            && visible_categories.is_none_or(|vis| vis.contains(&cat.id))
+        {
+            eligible_count += 1;
+            if cat.id == category_id {
+                target_eligible = true;
+            }
+            if eligible_count >= 2 && target_eligible {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Returns `true` when `channel_id` is eligible to enter interactive Move/Reorder mode.
+///
+/// Returns `false` when rendered inside a virtual section (`unreads`/`muted`) or when the channel
+/// neither has a visible sibling inside a `Manual`-sorted category nor has at least one other
+/// compatible server-backed category to move into.
+#[must_use]
+pub fn can_move_channel<S: BuildHasher>(
+    channel_id: Uuid,
+    channel_type: ChannelType,
+    section_id: &str,
+    categories: &[ChannelCategory],
+    visible_channel_ids: &HashSet<Uuid, S>,
+) -> bool {
+    if section_id == SECTION_UNREADS || section_id == SECTION_MUTED {
+        return false;
+    }
+    let current_cat = find_channel_category_in_slice(categories, channel_id, channel_type);
+    let can_reorder_in_place = current_cat.is_some_and(|cat| {
+        effective_category_sorting(cat) == CategorySorting::Manual
+            && cat
+                .channel_ids
+                .iter()
+                .any(|&id| id != channel_id && visible_channel_ids.contains(&id))
+    });
+    if can_reorder_in_place {
+        return true;
+    }
+    let current_cat_id = current_cat.map(|c| c.id.as_str());
+    categories.iter().any(|cat| {
+        is_server_backed_category(cat)
+            && is_compatible_move_target(cat, channel_type)
+            && Some(cat.id.as_str()) != current_cat_id
+    })
+}
 
 /// Item currently grabbed in interactive sidebar Move/Reorder mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,15 +168,7 @@ impl SidebarMoveSession {
         category_order: &[String],
         visible_categories: Option<&HashSet<String>>,
     ) -> Option<Self> {
-        let server_backed = ordered_server_backed_categories(categories, category_order);
-        let eligible_count = server_backed
-            .iter()
-            .filter(|c| visible_categories.is_none_or(|vis| vis.contains(&c.id)))
-            .count();
-        let is_eligible = server_backed.iter().any(|c| {
-            c.id == category_id && visible_categories.is_none_or(|vis| vis.contains(&c.id))
-        });
-        if eligible_count < 2 || !is_eligible {
+        if !can_move_category(category_id, categories, visible_categories) {
             return None;
         }
         let original_order = normalized_category_order(categories, category_order);
@@ -134,23 +194,13 @@ impl SidebarMoveSession {
         categories: &[ChannelCategory],
         visible_channel_ids: &HashSet<Uuid>,
     ) -> Option<Self> {
-        if section_id == SECTION_UNREADS || section_id == SECTION_MUTED {
-            return None;
-        }
-        let server_backed = ordered_server_backed_categories(categories, &[]);
-        let current_cat = find_channel_category(&server_backed, channel_id, channel_type);
-        let can_reorder_in_place = current_cat.is_some_and(|cat| {
-            effective_category_sorting(cat) == CategorySorting::Manual
-                && cat
-                    .channel_ids
-                    .iter()
-                    .any(|&id| id != channel_id && visible_channel_ids.contains(&id))
-        });
-        let current_cat_id = current_cat.map(|c| c.id.as_str());
-        let has_other_compatible = server_backed.iter().any(|cat| {
-            is_compatible_move_target(cat, channel_type) && Some(cat.id.as_str()) != current_cat_id
-        });
-        if !can_reorder_in_place && !has_other_compatible {
+        if !can_move_channel(
+            channel_id,
+            channel_type,
+            section_id,
+            categories,
+            visible_channel_ids,
+        ) {
             return None;
         }
         Some(Self {
@@ -250,61 +300,4 @@ impl SidebarMoveSession {
             MoveSnapshot::Categories(original_categories) => *categories = original_categories,
         }
     }
-}
-
-fn normalized_category_order(cats: &[ChannelCategory], order: &[String]) -> Vec<String> {
-    let ordered = ordered_categories(cats, order);
-    ordered.into_iter().map(|c| c.id.clone()).collect()
-}
-
-fn ordered_server_backed_categories<'a>(
-    categories: &'a [ChannelCategory],
-    category_order: &[String],
-) -> Vec<&'a ChannelCategory> {
-    ordered_categories(categories, category_order)
-        .into_iter()
-        .filter(|cat| category_section_meta(cat).is_some())
-        .collect()
-}
-
-fn step_category_order(
-    category_id: &str,
-    delta: isize,
-    categories: &[ChannelCategory],
-    category_order: &mut Vec<String>,
-    visible_categories: Option<&HashSet<String>>,
-) -> bool {
-    let Some(visible) = visible_categories else {
-        let Some(next_order) =
-            plan_reorder_category(category_id, delta, categories, category_order)
-        else {
-            return false;
-        };
-        *category_order = next_order;
-        return true;
-    };
-    if delta == 0 {
-        return false;
-    }
-    let moving_up = delta < 0;
-    let mut moved = false;
-    for _ in 0..delta.unsigned_abs() {
-        let mut order = normalized_category_order(categories, category_order);
-        let Some(idx) = order.iter().position(|id| id == category_id) else {
-            break;
-        };
-        let target_idx = if moving_up {
-            (0..idx).rev().find(|&i| visible.contains(&order[i]))
-        } else {
-            ((idx + 1)..order.len()).find(|&i| visible.contains(&order[i]))
-        };
-        let Some(target_idx) = target_idx else {
-            break;
-        };
-        let item = order.remove(idx);
-        order.insert(target_idx, item);
-        *category_order = order;
-        moved = true;
-    }
-    moved
 }

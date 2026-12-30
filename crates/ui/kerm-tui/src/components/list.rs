@@ -6,8 +6,8 @@ use termina::event::{KeyCode, KeyEvent, Modifiers};
 use crate::{
     apply_line_key,
     keymap::{
-        CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction, CommonNavAction,
-        DispatchOutcome, TwoLayerAction,
+        ChordEventExt, CommonComposerAction, CommonGlobalAction, CommonKeymap, CommonModalAction,
+        CommonNavAction, DispatchOutcome, TwoLayerAction,
     },
 };
 
@@ -167,7 +167,7 @@ impl<R: NamedPickerRegistry> NamedPickerState<R> {
             DispatchOutcome::Unmatched
             | DispatchOutcome::Matched(CommonGlobalAction::Quit | CommonGlobalAction::Redraw) => {}
         }
-        match common.chord.dispatch_pair_filtered(
+        match common.chord.dispatch_key_pair_filtered(
             &common.nav,
             CommonNavAction::is_basic_picker_nav,
             &common.modal,
@@ -193,7 +193,7 @@ impl<R: NamedPickerRegistry> NamedPickerState<R> {
     }
 }
 
-pub(crate) fn map_visible_named_rows<E: crate::custom_file::NamedEntry, R>(
+pub(crate) fn map_visible_named_rows<E: kerm_app::custom_file::NamedEntry, R>(
     entries: &[E],
     (start, end): (usize, usize),
     (selected, original): (usize, &str),
@@ -271,7 +271,7 @@ pub fn handle_list_picker_key(
         DispatchOutcome::Unmatched
         | DispatchOutcome::Matched(CommonGlobalAction::Quit | CommonGlobalAction::Redraw) => {}
     }
-    match common.chord.dispatch_one(&common.nav, key) {
+    match common.chord.dispatch_key(&common.nav, key) {
         DispatchOutcome::Matched(CommonNavAction::Cancel) => ListPickerAction::Cancel,
         DispatchOutcome::Matched(CommonNavAction::Confirm) => ListPickerAction::Confirm,
         DispatchOutcome::Matched(CommonNavAction::MoveDown) => ListPickerAction::Move(1),
@@ -295,7 +295,7 @@ pub fn handle_filterable_picker_key(
     if !common.chord.is_pending() && is_bare_printable_char(key) {
         return apply_filter_line_key(query, key);
     }
-    match common.chord.dispatch_pair_filtered(
+    match common.chord.dispatch_key_pair_filtered(
         &common.nav,
         CommonNavAction::is_basic_picker_nav,
         &common.composer,
@@ -345,7 +345,7 @@ mod tests {
         ListPickerAction, clamp_index, handle_filterable_picker_key, handle_list_picker_key,
         hit_list_row, list_window, wrap_index,
     };
-    use crate::keymap::{CommonKeymap, KeymapFile, KeymapPreset};
+    use crate::keymap::{ChordEventExt, CommonKeymap, KeymapFile, KeymapPreset};
 
     #[test]
     fn wrap_index_handles_empty_forward_and_backward_wrapping() {
@@ -416,7 +416,7 @@ mod tests {
     fn dispatch_list_picker(common: &mut CommonKeymap, key: KeyEvent) -> ListPickerAction {
         let global = common
             .chord
-            .dispatch_layers_with(key, false, |seq| common.global.probe(seq));
+            .dispatch_key_layers_with(key, false, |seq| common.global.probe(seq));
         handle_list_picker_key(common, &global, key)
     }
 

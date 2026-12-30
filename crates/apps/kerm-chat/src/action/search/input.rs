@@ -1,8 +1,8 @@
 //! Keyboard and bracketed-paste input handlers for `Overlay::Search`.
 
 use kerm_tui::{
-    CommonGlobalAction, CommonModalAction, CommonNavAction, ComposerStyle, DispatchOutcome,
-    InlineToken, InlineTriggerKind,
+    ChordEventExt, CommonGlobalAction, CommonModalAction, CommonNavAction, ComposerStyle,
+    DispatchOutcome, InlineToken, InlineTriggerKind,
     completion::char_col_to_byte,
     event::{KeyCode, KeyEvent, Modifiers},
     is_bare_printable_char, next_completion, prev_completion, replace_inline_token,
@@ -133,7 +133,7 @@ fn dispatch_search_modal_action(state: &mut AppState, key: KeyEvent) -> Option<V
         _ => return None,
     };
     let mut chord = std::mem::take(&mut state.keymap.common.chord);
-    let outcome = chord.dispatch_layers(key, |seq| {
+    let outcome = chord.dispatch_key_layers(key, |seq| {
         probe_search_modal_layers(&state.keymap, tab, seq)
     });
     state.keymap.common.chord = chord;

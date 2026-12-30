@@ -7,7 +7,8 @@ use kerm_chat_core::edit_history::{
     check_edit_history_eligibility,
 };
 use kerm_tui::{
-    CommonGlobalAction, CommonNavAction, DispatchOutcome, TwoLayerAction, event::KeyEvent,
+    ChordEventExt, CommonGlobalAction, CommonNavAction, DispatchOutcome, TwoLayerAction,
+    event::KeyEvent,
 };
 use rust_i18n::t;
 use uuid::Uuid;
@@ -110,7 +111,7 @@ pub(super) fn handle_edit_history_key(
                 .keymap
                 .common
                 .chord
-                .dispatch_one(&state.keymap.common.nav, key),
+                .dispatch_key(&state.keymap.common.nav, key),
             DispatchOutcome::Matched(CommonNavAction::Cancel)
         ) {
             state.dismiss_overlay();
@@ -135,7 +136,7 @@ fn cancel_restore_confirm(state: &mut AppState) {
 }
 
 fn handle_browse_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match state.keymap.common.chord.dispatch_pair(
+    match state.keymap.common.chord.dispatch_key_pair(
         &state.keymap.edit_history,
         &state.keymap.common.nav,
         key,

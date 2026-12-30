@@ -8,7 +8,10 @@ use kerm_chat_core::{
     notify::upsert_member_notify_props,
     sidebar::{MuteLookup, ResolvedMuteTarget, resolve_mute_target as core_resolve_mute_target},
 };
-use kerm_tui::{CommonModalAction, CommonNavAction, DispatchOutcome, event::KeyEvent};
+use kerm_tui::{
+    ChordEventExt, CommonKeymapEventExt, CommonModalAction, CommonNavAction, DispatchOutcome,
+    event::KeyEvent,
+};
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -93,14 +96,14 @@ pub(super) fn handle_channel_notify_key(state: &mut AppState, key: KeyEvent) -> 
                 .keymap
                 .common
                 .chord
-                .dispatch_one(&state.keymap.common.nav, key),
+                .dispatch_key(&state.keymap.common.nav, key),
             DispatchOutcome::Matched(CommonNavAction::Cancel)
         ) {
             state.dismiss_overlay();
         }
         return Vec::new();
     }
-    match state.keymap.common.dispatch_modal_nav(key) {
+    match state.keymap.common.dispatch_modal_nav_key(key) {
         DispatchOutcome::Matched(kerm_tui::TwoLayerAction::First(CommonModalAction::Toggle)) => {
             if let Overlay::ChannelNotify(modal) = &mut state.overlay {
                 modal.cycle_selected(1);
