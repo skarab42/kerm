@@ -18,7 +18,7 @@ use ratatui::style::{Color, Modifier, Style};
 pub(crate) use self::surface::paint_left_accent_column;
 pub use self::{
     custom::{ThemeEntry, ThemeRegistry},
-    surface::{clear_surface_rect, fill_surface, input_accent_bar},
+    surface::{clear_surface_rect, dim_backdrop, fill_surface, input_accent_bar},
 };
 use crate::BannerKind;
 

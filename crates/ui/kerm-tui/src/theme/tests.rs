@@ -10,7 +10,7 @@ use ratatui::{
 
 use super::{
     ColorScheme, NamedColor, Theme, ThemeColor, ThemeCommandArg, ThemePalette, ThemePreset,
-    ThemeRegistry, clear_surface_rect, create_theme_file, fill_surface,
+    ThemeRegistry, clear_surface_rect, create_theme_file, dim_backdrop, fill_surface,
     normalize_custom_theme_name, parse_theme_command_arg, resolve_existing_theme_file,
     to_ratatui_color,
 };
@@ -559,6 +559,142 @@ fn clear_surface_rect_sanitizes_wide_glyph_on_left_edge() -> Result<(), std::con
         assert_eq!(buf[(x, 0)].symbol(), " ");
         assert_eq!(buf[(x, 0)].bg, bg);
     }
+
+    Ok(())
+}
+
+#[test]
+fn dim_backdrop_blends_rgb_cells_and_ansi_fallback_for_dark_theme()
+-> Result<(), std::convert::Infallible> {
+    let dark = Theme::from_preset(ThemePreset::Kerm);
+    let mut dark_term = Terminal::new(TestBackend::new(6, 2))?;
+    dark_term.draw(|frame| {
+        let buf = frame.buffer_mut();
+        buf.set_string(
+            0,
+            0,
+            "A",
+            Style::new()
+                .fg(Color::Rgb(200, 100, 50))
+                .bg(Color::Rgb(40, 40, 60)),
+        );
+        // Cell with Reset bg on a tonal theme blends from surface_base.
+        buf.set_string(1, 0, "B", Style::new().fg(Color::Rgb(100, 100, 100)));
+        // Cell with named ANSI fg keeps its color and applies DIM while stripping BOLD.
+        buf.set_string(
+            2,
+            0,
+            "C",
+            Style::new()
+                .fg(Color::Yellow)
+                .bg(Color::Blue)
+                .add_modifier(Modifier::BOLD),
+        );
+        dim_backdrop(frame, frame.area(), &dark);
+    })?;
+
+    let dark_buf = dark_term.backend().buffer();
+    assert_eq!(dark_buf[(0, 0)].fg, Color::Rgb(110, 55, 28));
+    assert_eq!(dark_buf[(0, 0)].bg, Color::Rgb(22, 22, 33));
+    assert_eq!(dark_buf[(1, 0)].fg, Color::Rgb(55, 55, 55));
+    let Some(Color::Rgb(br, bg, bb)) = dark.surface_base else {
+        unreachable!("Kerm defines RGB surface_base");
+    };
+    let expected_dark_base = Color::Rgb(
+        u8::try_from((u16::from(br) * 55 + 50) / 100).unwrap_or(u8::MAX),
+        u8::try_from((u16::from(bg) * 55 + 50) / 100).unwrap_or(u8::MAX),
+        u8::try_from((u16::from(bb) * 55 + 50) / 100).unwrap_or(u8::MAX),
+    );
+    assert_eq!(dark_buf[(1, 0)].bg, expected_dark_base);
+    assert_eq!(dark_buf[(2, 0)].fg, Color::Yellow);
+    assert_eq!(dark_buf[(2, 0)].bg, Color::Blue);
+    assert_eq!(dark_buf[(2, 0)].modifier, Modifier::DIM);
+    Ok(())
+}
+
+#[test]
+fn dim_backdrop_blends_rgb_cells_for_light_theme() -> Result<(), std::convert::Infallible> {
+    let light = Theme::from_preset(ThemePreset::KermLight);
+    assert!(light.is_light);
+    let mut light_term = Terminal::new(TestBackend::new(4, 2))?;
+    light_term.draw(|frame| {
+        let buf = frame.buffer_mut();
+        buf.set_string(
+            0,
+            0,
+            "L",
+            Style::new()
+                .fg(Color::Rgb(100, 50, 25))
+                .bg(Color::Rgb(250, 248, 245)),
+        );
+        buf.set_string(1, 0, "R", Style::new().fg(Color::Rgb(100, 100, 100)));
+        dim_backdrop(frame, frame.area(), &light);
+    })?;
+
+    let light_buf = light_term.backend().buffer();
+    assert_eq!(light_buf[(0, 0)].fg, Color::Rgb(72, 36, 18));
+    assert_eq!(light_buf[(0, 0)].bg, Color::Rgb(180, 179, 176));
+    let Some(Color::Rgb(lr, lg, lb)) = light.surface_base else {
+        unreachable!("KermLight defines RGB surface_base");
+    };
+    let expected_light_base = Color::Rgb(
+        u8::try_from((u16::from(lr) * 72 + 50) / 100).unwrap_or(u8::MAX),
+        u8::try_from((u16::from(lg) * 72 + 50) / 100).unwrap_or(u8::MAX),
+        u8::try_from((u16::from(lb) * 72 + 50) / 100).unwrap_or(u8::MAX),
+    );
+    assert_eq!(light_buf[(1, 0)].bg, expected_light_base);
+    Ok(())
+}
+
+#[test]
+fn dim_backdrop_handles_transparent_monochrome_and_empty_or_oob_rects()
+-> Result<(), std::convert::Infallible> {
+    let mut transparent = Theme::from_preset(ThemePreset::Kerm);
+    transparent.surface_base = None;
+    let mut t_term = Terminal::new(TestBackend::new(6, 2))?;
+    t_term.draw(|frame| {
+        let buf = frame.buffer_mut();
+        buf.set_string(
+            0,
+            0,
+            "T",
+            Style::new().fg(Color::Reset).add_modifier(Modifier::BOLD),
+        );
+        buf.set_string(1, 0, "U", Style::new().fg(Color::Rgb(200, 100, 50)));
+        // Zero-sized and out-of-bounds rects are safe no-ops.
+        dim_backdrop(frame, Rect::new(0, 0, 0, 2), &transparent);
+        dim_backdrop(frame, Rect::new(0, 0, 4, 0), &transparent);
+        dim_backdrop(frame, Rect::new(20, 20, 4, 2), &transparent);
+        dim_backdrop(frame, frame.area(), &transparent);
+    })?;
+
+    let t_buf = t_term.backend().buffer();
+    assert_eq!(t_buf[(0, 0)].fg, Color::Reset);
+    assert_eq!(t_buf[(0, 0)].bg, Color::Reset);
+    assert_eq!(t_buf[(0, 0)].modifier, Modifier::DIM);
+    assert_eq!(t_buf[(1, 0)].fg, Color::Rgb(110, 55, 28));
+    assert_eq!(t_buf[(1, 0)].bg, Color::Reset);
+
+    let mono = Theme::monochrome();
+    let mut m_term = Terminal::new(TestBackend::new(4, 2))?;
+    m_term.draw(|frame| {
+        frame.buffer_mut().set_string(
+            0,
+            0,
+            "M",
+            Style::new()
+                .fg(Color::Reset)
+                .bg(Color::Reset)
+                .add_modifier(Modifier::BOLD | Modifier::REVERSED),
+        );
+        dim_backdrop(frame, frame.area(), &mono);
+    })?;
+    let m_buf = m_term.backend().buffer();
+    assert_eq!(m_buf[(0, 0)].fg, Color::Reset);
+    assert_eq!(m_buf[(0, 0)].bg, Color::Reset);
+    assert!(m_buf[(0, 0)].modifier.contains(Modifier::DIM));
+    assert!(m_buf[(0, 0)].modifier.contains(Modifier::REVERSED));
+    assert!(!m_buf[(0, 0)].modifier.contains(Modifier::BOLD));
 
     Ok(())
 }

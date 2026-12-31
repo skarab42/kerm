@@ -1690,7 +1690,8 @@ fn thread_composer_unhighlights_prompt_when_modal_overlay_is_open()
     terminal.draw(|frame| draw(frame, &state))?;
     let dimmed_cell = &terminal.backend().buffer()[prompt_pos];
     assert_eq!(dimmed_cell.symbol(), "❯");
-    assert_eq!(dimmed_cell.fg, state.theme.text_muted);
+    // Unfocused prompt uses `text_muted`, further darkened by the modal backdrop scrim (55%).
+    assert_eq!(dimmed_cell.fg, Color::Rgb(97, 99, 111));
     assert_ne!(dimmed_cell.fg, state.theme.accent);
 
     // Monochrome / NO_COLOR mode distinguishes focus via BOLD vs DIM modifiers.
