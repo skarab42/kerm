@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.13](https://github.com/skarab42/kerm/compare/v0.1.12...v0.1.13) - 2026-12-31
+
+### Added
+
+- *(chat)* code block line numbers, per-block copy, and special kChat post cards ([#344](https://github.com/skarab42/kerm/pull/344))
+- *(chat)* composer Markdown formatting shortcuts and docked Live Markdown Preview ([#339](https://github.com/skarab42/kerm/pull/339))
+- *(chat)* Post Edit History modal (E) and one-click version restore ([#336](https://github.com/skarab42/kerm/pull/336))
+- *(chat)* Move Thread (W) to another channel and render WRANGLER system posts ([#335](https://github.com/skarab42/kerm/pull/335))
+- *(chat)* Forward Post (Shift+F) with channel/DM picker and private-channel restriction banner ([#333](https://github.com/skarab42/kerm/pull/333))
+- *(platform)* support DEC Mode 2031 automatic dark/light theme switching ([#331](https://github.com/skarab42/kerm/pull/331))
+- *(platform)* overhaul built-in theme catalog with dark/light parity and WCAG AA contrast ([#293](https://github.com/skarab42/kerm/pull/293))
+- *(platform)* tonal surface elevation tokens and frameless UI chrome ([#284](https://github.com/skarab42/kerm/pull/284))
+
+### Fixed
+
+- *(chat)* avoid HTTP 422 on empty /browse channel queries ([#291](https://github.com/skarab42/kerm/pull/291))
+
+### Other
+
+- fix zbus CVE, promote keymap engine to kerm-app, and add sidebar drop helpers ([#342](https://github.com/skarab42/kerm/pull/342))
+- *(tui)* unify keybinding presets (default / vim) and centralize chord routing ([#341](https://github.com/skarab42/kerm/pull/341))
+- *(tui)* replace keybinds crate with native lossless key & chord matcher ([#340](https://github.com/skarab42/kerm/pull/340))
+- *(platform)* migrate terminal backend from crossterm to termina ([#330](https://github.com/skarab42/kerm/pull/330))
+- *(chat-core)* 4-layer hygiene pass for notify, sidebar, priority, and xtask RPC ([#290](https://github.com/skarab42/kerm/pull/290))
+
 ## [0.1.12](https://github.com/skarab42/kerm/compare/v0.1.11...v0.1.12) - 2026-12-27
 
 ### Added
