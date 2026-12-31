@@ -75,6 +75,7 @@ impl AppState {
             mouse_capture: MouseCapture::Enabled,
             graphics_protocol: GraphicsProtocol::Halfblocks,
             osc8_hyperlinks: false,
+            code_line_numbers: true,
             hyperlink_regions: RefCell::new(Vec::new()),
             reduced_motion: false,
             spinner_frame: 0,

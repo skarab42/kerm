@@ -48,10 +48,16 @@ mod forward_modal;
 mod forward_modal_tests;
 mod help_bar;
 mod help_modal;
+mod info_card;
+#[cfg(test)]
+mod info_card_tests;
 #[cfg(test)]
 mod inline_complete_tests;
 mod keymap_picker;
 mod linked_markdown;
+mod mail_card;
+#[cfg(test)]
+mod mail_card_tests;
 mod mark_all_read_confirm;
 #[cfg(test)]
 mod markdown_tokens_tests;
@@ -91,6 +97,7 @@ mod reminders_modal;
 #[cfg(test)]
 mod reminders_modal_tests;
 mod schedule_modal;
+mod scrollable_text;
 mod search_modal;
 mod sidebar;
 mod sidebar_actions;

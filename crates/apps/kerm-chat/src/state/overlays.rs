@@ -43,6 +43,19 @@ pub(crate) struct AckDetailsModalState {
     pub(crate) selected: usize,
 }
 
+/// Interactive state for viewing a post's Markdown RHS info card (`C` on a selected post).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InfoCardModalState {
+    pub(crate) request_id: u64,
+    pub(crate) post_id: Uuid,
+    pub(crate) author: String,
+    pub(crate) create_at: u64,
+    pub(crate) raw_markdown: String,
+    pub(crate) scroll: u16,
+    pub(crate) scroll_x: u16,
+    pub(crate) text_cache: super::MediaPreviewTextCache,
+}
+
 /// Active modal overlay rendered above the main chat workspace.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) enum Overlay {
@@ -65,6 +78,7 @@ pub(crate) enum Overlay {
     BroadcastConfirm(Box<super::BroadcastConfirmState>),
     ReactionPicker(ReactionPickerState),
     MediaPreview(Box<MediaPreviewState>),
+    InfoCard(Box<InfoCardModalState>),
     PostItemsPicker(Box<super::PostItemsPickerState>),
     Search(Box<SearchModalState>),
     NotifySettings(NotifySettingsState),

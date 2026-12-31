@@ -61,6 +61,7 @@ mod forward_modal;
 mod forward_modal_tests;
 #[cfg(test)]
 mod gm_picker_tests;
+mod info_card;
 #[cfg(test)]
 mod inline_complete_tests;
 mod input;

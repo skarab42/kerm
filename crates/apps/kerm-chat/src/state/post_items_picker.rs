@@ -1,4 +1,4 @@
-//! State types for the multi-item post picker modal (`o`, `s`, `g`).
+//! State types for the multi-item post picker modal (`o`, `s`, `g`, `Y`).
 
 use kerm_chat_api::models::post::FileInfo;
 use kerm_chat_core::attachments::{OpenableItem, PermalinkTarget};
@@ -9,14 +9,25 @@ pub(crate) enum PostItemAction {
     Open,
     Save,
     JumpPermalink,
+    CopyCode,
 }
 
 /// Selectable entry inside the post items picker modal.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum PostPickerItem {
     File(Box<FileInfo>),
-    Link { label: Option<String>, url: String },
+    Link {
+        label: Option<String>,
+        url: String,
+    },
     Permalink(PermalinkTarget),
+    CodeBlock {
+        index: usize,
+        language: Option<String>,
+        preview: String,
+        line_count: usize,
+        content: String,
+    },
 }
 
 impl From<OpenableItem> for PostPickerItem {

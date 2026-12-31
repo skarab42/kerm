@@ -71,6 +71,7 @@ pub(super) fn render(
         PostItemAction::Open => t!("help.open"),
         PostItemAction::Save => t!("help.save"),
         PostItemAction::JumpPermalink => t!("help.goto"),
+        PostItemAction::CopyCode => t!("help.copy"),
     };
     render_nav_confirm_cancel_footer(
         frame,
@@ -87,6 +88,9 @@ fn modal_title(action: PostItemAction, count: usize) -> String {
         PostItemAction::Save => t!("post_items_picker.title_save", count = count).into_owned(),
         PostItemAction::JumpPermalink => {
             t!("post_items_picker.title_jump", count = count).into_owned()
+        }
+        PostItemAction::CopyCode => {
+            t!("post_items_picker.title_copy_code", count = count).into_owned()
         }
     }
 }
@@ -137,6 +141,44 @@ fn describe_item(item: &PostPickerItem, state: &AppState) -> ItemRow {
         PostPickerItem::File(file) => describe_file(file),
         PostPickerItem::Link { label, url } => describe_link(label.as_deref(), url),
         PostPickerItem::Permalink(target) => describe_permalink_target(target, state),
+        PostPickerItem::CodeBlock {
+            index,
+            language,
+            preview,
+            line_count,
+            ..
+        } => describe_code_block(*index, language.as_deref(), preview, *line_count),
+    }
+}
+
+fn describe_code_block(
+    index: usize,
+    language: Option<&str>,
+    preview: &str,
+    line_count: usize,
+) -> ItemRow {
+    let clean_lang = language
+        .map(sanitize_terminal_text)
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    let clean_preview = sanitize_terminal_text(preview).trim().to_owned();
+    let header = clean_lang.map_or_else(|| format!("#{index}"), |lang| format!("#{index} {lang}"));
+    let primary = if clean_preview.is_empty() {
+        header
+    } else {
+        format!("{header} · {clean_preview}")
+    };
+    let meta = if line_count == 1 {
+        t!("post_items_picker.line_one").into_owned()
+    } else {
+        t!("post_items_picker.lines_many", count = line_count).into_owned()
+    };
+    ItemRow {
+        icon: "💻",
+        primary,
+        meta: Some(meta),
+        truncation: TruncationMode::End,
+        meta_as_url: false,
     }
 }
 
@@ -238,7 +280,7 @@ fn permalink_snippet(embed: &PermalinkEmbed) -> String {
     {
         return sanitize_terminal_text(first_line);
     }
-    if let Some(summary) = embed.post.attachment_summary() {
+    if let Some(summary) = embed.post.fallback_summary() {
         return sanitize_terminal_text(&summary);
     }
     let file_count = embed.post.metadata.as_ref().map_or(0, |m| m.files.len());

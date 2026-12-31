@@ -41,6 +41,7 @@ fn hierarchical_config_roundtrips_and_preserves_other_services()
         },
         workspace: Some("acme".to_owned()),
         hide_muted: true,
+        code_line_numbers: false,
         notifications: NotificationConfig {
             mode: NotifyMode::Mentions,
             desktop: true,
@@ -222,6 +223,33 @@ fn update_notifications_roundtrips_resets_defaults_and_preserves_other_sections(
         chat_table.get("custom_flag").and_then(toml::Value::as_str),
         Some("keep")
     );
+    Ok(())
+}
+
+#[test]
+fn code_line_numbers_defaults_to_true_omitted_on_save_and_roundtrips_false()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (_dir, paths, store) = test_store()?;
+    assert!(UserConfig::default().code_line_numbers);
+    assert!(store.load_config().code_line_numbers);
+
+    // Default (true) is omitted from serialized config.toml.
+    store.save_service_config(&UserConfig::default())?;
+    let raw_default = std::fs::read_to_string(paths.config_path())?;
+    assert!(!raw_default.contains("code_line_numbers"));
+
+    // Explicit false round-trips alongside hide_muted.
+    let cfg = UserConfig {
+        hide_muted: true,
+        code_line_numbers: false,
+        ..UserConfig::default()
+    };
+    store.save_service_config(&cfg)?;
+    let raw_false = std::fs::read_to_string(paths.config_path())?;
+    assert!(raw_false.contains("code_line_numbers = false"));
+    let reloaded = store.load_config();
+    assert!(!reloaded.code_line_numbers);
+    assert!(reloaded.hide_muted);
     Ok(())
 }
 

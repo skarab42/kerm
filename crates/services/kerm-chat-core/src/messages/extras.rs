@@ -31,11 +31,14 @@ pub fn attachment_is_renderable(attachment: &MessageAttachment) -> bool {
         || attachment_image_url(attachment).is_some()
 }
 
-/// Returns `true` when `post` is a voice message or carries at least one renderable attachment,
-/// permalink, file, embed, or acknowledgement row.
+/// Returns `true` when `post` is a voice or email-attachment post, carries an RHS info card
+/// (`props.card`), or has at least one renderable attachment, permalink, file, embed, or
+/// acknowledgement row.
 #[must_use]
 pub fn post_has_renderable_extras(post: &Post) -> bool {
     post.is_voice()
+        || post.is_mail_attachment()
+        || post.info_card().is_some()
         || post.requests_acknowledgement()
         || !post.acknowledgements().is_empty()
         || post
@@ -187,6 +190,66 @@ mod tests {
             "create_at": 1_700_000_000_000_u64,
         }))?;
         assert!(post_has_renderable_extras(&post));
+        Ok(())
+    }
+
+    #[test]
+    fn mail_attachment_posts_count_as_renderable_extras_even_without_message_or_files()
+    -> Result<(), serde_json::Error> {
+        let with_props: Post = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::from_u128(66),
+            "channel_id": uuid::Uuid::from_u128(64),
+            "user_id": uuid::Uuid::from_u128(65),
+            "type": kerm_chat_api::models::post::MAIL_ATTACHMENT_POST_TYPE,
+            "message": "",
+            "create_at": 1_700_000_000_000_u64,
+            "props": {
+                "mail_attachment": {
+                    "from": "alice@example.com",
+                    "subject": "Quarterly report"
+                }
+            }
+        }))?;
+        assert!(post_has_renderable_extras(&with_props));
+
+        let empty_props: Post = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::from_u128(67),
+            "channel_id": uuid::Uuid::from_u128(64),
+            "user_id": uuid::Uuid::from_u128(65),
+            "type": kerm_chat_api::models::post::MAIL_ATTACHMENT_POST_TYPE,
+            "message": "",
+            "create_at": 1_700_000_000_000_u64,
+        }))?;
+        assert!(post_has_renderable_extras(&empty_props));
+        Ok(())
+    }
+
+    #[test]
+    fn info_card_posts_count_as_renderable_extras_even_with_empty_message()
+    -> Result<(), serde_json::Error> {
+        let with_card: Post = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::from_u128(68),
+            "channel_id": uuid::Uuid::from_u128(64),
+            "user_id": uuid::Uuid::from_u128(65),
+            "message": "",
+            "create_at": 1_700_000_000_000_u64,
+            "props": {
+                "card": "### Runbook\nCheck logs."
+            }
+        }))?;
+        assert!(post_has_renderable_extras(&with_card));
+
+        let blank_card: Post = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::from_u128(69),
+            "channel_id": uuid::Uuid::from_u128(64),
+            "user_id": uuid::Uuid::from_u128(65),
+            "message": "",
+            "create_at": 1_700_000_000_000_u64,
+            "props": {
+                "card": "   \n\t "
+            }
+        }))?;
+        assert!(!post_has_renderable_extras(&blank_card));
         Ok(())
     }
 }

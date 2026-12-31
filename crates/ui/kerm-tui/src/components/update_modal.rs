@@ -149,6 +149,7 @@ pub fn render_markdown_body(raw: &str, theme: &Theme, table_width: Option<u16>) 
             compact_links: false,
             table_width,
             highlight_chat_tokens: false,
+            code_line_numbers: false,
         },
     )
 }

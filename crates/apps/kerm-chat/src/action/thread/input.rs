@@ -12,6 +12,7 @@ use crate::{
         edit_history::open_edit_history_for_selected_post,
         focus::focus_pane,
         forward_modal::open_forward_modal_for_selected_post,
+        info_card::open_info_card_for_selected_post,
         jump::jump_to_selected_permalink,
         media::{open_selected_media, preview_selected_media, save_selected_media},
         messages_input::{
@@ -20,8 +21,9 @@ use crate::{
         },
         move_thread_modal::open_move_thread_modal_for_selected_post,
         post_actions::{
-            copy_selected_post_id, copy_selected_post_permalink, copy_selected_post_text,
-            mark_selected_post_unread, toggle_pin_selected_post, toggle_selected_transcript,
+            copy_selected_post_code, copy_selected_post_id, copy_selected_post_permalink,
+            copy_selected_post_text, mark_selected_post_unread, toggle_pin_selected_post,
+            toggle_selected_transcript,
         },
         reactions::open_reaction_picker_for_selected_post,
         remind_picker::open_remind_picker_for_selected_post,
@@ -128,6 +130,7 @@ fn handle_thread_post_action(state: &mut AppState, action: ChatMessagesAction) -
         ChatMessagesAction::EditHistory => open_edit_history_for_selected_post(state, true),
         ChatMessagesAction::JumpPermalink => jump_to_selected_permalink(state, true),
         ChatMessagesAction::Copy => copy_selected_post_text(state, true),
+        ChatMessagesAction::CopyCode => copy_selected_post_code(state, true),
         ChatMessagesAction::CopyPermalink => copy_selected_post_permalink(state, true),
         ChatMessagesAction::CopyPostId => copy_selected_post_id(state, true),
         ChatMessagesAction::MarkUnread => mark_selected_post_unread(state, true),
@@ -145,7 +148,8 @@ fn handle_thread_post_action(state: &mut AppState, action: ChatMessagesAction) -
         | ChatMessagesAction::React
         | ChatMessagesAction::Remind
         | ChatMessagesAction::ForwardPost
-        | ChatMessagesAction::MoveThread => {
+        | ChatMessagesAction::MoveThread
+        | ChatMessagesAction::ViewInfoCard => {
             open_thread_overlay_action(state, action);
             Vec::new()
         }
@@ -161,6 +165,7 @@ fn open_thread_overlay_action(state: &mut AppState, action: ChatMessagesAction) 
         ChatMessagesAction::Remind => open_remind_picker_for_selected_post(state, true),
         ChatMessagesAction::ForwardPost => open_forward_modal_for_selected_post(state, true),
         ChatMessagesAction::MoveThread => open_move_thread_modal_for_selected_post(state, true),
+        ChatMessagesAction::ViewInfoCard => open_info_card_for_selected_post(state, true),
         _ => {}
     }
 }

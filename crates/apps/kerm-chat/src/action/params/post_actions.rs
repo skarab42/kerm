@@ -9,6 +9,8 @@ use uuid::Uuid;
 pub(crate) enum CopyKind {
     /// Selected message text body (or webhook attachment summary).
     Text,
+    /// Fenced code block extracted from the selected message.
+    CodeBlock,
     /// Canonical kChat permalink URL (`/pl/<uuid>`).
     Permalink,
     /// Canonical kChat channel permalink URL (`/channels/<name>`).
@@ -17,6 +19,8 @@ pub(crate) enum CopyKind {
     PostId,
     /// Previewed text/code content inside `Overlay::MediaPreview`.
     PreviewContent,
+    /// Raw Markdown content of a post's RHS info card (`props.card`).
+    InfoCard,
 }
 
 /// Parameters for marking a channel unread starting from `post_id`.

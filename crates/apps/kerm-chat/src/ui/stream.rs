@@ -27,11 +27,16 @@ use crate::state::{
 
 /// Viewport parameters for [`render_cached_stream`].
 #[derive(Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent per-viewport rendering flags for cached stream invalidation"
+)]
 pub(super) struct StreamViewport {
     pub(super) area: Rect,
     pub(super) focused: bool,
     pub(super) force_refresh: bool,
     pub(super) osc8_hyperlinks: bool,
+    pub(super) code_line_numbers: bool,
     pub(super) theme: Theme,
     pub(super) surface_bg: Option<Color>,
 }
@@ -236,40 +241,47 @@ fn refresh_stream_cache(
 ) {
     let mut cache = stream.render_cache.borrow_mut();
     let width = viewport.area.width;
-    let dirty = cache.revision != stream.posts_revision
-        || cache.width != width
-        || cache.selected_post_id != stream.selected_post_id
-        || cache.messages_focused != viewport.focused
-        || cache.osc8_hyperlinks != viewport.osc8_hyperlinks
-        || cache.theme != Some(viewport.theme)
-        || viewport.force_refresh;
-    if dirty {
-        #[cfg(test)]
-        {
-            cache.rebuild_count += 1;
-        }
-        cache
-            .post_markdown
-            .prepare(width, viewport.theme, viewport.osc8_hyperlinks);
-        let rendered = build(width, &mut cache.post_markdown);
-        cache.post_markdown.retain_posts(&rendered.seen_post_ids);
-        let line_offsets = cumulative_line_offsets(&rendered.heights);
-        let total_lines =
-            u16::try_from(line_offsets.last().copied().unwrap_or(0)).unwrap_or(u16::MAX);
-        cache.lines = rendered.lines;
-        cache.line_links = rendered.line_links;
-        cache.total_lines = total_lines;
-        cache.line_offsets = line_offsets;
-        cache.post_spans = rendered.spans;
-        cache.post_max_scroll_x = rendered.post_max_scroll_x;
-        cache.scrollbar_hits = rendered.scrollbar_hits;
-        cache.revision = stream.posts_revision;
-        cache.width = width;
-        cache.selected_post_id = stream.selected_post_id;
-        cache.messages_focused = viewport.focused;
-        cache.osc8_hyperlinks = viewport.osc8_hyperlinks;
-        cache.theme = Some(viewport.theme);
+    let dirty = viewport.force_refresh
+        || cache.is_stale(
+            (stream.posts_revision, stream.selected_post_id, width),
+            (
+                viewport.focused,
+                viewport.osc8_hyperlinks,
+                viewport.code_line_numbers,
+            ),
+            viewport.theme,
+        );
+    if !dirty {
+        return;
     }
+    #[cfg(test)]
+    {
+        cache.rebuild_count += 1;
+    }
+    cache.post_markdown.prepare(
+        width,
+        viewport.theme,
+        viewport.osc8_hyperlinks,
+        viewport.code_line_numbers,
+    );
+    let rendered = build(width, &mut cache.post_markdown);
+    cache.post_markdown.retain_posts(&rendered.seen_post_ids);
+    let line_offsets = cumulative_line_offsets(&rendered.heights);
+    let total_lines = u16::try_from(line_offsets.last().copied().unwrap_or(0)).unwrap_or(u16::MAX);
+    cache.lines = rendered.lines;
+    cache.line_links = rendered.line_links;
+    cache.total_lines = total_lines;
+    cache.line_offsets = line_offsets;
+    cache.post_spans = rendered.spans;
+    cache.post_max_scroll_x = rendered.post_max_scroll_x;
+    cache.scrollbar_hits = rendered.scrollbar_hits;
+    cache.revision = stream.posts_revision;
+    cache.width = width;
+    cache.selected_post_id = stream.selected_post_id;
+    cache.messages_focused = viewport.focused;
+    cache.osc8_hyperlinks = viewport.osc8_hyperlinks;
+    cache.code_line_numbers = viewport.code_line_numbers;
+    cache.theme = Some(viewport.theme);
 }
 
 fn borrow_lines<'a>(lines: &'a [Line<'static>]) -> Vec<Line<'a>> {

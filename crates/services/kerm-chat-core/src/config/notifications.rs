@@ -97,7 +97,7 @@ impl NotificationConfig {
     }
 }
 
-const fn default_true() -> bool {
+pub(super) const fn default_true() -> bool {
     true
 }
 
@@ -105,7 +105,7 @@ const fn default_true() -> bool {
     clippy::trivially_copy_pass_by_ref,
     reason = "serde skip_serializing_if requires &T signature"
 )]
-const fn is_true(value: &bool) -> bool {
+pub(super) const fn is_true(value: &bool) -> bool {
     *value
 }
 

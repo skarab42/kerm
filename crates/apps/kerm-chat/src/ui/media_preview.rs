@@ -1,26 +1,30 @@
 //! Centered in-TUI media preview modal (`v` on a selected message).
 
-mod text_body;
-
 use kerm_tui::{
-    ModalFrameSpec, modal_cancel_key, modal_nav_lr_key, modal_nav_ud_key, pair_key,
-    render_halfblocks_centered, render_modal_frame_with_padding, shorten_url_display,
+    modal_cancel_key, modal_nav_lr_key, modal_nav_ud_key, pair_key, render_halfblocks_centered,
+    shorten_url_display,
 };
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::Style,
     text::{Line, Span},
-    widgets::{Padding, Paragraph, Wrap},
+    widgets::{Paragraph, Wrap},
 };
 use rust_i18n::t;
 
-use self::text_body::render_text_body;
-use super::{help_bar::push_footer_key, render_modal_footer, sidebar::truncate_to_width};
+use super::{
+    help_bar::push_footer_key,
+    render_modal_footer,
+    scrollable_text::{
+        ScrollableTextSpec, fit_footer_pairs, render_document_modal_frame, render_scrollable_text,
+    },
+    sidebar::truncate_to_width,
+};
 use crate::{
     format::sanitize_terminal_text,
     keymap::ChatMessagesAction,
-    state::{AppState, MediaPreviewContent, MediaPreviewState},
+    state::{AppState, MediaPreviewContent, MediaPreviewState, render_cache::PreviewCacheKey},
 };
 
 /// Renders the centered media preview modal (images, animated GIFs, `OpenGraph` thumbnails, and text).
@@ -31,7 +35,6 @@ pub(super) fn render(
     preview: &MediaPreviewState,
 ) {
     let max_w = area.width.saturating_sub(4).clamp(40, 96);
-    let max_h = area.height.saturating_sub(2).clamp(14, 34);
     let icon = if matches!(preview.content, MediaPreviewContent::Text { .. }) {
         "📄"
     } else {
@@ -50,20 +53,7 @@ pub(super) fn render(
         "{icon} {}{counter}",
         truncate_to_width(&clean_title, title_w)
     );
-    let modal = render_modal_frame_with_padding(
-        frame,
-        area,
-        ModalFrameSpec {
-            size: (max_w, max_h),
-            padding: Padding::new(1, 1, 0, 0),
-            title: &title,
-            border_style: None,
-        },
-        &state.theme,
-    );
-    let mut regions = state.layout.get();
-    regions.overlay_modal = modal.outer;
-    state.layout.set(regions);
+    let inner = render_document_modal_frame(frame, area, &title, state);
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -72,7 +62,7 @@ pub(super) fn render(
             Constraint::Length(1), // metadata / dimensions subtitle
             Constraint::Length(1), // footer shortcuts
         ])
-        .split(modal.inner);
+        .split(inner);
 
     render_body(frame, chunks[0], state, preview);
     render_subtitle(frame, chunks[1], state, preview);
@@ -94,7 +84,7 @@ fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &Me
                 render_halfblocks_centered(frame, area, &img.frame);
             }
         }
-        MediaPreviewContent::Text { .. } => render_text_body(frame, area, state, preview),
+        MediaPreviewContent::Text { .. } => render_text_preview(frame, area, state, preview),
         MediaPreviewContent::DecodeError(err) => {
             let open_key = state
                 .keymap
@@ -107,6 +97,44 @@ fn render_body(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &Me
             render_error_body(frame, area, msg, state.theme.error);
         }
     }
+}
+
+fn render_text_preview(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &AppState,
+    preview: &MediaPreviewState,
+) {
+    let MediaPreviewContent::Text {
+        raw,
+        scroll,
+        scroll_x,
+        is_markdown,
+        ..
+    } = &preview.content
+    else {
+        return;
+    };
+    render_scrollable_text(
+        frame,
+        area,
+        state,
+        &ScrollableTextSpec {
+            cache: &preview.text_cache,
+            cache_key: PreviewCacheKey {
+                request_id: preview.request_id,
+                width: usize::from(area.width),
+                theme: state.theme,
+                is_markdown: *is_markdown,
+                code_line_numbers: false,
+            },
+            raw,
+            filename: &preview.title,
+            scroll: *scroll,
+            scroll_x: *scroll_x,
+            chat_markdown: false,
+        },
+    );
 }
 
 fn render_error_body(frame: &mut Frame<'_>, area: Rect, msg: &str, color: ratatui::style::Color) {
@@ -278,20 +306,4 @@ fn render_footer(frame: &mut Frame<'_>, area: Rect, state: &AppState, preview: &
         &state.theme,
     );
     render_modal_footer(frame, area, &pairs, state);
-}
-
-fn fit_footer_pairs(
-    pairs: &mut Vec<(&str, &str)>,
-    max_width: usize,
-    drop_order: &[&str],
-    theme: &kerm_tui::Theme,
-) {
-    for &drop_key in drop_order {
-        if kerm_tui::build_help_bar_line(pairs, theme).width() <= max_width {
-            break;
-        }
-        if let Some(pos) = pairs.iter().position(|(key, _)| *key == drop_key) {
-            pairs.remove(pos);
-        }
-    }
 }

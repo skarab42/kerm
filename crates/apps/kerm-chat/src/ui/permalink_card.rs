@@ -122,7 +122,7 @@ fn append_permalink_body(
         return;
     }
 
-    if let Some(summary) = post.attachment_summary() {
+    if let Some(summary) = post.fallback_summary() {
         append_capped_markdown(lines, prefix, &summary, card_width, state);
         return;
     }
@@ -168,6 +168,7 @@ fn append_capped_markdown(
             max_width: card_width,
             theme: &state.theme,
             osc8_hyperlinks: state.osc8_hyperlinks,
+            code_line_numbers: false,
             scroll_x: 0,
             active_scrollbar: false,
         },

@@ -38,6 +38,7 @@ use super::{
     channel_notify::handle_channel_notify_key,
     dm::handle_dm_picker_key,
     edit_history::handle_edit_history_key,
+    info_card::handle_info_card_key,
     mark_all_read::handle_mark_all_read_confirm_key,
     media::handle_media_preview_key,
     move_thread_modal::handle_move_thread_modal_key,
@@ -161,6 +162,7 @@ pub(super) fn handle_overlay_key(
         Overlay::MarkAllReadConfirm(_) => handle_mark_all_read_confirm_key(state, key),
         Overlay::BroadcastConfirm(_) => handle_broadcast_confirm_key(state, key),
         Overlay::MediaPreview(_) => handle_media_preview_key(state, key),
+        Overlay::InfoCard(_) => handle_info_card_key(state, key),
         Overlay::PostItemsPicker(_) => dispatch_simple_list_picker(
             state,
             key,

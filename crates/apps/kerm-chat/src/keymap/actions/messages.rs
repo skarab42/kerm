@@ -47,6 +47,8 @@ pub(crate) enum ChatMessagesAction {
     React,
     /// Copy the selected message text to clipboard.
     Copy,
+    /// Copy a fenced code block from the selected message to clipboard.
+    CopyCode,
     /// Toggle saved/bookmarked status on the selected message.
     Bookmark,
     /// Toggle pinned status on the selected message.
@@ -75,6 +77,8 @@ pub(crate) enum ChatMessagesAction {
     SaveMedia,
     /// Expand or collapse a long voice message transcript.
     ToggleTranscript,
+    /// Open the post info card (`props.card`) modal for the selected message.
+    ViewInfoCard,
     /// Open the workspace search modal from the message stream.
     SearchLocal,
     /// Jump directly to the message composer (or thread composer inside a thread).
@@ -114,6 +118,11 @@ impl_chat_action_names!(
         (Delete, "delete", "Delete selected own message"),
         (React, "react", "Add or toggle emoji reaction"),
         (Copy, "copy", "Copy selected message text"),
+        (
+            CopyCode,
+            "copy_code",
+            "Copy fenced code block from selected message"
+        ),
         (Bookmark, "bookmark", "Save or unsave selected message"),
         (PinPost, "pin_post", "Pin or unpin selected message"),
         (
@@ -156,6 +165,7 @@ impl_chat_action_names!(
             "toggle_transcript",
             "Expand or collapse voice transcript"
         ),
+        (ViewInfoCard, "view_info_card", "View post info card"),
         (SearchLocal, "search_local", "Open workspace search"),
         (FocusComposer, "focus_composer", "Focus message composer"),
         (OpenHelp, "open_help", "Open keybindings & commands help"),

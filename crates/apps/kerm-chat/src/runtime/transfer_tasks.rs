@@ -151,10 +151,12 @@ fn copy_notice_action(succeeded: bool, kind: CopyKind) -> Action {
     if succeeded {
         let key = match kind {
             CopyKind::Text => "messages.copied",
+            CopyKind::CodeBlock => "messages.copied_code",
             CopyKind::Permalink => "messages.permalink_copied",
             CopyKind::ChannelPermalink => "channel_info.link_copied",
             CopyKind::PostId => "messages.post_id_copied",
             CopyKind::PreviewContent => "media.preview_copied",
+            CopyKind::InfoCard => "messages.copied_info_card",
         };
         Action::Media(MediaAction::Notice {
             is_error: false,
@@ -222,10 +224,12 @@ mod tests {
         let _locale = crate::i18n::TestLocaleGuard::set("en");
         let cases = [
             (CopyKind::Text, "messages.copied"),
+            (CopyKind::CodeBlock, "messages.copied_code"),
             (CopyKind::Permalink, "messages.permalink_copied"),
             (CopyKind::ChannelPermalink, "channel_info.link_copied"),
             (CopyKind::PostId, "messages.post_id_copied"),
             (CopyKind::PreviewContent, "media.preview_copied"),
+            (CopyKind::InfoCard, "messages.copied_info_card"),
         ];
         for (kind, expected_key) in cases {
             let action = copy_notice_action(true, kind);
@@ -247,10 +251,12 @@ mod tests {
         let _locale = crate::i18n::TestLocaleGuard::set("en");
         for kind in [
             CopyKind::Text,
+            CopyKind::CodeBlock,
             CopyKind::Permalink,
             CopyKind::ChannelPermalink,
             CopyKind::PostId,
             CopyKind::PreviewContent,
+            CopyKind::InfoCard,
         ] {
             let action = copy_notice_action(false, kind);
             assert!(

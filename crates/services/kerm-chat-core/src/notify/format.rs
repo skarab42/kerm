@@ -51,7 +51,7 @@ pub fn format_notification_title(
 /// Formats the desktop notification body for `post`.
 ///
 /// Returns `fallback_body` immediately when `show_preview` is `false`. Otherwise strips
-/// Markdown and sanitizes display text, falling back to `post.attachment_summary()` and then
+/// Markdown and sanitizes display text, falling back to `post.fallback_summary()` and then
 /// `fallback_body`, and prefixes `"{author}: "` when the post author resolves to a non-empty
 /// sanitized display label.
 #[must_use]
@@ -67,7 +67,7 @@ pub fn format_notification_body<S: BuildHasher>(
     let snippet = Some(plain_notification_snippet(&post.message))
         .filter(|s| !s.is_empty())
         .or_else(|| {
-            post.attachment_summary()
+            post.fallback_summary()
                 .map(|summary| plain_notification_snippet(&summary))
                 .filter(|s| !s.is_empty())
         })

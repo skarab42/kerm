@@ -16,6 +16,7 @@ clap.workspace = true
 termina.workspace = true
 kerm-app.workspace = true
 kerm-core.workspace = true
+pulldown-cmark.workspace = true
 ratatui.workspace = true
 ratatui-textarea.workspace = true
 serde.workspace = true

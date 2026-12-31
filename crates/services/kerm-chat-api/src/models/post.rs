@@ -1,5 +1,6 @@
 //! Post, attachment metadata, and paginated post-list models.
 
+mod mail;
 mod priority;
 mod wrangler;
 
@@ -9,8 +10,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-pub(crate) use self::priority::deserialize_optional_post_priority;
+pub(crate) use self::{
+    mail::fallback_summary_from_kind_and_props, priority::deserialize_optional_post_priority,
+};
 pub use self::{
+    mail::{MAIL_ATTACHMENT_POST_TYPE, MailAttachmentInfo},
     priority::{CreatePostMetadata, PostAcknowledgement, PostPriority, PostPriorityLevel},
     wrangler::{WRANGLER_POST_TYPE, WranglerPostInfo, WranglerTranslation},
 };
@@ -170,6 +174,23 @@ impl Post {
         self.kind.as_deref() == Some(VOICE_POST_TYPE)
     }
 
+    /// Returns `true` if this post is a forwarded email attachment post
+    /// (`type == "mail_attachment"`).
+    #[must_use]
+    pub fn is_mail_attachment(&self) -> bool {
+        self.kind.as_deref() == Some(MAIL_ATTACHMENT_POST_TYPE)
+    }
+
+    /// Parses structured [`MailAttachmentInfo`] from `props["mail_attachment"]` when
+    /// [`Self::is_mail_attachment`] is `true`.
+    #[must_use]
+    pub fn mail_attachment(&self) -> Option<MailAttachmentInfo> {
+        if !self.is_mail_attachment() {
+            return None;
+        }
+        mail::parse_mail_attachment(&self.props)
+    }
+
     /// Returns the primary attached [`FileInfo`] when this post is a voice message.
     #[must_use]
     pub fn voice_file(&self) -> Option<&FileInfo> {
@@ -219,6 +240,16 @@ impl Post {
             .filter(|s| !s.is_empty())
     }
 
+    /// Returns the raw Markdown RHS info card content from `props["card"]`, preserving leading
+    /// Markdown indentation while ignoring empty, whitespace-only, or non-string values.
+    #[must_use]
+    pub fn info_card(&self) -> Option<&str> {
+        self.props
+            .get("card")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+    }
+
     /// Parses structured Mattermost/Slack webhook attachments from `props["attachments"]`.
     #[must_use]
     pub fn message_attachments(&self) -> Vec<MessageAttachment> {
@@ -231,6 +262,14 @@ impl Post {
     #[must_use]
     pub fn attachment_summary(&self) -> Option<String> {
         attachment_summary_from_props(&self.props)
+    }
+
+    /// Returns the canonical plain-text fallback summary for a post when `message` is empty:
+    /// structured email attachment summary (`props["mail_attachment"]` on `mail_attachment`
+    /// posts), falling back to webhook attachment summary (`props["attachments"]`).
+    #[must_use]
+    pub fn fallback_summary(&self) -> Option<String> {
+        fallback_summary_from_kind_and_props(self.kind.as_deref(), &self.props)
     }
 
     /// Parses internal kChat permalink preview embeds from `metadata.embeds` (`type == "permalink"`).
@@ -597,6 +636,33 @@ mod tests {
 
         let omitted = post_with_props(&json!({}))?;
         assert_eq!(omitted.original_id, None);
+        Ok(())
+    }
+
+    #[test]
+    fn info_card_preserves_markdown_indentation_and_ignores_blank_or_non_string()
+    -> Result<(), serde_json::Error> {
+        let present = post_with_props(&json!({ "card": "# Incident\n\nDetails" }))?;
+        assert_eq!(present.info_card(), Some("# Incident\n\nDetails"));
+
+        let indented = post_with_props(&json!({ "card": "    indented code\n  - item" }))?;
+        assert_eq!(indented.info_card(), Some("    indented code\n  - item"));
+
+        for invalid in [
+            json!(""),
+            json!("   \n\t "),
+            json!(null),
+            json!(42),
+            json!(true),
+            json!(["a"]),
+            json!({ "text": "nested" }),
+        ] {
+            let post = post_with_props(&json!({ "card": invalid }))?;
+            assert_eq!(post.info_card(), None, "card={invalid}");
+        }
+
+        let absent = post_with_props(&json!({}))?;
+        assert_eq!(absent.info_card(), None);
         Ok(())
     }
 }

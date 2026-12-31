@@ -204,6 +204,7 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_dow
 | `delete` | `d`, `Delete` | `d`, `Delete` | Delete selected own message (with confirmation modal) |
 | `react` | `r` | `r` | Open filterable emoji reaction picker for selected message |
 | `copy` | `y` | `y` | Copy selected message text (or attachment summary) to clipboard (OS clipboard locally with OSC 52 fallback; OSC 52 over SSH) |
+| `copy_code` | `Y` | `Y` | Copy fenced code block from selected message (opens picker when 2+ blocks exist) |
 | `bookmark` | `b` | `b` | Save/unsave (bookmark/flag) selected message |
 | `pin_post` | `P` | `P` | Pin or unpin selected message in the active channel or open thread |
 | `acknowledge_post` | `a` | `a` | Acknowledge or unacknowledge (within 5 min) the selected post (opens Acknowledgements modal on own post) |
@@ -218,6 +219,7 @@ Inherits `move_up`, `move_down`, `move_left`, `move_right`, `page_up`, `page_dow
 | `open_media` | `o` | `o` | Open attached non-executable file or link in OS default app (opens picker when 2+ exist) |
 | `save_media` | `s` | `s` | Save attached file to Downloads (opens picker when 2+ files exist) |
 | `toggle_transcript` | `Space` | `Space` | Expand or collapse a long voice message transcript |
+| `view_info_card` | `C` | `C` | Open the Markdown RHS info card (`props.card`) modal for the selected message |
 | `search_local` | *(unbound)* | `/` | Open Search & Saved modal from message stream |
 | `focus_composer` | `i` | `i` | Jump directly to the message composer (or thread composer inside a thread) |
 | `open_help` | `?` | `?` | Open the keybindings & commands help modal |

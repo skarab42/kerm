@@ -482,3 +482,138 @@ fn cached_dm_permalink_resolves_peer_username_instead_of_raw_slug()
     ));
     Ok(())
 }
+
+#[test]
+fn copy_code_handles_zero_single_preview_and_ephemeral() -> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let ch = Uuid::from_u128(10);
+
+    // 0 code blocks -> info notice, no effect.
+    let plain = post_with_files_and_message(500, ch, "no fenced blocks `inline`", &json!([]))?;
+    let mut state = seed_state_with_post(plain)?;
+    let fx = reduce(&mut state, key(KeyCode::Char('Y')));
+    assert_eq!(fx.len(), 0);
+    assert_eq!(state.overlay, Overlay::None);
+    assert!(
+        state
+            .banner
+            .as_ref()
+            .is_some_and(|b| b.kind == BannerKind::Info && b.text.contains("no fenced code"))
+    );
+
+    // 1 code block -> direct CopyToClipboard (allowed in Public Channel Preview Mode).
+    let single = post_with_files_and_message(
+        501,
+        ch,
+        "Run:\n```rust,no_run\nfn main() {}\n```",
+        &json!([]),
+    )?;
+    let mut state = seed_state_with_post(single)?;
+    state.preview_channel = state.channels.first().cloned();
+    let fx = reduce(&mut state, key(KeyCode::Char('Y')));
+    assert_eq!(state.overlay, Overlay::None);
+    assert!(matches!(
+        fx.as_slice(),
+        [Effect::Media(MediaEffect::CopyToClipboard {
+            text,
+            kind: super::params::CopyKind::CodeBlock,
+        })] if text == "fn main() {}"
+    ));
+
+    // Ephemeral post with single code block -> also copies directly.
+    let ephemeral: Post = serde_json::from_value(json!({
+        "id": Uuid::from_u128(502),
+        "channel_id": ch,
+        "user_id": Uuid::from_u128(99),
+        "type": "system_ephemeral",
+        "message": "```\necho ok\n```",
+        "create_at": 1_765_026_100_000_u64,
+    }))?;
+    let mut state = seed_state_with_post(ephemeral)?;
+    let fx = reduce(&mut state, key(KeyCode::Char('Y')));
+    assert!(matches!(
+        fx.as_slice(),
+        [Effect::Media(MediaEffect::CopyToClipboard {
+            text,
+            kind: super::params::CopyKind::CodeBlock,
+        })] if text == "echo ok"
+    ));
+    Ok(())
+}
+
+#[test]
+fn copy_code_opens_multi_block_picker_and_works_in_thread_pane()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let ch = Uuid::from_u128(10);
+    let multi = post_with_files_and_message(
+        503,
+        ch,
+        "```rust\nlet a = 1;\n```\n\n~~~sh\necho hi\necho bye\n~~~",
+        &json!([]),
+    )?;
+    let mut state = seed_state_with_post(multi)?;
+    let fx = reduce(&mut state, key(KeyCode::Char('Y')));
+    assert_eq!(fx.len(), 0);
+    assert!(matches!(
+        &state.overlay,
+        Overlay::PostItemsPicker(p)
+            if p.action == PostItemAction::CopyCode && p.items.len() == 2 && p.selected == 0
+    ));
+    let _ = reduce(&mut state, key(KeyCode::Down));
+    let fx = reduce(&mut state, key(KeyCode::Enter));
+    assert_eq!(state.overlay, Overlay::None);
+    assert!(matches!(
+        fx.as_slice(),
+        [Effect::Media(MediaEffect::CopyToClipboard {
+            text,
+            kind: super::params::CopyKind::CodeBlock,
+        })] if text == "echo hi\necho bye"
+    ));
+
+    let single = post_with_files_and_message(505, ch, "```rust\nfn main() {}\n```", &json!([]))?;
+    let mut state = seed_state_with_post(single.clone())?;
+    let _ = state.open_thread(ch, single.clone());
+    if let Some(thread) = state.thread.as_deref_mut() {
+        thread.stream.selected_post_id = Some(single.id);
+    }
+    state.focus = FocusPane::ThreadMessages;
+    let fx = reduce(&mut state, key(KeyCode::Char('Y')));
+    assert!(matches!(
+        fx.as_slice(),
+        [Effect::Media(MediaEffect::CopyToClipboard {
+            text,
+            kind: super::params::CopyKind::CodeBlock,
+        })] if text == "fn main() {}"
+    ));
+    Ok(())
+}
+
+#[test]
+fn copy_code_picker_renders_cleanly_at_80x24_and_no_color() -> Result<(), Box<dyn std::error::Error>>
+{
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+    let ch = Uuid::from_u128(10);
+    let multi = post_with_files_and_message(
+        504,
+        ch,
+        "```rust\nlet x = 1;\n```\n\n```\nline1\nline2\n```",
+        &json!([]),
+    )?;
+    let mut state = seed_state_with_post(multi)?;
+    let _ = reduce(&mut state, key(KeyCode::Char('Y')));
+
+    for theme in [
+        kerm_tui::Theme::from_preset(ThemePreset::Kerm),
+        kerm_tui::Theme::monochrome(),
+    ] {
+        state.theme = theme;
+        let out = crate::test_helpers::render_app_to_string(&state, 80, 24)?;
+        assert!(out.contains("Copy code block (2)"), "got:\n{out}");
+        assert!(out.contains("#1 rust · let x = 1;"), "got:\n{out}");
+        assert!(out.contains("1 line"), "got:\n{out}");
+        assert!(out.contains("#2 · line1"), "got:\n{out}");
+        assert!(out.contains("2 lines"), "got:\n{out}");
+    }
+    Ok(())
+}

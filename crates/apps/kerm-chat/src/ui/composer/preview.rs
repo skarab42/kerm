@@ -151,6 +151,7 @@ fn build_preview_lines(
         compact_links: state.osc8_hyperlinks,
         table_width: Some(u16::try_from(content_width).unwrap_or(u16::MAX)),
         highlight_chat_tokens: true,
+        code_line_numbers: state.code_line_numbers,
     };
     let rendered = render_markdown_with_links(&prepared, &state.theme, md_opts);
     let mut all_lines = Vec::new();

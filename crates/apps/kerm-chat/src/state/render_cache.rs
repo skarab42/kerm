@@ -62,6 +62,7 @@ pub(crate) struct PostMarkdownCache {
     theme: Option<Theme>,
     width: u16,
     osc8_hyperlinks: bool,
+    code_line_numbers: bool,
     posts: HashMap<Uuid, CachedPostMarkdown>,
     #[cfg(test)]
     parse_count: usize,
@@ -69,15 +70,23 @@ pub(crate) struct PostMarkdownCache {
 
 impl PostMarkdownCache {
     /// Clears all per-post entries whenever stream-wide rendering parameters change.
-    pub(crate) fn prepare(&mut self, width: u16, theme: Theme, osc8_hyperlinks: bool) {
+    pub(crate) fn prepare(
+        &mut self,
+        width: u16,
+        theme: Theme,
+        osc8_hyperlinks: bool,
+        code_line_numbers: bool,
+    ) {
         if self.theme != Some(theme)
             || self.width != width
             || self.osc8_hyperlinks != osc8_hyperlinks
+            || self.code_line_numbers != code_line_numbers
         {
             self.posts.clear();
             self.theme = Some(theme);
             self.width = width;
             self.osc8_hyperlinks = osc8_hyperlinks;
+            self.code_line_numbers = code_line_numbers;
         }
     }
 
@@ -127,6 +136,7 @@ pub(crate) struct MessageRenderCache {
     pub(crate) selected_post_id: Option<Uuid>,
     pub(crate) messages_focused: bool,
     pub(crate) osc8_hyperlinks: bool,
+    pub(crate) code_line_numbers: bool,
     pub(crate) theme: Option<Theme>,
     pub(crate) total_lines: u16,
     /// Cumulative wrapped-row offsets (`offsets[i]` = wrapped rows before logical line `i`).
@@ -146,6 +156,25 @@ pub(crate) struct MessageRenderCache {
     pub(crate) rebuild_count: usize,
 }
 
+impl MessageRenderCache {
+    /// Returns `true` when the cached stream lines no longer match the current render inputs.
+    #[must_use]
+    pub(crate) fn is_stale(
+        &self,
+        (revision, selected_post_id, width): (u64, Option<Uuid>, u16),
+        (focused, osc8_hyperlinks, code_line_numbers): (bool, bool, bool),
+        theme: Theme,
+    ) -> bool {
+        self.revision != revision
+            || self.width != width
+            || self.selected_post_id != selected_post_id
+            || self.messages_focused != focused
+            || self.osc8_hyperlinks != osc8_hyperlinks
+            || self.code_line_numbers != code_line_numbers
+            || self.theme != Some(theme)
+    }
+}
+
 /// Single wrapped or horizontally scrollable row cached for `MediaPreview` text/Markdown rendering.
 #[derive(Debug, Clone)]
 pub(crate) struct PreviewRow {
@@ -160,6 +189,7 @@ pub(crate) struct PreviewCacheKey {
     pub(crate) width: usize,
     pub(crate) theme: Theme,
     pub(crate) is_markdown: bool,
+    pub(crate) code_line_numbers: bool,
 }
 
 #[derive(Debug, Clone)]

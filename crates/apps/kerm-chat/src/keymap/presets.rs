@@ -101,6 +101,7 @@ const MESSAGES_SHARED: &[(ChatMessagesAction, &[&str])] = &[
     (ChatMessagesAction::OpenThread, &["t"]),
     (ChatMessagesAction::Edit, &["e"]),
     (ChatMessagesAction::Copy, &["y"]),
+    (ChatMessagesAction::CopyCode, &["Y"]),
     (ChatMessagesAction::EditHistory, &["E"]),
     (ChatMessagesAction::Delete, &["d", "Delete"]),
     (ChatMessagesAction::React, &["r"]),
@@ -118,6 +119,7 @@ const MESSAGES_SHARED: &[(ChatMessagesAction, &[&str])] = &[
     (ChatMessagesAction::OpenMedia, &["o"]),
     (ChatMessagesAction::SaveMedia, &["s"]),
     (ChatMessagesAction::ToggleTranscript, &["Space"]),
+    (ChatMessagesAction::ViewInfoCard, &["C"]),
     (ChatMessagesAction::FocusComposer, &["i"]),
     (ChatMessagesAction::OpenHelp, &["?"]),
 ];

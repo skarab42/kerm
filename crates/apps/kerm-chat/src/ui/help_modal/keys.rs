@@ -74,7 +74,13 @@ const MESSAGES_GROUPS: &[KeyGroup<ChatMessagesAction>] = {
             "messages_forward_move_jump",
         ),
         (
-            &[M::MarkUnread, M::Copy, M::CopyPermalink, M::CopyPostId],
+            &[
+                M::MarkUnread,
+                M::Copy,
+                M::CopyCode,
+                M::CopyPermalink,
+                M::CopyPostId,
+            ],
             "messages_unread_copy",
         ),
         (
@@ -82,6 +88,7 @@ const MESSAGES_GROUPS: &[KeyGroup<ChatMessagesAction>] = {
             "messages_media",
         ),
         (&[M::ToggleTranscript], "messages_transcript"),
+        (&[M::ViewInfoCard], "messages_info_card"),
     ]
 };
 

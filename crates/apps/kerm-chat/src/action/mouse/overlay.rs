@@ -31,6 +31,7 @@ use crate::{
         forward_modal::{
             click_forward_modal_target, forward_modal_target_len, move_forward_modal_target,
         },
+        info_card::{scroll_info_card, scroll_info_card_x},
         mark_all_read::confirm_mark_all_read,
         media::{scroll_media_preview, scroll_media_preview_x},
         messages_input::HORIZONTAL_SCROLL_STEP,
@@ -90,19 +91,19 @@ pub(super) fn handle_overlay_mouse(
             handle_overlay_list_click(state, pos)
         }
         MouseEventKind::ScrollLeft => {
-            scroll_media_preview_x(state, -HORIZONTAL_SCROLL_STEP);
+            scroll_overlay_horizontal(state, -HORIZONTAL_SCROLL_STEP);
             Vec::new()
         }
         MouseEventKind::ScrollRight => {
-            scroll_media_preview_x(state, HORIZONTAL_SCROLL_STEP);
+            scroll_overlay_horizontal(state, HORIZONTAL_SCROLL_STEP);
             Vec::new()
         }
         MouseEventKind::ScrollUp if shift => {
-            scroll_media_preview_x(state, -HORIZONTAL_SCROLL_STEP);
+            scroll_overlay_horizontal(state, -HORIZONTAL_SCROLL_STEP);
             Vec::new()
         }
         MouseEventKind::ScrollDown if shift => {
-            scroll_media_preview_x(state, HORIZONTAL_SCROLL_STEP);
+            scroll_overlay_horizontal(state, HORIZONTAL_SCROLL_STEP);
             Vec::new()
         }
         MouseEventKind::ScrollUp => scroll_overlay(state, -1, pos),
@@ -176,10 +177,19 @@ fn scroll_edit_history_overlay(state: &mut AppState, dir: isize, pos: Position) 
     }
 }
 
+fn scroll_overlay_horizontal(state: &mut AppState, delta: i16) {
+    match state.overlay {
+        Overlay::MediaPreview(_) => scroll_media_preview_x(state, delta),
+        Overlay::InfoCard(_) => scroll_info_card_x(state, delta),
+        _ => {}
+    }
+}
+
 fn scroll_document_overlay(state: &mut AppState, dir: isize) {
     let max_scroll = state.layout.get().overlay_max_scroll;
     match state.overlay {
         Overlay::MediaPreview(_) => scroll_media_preview(state, if dir < 0 { -3 } else { 3 }),
+        Overlay::InfoCard(_) => scroll_info_card(state, if dir < 0 { -3 } else { 3 }),
         Overlay::Help => {
             state.help_scroll = kerm_tui::scroll_help_modal(state.help_scroll, max_scroll, dir < 0);
         }

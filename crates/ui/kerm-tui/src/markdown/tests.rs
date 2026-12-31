@@ -944,6 +944,7 @@ fn chat_token_highlighting_skips_inline_code_links_and_urls() {
             compact_links: true,
             highlight_chat_tokens: true,
             table_width: None,
+            code_line_numbers: false,
         },
     );
     assert_eq!(rows.len(), 1);
@@ -1164,4 +1165,93 @@ fn render_markdown_re_sanitizes_decoded_char_refs_and_preserves_benign_refs() {
     assert!(joined.contains("red"), "got: {joined:?}");
     assert!(joined.contains("It's A 🚀"), "got: {joined:?}");
     assert!(joined.contains("─ rs"), "got: {joined:?}");
+}
+
+#[test]
+fn code_line_numbers_renders_muted_aligned_gutter_on_fenced_blocks_only() {
+    let theme = Theme::from_preset(ThemePreset::Kerm);
+    let expected_gutter_style = Style::new()
+        .fg(theme.text_muted)
+        .add_modifier(Modifier::DIM);
+    let opts = MarkdownOptions {
+        code_line_numbers: true,
+        ..MarkdownOptions::default()
+    };
+
+    // Tagged fenced code block: header has no line number; body lines get 1-based gutter.
+    let tagged = render_markdown_with_links("```rust\nlet a = 1;\nlet b = 2;\n```", &theme, opts);
+    assert_eq!(tagged.len(), 3);
+    assert_eq!(tagged[0].spans[0].span.content.as_ref(), "─ rust");
+    assert_eq!(tagged[1].spans[0].span.content.as_ref(), "1 │ ");
+    assert_eq!(tagged[1].spans[0].span.style, expected_gutter_style);
+    assert_eq!(tagged[2].spans[0].span.content.as_ref(), "2 │ ");
+    assert_eq!(tagged[2].spans[0].span.style, expected_gutter_style);
+
+    // Untagged fenced code block: body lines get 1-based gutter.
+    let untagged = render_markdown_with_links("```\nalpha\nbeta\n```", &theme, opts);
+    assert_eq!(untagged.len(), 2);
+    assert_eq!(untagged[0].spans[0].span.content.as_ref(), "1 │ ");
+    assert_eq!(untagged[0].spans[1].span.content.as_ref(), "alpha");
+    assert_eq!(untagged[1].spans[0].span.content.as_ref(), "2 │ ");
+    assert_eq!(untagged[1].spans[1].span.content.as_ref(), "beta");
+
+    // Indented code block is unaffected even when code_line_numbers is true.
+    let indented = render_markdown_with_links("    let x = 1;\n    let y = 2;\n", &theme, opts);
+    assert_eq!(indented.len(), 2);
+    assert_eq!(indented[0].spans[0].span.content.as_ref(), "let x = 1;");
+    assert_eq!(indented[1].spans[0].span.content.as_ref(), "let y = 2;");
+
+    // code_line_numbers: false omits gutters completely.
+    let disabled = render_markdown_with_links(
+        "```rust\nlet a = 1;\n```",
+        &theme,
+        MarkdownOptions {
+            code_line_numbers: false,
+            ..MarkdownOptions::default()
+        },
+    );
+    assert_eq!(disabled.len(), 2);
+    assert!(!disabled[1].spans[0].span.content.contains('│'));
+}
+
+#[test]
+fn code_line_numbers_right_aligns_two_digit_blocks_and_preserves_blockquotes_and_no_color() {
+    let theme = Theme::from_preset(ThemePreset::Kerm);
+    let opts = MarkdownOptions {
+        code_line_numbers: true,
+        ..MarkdownOptions::default()
+    };
+
+    // 10-line block right-aligns 1..=9 with leading space to match "10 │ ".
+    let body: String = (1..=10)
+        .map(|i| format!("line_{i}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let ten_lines = render_markdown_with_links(&format!("```\n{body}\n```"), &theme, opts);
+    assert_eq!(ten_lines.len(), 10);
+    assert_eq!(ten_lines[0].spans[0].span.content.as_ref(), " 1 │ ");
+    assert_eq!(ten_lines[8].spans[0].span.content.as_ref(), " 9 │ ");
+    assert_eq!(ten_lines[9].spans[0].span.content.as_ref(), "10 │ ");
+
+    // Blockquoted fenced code block keeps `>` prefix before line number gutter.
+    let expected_quote = Style::new()
+        .fg(theme.text_muted)
+        .add_modifier(Modifier::ITALIC);
+    let quoted = render_markdown_with_links("> ```rs\n> let x = 1;\n> ```", &theme, opts);
+    assert_eq!(quoted.len(), 2);
+    assert_eq!(quoted[0].spans[0].span.content.as_ref(), ">");
+    assert_eq!(quoted[0].spans[2].span.content.as_ref(), "─ rs");
+    assert_eq!(quoted[1].spans[0].span.content.as_ref(), ">");
+    assert_eq!(quoted[1].spans[0].span.style, expected_quote);
+    assert_eq!(quoted[1].spans[2].span.content.as_ref(), "1 │ ");
+
+    // NO_COLOR / monochrome emits zero fg/bg colors on line number gutters.
+    let mono = Theme::monochrome();
+    let mono_rows = render_markdown_with_links("```rs\nlet x = 1;\n```", &mono, opts);
+    assert_eq!(mono_rows.len(), 2);
+    let gutter = &mono_rows[1].spans[0].span;
+    assert_eq!(gutter.content.as_ref(), "1 │ ");
+    assert_eq!(gutter.style, Style::new().add_modifier(Modifier::DIM));
+    assert!(gutter.style.fg.is_none());
+    assert!(gutter.style.bg.is_none());
 }

@@ -180,7 +180,7 @@ fn resolve_channel_label(state: &AppState, channel_id: uuid::Uuid) -> String {
 
 fn thread_preview_text(summary: &ThreadSummary, max_width: usize) -> String {
     let raw = if summary.post.message.trim().is_empty() {
-        summary.post.attachment_summary().unwrap_or_default()
+        summary.post.fallback_summary().unwrap_or_default()
     } else {
         summary.post.message.clone()
     };

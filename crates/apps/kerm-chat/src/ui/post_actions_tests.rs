@@ -105,12 +105,12 @@ fn help_modal_shows_mark_unread_permalink_and_post_id_at_80x24() -> TestResult {
         (
             "en",
             "Edit · Edit history · Delete",
-            "Mark unread · Copy · Link · Post ID",
+            "Mark unread · Copy · Copy code · Link · Post ID",
         ),
         (
             "fr",
             "Éditer · Historique · Supprimer",
-            "Non lu · Copier · Lien · ID message",
+            "Non lu · Copier · Copier code · Lien · ID message",
         ),
     ] {
         let _guard = crate::i18n::TestLocaleGuard::set(locale);
@@ -120,13 +120,60 @@ fn help_modal_shows_mark_unread_permalink_and_post_id_at_80x24() -> TestResult {
             "missing primary message actions row in /help modal ({locale}):\n{out}"
         );
         assert!(
-            out.contains("F / W / g") && out.contains("U / y / K / I") && out.contains(extra_label),
-            "missing F / W / g and U / y / K / I rows in /help modal ({locale}):\n{out}"
+            out.contains("F / W / g")
+                && out.contains("U / y / Y / K / I")
+                && out.contains(extra_label),
+            "missing F / W / g and U / y / Y / K / I rows in /help modal ({locale}):\n{out}"
         );
         assert!(
             out.contains("/quit | /q"),
             "missing /quit | /q in /help modal ({locale}):\n{out}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn code_line_numbers_and_contextual_copy_code_hint_render_at_80x24_and_no_color() -> TestResult {
+    let _guard = crate::i18n::TestLocaleGuard::set("en");
+    let ch = Uuid::from_u128(10);
+    let code_post: Post = serde_json::from_value(json!({
+        "id": Uuid::from_u128(200), "channel_id": ch, "user_id": Uuid::from_u128(99),
+        "message": "```rust\nlet a = 1;\nlet b = 2;\n```", "create_at": 1_765_026_100_000_u64,
+    }))?;
+    let plain_post: Post = serde_json::from_value(json!({
+        "id": Uuid::from_u128(201), "channel_id": ch, "user_id": Uuid::from_u128(99),
+        "message": "plain message without fenced code", "create_at": 1_765_026_200_000_u64,
+    }))?;
+    let mut state = AppState::new(ThemePreset::Kerm);
+    state.channels = vec![serde_json::from_value(json!({
+        "id": ch, "team_id": Uuid::from_u128(2), "type": "O",
+        "display_name": "general", "name": "general"
+    }))?];
+    state.active_channel_id = Some(ch);
+    state.stream.buffer.posts = vec![code_post.clone(), plain_post.clone()];
+    state.stream.posts_revision = 1;
+    state.stream.selected_post_id = Some(code_post.id);
+    state.focus = FocusPane::Messages;
+    state.load_status = LoadStatus::Ready;
+    state.rebuild_sidebar();
+
+    assert!(state.code_line_numbers);
+    for theme in [
+        kerm_tui::Theme::from_preset(ThemePreset::Kerm),
+        kerm_tui::Theme::monochrome(),
+    ] {
+        state.theme = theme;
+        let out = crate::test_helpers::render_app_to_string(&state, 120, 24)?;
+        assert!(out.contains("1 │ ") && out.contains("2 │ ") && out.contains("Y Copy code"));
+        assert!(crate::test_helpers::render_app_to_string(&state, 80, 24)?.contains("1 │ "));
+    }
+
+    state.theme = kerm_tui::Theme::from_preset(ThemePreset::Kerm);
+    state.code_line_numbers = false;
+    assert!(!crate::test_helpers::render_app_to_string(&state, 80, 24)?.contains("1 │ "));
+
+    state.stream.selected_post_id = Some(plain_post.id);
+    assert!(!crate::test_helpers::render_app_to_string(&state, 120, 24)?.contains("Copy code"));
     Ok(())
 }

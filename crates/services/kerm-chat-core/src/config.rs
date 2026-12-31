@@ -12,14 +12,14 @@ use kerm_core::{
     SecretStore, merge_toml_section, parse_toml_section, replace_toml_subsection,
     write_toml_section,
 };
-use notifications::is_false;
 pub use notifications::{NotificationConfig, NotifyMode};
+use notifications::{default_true, is_false, is_true};
 use serde::{Deserialize, Serialize};
 
 const SERVICE_ID: &str = "chat";
 
 /// Persistent user preferences for `kerm-chat` (merged across `[ui]`, `[auth]`, and `[chat]`).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserConfig {
     /// Shared `[ui]` preferences (theme and locale).
     pub ui: UiPreferences,
@@ -29,18 +29,46 @@ pub struct UserConfig {
     pub workspace: Option<String>,
     /// Whether the `MUTED` sidebar section is hidden entirely (stored under `[chat]`).
     pub hide_muted: bool,
+    /// Whether fenced code blocks display muted line numbers in the message stream (stored under `[chat]`, default `true`).
+    pub code_line_numbers: bool,
     /// Notification and tab-title badge settings (stored under `[chat.notifications]`).
     pub notifications: NotificationConfig,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+impl Default for UserConfig {
+    fn default() -> Self {
+        Self {
+            ui: UiPreferences::default(),
+            auth: AuthConfig::default(),
+            workspace: None,
+            hide_muted: false,
+            code_line_numbers: true,
+            notifications: NotificationConfig::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct ChatSection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     workspace: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     hide_muted: bool,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    code_line_numbers: bool,
     #[serde(default, skip_serializing_if = "NotificationConfig::is_default")]
     notifications: NotificationConfig,
+}
+
+impl Default for ChatSection {
+    fn default() -> Self {
+        Self {
+            workspace: None,
+            hide_muted: false,
+            code_line_numbers: true,
+            notifications: NotificationConfig::default(),
+        }
+    }
 }
 
 /// Manages `<config_dir>/kerm/config.toml`, `<config_dir>/kerm/.env`, and chat command history.
@@ -137,6 +165,7 @@ impl ConfigStore {
             auth,
             workspace: chat.workspace,
             hide_muted: chat.hide_muted,
+            code_line_numbers: chat.code_line_numbers,
             notifications: chat.notifications,
         }
     }
@@ -152,6 +181,7 @@ impl ConfigStore {
         let chat = ChatSection {
             workspace: config.workspace.clone(),
             hide_muted: config.hide_muted,
+            code_line_numbers: config.code_line_numbers,
             notifications: config.notifications,
         };
 

@@ -15,12 +15,14 @@ use super::{
     edit_history::open_edit_history_for_selected_post,
     focus::{focus_contextual_composer, focus_pane},
     forward_modal::open_forward_modal_for_selected_post,
+    info_card::open_info_card_for_selected_post,
     jump::jump_to_selected_permalink,
     media::{open_selected_media, preview_selected_media, save_selected_media},
     move_thread_modal::open_move_thread_modal_for_selected_post,
     post_actions::{
-        copy_selected_post_id, copy_selected_post_permalink, copy_selected_post_text,
-        mark_selected_post_unread, toggle_pin_selected_post, toggle_selected_transcript,
+        copy_selected_post_code, copy_selected_post_id, copy_selected_post_permalink,
+        copy_selected_post_text, mark_selected_post_unread, toggle_pin_selected_post,
+        toggle_selected_transcript,
     },
     reactions::open_reaction_picker_for_selected_post,
     remind_picker::open_remind_picker_for_selected_post,
@@ -93,6 +95,7 @@ fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction)
         ChatMessagesAction::EditHistory => open_edit_history_for_selected_post(state, false),
         ChatMessagesAction::JumpPermalink => jump_to_selected_permalink(state, false),
         ChatMessagesAction::Copy => copy_selected_post_text(state, false),
+        ChatMessagesAction::CopyCode => copy_selected_post_code(state, false),
         ChatMessagesAction::CopyPermalink => copy_selected_post_permalink(state, false),
         ChatMessagesAction::CopyPostId => copy_selected_post_id(state, false),
         ChatMessagesAction::MarkUnread => mark_selected_post_unread(state, false),
@@ -113,13 +116,12 @@ fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction)
         ChatMessagesAction::MoveRight if state.thread.is_some() => {
             focus_pane(state, FocusPane::ThreadMessages)
         }
-        ChatMessagesAction::ScrollLeft | ChatMessagesAction::ScrollRight => {
-            let delta = if action == ChatMessagesAction::ScrollLeft {
-                -HORIZONTAL_SCROLL_STEP
-            } else {
-                HORIZONTAL_SCROLL_STEP
-            };
-            scroll_selected_post_horizontal(state, false, delta);
+        ChatMessagesAction::ScrollLeft => {
+            scroll_selected_post_horizontal(state, false, -HORIZONTAL_SCROLL_STEP);
+            Vec::new()
+        }
+        ChatMessagesAction::ScrollRight => {
+            scroll_selected_post_horizontal(state, false, HORIZONTAL_SCROLL_STEP);
             Vec::new()
         }
         ChatMessagesAction::FocusComposer => focus_contextual_composer(state),
@@ -128,7 +130,8 @@ fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction)
         | ChatMessagesAction::React
         | ChatMessagesAction::Remind
         | ChatMessagesAction::ForwardPost
-        | ChatMessagesAction::MoveThread => {
+        | ChatMessagesAction::MoveThread
+        | ChatMessagesAction::ViewInfoCard => {
             open_messages_overlay_action(state, action);
             Vec::new()
         }
@@ -144,6 +147,7 @@ fn open_messages_overlay_action(state: &mut AppState, action: ChatMessagesAction
         ChatMessagesAction::Remind => open_remind_picker_for_selected_post(state, false),
         ChatMessagesAction::ForwardPost => open_forward_modal_for_selected_post(state, false),
         ChatMessagesAction::MoveThread => open_move_thread_modal_for_selected_post(state, false),
+        ChatMessagesAction::ViewInfoCard => open_info_card_for_selected_post(state, false),
         _ => {}
     }
 }
@@ -209,7 +213,7 @@ pub(super) fn open_delete_confirm_for_selected_post(state: &mut AppState, in_thr
         return;
     };
     let raw_preview = if post.message.trim().is_empty() {
-        post.attachment_summary().unwrap_or_default()
+        post.fallback_summary().unwrap_or_default()
     } else {
         post.message.clone()
     };
