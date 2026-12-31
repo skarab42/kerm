@@ -195,6 +195,43 @@ fn extract_preview_items_skips_non_previewable_files_and_deduplicates_external_i
     Ok(())
 }
 
+#[test]
+fn extract_preview_items_includes_markdown_images_deduplicated_against_embeds()
+-> Result<(), serde_json::Error> {
+    let post: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(103),
+        "channel_id": Uuid::from_u128(2),
+        "user_id": Uuid::from_u128(3),
+        "message": "![OG Dup](https://cdn.example.com/og.png) ![Chart](https://cdn.example.com/chart.png)",
+        "create_at": 1_700_000_000_000_u64,
+        "metadata": {
+            "embeds": [{
+                "type": "opengraph",
+                "url": "https://example.com/post",
+                "data": { "title": "OG Title", "images": [{ "url": "https://cdn.example.com/og.png" }] }
+            }]
+        }
+    }))?;
+
+    let items = extract_preview_items(&post);
+    assert_eq!(
+        items,
+        vec![
+            PreviewItem::ExternalImage {
+                title: Some("OG Title".to_owned()),
+                image_url: "https://cdn.example.com/og.png".to_owned(),
+                page_url: Some("https://example.com/post".to_owned()),
+            },
+            PreviewItem::ExternalImage {
+                title: Some("Chart".to_owned()),
+                image_url: "https://cdn.example.com/chart.png".to_owned(),
+                page_url: Some("https://cdn.example.com/chart.png".to_owned()),
+            },
+        ]
+    );
+    Ok(())
+}
+
 fn mixed_openable_post() -> Result<Post, serde_json::Error> {
     serde_json::from_value(serde_json::json!({
         "id": Uuid::from_u128(102), "channel_id": Uuid::from_u128(2),

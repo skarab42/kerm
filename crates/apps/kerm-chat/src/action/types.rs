@@ -132,6 +132,11 @@ pub(crate) enum MediaAction {
         request_id: u64,
         content: MediaPreviewContent,
     },
+    InlineImageLoaded {
+        generation: u64,
+        url: String,
+        frame: Option<kerm_tui::RgbaFrame>,
+    },
     AdvancePreviewFrame,
 }
 

@@ -817,7 +817,9 @@ fn beta_workspace_snapshot(
         sidebar_categories_limit: None,
         show_unread_section: false,
         hidden_conversations: kerm_chat_core::sidebar::HiddenConversations::default(),
+        collapse_previews: false,
         max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
+        has_image_proxy: false,
         active_conferences: Vec::new(),
         users: Vec::new(),
         statuses: std::collections::HashMap::new(),
@@ -1735,7 +1737,9 @@ fn empty_workspace_snapshot(
         sidebar_categories_limit: None,
         show_unread_section: false,
         hidden_conversations: kerm_chat_core::sidebar::HiddenConversations::default(),
+        collapse_previews: false,
         max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
+        has_image_proxy: false,
         active_conferences: Vec::new(),
     })
 }
@@ -7570,7 +7574,9 @@ fn clone_workspace_snapshot(state: &AppState) -> Result<super::WorkspaceSnapshot
         sidebar_categories_limit: None,
         show_unread_section: false,
         hidden_conversations: kerm_chat_core::sidebar::HiddenConversations::default(),
+        collapse_previews: false,
         max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
+        has_image_proxy: false,
         active_conferences: Vec::new(),
     })
 }

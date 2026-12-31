@@ -20,6 +20,7 @@ use crate::{
         LoadError, UnreadThreadsTotals, load_drafts, load_flagged_post_ids, load_scheduled_posts,
         load_unread_threads_totals,
     },
+    messages::parse_collapse_previews_pref,
     model::WorkspaceSnapshot,
     sidebar::{HiddenConversations, parse_hidden_conversations, parse_show_unread_section_pref},
     validation::DEFAULT_MAX_POST_SIZE,
@@ -32,6 +33,10 @@ pub(super) struct WorkspaceExtrasContext<'a> {
     pub(super) first_channel_id: Option<Uuid>,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "internal bootstrap DTO carrying independent workspace capability and user preference flags"
+)]
 pub(super) struct WorkspaceExtras {
     pub(super) unread_threads_totals: UnreadThreadsTotals,
     pub(super) drafts: Vec<kerm_chat_api::models::draft::Draft>,
@@ -43,7 +48,9 @@ pub(super) struct WorkspaceExtras {
     pub(super) sidebar_categories_limit: Option<u32>,
     pub(super) show_unread_section: bool,
     pub(super) hidden_conversations: HiddenConversations,
+    pub(super) collapse_previews: bool,
     pub(super) max_post_size: usize,
+    pub(super) has_image_proxy: bool,
     pub(super) active_conferences: Vec<Conference>,
 }
 
@@ -86,7 +93,9 @@ impl WorkspaceExtras {
             sidebar_categories_limit: self.sidebar_categories_limit,
             show_unread_section: self.show_unread_section,
             hidden_conversations: self.hidden_conversations,
+            collapse_previews: self.collapse_previews,
             max_post_size: self.max_post_size,
+            has_image_proxy: self.has_image_proxy,
             active_conferences: self.active_conferences,
         }
     }
@@ -110,8 +119,8 @@ pub(super) async fn load_workspace_extras(
         custom_emojis,
         server_commands,
         (reminder_custom_date, sidebar_categories_limit),
-        (show_unread_section, hidden_conversations),
-        max_post_size,
+        (show_unread_section, hidden_conversations, collapse_previews),
+        (max_post_size, has_image_proxy),
         active_conferences,
     ) = tokio::join!(
         load_unread_threads_totals(api, sub, ctx.team_id),
@@ -126,7 +135,7 @@ pub(super) async fn load_workspace_extras(
         load_server_commands(api, sub, ctx.team_id, ctx.first_channel_id),
         load_cloud_limits_extras(api, sub),
         load_sidebar_preferences_best_effort(api, sub),
-        load_max_post_size(api, sub),
+        load_client_config(api, sub),
         best_effort_vec(sub, "active conferences", load_conferences(api, sub)),
     );
     WorkspaceExtras {
@@ -140,7 +149,9 @@ pub(super) async fn load_workspace_extras(
         sidebar_categories_limit,
         show_unread_section,
         hidden_conversations,
+        collapse_previews,
         max_post_size,
+        has_image_proxy,
         active_conferences,
     }
 }
@@ -204,66 +215,49 @@ async fn load_custom_emojis(
     }
 }
 
-async fn best_effort_value<T>(
+async fn best_effort_default<T: Default>(
     subdomain: &Subdomain,
     what: &'static str,
-    default: T,
-    fut: impl Future<Output = Result<Option<T>, kerm_chat_api::ApiError>>,
+    fut: impl Future<Output = Result<T, kerm_chat_api::ApiError>>,
 ) -> T {
     match fut.await {
-        Ok(value) => value.unwrap_or(default),
+        Ok(value) => value,
         Err(err) => {
             tracing::debug!(
                 subdomain = %subdomain,
                 error = ?err,
                 "failed to load {what}; falling back to default"
             );
-            default
+            T::default()
         }
     }
 }
 
 pub(super) async fn load_cloud_limits_extras(
     api: &ChatClient,
-    subdomain: &Subdomain,
+    sub: &Subdomain,
 ) -> (bool, Option<u32>) {
-    match api.get_cloud_limits(subdomain).await {
-        Ok(limits) => (
-            limits.reminder_custom_date.unwrap_or(true),
-            limits.sidebar_categories,
-        ),
-        Err(err) => {
-            tracing::debug!(
-                subdomain = %subdomain,
-                error = ?err,
-                "failed to load cloud limits; falling back to defaults"
-            );
-            (true, None)
-        }
-    }
+    let lim = best_effort_default(sub, "cloud limits", api.get_cloud_limits(sub)).await;
+    (
+        lim.reminder_custom_date.unwrap_or(true),
+        lim.sidebar_categories,
+    )
 }
 
 pub(super) async fn load_sidebar_preferences_best_effort(
     api: &ChatClient,
-    subdomain: &Subdomain,
-) -> (bool, HiddenConversations) {
-    let fut = async {
-        let prefs = api.list_my_preferences(subdomain).await?;
-        Ok(Some((
-            parse_show_unread_section_pref(&prefs),
-            parse_hidden_conversations(&prefs),
-        )))
-    };
-    best_effort_value(
-        subdomain,
-        "user preferences",
-        (false, HiddenConversations::default()),
-        fut,
+    sub: &Subdomain,
+) -> (bool, HiddenConversations, bool) {
+    let prefs = best_effort_default(sub, "user preferences", api.list_my_preferences(sub)).await;
+    (
+        parse_show_unread_section_pref(&prefs),
+        parse_hidden_conversations(&prefs),
+        parse_collapse_previews_pref(&prefs),
     )
-    .await
 }
 
-pub(super) async fn load_max_post_size(api: &ChatClient, subdomain: &Subdomain) -> usize {
-    let fut = async { Ok(api.get_client_config(subdomain).await?.max_post_size) };
-    best_effort_value(subdomain, "client config", DEFAULT_MAX_POST_SIZE, fut).await
+pub(super) async fn load_client_config(api: &ChatClient, sub: &Subdomain) -> (usize, bool) {
+    let c = best_effort_default(sub, "client config", api.get_client_config(sub)).await;
+    let max_len = c.max_post_size.unwrap_or(DEFAULT_MAX_POST_SIZE);
+    (max_len, c.has_image_proxy)
 }

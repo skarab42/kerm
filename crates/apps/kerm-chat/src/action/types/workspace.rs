@@ -167,6 +167,11 @@ pub(crate) enum WorkspaceAction {
         previous: bool,
         message: String,
     },
+    CollapsePreviewsUpdateFailed {
+        generation: u64,
+        previous: bool,
+        message: String,
+    },
     CommandExecuted {
         generation: u64,
         channel_id: Uuid,

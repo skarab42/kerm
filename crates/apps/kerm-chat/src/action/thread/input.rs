@@ -143,8 +143,8 @@ fn handle_thread_post_action(state: &mut AppState, action: ChatMessagesAction) -
         ChatMessagesAction::PreviewMedia => preview_selected_media(state, true),
         ChatMessagesAction::OpenMedia => open_selected_media(state, true),
         ChatMessagesAction::SaveMedia => save_selected_media(state, true),
-        ChatMessagesAction::ToggleTranscript
-        | ChatMessagesAction::Delete
+        ChatMessagesAction::ToggleTranscript => toggle_selected_transcript(state, true),
+        ChatMessagesAction::Delete
         | ChatMessagesAction::React
         | ChatMessagesAction::Remind
         | ChatMessagesAction::ForwardPost
@@ -159,7 +159,6 @@ fn handle_thread_post_action(state: &mut AppState, action: ChatMessagesAction) -
 
 fn open_thread_overlay_action(state: &mut AppState, action: ChatMessagesAction) {
     match action {
-        ChatMessagesAction::ToggleTranscript => toggle_selected_transcript(state, true),
         ChatMessagesAction::Delete => open_delete_confirm_for_selected_post(state, true),
         ChatMessagesAction::React => open_reaction_picker_for_selected_post(state, true),
         ChatMessagesAction::Remind => open_remind_picker_for_selected_post(state, true),

@@ -136,6 +136,7 @@ fn empty_props_mail_attachment_renders_localized_fallback_and_preserves_grouped_
                 grouped: true,
                 selected: false,
                 max_width: 80,
+                compact_viewport: false,
                 show_reply_badge: false,
                 scroll_x: 0,
                 transcript_expanded: false,

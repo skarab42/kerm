@@ -81,6 +81,7 @@ fn render_grouped_post_text(post: &Post, state: &AppState) -> String {
         grouped: true,
         selected: false,
         max_width: 80,
+        compact_viewport: false,
         show_reply_badge: false,
         scroll_x: 0,
         transcript_expanded: false,

@@ -10,6 +10,7 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{
+    inline_images::append_inline_images,
     linked_markdown::RenderedLines,
     message_item::{BodyLayout, Gutter},
     permalink_card::append_permalink_embeds,
@@ -41,44 +42,52 @@ pub(super) fn append_attachments(
     append_webhook_attachments(lines, &webhook_attachments, gutter, layout, state);
     let permalinks = post.permalink_embeds();
     append_permalink_embeds(lines, &permalinks, gutter, layout.width, state);
-    let Some(metadata) = &post.metadata else {
-        return;
-    };
-    let skip_primary_voice = post.voice_file().is_some();
-    for (idx, file) in metadata.files.iter().enumerate() {
-        if skip_primary_voice && idx == 0 {
-            continue;
+    if let Some(metadata) = &post.metadata {
+        let skip_primary_voice = post.voice_file().is_some();
+        for (idx, file) in metadata.files.iter().enumerate() {
+            if skip_primary_voice && idx == 0 {
+                continue;
+            }
+            let size_suffix = file
+                .size
+                .filter(|&s| s > 0)
+                .map(|s| format!(" · {}", crate::i18n::format_byte_size(s)));
+            let suffix_w = size_suffix.as_deref().map_or(0, |s| Span::raw(s).width());
+            let label_max = layout.width.saturating_sub(suffix_w).max(8);
+            let label = truncate_to_width(&format_file_placeholder(file), label_max);
+            let mut spans = vec![
+                Span::styled(gutter.glyph, Style::default().fg(gutter.color)),
+                Span::styled(label, Style::default().fg(state.theme.accent_secondary)),
+            ];
+            if let Some(suffix) = size_suffix {
+                spans.push(Span::styled(
+                    suffix,
+                    Style::default().fg(state.theme.text_muted),
+                ));
+            }
+            lines.push(Line::from(spans));
         }
-        let size_suffix = file
-            .size
-            .filter(|&s| s > 0)
-            .map(|s| format!(" · {}", crate::i18n::format_byte_size(s)));
-        let suffix_w = size_suffix.as_deref().map_or(0, |s| Span::raw(s).width());
-        let label_max = layout.width.saturating_sub(suffix_w).max(8);
-        let label = truncate_to_width(&format_file_placeholder(file), label_max);
-        let mut spans = vec![
-            Span::styled(gutter.glyph, Style::default().fg(gutter.color)),
-            Span::styled(label, Style::default().fg(state.theme.accent_secondary)),
-        ];
-        if let Some(suffix) = size_suffix {
-            spans.push(Span::styled(
-                suffix,
-                Style::default().fg(state.theme.text_muted),
-            ));
-        }
-        lines.push(Line::from(spans));
+        let embed_expanded = state.media_collapse.is_embed_expanded(post.id);
+        append_embeds(
+            lines,
+            &metadata.embeds,
+            gutter,
+            (layout.width, embed_expanded),
+            state,
+        );
     }
-    append_embeds(lines, &metadata.embeds, gutter, layout.width, state);
+    append_inline_images(lines, post, gutter, layout, state);
 }
 
 fn append_embeds(
     lines: &mut RenderedLines,
     embeds: &[PostEmbed],
     gutter: Gutter,
-    body_width: usize,
+    (body_width, expanded): (usize, bool),
     state: &AppState,
 ) {
     let card_width = body_width.saturating_sub(2).max(8);
+    let collapsed_width = body_width.saturating_sub(4).max(8);
     for embed in embeds {
         if embed.kind == "permalink" {
             continue;
@@ -92,39 +101,60 @@ fn append_embeds(
         let Some(title) = title else {
             continue;
         };
-        let site = parsed
-            .site_name
-            .as_deref()
-            .map(format_inline_text)
-            .filter(|s| !s.trim().is_empty());
-        let has_thumb = parsed.thumbnail_url.is_some();
+        if !expanded {
+            let short_title = truncate_to_width(&title, collapsed_width);
+            lines.push(Line::from(vec![
+                Span::styled(gutter.glyph, Style::default().fg(gutter.color)),
+                Span::styled(
+                    format!("┃ ▸ {short_title}"),
+                    Style::default().fg(state.theme.text_muted),
+                ),
+            ]));
+            continue;
+        }
+        append_expanded_embed(lines, (&title, &parsed), gutter, card_width, state);
+    }
+}
 
-        let short_title = truncate_to_width(&title, card_width);
+fn append_expanded_embed(
+    lines: &mut RenderedLines,
+    (title, parsed): (&str, &ParsedEmbed),
+    gutter: Gutter,
+    card_width: usize,
+    state: &AppState,
+) {
+    let site = parsed
+        .site_name
+        .as_deref()
+        .map(format_inline_text)
+        .filter(|s| !s.trim().is_empty());
+    let has_thumb = parsed.thumbnail_url.is_some();
+
+    let short_title = truncate_to_width(title, card_width);
+    lines.push(Line::from(vec![
+        Span::styled(gutter.glyph, Style::default().fg(gutter.color)),
+        Span::styled("┃ ", Style::default().fg(state.theme.accent_secondary)),
+        Span::styled(
+            short_title,
+            Style::default()
+                .fg(state.theme.text)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ]));
+    if site.is_some() || has_thumb {
+        let mut meta_parts = Vec::new();
+        if let Some(site_name) = site {
+            meta_parts.push(site_name);
+        }
+        if has_thumb {
+            meta_parts.push("🖼️".to_owned());
+        }
+        let meta = truncate_to_width(&meta_parts.join(" · "), card_width);
         lines.push(Line::from(vec![
             Span::styled(gutter.glyph, Style::default().fg(gutter.color)),
             Span::styled("┃ ", Style::default().fg(state.theme.accent_secondary)),
-            Span::styled(
-                short_title,
-                Style::default()
-                    .fg(state.theme.text)
-                    .add_modifier(Modifier::BOLD),
-            ),
+            Span::styled(meta, Style::default().fg(state.theme.text_muted)),
         ]));
-        if site.is_some() || has_thumb {
-            let mut meta_parts = Vec::new();
-            if let Some(site_name) = site {
-                meta_parts.push(site_name);
-            }
-            if has_thumb {
-                meta_parts.push("🖼️".to_owned());
-            }
-            let meta = truncate_to_width(&meta_parts.join(" · "), card_width);
-            lines.push(Line::from(vec![
-                Span::styled(gutter.glyph, Style::default().fg(gutter.color)),
-                Span::styled("┃ ", Style::default().fg(state.theme.accent_secondary)),
-                Span::styled(meta, Style::default().fg(state.theme.text_muted)),
-            ]));
-        }
     }
 }
 
@@ -320,6 +350,7 @@ mod tests {
             width: 80,
             scroll_x: 0,
             active_scrollbar: false,
+            compact_viewport: false,
         };
         append_attachments(&mut rendered_lines, &post, gutter, (layout, false), &state);
 
@@ -330,6 +361,65 @@ mod tests {
             .collect();
         assert!(rendered.contains("Example"));
         assert!(!rendered.contains('🖼'));
+        Ok(())
+    }
+
+    #[test]
+    fn opengraph_embed_renders_compact_muted_row_when_collapsed() -> Result<(), serde_json::Error> {
+        let post_id = uuid::Uuid::from_u128(42);
+        let post: Post = serde_json::from_value(serde_json::json!({
+            "id": post_id,
+            "channel_id": uuid::Uuid::from_u128(20),
+            "user_id": uuid::Uuid::from_u128(30),
+            "message": "https://example.com",
+            "create_at": 1_700_000_000_000_u64,
+            "metadata": {
+                "embeds": [{
+                    "type": "opengraph",
+                    "url": "https://example.com",
+                    "data": {
+                        "title": "Rust \x1b[31mRelease\x1b[0m Notes",
+                        "site_name": "rust-lang.org",
+                        "images": [{ "url": "https://rust-lang.org/og.png" }]
+                    }
+                }]
+            }
+        }))?;
+
+        let mut state = AppState::new(ThemePreset::Kerm);
+        let gutter = Gutter {
+            glyph: "  ▎ ",
+            color: Color::White,
+        };
+        let layout = BodyLayout {
+            width: 80,
+            scroll_x: 0,
+            active_scrollbar: false,
+            compact_viewport: false,
+        };
+
+        // Expanded renders title + metadata row (2 lines).
+        let mut expanded = RenderedLines::default();
+        append_attachments(&mut expanded, &post, gutter, (layout, false), &state);
+        assert_eq!(expanded.lines.len(), 2);
+
+        // Collapsed renders a single sanitized `┃ ▸ <title>` row in text_muted.
+        state.media_collapse.toggle_embed(post_id);
+        let mut collapsed = RenderedLines::default();
+        append_attachments(&mut collapsed, &post, gutter, (layout, false), &state);
+        assert_eq!(collapsed.lines.len(), 1);
+        let text: String = collapsed.lines[0]
+            .spans
+            .iter()
+            .map(|s| s.content.as_ref())
+            .collect();
+        assert!(text.contains("┃ ▸ Rust Release Notes"));
+        assert!(!text.contains('\x1b'));
+        assert!(!text.contains("rust-lang.org"));
+        assert_eq!(
+            collapsed.lines[0].spans[1].style.fg,
+            Some(state.theme.text_muted)
+        );
         Ok(())
     }
 }

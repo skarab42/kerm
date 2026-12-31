@@ -19,7 +19,7 @@ pub(crate) use self::{
     category::{
         CategoriesUpdateOrigin, CategoriesUpdateParams, CategoryOrderUpdateParams,
         CategoryUpdateOrigin, CategoryUpdateParams, CreateCategoryParams, DeleteCategoryParams,
-        MarkChannelsReadParams, SetShowUnreadSectionParams,
+        MarkChannelsReadParams, SetCollapsePreviewsParams, SetShowUnreadSectionParams,
     },
     channel_lifecycle::{BrowseChannelsParams, ConvertGroupMessageParams, SwitcherChannelsParams},
     command::ExecuteCommandParams,

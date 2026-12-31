@@ -4,6 +4,7 @@ use std::borrow::Cow;
 
 use kerm_chat_api::Subdomain;
 use kerm_chat_core::{
+    attachments::{CollapsiblePostItem, collect_post_collapsible_items},
     markdown::extract_fenced_code_blocks,
     messages::{post_has_truncatable_voice_transcript, post_voice_transcript_text},
     permalink::build_post_permalink,
@@ -89,26 +90,90 @@ pub(super) fn copy_selected_post_code(state: &mut AppState, in_thread: bool) -> 
     }
 }
 
-/// Toggles expanded/collapsed transcript display when the selected post is a voice message with a
-/// truncatable transcript, deferring viewport visibility adjustment until the refreshed render.
-pub(super) fn toggle_selected_transcript(state: &mut AppState, in_thread: bool) {
+/// Toggles expanded/collapsed voice transcript display (for voice posts with a truncatable
+/// transcript), toggles a single collapsible embed/inline image directly, or opens
+/// [`Overlay::PostItemsPicker`] when 2+ collapsible items exist on the selected post.
+pub(super) fn toggle_selected_transcript(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
     let Some(post) = state.selected_post(in_thread) else {
-        return;
+        return Vec::new();
     };
-    if !post_has_truncatable_voice_transcript(post) {
-        return;
-    }
     let post_id = post.id;
-    let stream = if in_thread {
-        let Some(thread) = state.thread.as_deref_mut() else {
-            return;
+    if post_has_truncatable_voice_transcript(post) {
+        let stream = if in_thread {
+            let Some(thread) = state.thread.as_deref_mut() else {
+                return Vec::new();
+            };
+            &mut thread.stream
+        } else {
+            &mut state.stream
         };
-        &mut thread.stream
-    } else {
-        &mut state.stream
+        stream.toggle_transcript_expanded(post_id);
+        stream.pending_ensure_selection_visible.set(true);
+        return Vec::new();
+    }
+    let mut items = collect_post_collapsible_items(post);
+    match items.len() {
+        0 => Vec::new(),
+        1 => toggle_collapsible_item(state, post_id, in_thread, &items.remove(0)),
+        _ => {
+            let picker_items = items
+                .into_iter()
+                .map(|item| {
+                    let expanded = match &item {
+                        CollapsiblePostItem::Embed { .. } => {
+                            state.media_collapse.is_embed_expanded(post_id)
+                        }
+                        CollapsiblePostItem::Image(img) => {
+                            state.media_collapse.is_image_expanded(post_id, &img.url)
+                        }
+                    };
+                    PostPickerItem::CollapsibleMedia {
+                        post_id,
+                        in_thread,
+                        item,
+                        expanded,
+                    }
+                })
+                .collect();
+            state.open_overlay(Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
+                action: PostItemAction::ToggleCollapse,
+                items: picker_items,
+                selected: 0,
+            })));
+            Vec::new()
+        }
+    }
+}
+
+/// Toggles a single collapsible embed or inline Markdown image on `post_id` and schedules a lazy
+/// fetch (or retry) when expanding an inline image.
+pub(super) fn toggle_collapsible_item(
+    state: &mut AppState,
+    post_id: Uuid,
+    in_thread: bool,
+    item: &CollapsiblePostItem,
+) -> Vec<Effect> {
+    let effects = match item {
+        CollapsiblePostItem::Embed { .. } => {
+            state.media_collapse.toggle_embed(post_id);
+            Vec::new()
+        }
+        CollapsiblePostItem::Image(img) => {
+            let expanded = state.media_collapse.toggle_image(post_id, &img.url);
+            if expanded {
+                super::media::schedule_single_inline_image_load(state, &img.url)
+                    .into_iter()
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        }
     };
-    stream.toggle_transcript_expanded(post_id);
-    stream.pending_ensure_selection_visible.set(true);
+    state.invalidate_streams();
+    if let Some(stream) = state.stream_ref(in_thread) {
+        stream.pending_ensure_selection_visible.set(true);
+    }
+    effects
 }
 
 /// Copies the canonical kChat permalink URL of the selected non-ephemeral post to clipboard.

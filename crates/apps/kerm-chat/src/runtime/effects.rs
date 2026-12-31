@@ -286,6 +286,9 @@ fn dispatch_post_effect(ctx: &mut RuntimeContext, effect: PostEffect) {
         PostEffect::SetShowUnreadSection(p) => {
             spawn_category_task(ctx, CategoryTask::SetShowUnreadSection(p));
         }
+        PostEffect::SetCollapsePreviews(p) => {
+            super::media_tasks::spawn_set_collapse_previews(ctx, p);
+        }
         PostEffect::UpsertDraft(p) => ctx.spawn_draft_task(DraftWrite::Save(p)),
         PostEffect::DeleteDraft(p) => ctx.spawn_draft_task(DraftWrite::Delete(p)),
         PostEffect::SetPostFlagged(p) => spawn_set_post_flagged(ctx, p),

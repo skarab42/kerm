@@ -113,6 +113,7 @@ fn step_media_preview_gallery(state: &mut AppState, delta: isize) -> Vec<Effect>
         generation: state.workspace_generation,
         request_id,
         subdomain,
+        has_image_proxy: state.has_image_proxy,
         source: spec.source,
     })]
 }

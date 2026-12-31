@@ -1,6 +1,7 @@
 //! Pusher v7 real-time event handling and post-disconnect resynchronization.
 
 mod dispatch;
+mod preferences;
 
 use kerm_chat_api::{PostPageCursor, Subdomain};
 use kerm_chat_rt::{ConnectionState, RealtimeEvent};

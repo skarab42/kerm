@@ -3,7 +3,7 @@
 use kerm_app::Rgb;
 use kerm_chat_api::models::post::{MessageAttachment, Post};
 
-use crate::attachments::{attachment_image_url, parse_embed};
+use crate::attachments::{attachment_image_url, extract_markdown_images, parse_embed};
 
 /// UI-agnostic Mattermost/Slack attachment bar color token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +46,7 @@ pub fn post_has_renderable_extras(post: &Post) -> bool {
             .iter()
             .any(attachment_is_renderable)
         || !post.permalink_embeds().is_empty()
+        || !extract_markdown_images(post).is_empty()
         || post.metadata.as_ref().is_some_and(|meta| {
             !meta.files.is_empty()
                 || meta
@@ -250,6 +251,22 @@ mod tests {
             }
         }))?;
         assert!(!post_has_renderable_extras(&blank_card));
+        Ok(())
+    }
+
+    #[test]
+    fn image_embed_only_post_counts_as_renderable_extras() -> Result<(), serde_json::Error> {
+        let post: Post = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::from_u128(70),
+            "channel_id": uuid::Uuid::from_u128(64),
+            "user_id": uuid::Uuid::from_u128(65),
+            "message": "",
+            "create_at": 1_700_000_000_000_u64,
+            "metadata": {
+                "embeds": [{ "type": "image", "url": "https://cdn.example.com/only.png" }]
+            }
+        }))?;
+        assert!(post_has_renderable_extras(&post));
         Ok(())
     }
 }

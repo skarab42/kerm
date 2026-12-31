@@ -284,6 +284,7 @@ mod tests {
             width,
             scroll_x: 0,
             active_scrollbar: false,
+            compact_viewport: false,
         }
     }
 
@@ -431,6 +432,7 @@ mod tests {
             grouped: false,
             selected: false,
             max_width: 80,
+            compact_viewport: false,
             show_reply_badge: false,
             scroll_x: 0,
             transcript_expanded: false,

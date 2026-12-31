@@ -5,9 +5,18 @@ use std::{
     collections::{HashMap, HashSet},
 };
 
+use kerm_chat_api::models::{
+    channel::{Channel, ChannelType},
+    server::Server,
+    user::User,
+};
 use kerm_chat_core::{
-    config::NotificationConfig, messages::ComposerPriority, sidebar::HiddenConversations,
-    sync::InFlightTracker, typing::TypingTracker,
+    attachments::InlineImageCache,
+    config::NotificationConfig,
+    messages::{ComposerPriority, MediaCollapseState},
+    sidebar::HiddenConversations,
+    sync::InFlightTracker,
+    typing::TypingTracker,
 };
 use kerm_chat_rt::ConnectionState;
 use kerm_core::{AuthBackend, UpdateCheckFrequency};
@@ -15,6 +24,7 @@ use kerm_tui::{
     GraphicsProtocol, InlineCycleState, InputHistory, KeymapPreset, NotifyCapabilities, Theme,
     ThemePreset, ThemeRegistry,
 };
+use uuid::Uuid;
 
 use super::{
     AppState, CompletionVisibility, DraftStore, DraftsViewState, FocusPane, LayoutRegions,
@@ -121,6 +131,9 @@ impl AppState {
             reminder_custom_date: true,
             sidebar_categories_limit: None,
             max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
+            has_image_proxy: false,
+            media_collapse: MediaCollapseState::default(),
+            inline_images: InlineImageCache::default(),
             users: HashMap::new(),
             statuses: HashMap::new(),
             channel_entries: Vec::new(),
@@ -177,5 +190,51 @@ impl AppState {
             auth_backend: AuthBackend::Auto,
             help_scroll: 0,
         }
+    }
+
+    /// Inserts or updates cached user profiles and invalidates rendered message lines if non-empty.
+    pub(crate) fn insert_users(&mut self, users: impl IntoIterator<Item = User>) {
+        let mut changed = false;
+        for user in users {
+            self.users.insert(user.id, user);
+            changed = true;
+        }
+        if changed {
+            self.invalidate_streams();
+        }
+    }
+
+    /// Invalidates both main channel and open thread message stream render caches.
+    pub(crate) fn invalidate_streams(&mut self) {
+        self.stream.bump_revision();
+        if let Some(thread) = self.thread.as_deref_mut() {
+            thread.stream.bump_revision();
+        }
+    }
+
+    /// Returns the currently active workspace server, if loaded.
+    #[must_use]
+    pub(crate) fn active_server(&self) -> Option<&Server> {
+        self.servers.get(self.active_server_idx)
+    }
+
+    /// Finds `channel_id` in joined workspace channels or the active preview channel.
+    #[must_use]
+    pub(crate) fn channel_or_preview(&self, channel_id: Uuid) -> Option<&Channel> {
+        self.channels
+            .iter()
+            .find(|ch| ch.id == channel_id)
+            .or_else(|| {
+                self.preview_channel
+                    .as_ref()
+                    .filter(|ch| ch.id == channel_id)
+            })
+    }
+
+    /// Returns the [`ChannelType`] for `channel_id`, defaulting to [`ChannelType::Public`].
+    #[must_use]
+    pub(crate) fn channel_kind(&self, channel_id: Uuid) -> ChannelType {
+        self.channel_or_preview(channel_id)
+            .map_or(ChannelType::Public, |ch| ch.kind)
     }
 }

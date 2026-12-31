@@ -96,6 +96,7 @@ pub(super) fn open_selected_post_thread(state: &mut AppState) -> Vec<Effect> {
             coalesce: false,
         },
     )));
+    effects.extend(super::media::schedule_inline_image_loads(state));
     effects
 }
 
@@ -107,6 +108,7 @@ pub(super) fn handle_thread_loaded(state: &mut AppState, page: LoadedThreadPage)
         return Vec::new();
     }
     let mut effects = maybe_paginate_pending_thread_select(state);
+    effects.extend(super::media::schedule_inline_image_loads(state));
     if is_older || state.is_thread_previewing() {
         return effects;
     }
@@ -219,6 +221,7 @@ pub(super) fn handle_thread_reply_sent(
         &sent_message,
     );
     state.upsert_thread_reply(sent.post);
+    effects.extend(super::media::schedule_inline_image_loads(state));
     if timestamp_ms != 0
         && let Some((subdomain, team_id)) = state
             .active_server()

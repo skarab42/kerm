@@ -1,7 +1,8 @@
-//! State types for the multi-item post picker modal (`o`, `s`, `g`, `Y`).
+//! State types for the multi-item post picker modal (`o`, `s`, `g`, `Y`, `Space`).
 
 use kerm_chat_api::models::post::FileInfo;
-use kerm_chat_core::attachments::{OpenableItem, PermalinkTarget};
+use kerm_chat_core::attachments::{CollapsiblePostItem, OpenableItem, PermalinkTarget};
+use uuid::Uuid;
 
 /// Action performed when confirming an item in [`PostItemsPickerState`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10,6 +11,7 @@ pub(crate) enum PostItemAction {
     Save,
     JumpPermalink,
     CopyCode,
+    ToggleCollapse,
 }
 
 /// Selectable entry inside the post items picker modal.
@@ -27,6 +29,12 @@ pub(crate) enum PostPickerItem {
         preview: String,
         line_count: usize,
         content: String,
+    },
+    CollapsibleMedia {
+        post_id: Uuid,
+        in_thread: bool,
+        item: CollapsiblePostItem,
+        expanded: bool,
     },
 }
 

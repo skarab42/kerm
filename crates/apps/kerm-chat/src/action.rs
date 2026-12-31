@@ -64,6 +64,8 @@ mod gm_picker_tests;
 mod info_card;
 #[cfg(test)]
 mod inline_complete_tests;
+#[cfg(test)]
+mod inline_image_tests;
 mod input;
 mod jump;
 mod keymap_cmd;
@@ -71,6 +73,8 @@ mod mark_all_read;
 #[cfg(test)]
 mod mark_all_read_tests;
 mod media;
+#[cfg(test)]
+mod media_collapse_tests;
 mod meet;
 mod mention_search;
 #[cfg(test)]

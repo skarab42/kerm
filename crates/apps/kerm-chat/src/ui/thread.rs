@@ -205,7 +205,15 @@ fn render_stream(
             surface_bg,
         },
         hyperlink_out,
-        |width, post_cache| build_thread_lines(state, thread, width, focused, post_cache),
+        |width, compact_viewport, post_cache| {
+            build_thread_lines(
+                state,
+                thread,
+                (width, compact_viewport),
+                focused,
+                post_cache,
+            )
+        },
     );
     let mut regions = state.layout.get();
     regions.thread_stream_top_line = top_line;
@@ -215,11 +223,12 @@ fn render_stream(
 fn build_thread_lines(
     state: &AppState,
     thread: &ThreadState,
-    width: u16,
+    (width, compact_viewport): (u16, bool),
     show_selection: bool,
     post_cache: &mut PostMarkdownCache,
 ) -> BuiltStream {
-    let mut builder = StreamBuilder::with_link_id_base(width, THREAD_LINK_ID_BASE, post_cache);
+    let mut builder =
+        StreamBuilder::with_link_id_base(width, compact_viewport, THREAD_LINK_ID_BASE, post_cache);
 
     if let Some(root) = thread.root_post() {
         let selected = show_selection && thread.stream.selected_post_id == Some(root.id);
@@ -227,6 +236,7 @@ fn build_thread_lines(
             grouped: false,
             selected,
             max_width: builder.width,
+            compact_viewport: builder.compact_viewport,
             show_reply_badge: false,
             scroll_x: thread.stream.post_scroll_x(root.id),
             transcript_expanded: thread.stream.is_transcript_expanded(root.id),
@@ -288,6 +298,7 @@ fn push_thread_replies(
             grouped: same_group,
             selected,
             max_width: builder.width,
+            compact_viewport: builder.compact_viewport,
             show_reply_badge: false,
             scroll_x: thread.stream.post_scroll_x(reply.id),
             transcript_expanded: thread.stream.is_transcript_expanded(reply.id),

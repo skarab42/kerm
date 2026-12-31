@@ -111,7 +111,9 @@ fn workspace_load_filters_tui_colliding_server_commands() -> Result<(), serde_js
         sidebar_categories_limit: None,
         show_unread_section: false,
         hidden_conversations: kerm_chat_core::sidebar::HiddenConversations::default(),
+        collapse_previews: false,
         max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
+        has_image_proxy: false,
         active_conferences: Vec::new(),
     };
     let generation = state.workspace_generation;
@@ -188,7 +190,7 @@ fn submission_blocks_bare_slash_and_web_only_commands_locally() -> Result<(), se
         Some((BannerKind::Error, t!("cmd.unknown", cmd = "/").as_ref()))
     );
 
-    for cmd in ["/settings", "/collapse", "/EXPAND"] {
+    for cmd in ["/settings", "/SETTINGS"] {
         assert_eq!(type_and_enter(&mut state, cmd), []);
         assert_eq!(
             state.banner.as_ref().map(|b| (b.kind, b.text.as_str())),

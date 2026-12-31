@@ -7,7 +7,7 @@ use kerm_chat_core::{
 use rust_i18n::t;
 
 use super::{
-    Effect, SessionEffect,
+    Effect, PostEffect, SessionEffect,
     attach::cmd_attach,
     browse_channels::{open_browse_channels, open_browse_channels_with},
     category_crud::{cmd_category_create, cmd_category_delete, cmd_category_rename},
@@ -24,6 +24,7 @@ use super::{
     meet::cmd_meet,
     mute::cmd_mute,
     notify::cmd_notify,
+    params::SetCollapsePreviewsParams,
     post_actions::toggle_pin_selected_post,
     priority::cmd_priority,
     reminders_modal::open_reminders_modal,
@@ -94,6 +95,8 @@ fn execute_domain_command(
         Cmd::Notify(arg) => cmd_notify(state, arg.as_deref()),
         Cmd::Update(arg) => cmd_update(state, arg.as_deref()),
         Cmd::Status(arg) => cmd_status(state, arg.as_deref()),
+        Cmd::Collapse => cmd_collapse_previews(state, true),
+        Cmd::Expand => cmd_collapse_previews(state, false),
         Cmd::Clear => cmd_clear(state),
         Cmd::Help => cmd_help(state),
         Cmd::Logout => cmd_logout(state),
@@ -163,6 +166,54 @@ fn cmd_clear(state: &mut AppState) -> Vec<Effect> {
     state.reset_active_channel_state();
     state.set_info(t!("cmd.cleared").into_owned());
     effects
+}
+
+fn cmd_collapse_previews(state: &mut AppState, collapsed: bool) -> Vec<Effect> {
+    let previous = state.media_collapse.default_collapsed();
+    state.media_collapse.apply_global_command(collapsed);
+    state.invalidate_streams();
+    let msg_key = if collapsed {
+        "cmd.previews_collapsed"
+    } else {
+        "cmd.previews_expanded"
+    };
+    state.set_info(t!(msg_key).into_owned());
+    let mut effects = if collapsed {
+        Vec::new()
+    } else {
+        super::media::schedule_inline_image_loads(state)
+    };
+    if let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) {
+        effects.push(Effect::Post(PostEffect::SetCollapsePreviews(
+            SetCollapsePreviewsParams {
+                generation: state.workspace_generation,
+                subdomain: server.name.clone(),
+                user_id: me.id,
+                collapsed,
+                previous,
+            },
+        )));
+    }
+    effects
+}
+
+pub(super) fn apply_collapse_previews_update_failed(
+    state: &mut AppState,
+    generation: u64,
+    previous: bool,
+    message: String,
+) -> Vec<Effect> {
+    if generation != state.workspace_generation {
+        return Vec::new();
+    }
+    state.media_collapse.set_default_collapsed(previous);
+    state.invalidate_streams();
+    state.set_error(message);
+    if previous {
+        Vec::new()
+    } else {
+        super::media::schedule_inline_image_loads(state)
+    }
 }
 
 fn cmd_join(state: &mut AppState, target: ComposerTarget, arg: Option<String>) -> Vec<Effect> {

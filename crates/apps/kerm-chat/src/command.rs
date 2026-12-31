@@ -149,6 +149,8 @@ fn domain_description_key(name: &str) -> &'static str {
         "priority" => "help_modal.cmd_priority",
         "notify" => "help_modal.cmd_notify",
         "update" => "help_modal.cmd_update",
+        "collapse" => "help_modal.cmd_collapse",
+        "expand" => "help_modal.cmd_expand",
         "clear" => "help_modal.cmd_clear",
         "help" => "help_modal.cmd_help",
         "logout" => "help_modal.cmd_logout",

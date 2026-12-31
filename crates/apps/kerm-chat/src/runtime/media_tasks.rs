@@ -8,15 +8,16 @@ use kerm_chat_core::{
         ImageDecodeError, MAX_TEXT_PREVIEW_BYTES, decode_image_frames, decode_text_preview_bytes,
     },
     loader::{
-        ExternalImageClient, ExternalImageError, LoadError, MAX_EXTERNAL_IMAGE_BYTES,
-        download_file, download_file_prefix,
+        ExternalImageClient, ExternalImageError, ExternalImageFetchContext, LoadError,
+        MAX_EXTERNAL_IMAGE_BYTES, download_file, download_file_prefix, fetch_external_image,
+        set_collapse_previews,
     },
 };
 use rust_i18n::t;
 
 use super::{RuntimeContext, load_error_to_action_with, send_action};
 use crate::{
-    action::{Action, MediaAction},
+    action::{Action, MediaAction, WorkspaceAction, params::SetCollapsePreviewsParams},
     state::{MediaPreviewContent, PreviewSource},
 };
 
@@ -69,10 +70,85 @@ impl PreviewFrameTimer {
     }
 }
 
-pub(super) fn spawn_load_media_preview(
+pub(super) fn spawn_set_collapse_previews(ctx: &RuntimeContext, params: SetCollapsePreviewsParams) {
+    ctx.spawn_api_action(|api, env| run_set_collapse_previews(api, env, params));
+}
+
+async fn run_set_collapse_previews(
+    api: ChatClient,
+    env: String,
+    p: SetCollapsePreviewsParams,
+) -> Option<Action> {
+    let err = set_collapse_previews(&api, &p.subdomain, p.user_id, p.collapsed)
+        .await
+        .err()?;
+    if let Some(auth) = super::unauthorized_action(&err, &env, p.generation) {
+        return Some(auth);
+    }
+    Some(Action::Workspace(
+        WorkspaceAction::CollapsePreviewsUpdateFailed {
+            generation: p.generation,
+            previous: p.previous,
+            message: crate::i18n::format_load_error(&err),
+        },
+    ))
+}
+
+pub(super) fn spawn_load_inline_image(
     ctx: &RuntimeContext,
     generation: u64,
-    request_id: u64,
+    subdomain: Subdomain,
+    has_image_proxy: bool,
+    url: String,
+) {
+    let api = ctx.api.clone();
+    let external_http = ctx.external_http.clone();
+    let tx = ctx.tx.clone();
+    tokio::spawn(async move {
+        let fetch_ctx = ExternalImageFetchContext {
+            api: api.as_ref(),
+            external_http: external_http.as_ref(),
+            subdomain: &subdomain,
+            has_image_proxy,
+        };
+        let frame = match fetch_external_image(fetch_ctx, &url, MAX_EXTERNAL_IMAGE_BYTES).await {
+            Ok(bytes) => decode_inline_static_frame(bytes).await,
+            Err(err) => {
+                tracing::debug!(error = %err, "inline markdown image fetch failed");
+                None
+            }
+        };
+        send_action(
+            &tx,
+            Action::Media(MediaAction::InlineImageLoaded {
+                generation,
+                url,
+                frame,
+            }),
+        )
+        .await;
+    });
+}
+
+async fn decode_inline_static_frame(bytes: Vec<u8>) -> Option<kerm_tui::RgbaFrame> {
+    let decoded = tokio::task::spawn_blocking(move || decode_image_frames(&bytes))
+        .await
+        .unwrap_or_else(|err| {
+            tracing::warn!(error = %err, "inline image decode task failed");
+            Err(ImageDecodeError::Failed)
+        });
+    match decoded {
+        Ok(frames) => frames.into_iter().next().map(|f| f.frame),
+        Err(err) => {
+            tracing::debug!(error = %err, "inline markdown image decode failed");
+            None
+        }
+    }
+}
+
+pub(super) fn spawn_load_media_preview(
+    ctx: &RuntimeContext,
+    (generation, request_id, has_image_proxy): (u64, u64, bool),
     subdomain: Subdomain,
     source: PreviewSource,
 ) {
@@ -81,21 +157,26 @@ pub(super) fn spawn_load_media_preview(
     let env_display = ctx.env_display();
     let tx = ctx.tx.clone();
     tokio::spawn(async move {
-        let action =
-            match load_preview_content(api.as_ref(), external_http.as_ref(), &subdomain, source)
-                .await
-            {
-                Ok(content) => Action::Media(MediaAction::PreviewLoaded {
+        let action = match load_preview_content(
+            api.as_ref(),
+            external_http.as_ref(),
+            &subdomain,
+            has_image_proxy,
+            source,
+        )
+        .await
+        {
+            Ok(content) => Action::Media(MediaAction::PreviewLoaded {
+                request_id,
+                content,
+            }),
+            Err(err) => load_error_to_action_with(&err, &env_display, generation, |message| {
+                Action::Media(MediaAction::PreviewLoaded {
                     request_id,
-                    content,
-                }),
-                Err(err) => load_error_to_action_with(&err, &env_display, generation, |message| {
-                    Action::Media(MediaAction::PreviewLoaded {
-                        request_id,
-                        content: MediaPreviewContent::Error(message),
-                    })
-                }),
-            };
+                    content: MediaPreviewContent::Error(message),
+                })
+            }),
+        };
         send_action(&tx, action).await;
     });
 }
@@ -105,6 +186,7 @@ async fn load_preview_content(
     api: Option<&ChatClient>,
     external_http: Option<&ExternalImageClient>,
     subdomain: &Subdomain,
+    has_image_proxy: bool,
     source: PreviewSource,
 ) -> Result<MediaPreviewContent, LoadError> {
     match source {
@@ -143,10 +225,13 @@ async fn load_preview_content(
             Ok(decode_preview_image(bytes).await)
         }
         PreviewSource::ExternalImage { url } => {
-            let Some(client) = external_http else {
-                return Ok(MediaPreviewContent::DecodeError(ImageDecodeError::Failed));
+            let ctx = ExternalImageFetchContext {
+                api,
+                external_http,
+                subdomain,
+                has_image_proxy,
             };
-            match client.fetch_bytes(&url, MAX_EXTERNAL_IMAGE_BYTES).await {
+            match fetch_external_image(ctx, &url, MAX_EXTERNAL_IMAGE_BYTES).await {
                 Ok(bytes) => Ok(decode_preview_image(bytes).await),
                 Err(err) => Ok(format_external_image_error(err)),
             }

@@ -253,6 +253,20 @@ pub const COMMAND_SPECS: &[CommandDef] = &[
         description_key: "",
     },
     CommandDef {
+        name: "collapse",
+        aliases: &[],
+        usage: "/collapse",
+        takes_arg: false,
+        description_key: "",
+    },
+    CommandDef {
+        name: "expand",
+        aliases: &[],
+        usage: "/expand",
+        takes_arg: false,
+        description_key: "",
+    },
+    CommandDef {
         name: "clear",
         aliases: &[],
         usage: "/clear",
