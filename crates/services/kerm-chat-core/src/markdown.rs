@@ -1,6 +1,7 @@
 //! Chat-specific Markdown pre-processing (shortcode resolution, character-reference
 //! neutralization, extension escaping, hard breaks).
 
+mod code_blocks;
 mod entities;
 
 use std::ops::Range;
@@ -11,6 +12,7 @@ use kerm_app::markdown_scan::{
 };
 use pulldown_cmark::{Event, Options, Parser, TagEnd};
 
+pub use self::code_blocks::{ExtractedCodeBlock, extract_fenced_code_blocks};
 use self::entities::{is_plain_text_hazard, neutralize_hazardous_char_refs};
 
 /// Prepares a raw chat message for Markdown rendering with `:shortcode:` emojis,

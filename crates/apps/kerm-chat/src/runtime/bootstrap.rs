@@ -48,6 +48,7 @@ pub(super) fn init_runtime_session(
     state.keymap_registry = keymap_registry;
     state.apply_keymap_name(&tui_prefs.keymap);
     state.notifications = user_config.notifications;
+    state.code_line_numbers = user_config.code_line_numbers;
     if user_config.hide_muted {
         state.muted_visibility = MutedVisibility::Hidden;
     }

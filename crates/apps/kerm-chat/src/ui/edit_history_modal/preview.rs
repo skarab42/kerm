@@ -194,6 +194,7 @@ fn build_full_lines(
         compact_links: osc8_hyperlinks,
         table_width: Some(u16::try_from(width).unwrap_or(u16::MAX)),
         highlight_chat_tokens: true,
+        code_line_numbers: false,
     };
     let rendered = render_markdown_with_links(&prepare_chat_markdown(message), theme, opts);
     let mut out = Vec::new();

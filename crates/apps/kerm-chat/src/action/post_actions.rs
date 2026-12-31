@@ -4,6 +4,7 @@ use std::borrow::Cow;
 
 use kerm_chat_api::Subdomain;
 use kerm_chat_core::{
+    markdown::extract_fenced_code_blocks,
     messages::{post_has_truncatable_voice_transcript, post_voice_transcript_text},
     permalink::build_post_permalink,
 };
@@ -15,7 +16,7 @@ use super::{
     notify::sync_window_title,
     params::{CopyKind, MarkPostUnreadParams, MarkThreadUnreadParams, SetPostPinnedParams},
 };
-use crate::state::AppState;
+use crate::state::{AppState, Overlay, PostItemAction, PostItemsPickerState, PostPickerItem};
 
 /// Copies the selected post's message text (falling back to voice transcript text, then webhook
 /// attachment summary) to clipboard.
@@ -39,6 +40,53 @@ pub(super) fn copy_selected_post_text(state: &mut AppState, in_thread: bool) -> 
         text,
         kind: CopyKind::Text,
     })]
+}
+
+/// Copies the single fenced code block from the selected post directly, or opens
+/// [`Overlay::PostItemsPicker`] when 2+ fenced code blocks are present.
+pub(super) fn copy_selected_post_code(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
+    let Some(post) = state.selected_post(in_thread) else {
+        return Vec::new();
+    };
+    let mut blocks = extract_fenced_code_blocks(&post.message);
+    match blocks.len() {
+        0 => {
+            state.set_info(t!("messages.copy_code_empty").into_owned());
+            Vec::new()
+        }
+        1 => vec![Effect::Media(MediaEffect::CopyToClipboard {
+            text: blocks.remove(0).content,
+            kind: CopyKind::CodeBlock,
+        })],
+        _ => {
+            let items = blocks
+                .into_iter()
+                .enumerate()
+                .map(|(idx, block)| {
+                    let preview = block
+                        .content
+                        .lines()
+                        .map(str::trim)
+                        .find(|line| !line.is_empty())
+                        .unwrap_or_default()
+                        .to_owned();
+                    PostPickerItem::CodeBlock {
+                        index: idx + 1,
+                        language: block.language,
+                        preview,
+                        line_count: block.line_count,
+                        content: block.content,
+                    }
+                })
+                .collect();
+            state.open_overlay(Overlay::PostItemsPicker(Box::new(PostItemsPickerState {
+                action: PostItemAction::CopyCode,
+                items,
+                selected: 0,
+            })));
+            Vec::new()
+        }
+    }
 }
 
 /// Toggles expanded/collapsed transcript display when the selected post is a voice message with a

@@ -155,6 +155,7 @@ pub(crate) struct AppState {
     pub(crate) mouse_capture: MouseCapture,
     pub(crate) graphics_protocol: GraphicsProtocol,
     pub(crate) osc8_hyperlinks: bool,
+    pub(crate) code_line_numbers: bool,
     pub(crate) hyperlink_regions: RefCell<Vec<HyperlinkRegion>>,
     pub(crate) reduced_motion: bool,
     pub(crate) spinner_frame: usize,

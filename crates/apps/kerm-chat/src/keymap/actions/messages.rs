@@ -47,6 +47,8 @@ pub(crate) enum ChatMessagesAction {
     React,
     /// Copy the selected message text to clipboard.
     Copy,
+    /// Copy a fenced code block from the selected message to clipboard.
+    CopyCode,
     /// Toggle saved/bookmarked status on the selected message.
     Bookmark,
     /// Toggle pinned status on the selected message.
@@ -114,6 +116,11 @@ impl_chat_action_names!(
         (Delete, "delete", "Delete selected own message"),
         (React, "react", "Add or toggle emoji reaction"),
         (Copy, "copy", "Copy selected message text"),
+        (
+            CopyCode,
+            "copy_code",
+            "Copy fenced code block from selected message"
+        ),
         (Bookmark, "bookmark", "Save or unsave selected message"),
         (PinPost, "pin_post", "Pin or unpin selected message"),
         (

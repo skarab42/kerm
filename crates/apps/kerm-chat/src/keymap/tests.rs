@@ -86,6 +86,13 @@ fn default_preset_exposes_expected_bindings() {
         default_km
             .common
             .chord
+            .dispatch_key(&default_km.messages, key(KeyCode::Char('Y'))),
+        DispatchOutcome::Matched(ChatMessagesAction::CopyCode)
+    );
+    assert_eq!(
+        default_km
+            .common
+            .chord
             .dispatch_key(&default_km.messages, key(KeyCode::Char('/'))),
         DispatchOutcome::Unmatched
     );
@@ -131,6 +138,7 @@ fn vim_preset_exposes_expected_bindings() {
         (key(KeyCode::Char('{')), ChatMessagesAction::JumpTop),
         (key(KeyCode::Char('}')), ChatMessagesAction::JumpBottom),
         (key(KeyCode::Char('/')), ChatMessagesAction::SearchLocal),
+        (key(KeyCode::Char('Y')), ChatMessagesAction::CopyCode),
     ] {
         assert_eq!(
             chord.dispatch_key(&km.messages, ev),

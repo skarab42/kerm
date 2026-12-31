@@ -151,6 +151,7 @@ fn copy_notice_action(succeeded: bool, kind: CopyKind) -> Action {
     if succeeded {
         let key = match kind {
             CopyKind::Text => "messages.copied",
+            CopyKind::CodeBlock => "messages.copied_code",
             CopyKind::Permalink => "messages.permalink_copied",
             CopyKind::ChannelPermalink => "channel_info.link_copied",
             CopyKind::PostId => "messages.post_id_copied",
@@ -222,6 +223,7 @@ mod tests {
         let _locale = crate::i18n::TestLocaleGuard::set("en");
         let cases = [
             (CopyKind::Text, "messages.copied"),
+            (CopyKind::CodeBlock, "messages.copied_code"),
             (CopyKind::Permalink, "messages.permalink_copied"),
             (CopyKind::ChannelPermalink, "channel_info.link_copied"),
             (CopyKind::PostId, "messages.post_id_copied"),
@@ -247,6 +249,7 @@ mod tests {
         let _locale = crate::i18n::TestLocaleGuard::set("en");
         for kind in [
             CopyKind::Text,
+            CopyKind::CodeBlock,
             CopyKind::Permalink,
             CopyKind::ChannelPermalink,
             CopyKind::PostId,

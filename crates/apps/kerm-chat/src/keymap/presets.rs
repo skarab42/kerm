@@ -101,6 +101,7 @@ const MESSAGES_SHARED: &[(ChatMessagesAction, &[&str])] = &[
     (ChatMessagesAction::OpenThread, &["t"]),
     (ChatMessagesAction::Edit, &["e"]),
     (ChatMessagesAction::Copy, &["y"]),
+    (ChatMessagesAction::CopyCode, &["Y"]),
     (ChatMessagesAction::EditHistory, &["E"]),
     (ChatMessagesAction::Delete, &["d", "Delete"]),
     (ChatMessagesAction::React, &["r"]),

@@ -31,6 +31,7 @@ pub(super) struct LinkedMarkdownOpts<'a> {
     pub(super) max_width: usize,
     pub(super) theme: &'a Theme,
     pub(super) osc8_hyperlinks: bool,
+    pub(super) code_line_numbers: bool,
     pub(super) scroll_x: u16,
     pub(super) active_scrollbar: bool,
 }
@@ -40,6 +41,7 @@ fn md_options(opts: LinkedMarkdownOpts<'_>) -> MarkdownOptions {
         compact_links: opts.osc8_hyperlinks,
         table_width: Some(u16::try_from(opts.max_width).unwrap_or(u16::MAX)),
         highlight_chat_tokens: true,
+        code_line_numbers: opts.code_line_numbers,
     }
 }
 

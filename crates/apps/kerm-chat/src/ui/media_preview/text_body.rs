@@ -167,6 +167,7 @@ fn build_preview_rows(
             compact_links: false,
             table_width: Some(u16::try_from(view_w).unwrap_or(u16::MAX)),
             highlight_chat_tokens: false,
+            code_line_numbers: false,
         },
     );
     let mut rows = Vec::new();

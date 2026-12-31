@@ -200,6 +200,7 @@ fn render_stream(
             focused,
             force_refresh,
             osc8_hyperlinks: state.osc8_hyperlinks,
+            code_line_numbers: state.code_line_numbers,
             theme: state.theme,
             surface_bg,
         },

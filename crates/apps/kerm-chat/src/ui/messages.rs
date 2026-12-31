@@ -53,6 +53,7 @@ pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState)
             focused,
             force_refresh: false,
             osc8_hyperlinks: state.osc8_hyperlinks,
+            code_line_numbers: state.code_line_numbers,
             theme: state.theme,
             surface_bg: state.theme.surface_base,
         },

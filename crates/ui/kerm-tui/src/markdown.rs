@@ -1,10 +1,13 @@
 //! Shared theme-aware Markdown rendering and bare HTTP(S) URL autolinking.
 
 mod classify;
+mod code_block;
 mod highlight;
 mod style;
 #[cfg(test)]
 mod tests;
+
+use std::collections::VecDeque;
 
 use kerm_app::{find_http_urls, is_http_url};
 use ratatui::{
@@ -16,7 +19,7 @@ use tui_markdown::{Options, StyleSheet};
 pub use self::highlight::highlight_code_lines;
 use self::{
     classify::{classify_line_kind, should_unconstrain_tables},
-    highlight::{CodeBlockState, CodeBlockStyles},
+    code_block::{CodeBlockStyles, collect_fenced_code_block_flags, process_markdown_lines},
     style::{ChatTokenStyles, KermMarkdownStyle},
 };
 use crate::{Theme, text::sanitize_terminal_text};
@@ -41,6 +44,9 @@ pub struct MarkdownOptions {
     /// When `true`, highlights inline `@mention`, `#hashtag`, and `~channel` tokens in prose
     /// outside code blocks, inline code spans, Markdown links, and bare URLs.
     pub highlight_chat_tokens: bool,
+    /// When `true`, prefixes fenced code block body lines with muted right-aligned 1-based line
+    /// numbers (`"{num:>width$} │ "`).
+    pub code_line_numbers: bool,
 }
 
 /// Structural classification of a rendered Markdown line.
@@ -124,6 +130,7 @@ pub fn render_markdown_with_links(
             blockquote: styles.blockquote(),
             monochrome: theme.monochrome,
             is_light: theme.is_light,
+            line_numbers: options.code_line_numbers,
         },
         link_style: styles.link(),
         table_border_style,
@@ -133,7 +140,15 @@ pub fn render_markdown_with_links(
             .then(|| ChatTokenStyles::for_theme(*theme)),
     };
 
-    process_lines(parsed.lines, ctx)
+    let fenced_flags = if options.code_line_numbers {
+        collect_fenced_code_block_flags(input)
+    } else {
+        VecDeque::new()
+    };
+
+    process_markdown_lines(parsed.lines, ctx.code_block, fenced_flags, |line| {
+        process_line(line, ctx)
+    })
 }
 
 #[derive(Clone, Copy)]
@@ -143,27 +158,6 @@ struct LineStyleContext {
     table_border_style: Style,
     compact_links: bool,
     chat_token_styles: Option<ChatTokenStyles>,
-}
-
-fn process_lines(lines: Vec<Line<'_>>, ctx: LineStyleContext) -> Vec<MarkdownLine> {
-    let mut out = Vec::with_capacity(lines.len());
-    let mut state = CodeBlockState::Outside;
-    let mut iter = lines.into_iter().peekable();
-
-    while let Some(line) = iter.next() {
-        if line.style != ctx.code_block.code {
-            state = CodeBlockState::Outside;
-            out.push(process_line(line, ctx));
-            continue;
-        }
-        let next_is_code_block = iter
-            .peek()
-            .is_some_and(|next| next.style == ctx.code_block.code);
-        if let Some(rendered) = state.step(line, next_is_code_block, ctx.code_block) {
-            out.push(rendered);
-        }
-    }
-    out
 }
 
 pub(super) struct RawSpan {

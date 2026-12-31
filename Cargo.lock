@@ -2770,6 +2770,7 @@ dependencies = [
  "clap",
  "kerm-app",
  "kerm-core",
+ "pulldown-cmark",
  "ratatui",
  "ratatui-textarea",
  "serde",

@@ -3,6 +3,7 @@
 use kerm_chat_api::models::post::Post;
 use kerm_chat_core::{
     attachments as att,
+    markdown::extract_fenced_code_blocks,
     messages::{AckActionState, post_has_truncatable_voice_transcript, resolve_ack_action},
 };
 use kerm_tui::CommonGlobalAction;
@@ -24,6 +25,7 @@ pub(super) fn message_drop_priority(km: &crate::keymap::ChatKeymap) -> Vec<Strin
         ChatMessagesAction::Remind,
         ChatMessagesAction::PinPost,
         ChatMessagesAction::Bookmark,
+        ChatMessagesAction::CopyCode,
         ChatMessagesAction::Copy,
         ChatMessagesAction::Delete,
         ChatMessagesAction::Edit,
@@ -77,6 +79,20 @@ pub(super) fn selected_message_help_entries(
     items
 }
 
+fn push_copy_code_key_if_present(
+    items: &mut Vec<(String, String)>,
+    km: &crate::keymap::ChatKeymap,
+    post: Option<&Post>,
+) {
+    if post.is_some_and(|p| !extract_fenced_code_blocks(&p.message).is_empty()) {
+        push_key(
+            items,
+            km.messages.primary_key(ChatMessagesAction::CopyCode),
+            "help.copy_code",
+        );
+    }
+}
+
 fn push_message_action_keys(
     items: &mut Vec<(String, String)>,
     state: &AppState,
@@ -91,6 +107,7 @@ fn push_message_action_keys(
         ] {
             push_key(items, km.messages.primary_key(action), label);
         }
+        push_copy_code_key_if_present(items, km, post);
         return;
     }
     if !in_thread {
@@ -115,6 +132,7 @@ fn push_message_action_keys(
     ] {
         push_key(items, km.messages.primary_key(action), label);
     }
+    push_copy_code_key_if_present(items, km, post);
     if let Some(post) = post {
         if matches!(
             kerm_chat_core::edit_history::check_edit_history_eligibility(post),

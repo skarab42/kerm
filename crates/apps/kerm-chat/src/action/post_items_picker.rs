@@ -3,10 +3,11 @@
 use kerm_tui::{CommonGlobalAction, DispatchOutcome, event::KeyEvent, handle_list_picker_key};
 
 use super::{
-    Effect,
+    Effect, MediaEffect,
     jump::jump_to_permalink_target,
     media::{emit_download_attachment, emit_open_url},
     overlays::{PickerConfirmFn, PickerMoveFn, apply_filterable_picker_outcome},
+    params::CopyKind,
 };
 use crate::state::{AppState, Overlay, PostItemAction, PostPickerItem};
 
@@ -49,6 +50,12 @@ pub(super) fn confirm_post_items_picker(state: &mut AppState) -> Vec<Effect> {
         }
         (PostItemAction::JumpPermalink, PostPickerItem::Permalink(target)) => {
             jump_to_permalink_target(state, target)
+        }
+        (PostItemAction::CopyCode, PostPickerItem::CodeBlock { content, .. }) => {
+            vec![Effect::Media(MediaEffect::CopyToClipboard {
+                text: content.clone(),
+                kind: CopyKind::CodeBlock,
+            })]
         }
         _ => Vec::new(),
     }
