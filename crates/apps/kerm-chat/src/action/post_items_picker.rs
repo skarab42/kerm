@@ -8,6 +8,7 @@ use super::{
     media::{emit_download_attachment, emit_open_url},
     overlays::{PickerConfirmFn, PickerMoveFn, apply_filterable_picker_outcome},
     params::CopyKind,
+    post_actions::toggle_collapsible_item,
 };
 use crate::state::{AppState, Overlay, PostItemAction, PostPickerItem};
 
@@ -57,6 +58,15 @@ pub(super) fn confirm_post_items_picker(state: &mut AppState) -> Vec<Effect> {
                 kind: CopyKind::CodeBlock,
             })]
         }
+        (
+            PostItemAction::ToggleCollapse,
+            PostPickerItem::CollapsibleMedia {
+                post_id,
+                in_thread,
+                item,
+                ..
+            },
+        ) => toggle_collapsible_item(state, *post_id, *in_thread, item),
         _ => Vec::new(),
     }
 }

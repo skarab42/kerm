@@ -33,7 +33,9 @@ pub(super) fn reduce_post(state: &mut AppState, action: PostAction) -> Vec<Effec
                 },
                 reset_scroll,
             );
-            workspace::maybe_emit_read_receipt(state)
+            let mut effects = workspace::maybe_emit_read_receipt(state);
+            effects.extend(super::media::schedule_inline_image_loads(state));
+            effects
         }
         PostAction::OlderLoaded {
             channel_id,
@@ -238,13 +240,15 @@ fn reduce_paged_posts_loaded(
         users,
         is_around: false,
     };
-    if is_newer {
+    let mut effects = if is_newer {
         state.append_newer_posts(page);
         workspace::maybe_emit_read_receipt(state)
     } else {
         state.prepend_older_posts(page);
         Vec::new()
-    }
+    };
+    effects.extend(super::media::schedule_inline_image_loads(state));
+    effects
 }
 
 fn reduce_post_sent(state: &mut AppState, generation: u64, sent: SentPost) -> Vec<Effect> {
@@ -268,13 +272,14 @@ fn reduce_post_sent(state: &mut AppState, generation: u64, sent: SentPost) -> Ve
         &sent_message,
     );
     effects.extend(workspace::maybe_emit_read_receipt(state));
+    effects.extend(super::media::schedule_inline_image_loads(state));
     effects
 }
 
 fn reduce_post_updated(state: &mut AppState, post: Post) -> Vec<Effect> {
     state.upsert_post(post);
     state.set_info(rust_i18n::t!("messages.edit_saved").into_owned());
-    Vec::new()
+    super::media::schedule_inline_image_loads(state)
 }
 
 fn reduce_post_deleted(state: &mut AppState, channel_id: Uuid, post_id: Uuid) -> Vec<Effect> {

@@ -213,6 +213,18 @@ pub(super) fn dispatch_media_effect(ctx: &RuntimeContext, effect: crate::action:
             subdomain,
             source,
         ),
+        crate::action::MediaEffect::LoadInlineImage {
+            generation,
+            subdomain,
+            has_image_proxy,
+            url,
+        } => super::media_tasks::spawn_load_inline_image(
+            ctx,
+            generation,
+            subdomain,
+            has_image_proxy,
+            url,
+        ),
     }
 }
 

@@ -267,14 +267,29 @@ fn append_space_toggle_help_key(
         } else {
             "help.transcript_more"
         }
-    } else if att::post_has_collapsible_embed(post) {
-        if state.media_collapse.is_embed_expanded(post.id) {
-            "help.collapse_preview"
-        } else {
-            "help.expand_preview"
-        }
     } else {
-        return;
+        let items = att::collect_post_collapsible_items(post);
+        if items.is_empty() {
+            return;
+        }
+        let expanded_count = items
+            .iter()
+            .filter(|item| match item {
+                att::CollapsiblePostItem::Embed { .. } => {
+                    state.media_collapse.is_embed_expanded(post.id)
+                }
+                att::CollapsiblePostItem::Image(img) => {
+                    state.media_collapse.is_image_expanded(post.id, &img.url)
+                }
+            })
+            .count();
+        if expanded_count == items.len() {
+            "help.collapse_preview"
+        } else if expanded_count == 0 {
+            "help.expand_preview"
+        } else {
+            "help.toggle_preview"
+        }
     };
     push_key(
         items,

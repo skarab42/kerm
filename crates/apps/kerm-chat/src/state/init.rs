@@ -11,6 +11,7 @@ use kerm_chat_api::models::{
     user::User,
 };
 use kerm_chat_core::{
+    attachments::InlineImageCache,
     config::NotificationConfig,
     messages::{ComposerPriority, MediaCollapseState},
     sidebar::HiddenConversations,
@@ -132,6 +133,7 @@ impl AppState {
             max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
             has_image_proxy: false,
             media_collapse: MediaCollapseState::default(),
+            inline_images: InlineImageCache::default(),
             users: HashMap::new(),
             statuses: HashMap::new(),
             channel_entries: Vec::new(),

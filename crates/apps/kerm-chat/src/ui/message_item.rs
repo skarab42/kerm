@@ -38,6 +38,7 @@ pub(super) struct BodyLayout {
     pub(super) width: usize,
     pub(super) scroll_x: u16,
     pub(super) active_scrollbar: bool,
+    pub(super) compact_viewport: bool,
 }
 
 impl BodyLayout {
@@ -59,6 +60,7 @@ pub(super) struct PostRenderOptions {
     pub(super) grouped: bool,
     pub(super) selected: bool,
     pub(super) max_width: u16,
+    pub(super) compact_viewport: bool,
     pub(super) show_reply_badge: bool,
     pub(super) scroll_x: u16,
     pub(super) transcript_expanded: bool,
@@ -111,30 +113,20 @@ pub(super) fn append_post_lines(
     let is_edited = post.edit_at.is_some_and(|ts| ts > 0);
     let has_info_card = post.info_card().is_some();
     if !opts.grouped {
-        let author_style = if opts.selected {
-            state.theme.selection_style().add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(nick_color).add_modifier(Modifier::BOLD)
-        };
-        let header = AuthorHeader {
-            author: &author.name,
-            author_style,
-            author_kind: author.kind,
-            time_str: &time_str,
-            priority: post.priority_level(),
-            is_edited,
-            is_pinned: post.is_pinned,
-            has_info_card,
-            is_ephemeral,
-            gutter,
-        };
-        lines.push(build_author_header(&header, state));
+        push_post_author_header(
+            lines,
+            post,
+            (&author, &time_str, nick_color, gutter),
+            (opts.selected, is_edited, has_info_card, is_ephemeral),
+            state,
+        );
     }
 
     let layout = BodyLayout {
         width: body_width,
         scroll_x: opts.scroll_x,
         active_scrollbar: opts.selected,
+        compact_viewport: opts.compact_viewport,
     };
     if post.is_mail_attachment() {
         append_mail_card(lines, post, gutter, layout.width, state);
@@ -145,8 +137,13 @@ pub(super) fn append_post_lines(
         info_card: opts.grouped && has_info_card,
     };
     append_post_body(lines, post, gutter, (body_tags, layout), state);
-    let footer_opts = (opts.show_reply_badge, opts.transcript_expanded, layout);
-    append_post_footer(lines, post, gutter, footer_opts, state);
+    append_post_footer(
+        lines,
+        post,
+        gutter,
+        (opts.show_reply_badge, opts.transcript_expanded, layout),
+        state,
+    );
 }
 
 #[derive(Clone, Copy)]
@@ -154,6 +151,33 @@ struct GroupedBodyTags {
     edited: bool,
     pinned: bool,
     info_card: bool,
+}
+
+fn push_post_author_header(
+    lines: &mut RenderedLines,
+    post: &Post,
+    (author, time_str, nick_color, gutter): (&header::ResolvedAuthor, &str, Color, Gutter),
+    (selected, is_edited, has_info_card, is_ephemeral): (bool, bool, bool, bool),
+    state: &AppState,
+) {
+    let author_style = if selected {
+        state.theme.selection_style().add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(nick_color).add_modifier(Modifier::BOLD)
+    };
+    let header = AuthorHeader {
+        author: &author.name,
+        author_style,
+        author_kind: author.kind,
+        time_str,
+        priority: post.priority_level(),
+        is_edited,
+        is_pinned: post.is_pinned,
+        has_info_card,
+        is_ephemeral,
+        gutter,
+    };
+    lines.push(build_author_header(&header, state));
 }
 
 fn append_post_body(

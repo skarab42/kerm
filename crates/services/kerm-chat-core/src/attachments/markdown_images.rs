@@ -22,6 +22,49 @@ pub struct MarkdownImage {
     pub format: Option<String>,
 }
 
+/// Builds a sanitized single-line display label for a [`MarkdownImage`].
+///
+/// Prefers non-empty `alt` text, falling back to the URL filename segment or host, and appends
+/// `(WxH)` when dimensions are known (preferring `decoded_dims` over metadata hints).
+#[must_use]
+pub fn markdown_image_label(img: &MarkdownImage, decoded_dims: Option<(u32, u32)>) -> String {
+    let base = img
+        .alt
+        .as_deref()
+        .map(kerm_app::sanitize_display_text)
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| fallback_image_url_label(&img.url));
+    let dims = decoded_dims
+        .or_else(|| img.width.zip(img.height))
+        .filter(|&(w, h)| w > 0 && h > 0);
+    match dims {
+        Some((w, h)) => format!("{base} ({w}x{h})"),
+        None => base,
+    }
+}
+
+fn fallback_image_url_label(url: &str) -> String {
+    let clean = kerm_app::sanitize_display_text(url);
+    let rest = clean
+        .split_once("://")
+        .map_or(clean.as_str(), |(_, after)| after);
+    let without_query = rest.split(['?', '#']).next().unwrap_or(rest);
+    if let Some((host, path)) = without_query.split_once('/') {
+        if let Some(filename) = path
+            .rsplit('/')
+            .find(|seg| !seg.trim().is_empty())
+            .map(str::trim)
+        {
+            return filename.to_owned();
+        }
+        if !host.is_empty() {
+            return host.to_owned();
+        }
+    }
+    without_query.to_owned()
+}
+
 /// Extracts validated `http(s)://` inline Markdown images and `type == "image"` embeds from `post`.
 ///
 /// Results are deduplicated by URL in order of appearance and enriched with dimensions and format
@@ -246,5 +289,48 @@ Empty alt: ![](http://legacy.example.com/photo.jpg)
             ]
         );
         Ok(())
+    }
+
+    #[test]
+    fn markdown_image_label_prefers_alt_then_filename_then_host_with_dims() {
+        let with_alt = MarkdownImage {
+            alt: Some("Diagram \x1b[31m1\x1b[0m".to_owned()),
+            url: "https://cdn.example.com/a/b.png?token=1".to_owned(),
+            width: Some(800),
+            height: Some(600),
+            format: Some("png".to_owned()),
+        };
+        assert_eq!(
+            super::markdown_image_label(&with_alt, None),
+            "Diagram 1 (800x600)"
+        );
+        assert_eq!(
+            super::markdown_image_label(&with_alt, Some((320, 240))),
+            "Diagram 1 (320x240)"
+        );
+
+        let filename_fallback = MarkdownImage {
+            alt: None,
+            url: "https://cdn.example.com/assets/photo.webp?w=100#top".to_owned(),
+            width: None,
+            height: None,
+            format: None,
+        };
+        assert_eq!(
+            super::markdown_image_label(&filename_fallback, None),
+            "photo.webp"
+        );
+
+        let host_fallback = MarkdownImage {
+            alt: Some("   ".to_owned()),
+            url: "https://images.example.com/".to_owned(),
+            width: None,
+            height: None,
+            format: None,
+        };
+        assert_eq!(
+            super::markdown_image_label(&host_fallback, None),
+            "images.example.com"
+        );
     }
 }

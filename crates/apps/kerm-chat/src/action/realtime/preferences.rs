@@ -22,6 +22,9 @@ pub(super) fn apply_preference_updates(
     {
         state.media_collapse.set_default_collapsed(collapsed);
         state.invalidate_streams();
+        if !collapsed {
+            effects.extend(crate::action::media::schedule_inline_image_loads(state));
+        }
     }
     let mut sidebar_dirty = if let Some(enabled) =
         extract_show_unread_section_event(event_name, data)

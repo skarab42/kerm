@@ -230,6 +230,7 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.max_post_size = kerm_chat_core::DEFAULT_MAX_POST_SIZE;
     state.has_image_proxy = false;
     state.media_collapse = MediaCollapseState::default();
+    state.inline_images.clear();
     state.sidebar_unread_only = false;
     state.sidebar_rows.clear();
     state.selected_row = 0;

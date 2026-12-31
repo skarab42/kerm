@@ -240,6 +240,7 @@ pub(super) fn open_thread_panel_from_summary(
             coalesce: false,
         },
     )));
+    effects.extend(super::media::schedule_inline_image_loads(state));
     effects
 }
 

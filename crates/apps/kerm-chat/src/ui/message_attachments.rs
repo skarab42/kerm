@@ -10,6 +10,7 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{
+    inline_images::append_inline_images,
     linked_markdown::RenderedLines,
     message_item::{BodyLayout, Gutter},
     permalink_card::append_permalink_embeds,
@@ -41,41 +42,41 @@ pub(super) fn append_attachments(
     append_webhook_attachments(lines, &webhook_attachments, gutter, layout, state);
     let permalinks = post.permalink_embeds();
     append_permalink_embeds(lines, &permalinks, gutter, layout.width, state);
-    let Some(metadata) = &post.metadata else {
-        return;
-    };
-    let skip_primary_voice = post.voice_file().is_some();
-    for (idx, file) in metadata.files.iter().enumerate() {
-        if skip_primary_voice && idx == 0 {
-            continue;
+    if let Some(metadata) = &post.metadata {
+        let skip_primary_voice = post.voice_file().is_some();
+        for (idx, file) in metadata.files.iter().enumerate() {
+            if skip_primary_voice && idx == 0 {
+                continue;
+            }
+            let size_suffix = file
+                .size
+                .filter(|&s| s > 0)
+                .map(|s| format!(" · {}", crate::i18n::format_byte_size(s)));
+            let suffix_w = size_suffix.as_deref().map_or(0, |s| Span::raw(s).width());
+            let label_max = layout.width.saturating_sub(suffix_w).max(8);
+            let label = truncate_to_width(&format_file_placeholder(file), label_max);
+            let mut spans = vec![
+                Span::styled(gutter.glyph, Style::default().fg(gutter.color)),
+                Span::styled(label, Style::default().fg(state.theme.accent_secondary)),
+            ];
+            if let Some(suffix) = size_suffix {
+                spans.push(Span::styled(
+                    suffix,
+                    Style::default().fg(state.theme.text_muted),
+                ));
+            }
+            lines.push(Line::from(spans));
         }
-        let size_suffix = file
-            .size
-            .filter(|&s| s > 0)
-            .map(|s| format!(" · {}", crate::i18n::format_byte_size(s)));
-        let suffix_w = size_suffix.as_deref().map_or(0, |s| Span::raw(s).width());
-        let label_max = layout.width.saturating_sub(suffix_w).max(8);
-        let label = truncate_to_width(&format_file_placeholder(file), label_max);
-        let mut spans = vec![
-            Span::styled(gutter.glyph, Style::default().fg(gutter.color)),
-            Span::styled(label, Style::default().fg(state.theme.accent_secondary)),
-        ];
-        if let Some(suffix) = size_suffix {
-            spans.push(Span::styled(
-                suffix,
-                Style::default().fg(state.theme.text_muted),
-            ));
-        }
-        lines.push(Line::from(spans));
+        let embed_expanded = state.media_collapse.is_embed_expanded(post.id);
+        append_embeds(
+            lines,
+            &metadata.embeds,
+            gutter,
+            (layout.width, embed_expanded),
+            state,
+        );
     }
-    let embed_expanded = state.media_collapse.is_embed_expanded(post.id);
-    append_embeds(
-        lines,
-        &metadata.embeds,
-        gutter,
-        (layout.width, embed_expanded),
-        state,
-    );
+    append_inline_images(lines, post, gutter, layout, state);
 }
 
 fn append_embeds(
@@ -349,6 +350,7 @@ mod tests {
             width: 80,
             scroll_x: 0,
             active_scrollbar: false,
+            compact_viewport: false,
         };
         append_attachments(&mut rendered_lines, &post, gutter, (layout, false), &state);
 
@@ -393,6 +395,7 @@ mod tests {
             width: 80,
             scroll_x: 0,
             active_scrollbar: false,
+            compact_viewport: false,
         };
 
         // Expanded renders title + metadata row (2 lines).

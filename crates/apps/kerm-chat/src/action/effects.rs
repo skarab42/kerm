@@ -338,4 +338,10 @@ pub(crate) enum MediaEffect {
         has_image_proxy: bool,
         source: PreviewSource,
     },
+    LoadInlineImage {
+        generation: u64,
+        subdomain: Subdomain,
+        has_image_proxy: bool,
+        url: String,
+    },
 }

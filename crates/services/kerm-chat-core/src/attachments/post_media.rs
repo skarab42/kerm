@@ -289,16 +289,47 @@ pub fn post_has_previewable(post: &Post) -> bool {
 /// non-empty renderable title.
 #[must_use]
 pub fn post_has_collapsible_embed(post: &Post) -> bool {
-    let Some(meta) = post.metadata.as_ref() else {
-        return false;
-    };
-    meta.embeds.iter().any(|embed| {
-        embed.kind != "permalink"
-            && parse_embed(embed)
-                .title
-                .as_deref()
-                .map(kerm_app::sanitize_display_text)
-                .is_some_and(|title| !title.trim().is_empty())
+    first_collapsible_embed_title(post).is_some()
+}
+
+/// Collapsible media item on a [`Post`] toggleable via `Space` or the multi-item picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CollapsiblePostItem {
+    /// Collapsible `OpenGraph` / non-permalink embed(s) on the post.
+    Embed {
+        /// First renderable embed title (sanitized).
+        title: String,
+    },
+    /// Inline Markdown or `type == "image"` embed image.
+    Image(super::markdown_images::MarkdownImage),
+}
+
+/// Collects all collapsible media items on `post` (at most one `OpenGraph` embed group followed
+/// by each deduplicated inline Markdown / `image` embed image).
+#[must_use]
+pub fn collect_post_collapsible_items(post: &Post) -> Vec<CollapsiblePostItem> {
+    let mut items = Vec::new();
+    if let Some(title) = first_collapsible_embed_title(post) {
+        items.push(CollapsiblePostItem::Embed { title });
+    }
+    for img in super::markdown_images::extract_markdown_images(post) {
+        items.push(CollapsiblePostItem::Image(img));
+    }
+    items
+}
+
+fn first_collapsible_embed_title(post: &Post) -> Option<String> {
+    let meta = post.metadata.as_ref()?;
+    meta.embeds.iter().find_map(|embed| {
+        if embed.kind == "permalink" {
+            return None;
+        }
+        let title = parse_embed(embed)
+            .title
+            .as_deref()
+            .map(kerm_app::sanitize_display_text)?;
+        let trimmed = title.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_owned())
     })
 }
 

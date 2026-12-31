@@ -137,6 +137,7 @@ All endpoints below target the **Workspace** host (`https://<subdomain>.kchat.in
 | Channel pinned posts | `GET /api/v4/channels/:channelId/pinned` | Lists pinned posts in `channelId` → `PostList` (handles PHP `posts: []`). |
 | Upload file | `POST /api/v4/files` | `multipart/form-data` (`channel_id`, `files`) → `{ file_infos: [FileInfo], client_ids }` (100 MB workspace max; image `FileInfo` records include optional `width` and `height` in pixels). |
 | Download file | `GET /api/v4/files/:fileId` | Returns raw binary file bytes (`HTTP 200`, no redirect) with `Authorization: Bearer`. |
+| External image proxy | `GET /api/v4/image?url=:encodedUrl` | Proxies an external `http(s)://` image with `Authorization: Bearer` when `ClientConfig.HasImageProxy == "true"` (falls back to direct unauthenticated fetch on proxy failure or when disabled). Post responses expose optional dimensions/format via `PostMetadata.images` (`HashMap<String, PostImage>`, coercing PHP `[]` to `{}`). |
 
 ### 4.3 Drafts, Scheduled Posts & Reminders
 
@@ -167,7 +168,7 @@ All endpoints below target the **Workspace** host (`https://<subdomain>.kchat.in
 | Update own status | `PUT /api/v4/users/me/status` | `{ user_id, status: "online"\|"away"\|"dnd"\|"offline" }` → `UserStatus`. |
 | Set custom status | `PUT /api/v4/users/me/status/custom` | `{ emoji, text, duration?, expires_at? }` → `{ status: "OK" }`. |
 | Clear custom status | `DELETE /api/v4/users/me/status/custom` | Returns `{ status: "OK" }`. |
-| User preferences | `GET /api/v4/users/me/preferences` / `PUT /api/v4/users/me/preferences` | Lists or upserts `UserPreference[]` (e.g. `sidebar_settings / show_unread_section`, `flagged_post`, `direct_channel_show` with `name = <peerUserId>`, `group_channel_show` with `name = <channelId>`, value `"true"`/`"false"`). |
+| User preferences | `GET /api/v4/users/me/preferences` / `PUT /api/v4/users/me/preferences` | Lists or upserts `UserPreference[]` (e.g. `sidebar_settings / show_unread_section`, `display_settings / collapse_previews`, `flagged_post`, `direct_channel_show` with `name = <peerUserId>`, `group_channel_show` with `name = <channelId>`, value `"true"`/`"false"`). |
 | Custom emojis | `GET /api/v4/emoji?page=<n>&per_page=200` | Workspace custom emoji definitions. |
 | Custom emoji image | `GET /api/v4/emoji/:emojiId/image` | Raw image bytes for a workspace custom emoji (`Authorization: Bearer`). |
 

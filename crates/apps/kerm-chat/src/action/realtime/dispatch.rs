@@ -148,6 +148,7 @@ fn handle_realtime_posts_event(
     })];
     if let Some(payload) = data {
         apply_realtime_post_mutation(state, event_name, payload);
+        effects.extend(crate::action::media::schedule_inline_image_loads(state));
         if event_name == EVENT_POSTED
             && let Some(post) = extract_event_post(payload)
         {

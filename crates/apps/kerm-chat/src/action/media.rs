@@ -1,5 +1,6 @@
 //! Message media actions: preview (`v`), open attachment/link (`o`), and save (`s`).
 
+mod inline;
 mod preview;
 
 use kerm_chat_api::models::post::FileInfo;
@@ -9,8 +10,12 @@ use kerm_chat_core::attachments::{
 };
 use rust_i18n::t;
 
-pub(super) use self::preview::{
-    apply_clamped_scroll, handle_media_preview_key, scroll_media_preview, scroll_media_preview_x,
+pub(super) use self::{
+    inline::{schedule_inline_image_loads, schedule_single_inline_image_load},
+    preview::{
+        apply_clamped_scroll, handle_media_preview_key, scroll_media_preview,
+        scroll_media_preview_x,
+    },
 };
 use super::{Effect, MediaEffect, params::DownloadAttachmentParams};
 use crate::state::{
@@ -295,6 +300,14 @@ pub(super) fn reduce_media(state: &mut AppState, action: super::MediaAction) -> 
                 preview.content = content;
                 preview.text_cache.clear();
             }
+            Vec::new()
+        }
+        super::MediaAction::InlineImageLoaded {
+            generation,
+            url,
+            frame,
+        } => {
+            inline::handle_inline_image_loaded(state, generation, &url, frame);
             Vec::new()
         }
         super::MediaAction::AdvancePreviewFrame => {

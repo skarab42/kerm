@@ -58,7 +58,9 @@ pub(crate) fn render_stream(frame: &mut Frame<'_>, area: Rect, state: &AppState)
             surface_bg: state.theme.surface_base,
         },
         hyperlink_out,
-        |width, post_cache| build_stream_lines(state, width, focused, post_cache),
+        |width, compact_viewport, post_cache| {
+            build_stream_lines(state, width, compact_viewport, focused, post_cache)
+        },
     );
     let mut regions = state.layout.get();
     regions.messages_stream = area;
@@ -112,10 +114,11 @@ fn render_notice(
 fn build_stream_lines(
     state: &AppState,
     width: u16,
+    compact_viewport: bool,
     show_selection: bool,
     post_cache: &mut PostMarkdownCache,
 ) -> BuiltStream {
-    let mut builder = StreamBuilder::new(width, post_cache);
+    let mut builder = StreamBuilder::new(width, compact_viewport, post_cache);
     push_top_divider(&mut builder, state);
 
     let mut current_day = String::new();
@@ -185,6 +188,7 @@ fn push_stream_post(
         grouped: same_group,
         selected,
         max_width: builder.width,
+        compact_viewport: builder.compact_viewport,
         show_reply_badge: true,
         scroll_x: state.stream.post_scroll_x(post.id),
         transcript_expanded: state.stream.is_transcript_expanded(post.id),

@@ -108,10 +108,7 @@ fn handle_messages_post_action(state: &mut AppState, action: ChatMessagesAction)
         ChatMessagesAction::PreviewMedia => preview_selected_media(state, false),
         ChatMessagesAction::OpenMedia => open_selected_media(state, false),
         ChatMessagesAction::SaveMedia => save_selected_media(state, false),
-        ChatMessagesAction::ToggleTranscript => {
-            toggle_selected_transcript(state, false);
-            Vec::new()
-        }
+        ChatMessagesAction::ToggleTranscript => toggle_selected_transcript(state, false),
         ChatMessagesAction::MoveLeft => focus_pane(state, FocusPane::Sidebar),
         ChatMessagesAction::MoveRight if state.thread.is_some() => {
             focus_pane(state, FocusPane::ThreadMessages)

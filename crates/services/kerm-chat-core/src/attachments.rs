@@ -2,6 +2,7 @@
 
 mod clipboard;
 pub mod decoder;
+mod inline_cache;
 mod markdown_images;
 mod open_save;
 mod path_complete;
@@ -15,17 +16,18 @@ use thiserror::Error;
 pub use self::{
     clipboard::{ClipboardImageError, read_clipboard_image},
     decoder::{DecodedImageFrame, ImageDecodeError, decode_image_frames},
-    markdown_images::{MarkdownImage, extract_markdown_images},
+    inline_cache::{InlineImageCache, InlineImageEntry, MAX_INLINE_IMAGE_CACHE_ENTRIES},
+    markdown_images::{MarkdownImage, extract_markdown_images, markdown_image_label},
     open_save::{
         FileSaveError, open_target_in_os, save_bytes_to_downloads, save_bytes_to_temp_open,
     },
     path_complete::{complete_attach_candidates, expand_tilde_path},
     post_media::{
-        OpenableItem, ParsedEmbed, PermalinkTarget, PreviewItem, attachment_image_url,
-        extract_embed_thumbnail, extract_openable_items, extract_permalink_targets,
-        extract_post_url, extract_preview_items, first_post_file, is_image_file, is_text_file,
-        parse_embed, parse_same_workspace_permalink, post_files, post_has_collapsible_embed,
-        post_has_openable, post_has_previewable,
+        CollapsiblePostItem, OpenableItem, ParsedEmbed, PermalinkTarget, PreviewItem,
+        attachment_image_url, collect_post_collapsible_items, extract_embed_thumbnail,
+        extract_openable_items, extract_permalink_targets, extract_post_url, extract_preview_items,
+        first_post_file, is_image_file, is_text_file, parse_embed, parse_same_workspace_permalink,
+        post_files, post_has_collapsible_embed, post_has_openable, post_has_previewable,
     },
     preview::{
         MAX_TEXT_PREVIEW_BYTES, TextPreviewContent, decode_text_preview_bytes,

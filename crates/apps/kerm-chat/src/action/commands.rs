@@ -178,18 +178,23 @@ fn cmd_collapse_previews(state: &mut AppState, collapsed: bool) -> Vec<Effect> {
         "cmd.previews_expanded"
     };
     state.set_info(t!(msg_key).into_owned());
-    let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) else {
-        return Vec::new();
+    let mut effects = if collapsed {
+        Vec::new()
+    } else {
+        super::media::schedule_inline_image_loads(state)
     };
-    vec![Effect::Post(PostEffect::SetCollapsePreviews(
-        SetCollapsePreviewsParams {
-            generation: state.workspace_generation,
-            subdomain: server.name.clone(),
-            user_id: me.id,
-            collapsed,
-            previous,
-        },
-    ))]
+    if let (Some(server), Some(me)) = (state.active_server(), state.me.as_ref()) {
+        effects.push(Effect::Post(PostEffect::SetCollapsePreviews(
+            SetCollapsePreviewsParams {
+                generation: state.workspace_generation,
+                subdomain: server.name.clone(),
+                user_id: me.id,
+                collapsed,
+                previous,
+            },
+        )));
+    }
+    effects
 }
 
 pub(super) fn apply_collapse_previews_update_failed(
@@ -204,7 +209,11 @@ pub(super) fn apply_collapse_previews_update_failed(
     state.media_collapse.set_default_collapsed(previous);
     state.invalidate_streams();
     state.set_error(message);
-    Vec::new()
+    if previous {
+        Vec::new()
+    } else {
+        super::media::schedule_inline_image_loads(state)
+    }
 }
 
 fn cmd_join(state: &mut AppState, target: ComposerTarget, arg: Option<String>) -> Vec<Effect> {

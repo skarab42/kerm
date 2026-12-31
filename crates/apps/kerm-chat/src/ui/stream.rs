@@ -60,6 +60,9 @@ pub(super) struct LineWindow {
     pub(super) intra: u16,
 }
 
+/// Stream height threshold below which inline image thumbnails use the compact 5-row cap.
+const COMPACT_VIEWPORT_HEIGHT_THRESHOLD: u16 = 26;
+
 /// Incremental builder that tracks wrapped visual heights, clickable links, and post spans.
 pub(super) struct StreamBuilder<'a> {
     pub(super) lines: Vec<Line<'static>>,
@@ -72,16 +75,22 @@ pub(super) struct StreamBuilder<'a> {
     post_cache: &'a mut PostMarkdownCache,
     pub(super) visual_y: u16,
     pub(super) width: u16,
+    pub(super) compact_viewport: bool,
     next_link_id: u64,
 }
 
 impl<'a> StreamBuilder<'a> {
-    pub(super) fn new(width: u16, post_cache: &'a mut PostMarkdownCache) -> Self {
-        Self::with_link_id_base(width, 0, post_cache)
+    pub(super) fn new(
+        width: u16,
+        compact_viewport: bool,
+        post_cache: &'a mut PostMarkdownCache,
+    ) -> Self {
+        Self::with_link_id_base(width, compact_viewport, 0, post_cache)
     }
 
     pub(super) fn with_link_id_base(
         width: u16,
+        compact_viewport: bool,
         link_id_base: u64,
         post_cache: &'a mut PostMarkdownCache,
     ) -> Self {
@@ -96,6 +105,7 @@ impl<'a> StreamBuilder<'a> {
             post_cache,
             visual_y: 0,
             width,
+            compact_viewport,
             next_link_id: link_id_base,
         }
     }
@@ -193,7 +203,7 @@ pub(super) fn render_cached_stream(
     stream: &MessageStreamState,
     viewport: StreamViewport,
     hyperlink_out: Option<&RefCell<Vec<HyperlinkRegion>>>,
-    build: impl FnOnce(u16, &mut PostMarkdownCache) -> BuiltStream,
+    build: impl FnOnce(u16, bool, &mut PostMarkdownCache) -> BuiltStream,
 ) -> u16 {
     refresh_stream_cache(stream, viewport, build);
     {
@@ -237,13 +247,19 @@ pub(super) fn render_cached_stream(
 fn refresh_stream_cache(
     stream: &MessageStreamState,
     viewport: StreamViewport,
-    build: impl FnOnce(u16, &mut PostMarkdownCache) -> BuiltStream,
+    build: impl FnOnce(u16, bool, &mut PostMarkdownCache) -> BuiltStream,
 ) {
     let mut cache = stream.render_cache.borrow_mut();
     let width = viewport.area.width;
+    let compact_viewport = viewport.area.height < COMPACT_VIEWPORT_HEIGHT_THRESHOLD;
     let dirty = viewport.force_refresh
         || cache.is_stale(
-            (stream.posts_revision, stream.selected_post_id, width),
+            (
+                stream.posts_revision,
+                stream.selected_post_id,
+                width,
+                compact_viewport,
+            ),
             (
                 viewport.focused,
                 viewport.osc8_hyperlinks,
@@ -264,7 +280,7 @@ fn refresh_stream_cache(
         viewport.osc8_hyperlinks,
         viewport.code_line_numbers,
     );
-    let rendered = build(width, &mut cache.post_markdown);
+    let rendered = build(width, compact_viewport, &mut cache.post_markdown);
     cache.post_markdown.retain_posts(&rendered.seen_post_ids);
     let line_offsets = cumulative_line_offsets(&rendered.heights);
     let total_lines = u16::try_from(line_offsets.last().copied().unwrap_or(0)).unwrap_or(u16::MAX);
@@ -277,6 +293,7 @@ fn refresh_stream_cache(
     cache.scrollbar_hits = rendered.scrollbar_hits;
     cache.revision = stream.posts_revision;
     cache.width = width;
+    cache.compact_viewport = compact_viewport;
     cache.selected_post_id = stream.selected_post_id;
     cache.messages_focused = viewport.focused;
     cache.osc8_hyperlinks = viewport.osc8_hyperlinks;

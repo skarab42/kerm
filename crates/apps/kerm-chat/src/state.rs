@@ -59,7 +59,7 @@ use kerm_chat_api::models::{
     user::{CurrentUser, CustomStatus, PresenceState, User},
 };
 use kerm_chat_core::{
-    attachments::PendingAttachment,
+    attachments::{InlineImageCache, PendingAttachment},
     command::ServerCommand,
     config::NotificationConfig,
     messages::{ComposerPriority, MediaCollapseState},
@@ -203,6 +203,7 @@ pub(crate) struct AppState {
     pub(crate) max_post_size: usize,
     pub(crate) has_image_proxy: bool,
     pub(crate) media_collapse: MediaCollapseState,
+    pub(crate) inline_images: InlineImageCache,
     pub(crate) users: HashMap<Uuid, User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
     pub(crate) channel_entries: Vec<ChannelEntry>,

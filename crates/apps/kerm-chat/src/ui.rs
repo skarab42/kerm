@@ -53,6 +53,9 @@ mod info_card;
 mod info_card_tests;
 #[cfg(test)]
 mod inline_complete_tests;
+#[cfg(test)]
+mod inline_image_tests;
+mod inline_images;
 mod keymap_picker;
 mod linked_markdown;
 mod mail_card;

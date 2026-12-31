@@ -94,6 +94,58 @@ async fn run_set_collapse_previews(
     ))
 }
 
+pub(super) fn spawn_load_inline_image(
+    ctx: &RuntimeContext,
+    generation: u64,
+    subdomain: Subdomain,
+    has_image_proxy: bool,
+    url: String,
+) {
+    let api = ctx.api.clone();
+    let external_http = ctx.external_http.clone();
+    let tx = ctx.tx.clone();
+    tokio::spawn(async move {
+        let fetch_ctx = ExternalImageFetchContext {
+            api: api.as_ref(),
+            external_http: external_http.as_ref(),
+            subdomain: &subdomain,
+            has_image_proxy,
+        };
+        let frame = match fetch_external_image(fetch_ctx, &url, MAX_EXTERNAL_IMAGE_BYTES).await {
+            Ok(bytes) => decode_inline_static_frame(bytes).await,
+            Err(err) => {
+                tracing::debug!(error = %err, "inline markdown image fetch failed");
+                None
+            }
+        };
+        send_action(
+            &tx,
+            Action::Media(MediaAction::InlineImageLoaded {
+                generation,
+                url,
+                frame,
+            }),
+        )
+        .await;
+    });
+}
+
+async fn decode_inline_static_frame(bytes: Vec<u8>) -> Option<kerm_tui::RgbaFrame> {
+    let decoded = tokio::task::spawn_blocking(move || decode_image_frames(&bytes))
+        .await
+        .unwrap_or_else(|err| {
+            tracing::warn!(error = %err, "inline image decode task failed");
+            Err(ImageDecodeError::Failed)
+        });
+    match decoded {
+        Ok(frames) => frames.into_iter().next().map(|f| f.frame),
+        Err(err) => {
+            tracing::debug!(error = %err, "inline markdown image decode failed");
+            None
+        }
+    }
+}
+
 pub(super) fn spawn_load_media_preview(
     ctx: &RuntimeContext,
     (generation, request_id, has_image_proxy): (u64, u64, bool),

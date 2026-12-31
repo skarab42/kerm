@@ -128,11 +128,16 @@ impl PostMarkdownCache {
 }
 
 /// Cached rendered message stream lines keyed by
-/// `(posts_revision, width, selection, focus, osc8, theme)`.
+/// `(posts_revision, width, compact_viewport, selection, focus, osc8, theme)`.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent render-cache invalidation flags mirroring StreamViewport"
+)]
 #[derive(Debug, Default)]
 pub(crate) struct MessageRenderCache {
     pub(crate) revision: u64,
     pub(crate) width: u16,
+    pub(crate) compact_viewport: bool,
     pub(crate) selected_post_id: Option<Uuid>,
     pub(crate) messages_focused: bool,
     pub(crate) osc8_hyperlinks: bool,
@@ -161,12 +166,13 @@ impl MessageRenderCache {
     #[must_use]
     pub(crate) fn is_stale(
         &self,
-        (revision, selected_post_id, width): (u64, Option<Uuid>, u16),
+        (revision, selected_post_id, width, compact_viewport): (u64, Option<Uuid>, u16, bool),
         (focused, osc8_hyperlinks, code_line_numbers): (bool, bool, bool),
         theme: Theme,
     ) -> bool {
         self.revision != revision
             || self.width != width
+            || self.compact_viewport != compact_viewport
             || self.selected_post_id != selected_post_id
             || self.messages_focused != focused
             || self.osc8_hyperlinks != osc8_hyperlinks
