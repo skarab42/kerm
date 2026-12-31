@@ -211,7 +211,7 @@ pub(super) fn open_delete_confirm_for_selected_post(state: &mut AppState, in_thr
         return;
     };
     let raw_preview = if post.message.trim().is_empty() {
-        post.attachment_summary().unwrap_or_default()
+        post.fallback_summary().unwrap_or_default()
     } else {
         post.message.clone()
     };

@@ -280,7 +280,7 @@ fn permalink_snippet(embed: &PermalinkEmbed) -> String {
     {
         return sanitize_terminal_text(first_line);
     }
-    if let Some(summary) = embed.post.attachment_summary() {
+    if let Some(summary) = embed.post.fallback_summary() {
         return sanitize_terminal_text(&summary);
     }
     let file_count = embed.post.metadata.as_ref().map_or(0, |m| m.files.len());

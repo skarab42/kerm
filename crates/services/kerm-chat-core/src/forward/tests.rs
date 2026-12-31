@@ -459,3 +459,26 @@ fn preview_summary_falls_back_from_message_to_voice_transcript_to_attachment()
     assert_eq!(build_forward_preview_summary(&empty), "");
     Ok(())
 }
+
+#[test]
+fn preview_summary_resolves_message_less_mail_attachment() -> Result<(), serde_json::Error> {
+    let mail_post: Post = serde_json::from_value(json!({
+        "id": Uuid::from_u128(5),
+        "channel_id": Uuid::from_u128(10),
+        "user_id": Uuid::from_u128(99),
+        "message": "   ",
+        "type": kerm_chat_api::models::post::MAIL_ATTACHMENT_POST_TYPE,
+        "create_at": 1_700_000_000_000_u64,
+        "props": {
+            "mail_attachment": {
+                "from": "Alice <alice@example.com>",
+                "subject": "Q4 Release"
+            }
+        }
+    }))?;
+    assert_eq!(
+        build_forward_preview_summary(&mail_post),
+        "Q4 Release — Alice <alice@example.com>"
+    );
+    Ok(())
+}

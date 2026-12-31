@@ -195,8 +195,8 @@ pub fn check_forwarded_message_length(
 /// Builds a compact preview summary for a post being forwarded.
 ///
 /// Prefers trimmed `post.message` when non-empty, falling back to a voice transcript via
-/// [`post_voice_transcript_text`], then webhook attachment summary via
-/// [`Post::attachment_summary`], and finally an empty string.
+/// [`post_voice_transcript_text`], then structured email or webhook attachment summary via
+/// [`Post::fallback_summary`], and finally an empty string.
 #[must_use]
 pub fn build_forward_preview_summary(post: &Post) -> String {
     let trimmed = post.message.trim();
@@ -206,7 +206,7 @@ pub fn build_forward_preview_summary(post: &Post) -> String {
     if let Some(transcript) = post_voice_transcript_text(post) {
         return transcript.into_owned();
     }
-    post.attachment_summary()
+    post.fallback_summary()
         .map(|summary| summary.trim().to_owned())
         .filter(|summary| !summary.is_empty())
         .unwrap_or_default()

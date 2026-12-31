@@ -60,7 +60,7 @@ pub(super) fn open_remind_picker_for_selected_post(state: &mut AppState, in_thre
 pub(crate) fn format_post_body_preview(post: &Post) -> String {
     let body_raw = if !post.message.trim().is_empty() {
         post.message.clone()
-    } else if let Some(summary) = post.attachment_summary() {
+    } else if let Some(summary) = post.fallback_summary() {
         summary
     } else if let Some(file) = first_post_file(post) {
         file.name.clone()

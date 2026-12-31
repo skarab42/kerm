@@ -6,7 +6,9 @@ use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::attachment::attachment_summary_from_props;
+use super::{
+    attachment::attachment_summary_from_props, post::fallback_summary_from_kind_and_props,
+};
 use crate::quirks::{empty_array_or_map, null_or_default};
 
 /// Minimal root-post payload embedded in a [`ThreadSummary`].
@@ -24,6 +26,9 @@ pub struct ThreadRootPost {
     /// Markdown body of the root post.
     #[serde(default, deserialize_with = "null_or_default")]
     pub message: String,
+    /// Post type (`None` or `""` for standard messages, `"mail_attachment"` for forwarded emails).
+    #[serde(rename = "type", default)]
+    pub kind: Option<String>,
     /// Creation timestamp in Unix milliseconds.
     #[serde(default, deserialize_with = "null_or_default")]
     pub create_at: u64,
@@ -37,6 +42,15 @@ impl ThreadRootPost {
     #[must_use]
     pub fn attachment_summary(&self) -> Option<String> {
         attachment_summary_from_props(&self.props)
+    }
+
+    /// Returns the canonical plain-text fallback summary for this thread root post when `message`
+    /// is empty: structured email attachment summary (`props["mail_attachment"]` on
+    /// `mail_attachment` posts), falling back to webhook attachment summary
+    /// (`props["attachments"]`).
+    #[must_use]
+    pub fn fallback_summary(&self) -> Option<String> {
+        fallback_summary_from_kind_and_props(self.kind.as_deref(), &self.props)
     }
 }
 

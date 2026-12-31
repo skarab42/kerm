@@ -1,5 +1,6 @@
 //! Post, attachment metadata, and paginated post-list models.
 
+mod mail;
 mod priority;
 mod wrangler;
 
@@ -9,8 +10,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-pub(crate) use self::priority::deserialize_optional_post_priority;
+pub(crate) use self::{
+    mail::fallback_summary_from_kind_and_props, priority::deserialize_optional_post_priority,
+};
 pub use self::{
+    mail::{MAIL_ATTACHMENT_POST_TYPE, MailAttachmentInfo},
     priority::{CreatePostMetadata, PostAcknowledgement, PostPriority, PostPriorityLevel},
     wrangler::{WRANGLER_POST_TYPE, WranglerPostInfo, WranglerTranslation},
 };
@@ -170,6 +174,23 @@ impl Post {
         self.kind.as_deref() == Some(VOICE_POST_TYPE)
     }
 
+    /// Returns `true` if this post is a forwarded email attachment post
+    /// (`type == "mail_attachment"`).
+    #[must_use]
+    pub fn is_mail_attachment(&self) -> bool {
+        self.kind.as_deref() == Some(MAIL_ATTACHMENT_POST_TYPE)
+    }
+
+    /// Parses structured [`MailAttachmentInfo`] from `props["mail_attachment"]` when
+    /// [`Self::is_mail_attachment`] is `true`.
+    #[must_use]
+    pub fn mail_attachment(&self) -> Option<MailAttachmentInfo> {
+        if !self.is_mail_attachment() {
+            return None;
+        }
+        mail::parse_mail_attachment(&self.props)
+    }
+
     /// Returns the primary attached [`FileInfo`] when this post is a voice message.
     #[must_use]
     pub fn voice_file(&self) -> Option<&FileInfo> {
@@ -231,6 +252,14 @@ impl Post {
     #[must_use]
     pub fn attachment_summary(&self) -> Option<String> {
         attachment_summary_from_props(&self.props)
+    }
+
+    /// Returns the canonical plain-text fallback summary for a post when `message` is empty:
+    /// structured email attachment summary (`props["mail_attachment"]` on `mail_attachment`
+    /// posts), falling back to webhook attachment summary (`props["attachments"]`).
+    #[must_use]
+    pub fn fallback_summary(&self) -> Option<String> {
+        fallback_summary_from_kind_and_props(self.kind.as_deref(), &self.props)
     }
 
     /// Parses internal kChat permalink preview embeds from `metadata.embeds` (`type == "permalink"`).

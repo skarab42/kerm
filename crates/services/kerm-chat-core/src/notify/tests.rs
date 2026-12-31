@@ -826,3 +826,34 @@ fn persistent_notification_respects_global_guards() {
     eph.kind = Some(kerm_chat_api::models::post::EPHEMERAL_POST_TYPE.to_owned());
     assert!(!should_notify_persistent_notification(&base, &eph));
 }
+
+#[test]
+fn notification_body_resolves_message_less_mail_attachment_summary() -> Result<(), serde_json::Error>
+{
+    let bob_id = Uuid::from_u128(810);
+    let bob: User = serde_json::from_value(serde_json::json!({
+        "id": bob_id,
+        "user_id": 810,
+        "username": "bob"
+    }))?;
+    let users = HashMap::from([(bob_id, bob)]);
+    let mail_post: Post = serde_json::from_value(serde_json::json!({
+        "id": Uuid::from_u128(811),
+        "channel_id": Uuid::from_u128(812),
+        "user_id": bob_id,
+        "type": kerm_chat_api::models::post::MAIL_ATTACHMENT_POST_TYPE,
+        "message": "",
+        "create_at": 1_700_000_000_000_u64,
+        "props": {
+            "mail_attachment": {
+                "from": "ops@example.com",
+                "subject": "Incident #7"
+            }
+        }
+    }))?;
+    assert_eq!(
+        format_notification_body(&mail_post, &users, true, "New message"),
+        "bob: Incident #7 — ops@example.com"
+    );
+    Ok(())
+}

@@ -133,7 +133,7 @@ fn score_saved_post<S: BuildHasher>(
         .find(|c| c.id == post.channel_id)
         .map_or("", |c| c.name.as_str());
     let author = post_author_label(post, ctx.me, ctx.users);
-    let attachment = post.attachment_summary().unwrap_or_default();
+    let attachment = post.fallback_summary().unwrap_or_default();
     matcher.score_any(
         &[
             &post.message,

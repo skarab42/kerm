@@ -77,7 +77,7 @@ fn append_result_item(
     let header_text = truncate_to_width(&header_raw, width.saturating_sub(2));
 
     let raw_body = if post.message.trim().is_empty() {
-        post.attachment_summary().unwrap_or_default()
+        post.fallback_summary().unwrap_or_default()
     } else {
         post.message.clone()
     };

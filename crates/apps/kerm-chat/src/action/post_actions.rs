@@ -18,8 +18,8 @@ use super::{
 };
 use crate::state::{AppState, Overlay, PostItemAction, PostItemsPickerState, PostPickerItem};
 
-/// Copies the selected post's message text (falling back to voice transcript text, then webhook
-/// attachment summary) to clipboard.
+/// Copies the selected post's message text (falling back to voice transcript text, email
+/// attachment summary, then webhook attachment summary) to clipboard.
 pub(super) fn copy_selected_post_text(state: &mut AppState, in_thread: bool) -> Vec<Effect> {
     let Some(post) = state.selected_post(in_thread) else {
         return Vec::new();
@@ -27,7 +27,7 @@ pub(super) fn copy_selected_post_text(state: &mut AppState, in_thread: bool) -> 
     let text = if post.message.trim().is_empty() {
         post_voice_transcript_text(post)
             .map(Cow::into_owned)
-            .or_else(|| post.attachment_summary())
+            .or_else(|| post.fallback_summary())
             .unwrap_or_default()
     } else {
         post.message.clone()

@@ -21,6 +21,7 @@ use self::{
 };
 use super::{
     linked_markdown::{LinkedMarkdownOpts, RenderedLines, append_linked_markdown},
+    mail_card::append_mail_card,
     message_attachments::{append_acknowledgements, append_attachments, append_reactions},
 };
 use crate::{format::format_hhmm, state::AppState};
@@ -133,6 +134,9 @@ pub(super) fn append_post_lines(
         scroll_x: opts.scroll_x,
         active_scrollbar: opts.selected,
     };
+    if post.is_mail_attachment() {
+        append_mail_card(lines, post, gutter, layout.width, state);
+    }
     let body_flags = (opts.grouped && is_edited, opts.grouped && post.is_pinned);
     append_post_body(lines, post, gutter, (body_flags, layout), state);
     let footer_opts = (opts.show_reply_badge, opts.transcript_expanded, layout);

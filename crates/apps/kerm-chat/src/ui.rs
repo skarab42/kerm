@@ -52,6 +52,9 @@ mod help_modal;
 mod inline_complete_tests;
 mod keymap_picker;
 mod linked_markdown;
+mod mail_card;
+#[cfg(test)]
+mod mail_card_tests;
 mod mark_all_read_confirm;
 #[cfg(test)]
 mod markdown_tokens_tests;
