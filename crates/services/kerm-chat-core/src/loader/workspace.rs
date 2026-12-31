@@ -171,7 +171,7 @@ mod tests {
     use super::{
         WorkspaceTarget,
         extras::{
-            load_cloud_limits_extras, load_max_post_size, load_server_commands,
+            load_client_config, load_cloud_limits_extras, load_server_commands,
             load_sidebar_preferences_best_effort,
         },
         load_workspace, verify_token_servers,
@@ -328,13 +328,16 @@ mod tests {
                 r#"[
                     {{"user_id":"{uid}","category":"sidebar_settings","name":"show_unread_section","value":"true"}},
                     {{"user_id":"{uid}","category":"direct_channel_show","name":"{peer_id}","value":"false"}},
-                    {{"user_id":"{uid}","category":"group_channel_show","name":"{gm_id}","value":"false"}}
+                    {{"user_id":"{uid}","category":"group_channel_show","name":"{gm_id}","value":"false"}},
+                    {{"user_id":"{uid}","category":"display_settings","name":"collapse_previews","value":"true"}}
                 ]"#
             ),
         )?;
-        let (show_unreads, hidden) = load_sidebar_preferences_best_effort(&api_on, &sub).await;
+        let (show_unreads, hidden, collapse_previews) =
+            load_sidebar_preferences_best_effort(&api_on, &sub).await;
         assert_eq!(requests.load(Ordering::SeqCst), 1);
         assert!(show_unreads);
+        assert!(collapse_previews);
         assert!(hidden.hidden_direct_peers.contains(&peer_id));
         assert!(hidden.hidden_group_channels.contains(&gm_id));
 
@@ -342,7 +345,7 @@ mod tests {
             spawn_single_http_reply("500 Internal Server Error", r#"{"message":"boom"}"#)?;
         assert_eq!(
             load_sidebar_preferences_best_effort(&api_err, &sub).await,
-            (false, HiddenConversations::default())
+            (false, HiddenConversations::default(), false)
         );
         Ok(())
     }
@@ -379,7 +382,10 @@ mod tests {
         {
             ("200 OK", "{}".to_owned())
         } else if path.starts_with("/api/v4/config/client") {
-            ("200 OK", r#"{"MaxPostSize":"8000"}"#.to_owned())
+            (
+                "200 OK",
+                r#"{"MaxPostSize":"8000","HasImageProxy":"true"}"#.to_owned(),
+            )
         } else {
             ("200 OK", "[]".to_owned())
         }
@@ -438,27 +444,30 @@ mod tests {
         assert_eq!(snapshot.active_conferences[0].id, "call-1");
         assert_eq!(snapshot.active_conferences[0].channel_id, "chan-1");
         assert_eq!(snapshot.max_post_size, 8_000);
+        assert!(snapshot.has_image_proxy);
+        assert!(!snapshot.collapse_previews);
         Ok(())
     }
 
     #[tokio::test]
-    async fn load_max_post_size_honors_config_and_falls_back_on_missing_or_error() -> TestResult {
+    async fn load_client_config_honors_fields_and_falls_back_on_missing_or_error() -> TestResult {
         let sub = Subdomain::parse("acme")?;
 
-        let (api_str, _) = spawn_single_http_reply("200 OK", r#"{"MaxPostSize":"4096"}"#)?;
-        assert_eq!(load_max_post_size(&api_str, &sub).await, 4_096);
+        let (api_str, _) =
+            spawn_single_http_reply("200 OK", r#"{"MaxPostSize":"4096","HasImageProxy":"true"}"#)?;
+        assert_eq!(load_client_config(&api_str, &sub).await, (4_096, true));
 
         let (api_missing, _) = spawn_single_http_reply("200 OK", "{}")?;
         assert_eq!(
-            load_max_post_size(&api_missing, &sub).await,
-            DEFAULT_MAX_POST_SIZE
+            load_client_config(&api_missing, &sub).await,
+            (DEFAULT_MAX_POST_SIZE, false)
         );
 
         let (api_err, _) =
             spawn_single_http_reply("500 Internal Server Error", r#"{"message":"boom"}"#)?;
         assert_eq!(
-            load_max_post_size(&api_err, &sub).await,
-            DEFAULT_MAX_POST_SIZE
+            load_client_config(&api_err, &sub).await,
+            (DEFAULT_MAX_POST_SIZE, false)
         );
         Ok(())
     }

@@ -44,21 +44,22 @@ pub struct MoveTarget {
 /// Parses the `sidebar_settings / show_unread_section` user preference (`false` when absent).
 #[must_use]
 pub fn parse_show_unread_section_pref(prefs: &[UserPreference]) -> bool {
-    prefs
-        .iter()
-        .find(|p| p.category == SIDEBAR_SETTINGS_CATEGORY && p.name == SHOW_UNREAD_SECTION_PREF)
-        .is_some_and(|p| p.value.trim().eq_ignore_ascii_case("true"))
+    crate::messages::media_visibility::parse_bool_pref(
+        prefs,
+        SIDEBAR_SETTINGS_CATEGORY,
+        SHOW_UNREAD_SECTION_PREF,
+    )
 }
 
 /// Builds the [`UserPreference`] payload toggling `sidebar_settings / show_unread_section`.
 #[must_use]
 pub fn build_show_unread_section_pref(user_id: Uuid, enabled: bool) -> UserPreference {
-    UserPreference {
+    crate::messages::media_visibility::build_bool_pref(
         user_id,
-        category: SIDEBAR_SETTINGS_CATEGORY.to_owned(),
-        name: SHOW_UNREAD_SECTION_PREF.to_owned(),
-        value: if enabled { "true" } else { "false" }.to_owned(),
-    }
+        SIDEBAR_SETTINGS_CATEGORY,
+        SHOW_UNREAD_SECTION_PREF,
+        enabled,
+    )
 }
 
 /// Returns `true` when the workspace has reached its cloud plan custom sidebar category limit.

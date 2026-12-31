@@ -12,6 +12,48 @@ pub struct ClientConfig {
         deserialize_with = "deserialize_optional_positive_usize"
     )]
     pub max_post_size: Option<usize>,
+    /// Whether the workspace exposes the authenticated external image proxy (`HasImageProxy`).
+    #[serde(
+        default,
+        rename = "HasImageProxy",
+        deserialize_with = "deserialize_tolerant_bool"
+    )]
+    pub has_image_proxy: bool,
+}
+
+fn deserialize_tolerant_bool<'de, D: Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(Option::<serde_json::Value>::deserialize(d)?.is_some_and(parse_tolerant_bool))
+}
+
+fn parse_tolerant_bool(value: serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Bool(flag) => flag,
+        serde_json::Value::Number(num) => match num.as_u64() {
+            Some(1) => true,
+            Some(0) => false,
+            _ => {
+                tracing::debug!(raw = %num, "ignoring unexpected HasImageProxy JSON number");
+                false
+            }
+        },
+        serde_json::Value::String(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.eq_ignore_ascii_case("true") || trimmed == "1" {
+                true
+            } else if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("false") || trimmed == "0"
+            {
+                false
+            } else {
+                tracing::debug!(raw, "ignoring unexpected HasImageProxy string");
+                false
+            }
+        }
+        serde_json::Value::Null => false,
+        other => {
+            tracing::debug!(raw = %other, "ignoring unexpected HasImageProxy JSON value");
+            false
+        }
+    }
 }
 
 fn deserialize_optional_positive_usize<'de, D>(deserializer: D) -> Result<Option<usize>, D::Error>
@@ -101,6 +143,40 @@ mod tests {
         for raw in cases {
             let cfg: ClientConfig = serde_json::from_str(raw)?;
             assert_eq!(cfg.max_post_size, None, "expected None for {raw}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn deserializes_has_image_proxy_variants() -> Result<(), serde_json::Error> {
+        let truthy = [
+            r#"{"HasImageProxy":"true"}"#,
+            r#"{"HasImageProxy":" TRUE "}"#,
+            r#"{"HasImageProxy":"1"}"#,
+            r#"{"HasImageProxy":true}"#,
+            r#"{"HasImageProxy":1}"#,
+        ];
+        for raw in truthy {
+            let cfg: ClientConfig = serde_json::from_str(raw)?;
+            assert!(cfg.has_image_proxy, "expected true for {raw}");
+        }
+
+        let falsy = [
+            r"{}",
+            r#"{"HasImageProxy":null}"#,
+            r#"{"HasImageProxy":""}"#,
+            r#"{"HasImageProxy":"false"}"#,
+            r#"{"HasImageProxy":"FALSE"}"#,
+            r#"{"HasImageProxy":"0"}"#,
+            r#"{"HasImageProxy":false}"#,
+            r#"{"HasImageProxy":0}"#,
+            r#"{"HasImageProxy":2}"#,
+            r#"{"HasImageProxy":"yes"}"#,
+            r#"{"HasImageProxy":[]}"#,
+        ];
+        for raw in falsy {
+            let cfg: ClientConfig = serde_json::from_str(raw)?;
+            assert!(!cfg.has_image_proxy, "expected false for {raw}");
         }
         Ok(())
     }

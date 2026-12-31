@@ -35,6 +35,10 @@ pub const POSTS_PAGE_SIZE: u16 = 50;
 
 /// Initial workspace data loaded asynchronously on startup or workspace switch.
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "DTO carrying independent workspace capability and user preference flags"
+)]
 pub struct WorkspaceSnapshot {
     /// All workspaces accessible by the authenticated user.
     pub servers: Vec<Server>,
@@ -74,8 +78,12 @@ pub struct WorkspaceSnapshot {
     pub show_unread_section: bool,
     /// DM peers and GM channels explicitly hidden from the sidebar via user preferences.
     pub hidden_conversations: HiddenConversations,
+    /// Whether the user's `display_settings / collapse_previews` preference is enabled.
+    pub collapse_previews: bool,
     /// Maximum allowed post length in Unicode characters (`MaxPostSize`).
     pub max_post_size: usize,
+    /// Whether the workspace exposes the authenticated external image proxy (`HasImageProxy`).
+    pub has_image_proxy: bool,
     /// Active kMeet conferences visible in the workspace.
     pub active_conferences: Vec<Conference>,
 }
@@ -105,7 +113,9 @@ impl WorkspaceSnapshot {
             sidebar_categories_limit: None,
             show_unread_section: false,
             hidden_conversations: HiddenConversations::default(),
+            collapse_previews: false,
             max_post_size: crate::validation::DEFAULT_MAX_POST_SIZE,
+            has_image_proxy: false,
             active_conferences: Vec::new(),
         }
     }

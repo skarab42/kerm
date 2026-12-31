@@ -1,12 +1,14 @@
 //! Post, attachment metadata, and paginated post-list models.
 
 mod mail;
+mod metadata;
 mod priority;
+mod requests;
 mod wrangler;
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -15,7 +17,11 @@ pub(crate) use self::{
 };
 pub use self::{
     mail::{MAIL_ATTACHMENT_POST_TYPE, MailAttachmentInfo},
+    metadata::{PostEmbed, PostImage, PostMetadata, Reaction},
     priority::{CreatePostMetadata, PostAcknowledgement, PostPriority, PostPriorityLevel},
+    requests::{
+        AddReactionRequest, CreatePostRequest, PatchPostRequest, PostList, StatusOkResponse,
+    },
     wrangler::{WRANGLER_POST_TYPE, WranglerPostInfo, WranglerTranslation},
 };
 pub use super::{
@@ -27,64 +33,13 @@ use super::{
     attachment::{attachment_summary_from_props, parse_message_attachments},
     permalink::parse_permalink_embeds,
 };
-use crate::quirks::{empty_array_or_map, has_limitation, null_or_default, optional_uuid};
+use crate::quirks::{empty_array_or_map, null_or_default, optional_uuid};
 
 /// Mattermost/kChat post `type` value for ephemeral (only-visible-to-you) messages.
 pub const EPHEMERAL_POST_TYPE: &str = "system_ephemeral";
 
 /// Mattermost/kChat post `type` value for voice messages.
 pub const VOICE_POST_TYPE: &str = "custom_voice";
-
-/// External embed entry inside [`PostMetadata`].
-#[derive(Debug, Clone, Deserialize)]
-pub struct PostEmbed {
-    /// Embed type (`opengraph`, `image`, `link`, etc.).
-    #[serde(rename = "type")]
-    pub kind: String,
-    /// Optional target URL.
-    #[serde(default)]
-    pub url: Option<String>,
-    /// Arbitrary embed metadata (handles PHP `[]`).
-    #[serde(default, deserialize_with = "empty_array_or_map")]
-    pub data: BTreeMap<String, Value>,
-}
-
-/// Emoji reaction attached to a [`Post`].
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct Reaction {
-    /// Reacting user UUID.
-    pub user_id: Uuid,
-    /// Target post UUID.
-    pub post_id: Uuid,
-    /// Emoji shortcode name (without colons).
-    pub emoji_name: String,
-    /// Creation timestamp in Unix milliseconds.
-    #[serde(default)]
-    pub create_at: Option<u64>,
-}
-
-/// Rich metadata attached to a [`Post`].
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct PostMetadata {
-    /// External link/image embeds.
-    #[serde(default, deserialize_with = "null_or_default")]
-    pub embeds: Vec<PostEmbed>,
-    /// Attached files.
-    #[serde(default, deserialize_with = "null_or_default")]
-    pub files: Vec<FileInfo>,
-    /// Reactions on this post.
-    #[serde(default, deserialize_with = "null_or_default")]
-    pub reactions: Vec<Reaction>,
-    /// Optional message priority and acknowledgement/persistent-notification flags.
-    #[serde(
-        default,
-        deserialize_with = "priority::deserialize_optional_post_priority"
-    )]
-    pub priority: Option<PostPriority>,
-    /// User acknowledgements recorded on this post.
-    #[serde(default, deserialize_with = "null_or_default")]
-    pub acknowledgements: Vec<PostAcknowledgement>,
-}
 
 /// Single chat message or system event in a kChat channel.
 #[derive(Debug, Clone, Deserialize)]
@@ -312,72 +267,6 @@ impl Post {
             .as_ref()
             .map_or(&[], |meta| meta.acknowledgements.as_slice())
     }
-}
-
-/// Paginated post list returned by `GET /api/v4/channels/:channelId/posts`.
-#[derive(Debug, Clone, Deserialize)]
-pub struct PostList {
-    /// Ordered post UUIDs (typically newest-first from the server).
-    #[serde(default, deserialize_with = "null_or_default")]
-    pub order: Vec<Uuid>,
-    /// Post map keyed by UUID (handles PHP empty array `[]`).
-    #[serde(default, deserialize_with = "empty_array_or_map")]
-    pub posts: BTreeMap<Uuid, Post>,
-    /// Cursor UUID pointing to older posts beyond the tail of `order` (newest-first).
-    #[serde(default, deserialize_with = "optional_uuid")]
-    pub next_post_id: Option<Uuid>,
-    /// Cursor UUID pointing to newer posts beyond the head of `order` (non-empty when detached from live tail).
-    #[serde(default, deserialize_with = "optional_uuid")]
-    pub prev_post_id: Option<Uuid>,
-    /// Whether more pages exist.
-    #[serde(default, deserialize_with = "null_or_default")]
-    pub has_next: bool,
-    /// Whether history is truncated by the workspace's kSuite plan limit.
-    #[serde(default, deserialize_with = "has_limitation")]
-    pub has_limitation: bool,
-}
-
-/// Request payload for `POST /api/v4/posts`.
-#[derive(Debug, Clone, Serialize)]
-pub struct CreatePostRequest {
-    /// Target channel UUID.
-    pub channel_id: Uuid,
-    /// Markdown message body (may be empty when `file_ids` is non-empty).
-    pub message: String,
-    /// Optional root post UUID when replying in a thread.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub root_id: Option<Uuid>,
-    /// Optional uploaded file IDs to attach to the post.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub file_ids: Vec<String>,
-    /// Optional structured post metadata (such as priority and acknowledgement flags).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub metadata: Option<CreatePostMetadata>,
-}
-
-/// Request payload for `PUT /api/v4/posts/:postId/patch`.
-#[derive(Debug, Clone, Serialize)]
-pub struct PatchPostRequest {
-    /// Updated Markdown message body.
-    pub message: String,
-}
-
-/// Request payload for `POST /api/v4/reactions`.
-#[derive(Debug, Clone, Serialize)]
-pub struct AddReactionRequest {
-    /// Reacting user UUID.
-    pub user_id: Uuid,
-    /// Target post UUID.
-    pub post_id: Uuid,
-    /// Emoji shortcode name without colons (e.g. `"+1"`, `"rocket"`).
-    pub emoji_name: String,
-}
-
-/// Standard `{ "status": "OK" }` acknowledgement returned by kChat write endpoints.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct StatusOkResponse {
-    /// Status string (typically `"OK"`).
-    pub status: String,
 }
 
 fn prop_is_truthy(value: &Value) -> bool {
@@ -663,6 +552,62 @@ mod tests {
 
         let absent = post_with_props(&json!({}))?;
         assert_eq!(absent.info_card(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn post_metadata_images_handles_objects_php_arrays_null_omitted_and_frame_count_alias()
+    -> Result<(), serde_json::Error> {
+        use super::{PostImage, PostMetadata};
+
+        let with_obj: PostMetadata = serde_json::from_value(json!({
+            "images": {
+                "https://cdn.example.com/a.gif": {
+                    "format": "gif",
+                    "width": 640,
+                    "height": 480,
+                    "frameCount": 12
+                },
+                "https://cdn.example.com/b.png": {
+                    "format": "png",
+                    "width": 100,
+                    "height": null,
+                    "frame_count": 1
+                },
+                "https://cdn.example.com/c.webp": {}
+            }
+        }))?;
+        assert_eq!(
+            with_obj.images.get("https://cdn.example.com/a.gif"),
+            Some(&PostImage {
+                format: Some("gif".to_owned()),
+                width: Some(640),
+                height: Some(480),
+                frame_count: Some(12),
+            })
+        );
+        assert_eq!(
+            with_obj.images.get("https://cdn.example.com/b.png"),
+            Some(&PostImage {
+                format: Some("png".to_owned()),
+                width: Some(100),
+                height: None,
+                frame_count: Some(1),
+            })
+        );
+        assert_eq!(
+            with_obj.images.get("https://cdn.example.com/c.webp"),
+            Some(&PostImage::default())
+        );
+
+        for empty in [
+            json!({ "images": [] }),
+            json!({ "images": null }),
+            json!({}),
+        ] {
+            let meta: PostMetadata = serde_json::from_value(empty)?;
+            assert!(meta.images.is_empty());
+        }
         Ok(())
     }
 }

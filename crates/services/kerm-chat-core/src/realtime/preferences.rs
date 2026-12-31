@@ -8,9 +8,15 @@ use tracing::debug;
 
 use super::{extract_event_payload, is_preference_event};
 pub use crate::sidebar::ConversationVisibilityUpdate;
-use crate::sidebar::{
-    SHOW_UNREAD_SECTION_PREF, SIDEBAR_SETTINGS_CATEGORY, parse_conversation_visibility_pref,
+use crate::{
+    messages::{COLLAPSE_PREVIEWS_PREF, DISPLAY_SETTINGS_CATEGORY},
+    sidebar::{
+        SHOW_UNREAD_SECTION_PREF, SIDEBAR_SETTINGS_CATEGORY, parse_conversation_visibility_pref,
+    },
 };
+
+const SHOW_UNREAD_KEY: (&str, &str) = (SIDEBAR_SETTINGS_CATEGORY, SHOW_UNREAD_SECTION_PREF);
+const COLLAPSE_PREVIEWS_KEY: (&str, &str) = (DISPLAY_SETTINGS_CATEGORY, COLLAPSE_PREVIEWS_PREF);
 
 /// Extracts an updated `sidebar_settings / show_unread_section` boolean from a Pusher v7
 /// `preference_changed`, `preferences_changed`, or `preferences_deleted` event payload.
@@ -19,13 +25,31 @@ use crate::sidebar::{
 /// or `data.preferences`). Returns `Some(false)` when `preferences_deleted` removes the preference.
 #[must_use]
 pub fn extract_show_unread_section_event(event_name: &str, data: &Value) -> Option<bool> {
+    extract_bool_preference_event(event_name, data, SHOW_UNREAD_KEY)
+}
+
+/// Extracts an updated `display_settings / collapse_previews` boolean from a Pusher v7
+/// `preference_changed`, `preferences_changed`, or `preferences_deleted` event payload.
+///
+/// Handles both raw JSON objects/arrays and double-encoded JSON string fields (`data.preference`
+/// or `data.preferences`). Returns `Some(false)` when `preferences_deleted` removes the preference.
+#[must_use]
+pub fn extract_collapse_previews_event(event_name: &str, data: &Value) -> Option<bool> {
+    extract_bool_preference_event(event_name, data, COLLAPSE_PREVIEWS_KEY)
+}
+
+fn extract_bool_preference_event(
+    event_name: &str,
+    data: &Value,
+    (category, name): (&str, &str),
+) -> Option<bool> {
     if !is_preference_event(event_name) {
         return None;
     }
     let prefs = extract_event_preferences(data);
     let matched = prefs
         .into_iter()
-        .rfind(|p| p.category == SIDEBAR_SETTINGS_CATEGORY && p.name == SHOW_UNREAD_SECTION_PREF)?;
+        .rfind(|p| p.category == category && p.name == name)?;
     if event_name == EVENT_PREFERENCES_DELETED {
         return Some(false);
     }
@@ -88,7 +112,50 @@ mod tests {
     use serde_json::json;
     use uuid::Uuid;
 
-    use super::{ConversationVisibilityUpdate, extract_conversation_visibility_events};
+    use super::{
+        ConversationVisibilityUpdate, extract_collapse_previews_event,
+        extract_conversation_visibility_events,
+    };
+
+    #[test]
+    fn extracts_collapse_previews_from_preference_events() {
+        let uid = Uuid::from_u128(1);
+        let pref = |cat: &str, name: &str, val: &str| json!({ "user_id": uid, "category": cat, "name": name, "value": val });
+        let on = pref("display_settings", "collapse_previews", "true");
+        let off = pref("display_settings", "collapse_previews", "false");
+        let other = pref("sidebar_settings", "show_unread_section", "true");
+
+        for (event, payload, expected) in [
+            (
+                "preference_changed",
+                json!({ "preference": on.to_string() }),
+                Some(true),
+            ),
+            (
+                "preference_changed",
+                json!({ "preference": off }),
+                Some(false),
+            ),
+            (
+                "preferences_changed",
+                json!({ "preferences": json!([other, on]).to_string() }),
+                Some(true),
+            ),
+            (
+                "preferences_deleted",
+                json!({ "preferences": [on] }),
+                Some(false),
+            ),
+            (
+                "preferences_changed",
+                json!({ "preferences": [other] }),
+                None,
+            ),
+            ("posted", json!({ "preference": on }), None),
+        ] {
+            assert_eq!(extract_collapse_previews_event(event, &payload), expected);
+        }
+    }
 
     #[test]
     fn extracts_conversation_visibility_from_preference_events() {

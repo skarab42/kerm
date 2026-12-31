@@ -17,9 +17,10 @@ pub use self::{
 pub enum PreviewItem {
     /// Authenticated kChat image, GIF, or text/Markdown file attachment.
     Attachment(FileInfo),
-    /// External HTTP(S) image from an `OpenGraph` embed or webhook attachment.
+    /// External HTTP(S) image from an `OpenGraph` embed, webhook attachment, inline Markdown
+    /// image, or `type == "image"` embed.
     ExternalImage {
-        /// Optional human-readable title (embed title or webhook attachment summary).
+        /// Optional human-readable title (embed title, webhook summary, or Markdown alt text).
         title: Option<String>,
         /// Validated `http(s)://` image URL to fetch and render.
         image_url: String,
@@ -56,8 +57,10 @@ pub fn first_post_file(post: &Post) -> Option<&FileInfo> {
     post_files(post).first()
 }
 
-/// Extracts all previewable items (image/text attachments, `OpenGraph` thumbnails, and webhook
-/// attachment images) from `post` in display order, deduplicating external images by URL.
+/// Extracts all previewable media items from `post` in display order.
+///
+/// Includes image/text file attachments, `OpenGraph` thumbnails, webhook attachment images, and
+/// inline Markdown / `image` embed images, deduplicating external images by URL.
 #[must_use]
 pub fn extract_preview_items(post: &Post) -> Vec<PreviewItem> {
     let mut items: Vec<PreviewItem> = post_files(post)
@@ -98,6 +101,15 @@ fn collect_external_preview_images(post: &Post, out: &mut Vec<PreviewItem>) {
                 title,
                 image_url: img_url.to_owned(),
                 page_url,
+            });
+        }
+    }
+    for img in super::markdown_images::extract_markdown_images(post) {
+        if seen.insert(img.url.clone()) {
+            out.push(PreviewItem::ExternalImage {
+                title: img.alt,
+                image_url: img.url.clone(),
+                page_url: Some(img.url),
             });
         }
     }
@@ -243,8 +255,8 @@ pub fn parse_embed(embed: &PostEmbed) -> ParsedEmbed {
     }
 }
 
-/// Returns `(optional_title, image_url, page_url)` for the first `OpenGraph` embed or webhook
-/// attachment with a validated HTTP(S) image/thumbnail URL.
+/// Returns `(optional_title, image_url, page_url)` for the first `OpenGraph` embed, webhook
+/// attachment, or inline Markdown / `image` embed with a validated HTTP(S) image/thumbnail URL.
 #[must_use]
 pub fn extract_embed_thumbnail(post: &Post) -> Option<(Option<String>, String, Option<String>)> {
     let mut external = Vec::new();
@@ -266,8 +278,8 @@ pub fn attachment_image_url(attachment: &MessageAttachment) -> Option<&str> {
         .or_else(|| valid_http_url(attachment.thumb_url.as_deref()))
 }
 
-/// Returns `true` if `post` has a previewable file (image/GIF/text), `OpenGraph` thumbnail, or
-/// webhook attachment image.
+/// Returns `true` if `post` has a previewable file (image/GIF/text), `OpenGraph` thumbnail,
+/// webhook attachment image, or inline Markdown / `image` embed image.
 #[must_use]
 pub fn post_has_previewable(post: &Post) -> bool {
     !extract_preview_items(post).is_empty()

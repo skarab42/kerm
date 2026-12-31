@@ -15,8 +15,8 @@ use tracing::debug;
 use uuid::Uuid;
 
 pub use self::preferences::{
-    ConversationVisibilityUpdate, extract_conversation_visibility_events,
-    extract_show_unread_section_event,
+    ConversationVisibilityUpdate, extract_collapse_previews_event,
+    extract_conversation_visibility_events, extract_show_unread_section_event,
 };
 
 /// Clock-skew safety window (5 seconds) subtracted when querying `deleted_posts?since=...` after a

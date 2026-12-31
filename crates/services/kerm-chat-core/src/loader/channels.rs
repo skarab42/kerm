@@ -27,7 +27,10 @@ pub use self::{
     },
 };
 use super::{LoadError, LoadErrorKind, LoadErrorReason, errors::call_api, log_and_format_error};
-use crate::sidebar::{build_show_unread_section_pref, parse_show_unread_section_pref};
+use crate::{
+    messages::build_collapse_previews_pref,
+    sidebar::{build_show_unread_section_pref, parse_show_unread_section_pref},
+};
 
 /// Returns `true` when `err` indicates that a mutation was rejected due to workspace plan quota
 /// or insufficient permissions (`HTTP 403` / `HTTP 409`).
@@ -203,6 +206,15 @@ pub async fn load_show_unread_section(
     Ok(parse_show_unread_section_pref(&prefs))
 }
 
+async fn save_single_preference(
+    api: &ChatClient,
+    sub: &Subdomain,
+    stage: &'static str,
+    pref: kerm_chat_api::UserPreference,
+) -> Result<(), LoadError> {
+    call_api(stage, api.save_my_preferences(sub, &[pref])).await
+}
+
 /// Persists the user's `sidebar_settings / show_unread_section` preference on the server.
 ///
 /// # Errors
@@ -214,12 +226,30 @@ pub async fn set_show_unread_section(
     user_id: Uuid,
     enabled: bool,
 ) -> Result<(), LoadError> {
-    let pref = build_show_unread_section_pref(user_id, enabled);
-    call_api(
+    save_single_preference(
+        api,
+        sub,
         "set_show_unread_section",
-        api.save_my_preferences(sub, &[pref]),
+        build_show_unread_section_pref(user_id, enabled),
     )
     .await
+}
+
+/// Persists the user's `display_settings / collapse_previews` preference on the server.
+///
+/// # Errors
+///
+/// Returns [`LoadError`] if the kChat API request fails.
+pub async fn set_collapse_previews(
+    api: &ChatClient,
+    sub: &Subdomain,
+    user_id: Uuid,
+    collapsed: bool,
+) -> Result<(), LoadError> {
+    let pref = build_collapse_previews_pref(user_id, collapsed);
+    save_single_preference(api, sub, "set_collapse_previews", pref).await?;
+    info!(collapsed, "collapse_previews preference updated");
+    Ok(())
 }
 
 /// Fetches per-channel statistics (including `member_count`) from the server.

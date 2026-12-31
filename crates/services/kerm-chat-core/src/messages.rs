@@ -4,6 +4,7 @@ pub mod author;
 pub mod buffer;
 pub mod ephemeral;
 pub mod extras;
+pub mod media_visibility;
 pub mod priority;
 pub mod voice;
 
@@ -21,6 +22,10 @@ pub use self::{
     extras::{
         AttachmentColor, attachment_is_renderable, parse_attachment_color,
         post_has_renderable_extras,
+    },
+    media_visibility::{
+        COLLAPSE_PREVIEWS_PREF, DISPLAY_SETTINGS_CATEGORY, MediaCollapseState,
+        build_collapse_previews_pref, parse_collapse_previews_pref,
     },
     priority::{
         ACK_UNACK_WINDOW_MS, AckActionState, ComposerPriority, PriorityParseError,

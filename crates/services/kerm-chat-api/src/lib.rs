@@ -28,7 +28,7 @@ pub use models::{
     config::ClientConfig,
     draft::{Draft, UpsertDraftRequest},
     post::{
-        CreatePostMetadata, PostAcknowledgement, PostPriority, PostPriorityLevel,
+        CreatePostMetadata, PostAcknowledgement, PostImage, PostPriority, PostPriorityLevel,
         WRANGLER_POST_TYPE, WranglerPostInfo, WranglerTranslation,
     },
     reminder::{CloudLimits, PostReminder, ReminderPreset, ReminderTarget, SetPostReminderRequest},

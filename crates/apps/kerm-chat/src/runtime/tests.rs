@@ -1259,7 +1259,9 @@ fn minimal_account_b_snapshot() -> Result<crate::action::WorkspaceSnapshot, serd
         sidebar_categories_limit: None,
         show_unread_section: false,
         hidden_conversations: kerm_chat_core::sidebar::HiddenConversations::default(),
+        collapse_previews: false,
         max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
+        has_image_proxy: false,
         active_conferences: Vec::new(),
     })
 }
@@ -1389,7 +1391,9 @@ fn startup_catchup_snapshot(
         sidebar_categories_limit: None,
         show_unread_section: false,
         hidden_conversations: kerm_chat_core::sidebar::HiddenConversations::default(),
+        collapse_previews: false,
         max_post_size: kerm_chat_core::DEFAULT_MAX_POST_SIZE,
+        has_image_proxy: false,
         active_conferences: Vec::new(),
         users: vec![author],
         statuses,
