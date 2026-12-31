@@ -285,6 +285,23 @@ pub fn post_has_previewable(post: &Post) -> bool {
     !extract_preview_items(post).is_empty()
 }
 
+/// Returns `true` if `post` has at least one collapsible `OpenGraph`/non-permalink embed with a
+/// non-empty renderable title.
+#[must_use]
+pub fn post_has_collapsible_embed(post: &Post) -> bool {
+    let Some(meta) = post.metadata.as_ref() else {
+        return false;
+    };
+    meta.embeds.iter().any(|embed| {
+        embed.kind != "permalink"
+            && parse_embed(embed)
+                .title
+                .as_deref()
+                .map(kerm_app::sanitize_display_text)
+                .is_some_and(|title| !title.trim().is_empty())
+    })
+}
+
 /// Returns `true` if `url` starts with `http://` or `https://` and has no control characters.
 #[must_use]
 pub(super) fn is_http_url(url: &str) -> bool {

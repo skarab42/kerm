@@ -190,7 +190,7 @@ fn submission_blocks_bare_slash_and_web_only_commands_locally() -> Result<(), se
         Some((BannerKind::Error, t!("cmd.unknown", cmd = "/").as_ref()))
     );
 
-    for cmd in ["/settings", "/collapse", "/EXPAND"] {
+    for cmd in ["/settings", "/SETTINGS"] {
         assert_eq!(type_and_enter(&mut state, cmd), []);
         assert_eq!(
             state.banner.as_ref().map(|b| (b.kind, b.text.as_str())),

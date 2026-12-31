@@ -249,25 +249,32 @@ fn append_media_help_keys(
             push_key(items, state.keymap.messages.primary_key(action), label);
         }
     }
-    append_voice_transcript_help_key(items, state, post, in_thread);
+    append_space_toggle_help_key(items, state, post, in_thread);
 }
 
-fn append_voice_transcript_help_key(
+fn append_space_toggle_help_key(
     items: &mut Vec<(String, String)>,
     state: &AppState,
     post: &Post,
     in_thread: bool,
 ) {
-    if !post_has_truncatable_voice_transcript(post) {
-        return;
-    }
-    let expanded = state
-        .stream_ref(in_thread)
-        .is_some_and(|s| s.is_transcript_expanded(post.id));
-    let label = if expanded {
-        "help.transcript_less"
+    let label = if post_has_truncatable_voice_transcript(post) {
+        let expanded = state
+            .stream_ref(in_thread)
+            .is_some_and(|s| s.is_transcript_expanded(post.id));
+        if expanded {
+            "help.transcript_less"
+        } else {
+            "help.transcript_more"
+        }
+    } else if att::post_has_collapsible_embed(post) {
+        if state.media_collapse.is_embed_expanded(post.id) {
+            "help.collapse_preview"
+        } else {
+            "help.expand_preview"
+        }
     } else {
-        "help.transcript_more"
+        return;
     };
     push_key(
         items,

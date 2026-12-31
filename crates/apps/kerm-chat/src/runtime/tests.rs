@@ -651,6 +651,7 @@ async fn dispatch_effects_routes_thread_media_and_watch_channel()
             generation: 1,
             request_id: 9,
             subdomain: sub,
+            has_image_proxy: false,
             source: crate::state::PreviewSource::Attachment {
                 file_id: "file-1".to_owned(),
                 filename: "note.txt".to_owned(),
@@ -698,6 +699,7 @@ async fn load_test_text_preview(
             generation: 1,
             request_id: 10,
             subdomain: sub,
+            has_image_proxy: false,
             source: crate::state::PreviewSource::Attachment {
                 file_id: "file-test".to_owned(),
                 filename: "sample.txt".to_owned(),
@@ -2261,5 +2263,84 @@ async fn install_update_activates_and_clears_progress() -> Result<(), Box<dyn st
         )))
     ));
     assert_eq!(ctx.progress.active_count(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn dispatch_effects_external_image_preview_uses_proxy_when_enabled()
+-> Result<(), Box<dyn std::error::Error>> {
+    // Minimal 1x1 GIF89a returned by the mock image proxy endpoint.
+    let gif_1x1 = "GIF89a\x01\x00\x01\x00\x00\x00\x00;";
+    let resp = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: image/gif\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{gif_1x1}",
+        gif_1x1.len()
+    );
+    let (url, hits) = spawn_counting_http_server(Box::leak(resp.into_boxed_str()), Duration::ZERO)?;
+    let (tx, mut rx) = mpsc::channel(4);
+    let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
+    ctx.external_http = None;
+    let sub = Subdomain::parse("acme")?;
+    super::effects::dispatch_effects(
+        None,
+        &mut ctx,
+        &AppState::new(ThemePreset::Kerm),
+        vec![crate::action::Effect::Media(MediaEffect::LoadPreview {
+            generation: 1,
+            request_id: 77,
+            subdomain: sub,
+            has_image_proxy: true,
+            source: crate::state::PreviewSource::ExternalImage {
+                url: "http://legacy.example.com/pixel.gif".to_owned(),
+            },
+        })],
+    );
+    let act = timeout(Duration::from_secs(2), rx.recv()).await?;
+    assert!(matches!(
+        act,
+        Some(Action::Media(MediaAction::PreviewLoaded {
+            request_id: 77,
+            ..
+        }))
+    ));
+    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn dispatch_effects_set_collapse_previews_emits_rollback_on_failure()
+-> Result<(), Box<dyn std::error::Error>> {
+    let resp =
+        "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 4\r\nConnection: close\r\n\r\nboom";
+    let (url, _hits) = spawn_counting_http_server(resp, Duration::ZERO)?;
+    let (tx, mut rx) = mpsc::channel(4);
+    let (_dir, mut ctx) = test_runtime_context(make_api(url)?, tx)?;
+    let sub = Subdomain::parse("acme")?;
+    super::effects::dispatch_effects(
+        None,
+        &mut ctx,
+        &AppState::new(ThemePreset::Kerm),
+        vec![crate::action::Effect::Post(
+            crate::action::PostEffect::SetCollapsePreviews(
+                crate::action::params::SetCollapsePreviewsParams {
+                    generation: 3,
+                    subdomain: sub,
+                    user_id: Uuid::from_u128(10),
+                    collapsed: true,
+                    previous: false,
+                },
+            ),
+        )],
+    );
+    let act = timeout(Duration::from_secs(2), rx.recv()).await?;
+    assert!(matches!(
+        act,
+        Some(Action::Workspace(
+            WorkspaceAction::CollapsePreviewsUpdateFailed {
+                generation: 3,
+                previous: false,
+                ..
+            }
+        ))
+    ));
     Ok(())
 }

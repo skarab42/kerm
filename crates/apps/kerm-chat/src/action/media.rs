@@ -95,6 +95,7 @@ fn open_media_preview_gallery(state: &mut AppState, gallery: Vec<PreviewItem>) -
         generation: state.workspace_generation,
         request_id,
         subdomain,
+        has_image_proxy: state.has_image_proxy,
         source: spec.source,
     })]
 }

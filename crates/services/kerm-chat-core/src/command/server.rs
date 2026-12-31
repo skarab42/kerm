@@ -7,7 +7,7 @@ use kerm_chat_api::models::command::CommandSuggestion;
 
 /// Server slash commands that depend entirely on Mattermost/kChat web-client UI state and are
 /// both hidden from autocomplete and blocked from execution in headless/TUI frontends.
-pub const WEB_ONLY_SERVER_COMMANDS: &[&str] = &["settings", "collapse", "expand", "shortcuts"];
+pub const WEB_ONLY_SERVER_COMMANDS: &[&str] = &["settings", "shortcuts"];
 
 /// Server slash commands hidden from autocomplete (e.g. because their interactive web dialog
 /// cannot be driven from a TUI) while still permitted for direct `/command ...` execution.
@@ -174,10 +174,10 @@ mod tests {
             suggestion("flagged", "/flagged", "", "Alias of saved"),
             suggestion("reminders", "/reminders", "", "Server reminders"),
             suggestion("upload", "/upload", "", "Alias of attach"),
-            // Web-only commands:
-            suggestion("settings", "/settings", "", "Open settings"),
             suggestion("/collapse", "/collapse", "", "Collapse"),
             suggestion("EXPAND", "/expand", "", "Expand"),
+            // Web-only commands:
+            suggestion("settings", "/settings", "", "Open settings"),
             suggestion("shortcuts", "/shortcuts", "", "Shortcuts"),
             suggestion("poll", "/poll", "[q]", "Poll"),
             // Invalid / blank / whitespace-containing triggers:

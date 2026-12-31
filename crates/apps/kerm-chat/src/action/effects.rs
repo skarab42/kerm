@@ -283,6 +283,7 @@ pub(crate) enum PostEffect {
     UpdateCategories(params::CategoriesUpdateParams),
     UpdateCategoryOrder(params::CategoryOrderUpdateParams),
     SetShowUnreadSection(params::SetShowUnreadSectionParams),
+    SetCollapsePreviews(params::SetCollapsePreviewsParams),
     UpsertDraft(params::UpsertDraftParams),
     DeleteDraft(params::DeleteDraftParams),
     CreateScheduledPost(Box<params::CreateScheduledPostParams>),
@@ -334,6 +335,7 @@ pub(crate) enum MediaEffect {
         generation: u64,
         request_id: u64,
         subdomain: Subdomain,
+        has_image_proxy: bool,
         source: PreviewSource,
     },
 }

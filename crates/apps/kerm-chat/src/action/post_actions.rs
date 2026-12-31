@@ -89,26 +89,34 @@ pub(super) fn copy_selected_post_code(state: &mut AppState, in_thread: bool) -> 
     }
 }
 
-/// Toggles expanded/collapsed transcript display when the selected post is a voice message with a
-/// truncatable transcript, deferring viewport visibility adjustment until the refreshed render.
+/// Toggles expanded/collapsed voice transcript display (for voice posts with a truncatable
+/// transcript) or `OpenGraph` embed collapse state (for non-voice posts with collapsible embeds),
+/// deferring viewport visibility adjustment until the refreshed render.
 pub(super) fn toggle_selected_transcript(state: &mut AppState, in_thread: bool) {
     let Some(post) = state.selected_post(in_thread) else {
         return;
     };
-    if !post_has_truncatable_voice_transcript(post) {
+    let post_id = post.id;
+    if post_has_truncatable_voice_transcript(post) {
+        let stream = if in_thread {
+            let Some(thread) = state.thread.as_deref_mut() else {
+                return;
+            };
+            &mut thread.stream
+        } else {
+            &mut state.stream
+        };
+        stream.toggle_transcript_expanded(post_id);
+        stream.pending_ensure_selection_visible.set(true);
         return;
     }
-    let post_id = post.id;
-    let stream = if in_thread {
-        let Some(thread) = state.thread.as_deref_mut() else {
-            return;
-        };
-        &mut thread.stream
-    } else {
-        &mut state.stream
-    };
-    stream.toggle_transcript_expanded(post_id);
-    stream.pending_ensure_selection_visible.set(true);
+    if kerm_chat_core::attachments::post_has_collapsible_embed(post) {
+        state.media_collapse.toggle_embed(post_id);
+        state.invalidate_streams();
+        if let Some(stream) = state.stream_ref(in_thread) {
+            stream.pending_ensure_selection_visible.set(true);
+        }
+    }
 }
 
 /// Copies the canonical kChat permalink URL of the selected non-ephemeral post to clipboard.

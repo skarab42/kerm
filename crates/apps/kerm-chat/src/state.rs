@@ -62,7 +62,7 @@ use kerm_chat_core::{
     attachments::PendingAttachment,
     command::ServerCommand,
     config::NotificationConfig,
-    messages::ComposerPriority,
+    messages::{ComposerPriority, MediaCollapseState},
     sidebar::{HiddenConversations, SidebarMoveSession},
     sync::InFlightTracker,
     typing::TypingTracker,
@@ -201,6 +201,8 @@ pub(crate) struct AppState {
     pub(crate) reminder_custom_date: bool,
     pub(crate) sidebar_categories_limit: Option<u32>,
     pub(crate) max_post_size: usize,
+    pub(crate) has_image_proxy: bool,
+    pub(crate) media_collapse: MediaCollapseState,
     pub(crate) users: HashMap<Uuid, User>,
     pub(crate) statuses: HashMap<Uuid, PresenceState>,
     pub(crate) channel_entries: Vec<ChannelEntry>,
@@ -303,51 +305,5 @@ impl AppState {
     pub(crate) const fn next_edit_history_request_id(&mut self) -> u64 {
         self.edit_history_request_id = self.edit_history_request_id.wrapping_add(1);
         self.edit_history_request_id
-    }
-
-    /// Inserts or updates cached user profiles and invalidates rendered message lines if non-empty.
-    pub(crate) fn insert_users(&mut self, users: impl IntoIterator<Item = User>) {
-        let mut changed = false;
-        for user in users {
-            self.users.insert(user.id, user);
-            changed = true;
-        }
-        if changed {
-            self.stream.bump_revision();
-            if let Some(thread) = self.thread.as_deref_mut() {
-                thread.stream.bump_revision();
-            }
-        }
-    }
-
-    /// Returns the currently active workspace server, if loaded.
-    #[must_use]
-    pub(crate) fn active_server(&self) -> Option<&Server> {
-        self.servers.get(self.active_server_idx)
-    }
-
-    /// Finds `channel_id` in joined workspace channels or the active preview channel.
-    #[must_use]
-    pub(crate) fn channel_or_preview(&self, channel_id: Uuid) -> Option<&Channel> {
-        self.channels
-            .iter()
-            .find(|ch| ch.id == channel_id)
-            .or_else(|| {
-                self.preview_channel
-                    .as_ref()
-                    .filter(|ch| ch.id == channel_id)
-            })
-    }
-
-    /// Returns the [`ChannelType`] for `channel_id`, defaulting to [`ChannelType::Public`].
-    #[must_use]
-    pub(crate) fn channel_kind(
-        &self,
-        channel_id: Uuid,
-    ) -> kerm_chat_api::models::channel::ChannelType {
-        self.channel_or_preview(channel_id)
-            .map_or(kerm_chat_api::models::channel::ChannelType::Public, |ch| {
-                ch.kind
-            })
     }
 }

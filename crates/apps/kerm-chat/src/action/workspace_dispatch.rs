@@ -2,7 +2,7 @@
 
 use super::{
     Effect, WorkspaceAction, broadcast_confirm, category_crud, category_manage, category_ops,
-    channel_notify, mute, server_cmd, status_cmd, workspace,
+    channel_notify, commands, mute, server_cmd, status_cmd, workspace,
 };
 use crate::state::AppState;
 
@@ -121,6 +121,11 @@ fn reduce_category_manage_updates(state: &mut AppState, action: WorkspaceAction)
         | WorkspaceAction::ShowUnreadSectionUpdateFailed { .. }) => {
             category_ops::reduce_category_ops_action(state, ops)
         }
+        WorkspaceAction::CollapsePreviewsUpdateFailed {
+            generation,
+            previous,
+            message,
+        } => commands::apply_collapse_previews_update_failed(state, generation, previous, message),
         other => reduce_workspace_session_errors(state, other),
     }
 }

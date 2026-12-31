@@ -154,3 +154,18 @@ pub(crate) struct SetShowUnreadSectionParams {
     /// Previous `show_unread_section` flag retained for rollback on failure.
     pub(crate) previous: bool,
 }
+
+/// Parameters for persisting `display_settings / collapse_previews` on the server.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct SetCollapsePreviewsParams {
+    /// Workspace generation fencing counter.
+    pub(crate) generation: u64,
+    /// Target workspace subdomain.
+    pub(crate) subdomain: Subdomain,
+    /// Authenticated user ID.
+    pub(crate) user_id: Uuid,
+    /// Desired `collapse_previews` flag.
+    pub(crate) collapsed: bool,
+    /// Previous `collapse_previews` flag retained for rollback on failure.
+    pub(crate) previous: bool,
+}

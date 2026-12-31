@@ -205,9 +205,13 @@ pub(super) fn dispatch_media_effect(ctx: &RuntimeContext, effect: crate::action:
             generation,
             request_id,
             subdomain,
+            has_image_proxy,
             source,
         } => super::media_tasks::spawn_load_media_preview(
-            ctx, generation, request_id, subdomain, source,
+            ctx,
+            (generation, request_id, has_image_proxy),
+            subdomain,
+            source,
         ),
     }
 }

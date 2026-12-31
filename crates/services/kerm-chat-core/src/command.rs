@@ -162,6 +162,10 @@ pub enum SlashCommand {
     Update(Option<String>),
     /// `/status [state]` — open the status picker or set presence directly.
     Status(Option<String>),
+    /// `/collapse` — collapse link and image previews across all channels.
+    Collapse,
+    /// `/expand` — expand link and image previews across all channels.
+    Expand,
     /// `/clear` — clear the local message view for the active channel.
     Clear,
     /// `/help` or `/?` — open interactive help.
@@ -261,6 +265,8 @@ fn parse_canonical_command(canonical: &str, args: &str) -> Option<SlashCommand> 
         "notify" => SlashCommand::Notify(opt_arg),
         "update" => SlashCommand::Update(opt_arg),
         "status" => SlashCommand::Status(opt_arg),
+        "collapse" => SlashCommand::Collapse,
+        "expand" => SlashCommand::Expand,
         "clear" => SlashCommand::Clear,
         "help" => SlashCommand::Help,
         "logout" => SlashCommand::Logout,
@@ -736,5 +742,42 @@ mod tests {
         );
         assert!(super::is_persistable_command("/priority"));
         assert!(super::is_persistable_command("/priority urgent ack"));
+    }
+
+    #[test]
+    fn parses_and_completes_collapse_and_expand_commands() {
+        assert_eq!(
+            parse_input("/collapse"),
+            ParsedInput::Command(SlashCommand::Collapse)
+        );
+        assert_eq!(
+            parse_input("  /COLLAPSE  "),
+            ParsedInput::Command(SlashCommand::Collapse)
+        );
+        assert_eq!(
+            parse_input("/expand"),
+            ParsedInput::Command(SlashCommand::Expand)
+        );
+        assert_eq!(
+            parse_input("  /EXPAND  "),
+            ParsedInput::Command(SlashCommand::Expand)
+        );
+        assert!(super::is_persistable_command("/collapse"));
+        assert!(super::is_persistable_command("/expand"));
+
+        let ctx = super::CompletionContext {
+            channels: &[],
+            dm_users: &[],
+            categories: &[],
+            workspaces: &[],
+            server_commands: &[],
+        };
+        let col = super::complete_slash("/col", &ctx);
+        assert_eq!(col.first().map(|c| c.label.as_str()), Some("/collapse"));
+        assert_eq!(col.first().map(|c| c.insert.as_str()), Some("/collapse"));
+
+        let exp = super::complete_slash("/exp", &ctx);
+        assert_eq!(exp.first().map(|c| c.label.as_str()), Some("/expand"));
+        assert_eq!(exp.first().map(|c| c.insert.as_str()), Some("/expand"));
     }
 }

@@ -9,11 +9,12 @@ use kerm_chat_api::{
     PostPageCursor,
     models::{
         channel::{Channel, ChannelCategory, ChannelMember, ChannelType},
-        user::CustomStatus,
+        user::{CustomStatus, PresenceState, User},
     },
 };
 use kerm_chat_core::{
-    command::collides_with_local, loader::UnreadThreadsTotals, sidebar::HiddenConversations,
+    command::collides_with_local, loader::UnreadThreadsTotals, messages::MediaCollapseState,
+    sidebar::HiddenConversations,
 };
 use kerm_chat_rt::{ConnectionState, WorkspaceSubscription};
 pub(super) use refresh::{
@@ -152,9 +153,19 @@ fn populate_workspace_snapshot(state: &mut AppState, snapshot: WorkspaceSnapshot
     state.show_unread_section = snapshot.show_unread_section;
     state.hidden_conversations = snapshot.hidden_conversations;
     state.max_post_size = snapshot.max_post_size;
-    state.users = snapshot.users.into_iter().map(|u| (u.id, u)).collect();
+    state.has_image_proxy = snapshot.has_image_proxy;
+    state.media_collapse = MediaCollapseState::new(snapshot.collapse_previews);
+    finalize_workspace_load(state, snapshot.users, snapshot.statuses);
+}
+
+fn finalize_workspace_load(
+    state: &mut AppState,
+    users: Vec<User>,
+    statuses: std::collections::HashMap<Uuid, PresenceState>,
+) {
+    state.users = users.into_iter().map(|u| (u.id, u)).collect();
     cache_authenticated_user(state);
-    state.statuses = snapshot.statuses;
+    state.statuses = statuses;
     state.load_status = LoadStatus::Ready;
     state.clear_banner();
     if !matches!(state.overlay, Overlay::WhatsNew(_) | Overlay::Update(_)) {
@@ -169,20 +180,17 @@ fn cache_authenticated_user(state: &mut AppState) {
     let Some(me) = state.me.as_ref() else {
         return;
     };
-    state
-        .users
-        .entry(me.id)
-        .or_insert_with(|| kerm_chat_api::models::user::User {
-            id: me.id,
-            user_id: Some(me.user_id),
-            username: me.username.clone(),
-            first_name: me.first_name.clone(),
-            last_name: me.last_name.clone(),
-            nickname: me.nickname.clone(),
-            is_bot: me.is_bot,
-            delete_at: 0,
-            public_picture_url: me.public_picture_url.clone(),
-        });
+    state.users.entry(me.id).or_insert_with(|| User {
+        id: me.id,
+        user_id: Some(me.user_id),
+        username: me.username.clone(),
+        first_name: me.first_name.clone(),
+        last_name: me.last_name.clone(),
+        nickname: me.nickname.clone(),
+        is_bot: me.is_bot,
+        delete_at: 0,
+        public_picture_url: me.public_picture_url.clone(),
+    });
 }
 
 fn decode_custom_status(me: &kerm_chat_api::models::user::CurrentUser) -> Option<CustomStatus> {
@@ -220,6 +228,8 @@ fn reset_workspace_channel_state(state: &mut AppState) {
     state.show_unread_section = false;
     state.hidden_conversations = HiddenConversations::default();
     state.max_post_size = kerm_chat_core::DEFAULT_MAX_POST_SIZE;
+    state.has_image_proxy = false;
+    state.media_collapse = MediaCollapseState::default();
     state.sidebar_unread_only = false;
     state.sidebar_rows.clear();
     state.selected_row = 0;
