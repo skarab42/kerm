@@ -4,7 +4,13 @@
 use kerm_chat_api::models::{channel::Channel, post::Post};
 use kerm_chat_core::channel_info::ChannelInfoTab;
 use kerm_tui::{Theme, ThemePreset};
-use ratatui::{Terminal, backend::TestBackend, buffer::Buffer, layout::Rect, style::Color};
+use ratatui::{
+    Terminal,
+    backend::TestBackend,
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Modifier},
+};
 use uuid::Uuid;
 
 use super::draw;
@@ -474,5 +480,52 @@ fn three_row_headers_leave_uniform_blank_spacer_at_row_3_and_align_content_at_ro
             "expected blank spacer at ({x}, 3)"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn centered_modal_dims_backdrop_and_keeps_modal_interior_at_full_brightness() -> TestResult {
+    let _locale = crate::i18n::TestLocaleGuard::set("en");
+
+    for preset in [ThemePreset::Kerm, ThemePreset::KermLight] {
+        let theme = Theme::from_preset(preset);
+        let elevated_bg = theme
+            .surface_elevated
+            .unwrap_or_else(|| unreachable!("preset defines surface_elevated"));
+        let mut state = ready_chat_state(theme)?;
+        let base_buf = draw_buffer(&state, 80, 24)?;
+
+        state.overlay = Overlay::QuickSwitcher(QuickSwitcherState::default());
+        let modal_buf = draw_buffer(&state, 80, 24)?;
+        let modal = state.layout.get().overlay_modal;
+        assert!(modal.x > 0 && modal.y > 0);
+
+        // Backdrop cell at (0, 0) (sidebar header) is dimmed strictly darker than without the modal.
+        let (Color::Rgb(br, bg, bb), Color::Rgb(dr, dg, db)) =
+            (base_buf[(0, 0)].bg, modal_buf[(0, 0)].bg)
+        else {
+            unreachable!("tonal preset uses RGB backgrounds");
+        };
+        assert!(dr < br && dg < bg && db < bb, "preset {}", preset.as_str());
+
+        // Modal interior stays at full un-dimmed surface_elevated brightness.
+        assert_eq!(modal_buf[(modal.x, modal.y)].bg, elevated_bg);
+        assert_eq!(modal_buf[(modal.x + 2, modal.y)].bg, elevated_bg);
+    }
+
+    // NO_COLOR monochrome mode: backdrop cells gain Modifier::DIM with Color::Reset preserved,
+    // while modal border cells remain undimmed.
+    let mut mono_state = ready_chat_state(Theme::monochrome())?;
+    mono_state.overlay = Overlay::QuickSwitcher(QuickSwitcherState::default());
+    let mono_buf = draw_buffer(&mono_state, 80, 24)?;
+    let mono_modal = mono_state.layout.get().overlay_modal;
+    assert!(mono_buf[(0, 0)].modifier.contains(Modifier::DIM));
+    assert!(!mono_buf[(0, 0)].modifier.contains(Modifier::BOLD));
+    assert_eq!(mono_buf[(0, 0)].bg, Color::Reset);
+    assert!(
+        !mono_buf[(mono_modal.x, mono_modal.y)]
+            .modifier
+            .contains(Modifier::DIM)
+    );
     Ok(())
 }

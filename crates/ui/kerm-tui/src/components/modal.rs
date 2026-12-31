@@ -72,7 +72,8 @@ pub fn clear_overlay_rect(frame: &mut Frame<'_>, rect: Rect) {
     }
 }
 
-/// Clears and renders a centered modal frame with custom inner padding.
+/// Dims the underlying backdrop across `area` via [`crate::dim_backdrop`], then clears and renders
+/// a centered modal frame with custom inner padding.
 ///
 /// Renders a frameless elevated surface with a full-height `┃` left accent bar when
 /// [`Theme::has_elevated_surface`] is `true`, and falls back to `BorderType::Rounded` borders in
@@ -83,6 +84,8 @@ pub fn render_modal_frame_with_padding(
     spec: ModalFrameSpec<'_>,
     theme: &Theme,
 ) -> ModalFrame {
+    crate::dim_backdrop(frame, area, theme);
+
     let outer = centered_rect(area, spec.size.0, spec.size.1);
 
     if theme.has_elevated_surface()
@@ -168,8 +171,8 @@ fn frameless_modal_inner(outer: Rect, padding: Padding) -> Rect {
     )
 }
 
-/// Clears and renders a centered modal frame using the default inner padding
-/// (`Padding::new(2, 2, 1, 0)`).
+/// Dims the underlying backdrop across `area`, then clears and renders a centered modal frame
+/// using the default inner padding (`Padding::new(2, 2, 1, 0)`).
 pub fn render_modal_frame(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -466,7 +469,8 @@ pub(crate) mod tests {
 
         assert_eq!(modal.outer, Rect::new(20, 7, 40, 10));
         let buf = terminal.backend().buffer();
-        let expected_style = (Color::Yellow, Color::Blue, Modifier::BOLD);
+        // Cells outside the modal have named ANSI fg/bg so the backdrop scrim strips BOLD and adds DIM.
+        let expected_style = (Color::Yellow, Color::Blue, Modifier::DIM);
         for (y, expected_sym) in [(7, " "), (8, " "), (9, " "), (10, "x"), (16, " ")] {
             let cell = &buf[(19, y)];
             assert_eq!(cell.symbol(), expected_sym);

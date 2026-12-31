@@ -100,7 +100,7 @@
 
 ### 2.3 Dedicated Views & Modals
 
-All centered modals render as frameless surface-elevated panels with a left accent bar (`┃`)—falling back to thin rounded borders (`╭─╮`) in transparent or `NO_COLOR` mode—resolve their footer keycap hints dynamically from the active keymap (`default`, `vim`, or custom TOML), omit unbound actions, and degrade cleanly down to `80×24`.
+All centered modals dim the underlying workspace with a backdrop scrim (alpha-blended toward black on RGB tonal themes, or `DIM` modifier preserving `Color::Reset` in transparent/`NO_COLOR` mode), render as frameless surface-elevated panels at full brightness with a left accent bar (`┃`)—falling back to thin rounded borders (`╭─╮`) in transparent or `NO_COLOR` mode—resolve their footer keycap hints dynamically from the active keymap (`default`, `vim`, or custom TOML), omit unbound actions, and degrade cleanly down to `80×24`.
 
 - **Drafts & Scheduled (`Alt+d` / `/drafts [drafts|scheduled]` / `✎ Drafts`; actions configurable via `[chat.drafts]`):**
   - Full-height tabbed panel with `Drafts (N)` and `Scheduled (N)` tabs, compact 2-line rows (`IMPORTANT`/`URGENT` priority pills + subtle `✓` ack markers respecting `NO_COLOR`), and live Pusher refresh (`scheduled_post_*`).

@@ -196,7 +196,7 @@ pub use theme::{
     AUTO_THEME_NAME, AutoThemeArg, ColorScheme, NamedColor, PaletteEntry, PaletteRegistry, Rgb,
     Theme, ThemeColor, ThemeCommandArg, ThemeEditTargetError, ThemeEntry, ThemeFileOutcome,
     ThemePalette, ThemePreset, ThemeRegistry, clear_surface_rect, create_and_open_theme_file,
-    create_theme_file, fill_surface, input_accent_bar, normalize_custom_theme_name,
+    create_theme_file, dim_backdrop, fill_surface, input_accent_bar, normalize_custom_theme_name,
     open_existing_theme_file, parse_theme_command_arg, resolve_existing_theme_file,
     resolve_theme_edit_target, theme_file_outcome_banner_parts,
 };
