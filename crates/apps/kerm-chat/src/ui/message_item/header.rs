@@ -11,6 +11,10 @@ use rust_i18n::t;
 use super::Gutter;
 use crate::{format::sanitize_terminal_text, state::AppState};
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent per-post author header badge flags"
+)]
 pub(super) struct AuthorHeader<'a> {
     pub(super) author: &'a str,
     pub(super) author_style: Style,
@@ -19,6 +23,7 @@ pub(super) struct AuthorHeader<'a> {
     pub(super) priority: PostPriorityLevel,
     pub(super) is_edited: bool,
     pub(super) is_pinned: bool,
+    pub(super) has_info_card: bool,
     pub(super) is_ephemeral: bool,
     pub(super) gutter: Gutter,
 }
@@ -55,6 +60,13 @@ pub(super) fn build_author_header(info: &AuthorHeader<'_>, state: &AppState) -> 
         header.push(Span::styled(
             t!("messages.pinned_badge").into_owned(),
             pinned_badge_style(&state.theme),
+        ));
+    }
+    if info.has_info_card {
+        header.push(Span::raw("  "));
+        header.push(Span::styled(
+            t!("messages.info_card_badge").into_owned(),
+            info_card_badge_style(&state.theme),
         ));
     }
     if info.is_ephemeral {
@@ -99,6 +111,15 @@ pub(super) fn pinned_badge_style(theme: &kerm_tui::Theme) -> Style {
         .add_modifier(Modifier::BOLD);
     if theme.monochrome {
         base.add_modifier(Modifier::UNDERLINED)
+    } else {
+        base
+    }
+}
+
+pub(super) fn info_card_badge_style(theme: &kerm_tui::Theme) -> Style {
+    let base = Style::default().fg(theme.accent_secondary);
+    if theme.monochrome {
+        base.add_modifier(Modifier::BOLD)
     } else {
         base
     }

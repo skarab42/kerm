@@ -16,7 +16,7 @@ pub(super) use self::header::{
     build_bot_badge, build_priority_badge, build_system_badge, resolve_author,
 };
 use self::{
-    header::{AuthorHeader, build_author_header, pinned_badge_style},
+    header::{AuthorHeader, build_author_header, info_card_badge_style, pinned_badge_style},
     wrangler::append_wrangler_system_post,
 };
 use super::{
@@ -109,6 +109,7 @@ pub(super) fn append_post_lines(
     let nick_color = state.theme.nick_color(&author.name);
     let gutter = Gutter::for_post(opts.selected, is_ephemeral, nick_color, &state.theme);
     let is_edited = post.edit_at.is_some_and(|ts| ts > 0);
+    let has_info_card = post.info_card().is_some();
     if !opts.grouped {
         let author_style = if opts.selected {
             state.theme.selection_style().add_modifier(Modifier::BOLD)
@@ -123,6 +124,7 @@ pub(super) fn append_post_lines(
             priority: post.priority_level(),
             is_edited,
             is_pinned: post.is_pinned,
+            has_info_card,
             is_ephemeral,
             gutter,
         };
@@ -137,31 +139,48 @@ pub(super) fn append_post_lines(
     if post.is_mail_attachment() {
         append_mail_card(lines, post, gutter, layout.width, state);
     }
-    let body_flags = (opts.grouped && is_edited, opts.grouped && post.is_pinned);
-    append_post_body(lines, post, gutter, (body_flags, layout), state);
+    let body_tags = GroupedBodyTags {
+        edited: opts.grouped && is_edited,
+        pinned: opts.grouped && post.is_pinned,
+        info_card: opts.grouped && has_info_card,
+    };
+    append_post_body(lines, post, gutter, (body_tags, layout), state);
     let footer_opts = (opts.show_reply_badge, opts.transcript_expanded, layout);
     append_post_footer(lines, post, gutter, footer_opts, state);
+}
+
+#[derive(Clone, Copy)]
+struct GroupedBodyTags {
+    edited: bool,
+    pinned: bool,
+    info_card: bool,
 }
 
 fn append_post_body(
     lines: &mut RenderedLines,
     post: &Post,
     gutter: Gutter,
-    ((show_edited, show_pinned), layout): ((bool, bool), BodyLayout),
+    (body_tags, layout): (GroupedBodyTags, BodyLayout),
     state: &AppState,
 ) {
     let gutter_span = Span::styled(gutter.glyph, Style::default().fg(gutter.color));
     let mut tags = Vec::new();
-    if show_edited {
+    if body_tags.edited {
         tags.push(Span::styled(
             t!("messages.edited").into_owned(),
             Style::default().fg(state.theme.text_muted),
         ));
     }
-    if show_pinned {
+    if body_tags.pinned {
         tags.push(Span::styled(
             t!("messages.pinned_badge").into_owned(),
             pinned_badge_style(&state.theme),
+        ));
+    }
+    if body_tags.info_card {
+        tags.push(Span::styled(
+            t!("messages.info_card_badge").into_owned(),
+            info_card_badge_style(&state.theme),
         ));
     }
     let suffix: Vec<Span<'static>> = tags

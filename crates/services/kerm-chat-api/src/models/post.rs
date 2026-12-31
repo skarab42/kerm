@@ -240,6 +240,16 @@ impl Post {
             .filter(|s| !s.is_empty())
     }
 
+    /// Returns the raw Markdown RHS info card content from `props["card"]`, preserving leading
+    /// Markdown indentation while ignoring empty, whitespace-only, or non-string values.
+    #[must_use]
+    pub fn info_card(&self) -> Option<&str> {
+        self.props
+            .get("card")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+    }
+
     /// Parses structured Mattermost/Slack webhook attachments from `props["attachments"]`.
     #[must_use]
     pub fn message_attachments(&self) -> Vec<MessageAttachment> {
@@ -626,6 +636,33 @@ mod tests {
 
         let omitted = post_with_props(&json!({}))?;
         assert_eq!(omitted.original_id, None);
+        Ok(())
+    }
+
+    #[test]
+    fn info_card_preserves_markdown_indentation_and_ignores_blank_or_non_string()
+    -> Result<(), serde_json::Error> {
+        let present = post_with_props(&json!({ "card": "# Incident\n\nDetails" }))?;
+        assert_eq!(present.info_card(), Some("# Incident\n\nDetails"));
+
+        let indented = post_with_props(&json!({ "card": "    indented code\n  - item" }))?;
+        assert_eq!(indented.info_card(), Some("    indented code\n  - item"));
+
+        for invalid in [
+            json!(""),
+            json!("   \n\t "),
+            json!(null),
+            json!(42),
+            json!(true),
+            json!(["a"]),
+            json!({ "text": "nested" }),
+        ] {
+            let post = post_with_props(&json!({ "card": invalid }))?;
+            assert_eq!(post.info_card(), None, "card={invalid}");
+        }
+
+        let absent = post_with_props(&json!({}))?;
+        assert_eq!(absent.info_card(), None);
         Ok(())
     }
 }

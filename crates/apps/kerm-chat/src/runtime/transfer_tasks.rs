@@ -156,6 +156,7 @@ fn copy_notice_action(succeeded: bool, kind: CopyKind) -> Action {
             CopyKind::ChannelPermalink => "channel_info.link_copied",
             CopyKind::PostId => "messages.post_id_copied",
             CopyKind::PreviewContent => "media.preview_copied",
+            CopyKind::InfoCard => "messages.copied_info_card",
         };
         Action::Media(MediaAction::Notice {
             is_error: false,
@@ -228,6 +229,7 @@ mod tests {
             (CopyKind::ChannelPermalink, "channel_info.link_copied"),
             (CopyKind::PostId, "messages.post_id_copied"),
             (CopyKind::PreviewContent, "media.preview_copied"),
+            (CopyKind::InfoCard, "messages.copied_info_card"),
         ];
         for (kind, expected_key) in cases {
             let action = copy_notice_action(true, kind);
@@ -254,6 +256,7 @@ mod tests {
             CopyKind::ChannelPermalink,
             CopyKind::PostId,
             CopyKind::PreviewContent,
+            CopyKind::InfoCard,
         ] {
             let action = copy_notice_action(false, kind);
             assert!(

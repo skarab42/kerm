@@ -88,6 +88,7 @@ const MESSAGES_GROUPS: &[KeyGroup<ChatMessagesAction>] = {
             "messages_media",
         ),
         (&[M::ToggleTranscript], "messages_transcript"),
+        (&[M::ViewInfoCard], "messages_info_card"),
     ]
 };
 

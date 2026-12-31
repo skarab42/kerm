@@ -189,6 +189,7 @@ pub(crate) struct PreviewCacheKey {
     pub(crate) width: usize,
     pub(crate) theme: Theme,
     pub(crate) is_markdown: bool,
+    pub(crate) code_line_numbers: bool,
 }
 
 #[derive(Debug, Clone)]

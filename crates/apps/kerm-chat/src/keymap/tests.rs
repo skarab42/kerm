@@ -75,20 +75,19 @@ fn default_preset_exposes_expected_bindings() {
             .dispatch_key(&default_km.global, ctrl('k')),
         DispatchOutcome::Matched(ChatGlobalAction::QuickSwitcher)
     );
-    assert_eq!(
-        default_km
-            .common
-            .chord
-            .dispatch_key(&default_km.messages, key(KeyCode::Char('g'))),
-        DispatchOutcome::Matched(ChatMessagesAction::JumpPermalink)
-    );
-    assert_eq!(
-        default_km
-            .common
-            .chord
-            .dispatch_key(&default_km.messages, key(KeyCode::Char('Y'))),
-        DispatchOutcome::Matched(ChatMessagesAction::CopyCode)
-    );
+    for (ch, expected) in [
+        ('g', ChatMessagesAction::JumpPermalink),
+        ('Y', ChatMessagesAction::CopyCode),
+        ('C', ChatMessagesAction::ViewInfoCard),
+    ] {
+        assert_eq!(
+            default_km
+                .common
+                .chord
+                .dispatch_key(&default_km.messages, key(KeyCode::Char(ch))),
+            DispatchOutcome::Matched(expected)
+        );
+    }
     assert_eq!(
         default_km
             .common
@@ -139,6 +138,7 @@ fn vim_preset_exposes_expected_bindings() {
         (key(KeyCode::Char('}')), ChatMessagesAction::JumpBottom),
         (key(KeyCode::Char('/')), ChatMessagesAction::SearchLocal),
         (key(KeyCode::Char('Y')), ChatMessagesAction::CopyCode),
+        (key(KeyCode::Char('C')), ChatMessagesAction::ViewInfoCard),
     ] {
         assert_eq!(
             chord.dispatch_key(&km.messages, ev),

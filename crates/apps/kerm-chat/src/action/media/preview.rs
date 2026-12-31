@@ -151,7 +151,7 @@ fn scroll_media_preview_axis(state: &mut AppState, delta: i16, horizontal: bool)
     }
 }
 
-fn apply_clamped_scroll(current: u16, delta: i16, max: u16) -> u16 {
+pub(in crate::action) fn apply_clamped_scroll(current: u16, delta: i16, max: u16) -> u16 {
     if delta < 0 {
         current.min(max).saturating_sub(delta.unsigned_abs())
     } else {

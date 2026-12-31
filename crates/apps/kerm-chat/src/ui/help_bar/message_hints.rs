@@ -25,6 +25,7 @@ pub(super) fn message_drop_priority(km: &crate::keymap::ChatKeymap) -> Vec<Strin
         ChatMessagesAction::Remind,
         ChatMessagesAction::PinPost,
         ChatMessagesAction::Bookmark,
+        ChatMessagesAction::ViewInfoCard,
         ChatMessagesAction::CopyCode,
         ChatMessagesAction::Copy,
         ChatMessagesAction::Delete,
@@ -93,6 +94,20 @@ fn push_copy_code_key_if_present(
     }
 }
 
+fn push_info_card_key_if_present(
+    items: &mut Vec<(String, String)>,
+    km: &crate::keymap::ChatKeymap,
+    post: Option<&Post>,
+) {
+    if post.is_some_and(|p| p.info_card().is_some()) {
+        push_key(
+            items,
+            km.messages.primary_key(ChatMessagesAction::ViewInfoCard),
+            "help.info_card",
+        );
+    }
+}
+
 fn push_message_action_keys(
     items: &mut Vec<(String, String)>,
     state: &AppState,
@@ -108,6 +123,7 @@ fn push_message_action_keys(
             push_key(items, km.messages.primary_key(action), label);
         }
         push_copy_code_key_if_present(items, km, post);
+        push_info_card_key_if_present(items, km, post);
         return;
     }
     if !in_thread {
@@ -133,6 +149,7 @@ fn push_message_action_keys(
         push_key(items, km.messages.primary_key(action), label);
     }
     push_copy_code_key_if_present(items, km, post);
+    push_info_card_key_if_present(items, km, post);
     if let Some(post) = post {
         if matches!(
             kerm_chat_core::edit_history::check_edit_history_eligibility(post),

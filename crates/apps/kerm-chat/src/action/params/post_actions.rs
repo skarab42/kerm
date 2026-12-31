@@ -19,6 +19,8 @@ pub(crate) enum CopyKind {
     PostId,
     /// Previewed text/code content inside `Overlay::MediaPreview`.
     PreviewContent,
+    /// Raw Markdown content of a post's RHS info card (`props.card`).
+    InfoCard,
 }
 
 /// Parameters for marking a channel unread starting from `post_id`.

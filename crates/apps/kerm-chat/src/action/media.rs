@@ -10,7 +10,7 @@ use kerm_chat_core::attachments::{
 use rust_i18n::t;
 
 pub(super) use self::preview::{
-    handle_media_preview_key, scroll_media_preview, scroll_media_preview_x,
+    apply_clamped_scroll, handle_media_preview_key, scroll_media_preview, scroll_media_preview_x,
 };
 use super::{Effect, MediaEffect, params::DownloadAttachmentParams};
 use crate::state::{

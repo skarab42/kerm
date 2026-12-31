@@ -176,6 +176,7 @@ pub(super) fn render(frame: &mut Frame<'_>, area: Rect, state: &AppState) {
         Overlay::BroadcastConfirm(c) => super::broadcast_confirm::render(frame, area, state, c),
         Overlay::ReactionPicker(p) => super::reaction_picker::render(frame, area, state, p),
         Overlay::MediaPreview(p) => super::media_preview::render(frame, area, state, p),
+        Overlay::InfoCard(c) => super::info_card::render(frame, area, state, c),
         Overlay::PostItemsPicker(p) => super::post_items_picker::render(frame, area, state, p),
         Overlay::Search(s) => super::search_modal::render(frame, area, state, s),
         Overlay::NotifySettings(m) => super::notify_settings::render(frame, area, state, *m),

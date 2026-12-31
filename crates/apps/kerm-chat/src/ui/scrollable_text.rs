@@ -1,26 +1,38 @@
-//! Scrollable text and Markdown body rendering with bottom horizontal scrollbar for `MediaPreview`.
+//! Shared scrollable text/Markdown body rendering with bottom horizontal scrollbar for
+//! document modals (`Overlay::MediaPreview` and `Overlay::InfoCard`).
 
 use kerm_tui::{
-    MarkdownOptions, Theme, highlight_code_lines, render_markdown_with_links,
-    slice_styled_spans_horizontal, wrap_styled_spans,
+    MarkdownOptions, ModalFrameSpec, Theme, highlight_code_lines, render_markdown_with_links,
+    render_modal_frame_with_padding, slice_styled_spans_horizontal, wrap_styled_spans,
 };
 use ratatui::{
     Frame,
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
+    widgets::{Padding, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 
 use crate::{
-    format::sanitize_multiline_text,
+    format::{prepare_chat_markdown, sanitize_multiline_text},
     state::{
-        AppState, MediaPreviewContent, MediaPreviewState,
-        render_cache::{PreviewCacheKey, PreviewRow},
+        AppState,
+        render_cache::{MediaPreviewTextCache, PreviewCacheKey, PreviewRow},
     },
 };
 
-struct VisiblePreviewWindow {
+/// Inputs for rendering a cached, vertically & horizontally scrollable text/Markdown body.
+pub(super) struct ScrollableTextSpec<'a> {
+    pub(super) cache: &'a MediaPreviewTextCache,
+    pub(super) cache_key: PreviewCacheKey,
+    pub(super) raw: &'a str,
+    pub(super) filename: &'a str,
+    pub(super) scroll: u16,
+    pub(super) scroll_x: u16,
+    pub(super) chat_markdown: bool,
+}
+
+struct VisibleTextWindow {
     lines: Vec<Line<'static>>,
     text_area: Rect,
     clamped_x: u16,
@@ -28,37 +40,55 @@ struct VisiblePreviewWindow {
     show_hbar: bool,
 }
 
-pub(super) fn render_text_body(
+/// Renders the shared centered frameless document modal shell (`40..=96` × `14..=34`),
+/// records `layout.overlay_modal`, and returns the inner content [`Rect`].
+pub(super) fn render_document_modal_frame(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    title: &str,
+    state: &AppState,
+) -> Rect {
+    let max_w = area.width.saturating_sub(4).clamp(40, 96);
+    let max_h = area.height.saturating_sub(2).clamp(14, 34);
+    let modal = render_modal_frame_with_padding(
+        frame,
+        area,
+        ModalFrameSpec {
+            size: (max_w, max_h),
+            padding: Padding::new(1, 1, 0, 0),
+            title,
+            border_style: None,
+        },
+        &state.theme,
+    );
+    let mut regions = state.layout.get();
+    regions.overlay_modal = modal.outer;
+    state.layout.set(regions);
+    modal.inner
+}
+
+/// Renders a scrollable text or Markdown document inside `area`, updating
+/// `layout.overlay_max_scroll` and `layout.overlay_max_scroll_x` and painting a bottom
+/// horizontal scrollbar whenever wide blocks overflow `area.width`.
+pub(super) fn render_scrollable_text(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &AppState,
-    preview: &MediaPreviewState,
+    spec: &ScrollableTextSpec<'_>,
 ) {
-    let MediaPreviewContent::Text {
-        raw,
-        scroll,
-        scroll_x,
-        is_markdown,
-        ..
-    } = &preview.content
-    else {
-        return;
-    };
     let view_w = usize::from(area.width);
-    let key = PreviewCacheKey {
-        request_id: preview.request_id,
-        width: view_w,
-        theme: state.theme,
-        is_markdown: *is_markdown,
-    };
-    let window = preview.text_cache.with_rows(
-        key,
+    let window = spec.cache.with_rows(
+        spec.cache_key,
         || {
-            let safe = sanitize_multiline_text(raw);
-            build_preview_rows(&safe, &preview.title, *is_markdown, view_w, &state.theme)
+            let safe = if spec.chat_markdown {
+                prepare_chat_markdown(spec.raw)
+            } else {
+                sanitize_multiline_text(spec.raw)
+            };
+            build_text_rows(&safe, spec, view_w, &state.theme)
         },
         |rows, max_line_w| {
-            compute_visible_window(rows, max_line_w, area, (*scroll, *scroll_x), state)
+            compute_visible_window(rows, max_line_w, area, (spec.scroll, spec.scroll_x), state)
         },
     );
 
@@ -71,7 +101,7 @@ pub(super) fn render_text_body(
             height: 1,
             ..area
         };
-        render_preview_hscrollbar(
+        render_hscrollbar(
             frame,
             bar_area,
             window.clamped_x,
@@ -81,13 +111,30 @@ pub(super) fn render_text_body(
     }
 }
 
+/// Drops lowest-priority footer keycap pairs until the rendered help-bar line fits `max_width`.
+pub(super) fn fit_footer_pairs(
+    pairs: &mut Vec<(&str, &str)>,
+    max_width: usize,
+    drop_order: &[&str],
+    theme: &Theme,
+) {
+    for &drop_key in drop_order {
+        if kerm_tui::build_help_bar_line(pairs, theme).width() <= max_width {
+            break;
+        }
+        if let Some(pos) = pairs.iter().position(|(key, _)| *key == drop_key) {
+            pairs.remove(pos);
+        }
+    }
+}
+
 fn compute_visible_window(
     rows: &[PreviewRow],
     max_line_w: usize,
     area: Rect,
     (scroll, scroll_x): (u16, u16),
     state: &AppState,
-) -> VisiblePreviewWindow {
+) -> VisibleTextWindow {
     let view_w = usize::from(area.width);
     let max_scroll_x = u16::try_from(max_line_w.saturating_sub(view_w)).unwrap_or(u16::MAX);
     let show_hbar = max_scroll_x > 0 && area.height >= 2;
@@ -109,8 +156,8 @@ fn compute_visible_window(
     let end = start
         .saturating_add(usize::from(text_area.height))
         .min(rows.len());
-    VisiblePreviewWindow {
-        lines: slice_preview_lines(&rows[start..end], clamped_x, max_scroll_x, view_w),
+    VisibleTextWindow {
+        lines: slice_rows(&rows[start..end], clamped_x, max_scroll_x, view_w),
         text_area,
         clamped_x,
         max_scroll_x,
@@ -118,7 +165,7 @@ fn compute_visible_window(
     }
 }
 
-fn slice_preview_lines(
+fn slice_rows(
     rows: &[PreviewRow],
     scroll_x: u16,
     max_scroll_x: u16,
@@ -139,15 +186,14 @@ fn slice_preview_lines(
         .collect()
 }
 
-fn build_preview_rows(
+fn build_text_rows(
     safe: &str,
-    filename: &str,
-    is_markdown: bool,
+    spec: &ScrollableTextSpec<'_>,
     view_w: usize,
     theme: &Theme,
 ) -> (Vec<PreviewRow>, usize) {
-    if !is_markdown {
-        let highlighted = highlight_code_lines(safe, filename, theme);
+    if !spec.cache_key.is_markdown {
+        let highlighted = highlight_code_lines(safe, spec.filename, theme);
         let mut rows = Vec::with_capacity(highlighted.len());
         let mut max_w = 0_usize;
         for spans in highlighted {
@@ -167,7 +213,7 @@ fn build_preview_rows(
             compact_links: false,
             table_width: Some(u16::try_from(view_w).unwrap_or(u16::MAX)),
             highlight_chat_tokens: false,
-            code_line_numbers: false,
+            code_line_numbers: spec.cache_key.code_line_numbers,
         },
     );
     let mut rows = Vec::new();
@@ -193,7 +239,7 @@ fn build_preview_rows(
     (rows, max_w)
 }
 
-fn render_preview_hscrollbar(
+fn render_hscrollbar(
     frame: &mut Frame<'_>,
     area: Rect,
     scroll_x: u16,
